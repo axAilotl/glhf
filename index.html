@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>GLHF — Good Luck, Have Fun</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="icon" href="/mark.svg" />
+  </head>
+  <body>
+    <header>
+      <div class="brand"><img src="/mark.svg" alt="" />GLHF</div>
+      <div class="tag">GOOD LUCK,<br />HAVE FUN</div>
+      <div class="space"></div>
+      <button id="sound" aria-label="Toggle sound"></button
+      ><button id="help" aria-label="How to play"></button
+      ><button id="link"></button>
+    </header>
+    <main>
+      <section id="viewer">
+        <div id="stage"></div>
+        <div id="overlay"></div>
+      </section>
+      <aside></aside>
+    </main>
+    <dialog>
+      <button id="close" aria-label="Close">×</button>
+      <article></article>
+    </dialog>
+    <div role="status"></div>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

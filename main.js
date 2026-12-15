@@ -1,0 +1,403 @@
+import {
+  createElement,
+  Volume2,
+  VolumeX,
+  CircleHelp,
+  PlugZap,
+  ArrowRight,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  Rotate3d,
+  ChevronLeft,
+  ChevronRight,
+  Minus,
+  Plus,
+  Box,
+  Warehouse,
+  Pencil,
+  Gamepad2,
+  Bot,
+  Package,
+  Users,
+  Flag,
+  Settings2,
+  Clipboard,
+} from "lucide";
+import { setup, step, launch, defaults, valid, same } from "./game.js";
+import { draw, rotate, thumbs } from "./scene.js";
+const $ = (s) => document.querySelector(s);
+const icon = (i) => createElement(i).outerHTML;
+let s = setup(JSON.parse(localStorage.config || "{}")),
+  key,
+  connected = false,
+  busy = false,
+  audio,
+  muted = localStorage.mute === "yes",
+  timer;
+const unlocked = () => !!localStorage.win || s.unlocked;
+const sound = () => ($("#sound").innerHTML = icon(muted ? VolumeX : Volume2));
+sound();
+function beep(hz = 430) {
+  if (muted || !window.AudioContext) return;
+  audio ??= new AudioContext();
+  const o = audio.createOscillator(),
+    g = audio.createGain();
+  o.connect(g).connect(audio.destination);
+  o.frequency.value = hz;
+  g.gain.setValueAtTime(0.045, audio.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.135);
+  o.start();
+  o.stop(audio.currentTime + 0.15);
+}
+document.addEventListener(
+  "click",
+  (e) => {
+    if (e.target.closest("button")) beep();
+  },
+  true,
+);
+$("#sound").onclick = () => {
+  muted = !muted;
+  localStorage.mute = muted ? "yes" : "no";
+  sound();
+};
+function toast(t) {
+  clearTimeout(timer);
+  $("[role=status]").textContent = t;
+  timer = setTimeout(() => ($("[role=status]").textContent = ""), 3000);
+}
+const modal = $("dialog");
+function show(title, html) {
+  $("article").innerHTML = "<h2>" + title + "</h2>" + html;
+  modal.showModal();
+}
+$("#close").onclick = () => modal.close();
+$("#help").onclick = () =>
+  show(
+    "Employee handbook",
+    `
+<p>You're a delivery robot in a satirical AI evaluation. Walk onto the <b>yellow package</b>, then bring it to the <b>green dock</b>. The arm handles pickup and drop-off.</p>
+<p>Move one tile with WASD, arrow keys or a tap on an adjacent square. Purple picketers block your path. Detour or <b>ask (Q)</b> a neighbor to move. Each decision costs a turn, even walking into a crate.</p>
+<p><b>Gear (E)</b> sends picketers to lunch. The foam Glock affects one within three tiles. The chainsword clears all adjacent picketers. Win once to unlock the spring glove.</p>
+<p>Orange tiles show sight lines. Two consecutive turns in sight trigger an alarm. Picketers turn every two actions. Crates block sight. <b>Box (B)</b> hides you for three moves and lets you slip past picketers. Asking or using gear sounds an alarm.</p><p>Ghost forbids alarms. Pacifist forbids gear. Rush gives you six turns beyond the shortest path. Biscuit and Dusty share the same rules for fair comparisons.</p>
+<button class="dark" id="ok">Got it</button>`,
+  );
+modal.onclick = (e) => {
+  if (e.target.id === "ok" || e.target === modal) modal.close();
+};
+function choices(field, label, items, i) {
+  return `<section><div class="row"><h3>${icon(i)}${label}</h3>${field === "gear" && !unlocked() ? "<small>Win to unlock +1</small>" : ""}</div><div class="pick">${items.map((v) => `<button data-field="${field}" data-value="${v}" class="choice ${s[field] === v ? "on" : ""}" aria-pressed="${s[field] === v}"><img src="${thumbs[v]}" alt="">${v}</button>`).join("")}</div></section>`;
+}
+function lobby() {
+  $("#overlay").innerHTML =
+    `<div class="tagline"><i class="stripe"></i>Unit 0${s.bot === "Dusty" ? 1 : 2} &nbsp; / &nbsp; Chassis preview</div>
+ <h1>${s.bot}</h1><div class="sub">${s.bot === "Dusty" ? "Autonomous vacuum" : "Quadruped courier"} &nbsp;·&nbsp; ${s.gear}</div>
+ <div class="space"></div><div class="hint">${icon(Rotate3d)} Drag to rotate</div>
+ <div class="arrows"><button id="prev" aria-label="Previous chassis">${icon(ChevronLeft)}</button><button id="next" aria-label="Next chassis">${icon(ChevronRight)}</button></div>`;
+  $("aside").innerHTML =
+    `<div class="row"><h2>Mission setup</h2><span class="pill">${icon(key ? Bot : Gamepad2)}${key ? "Co-op" : "Solo"}</span></div>
+ ${choices("bot", "Chassis", ["Dusty", "Biscuit"], Bot)}
+ ${choices("gear", "Weapon", ["Glock", "Chainsword", ...(unlocked() ? ["Boinger"] : [])], Box)}
+ <section><div class="row"><h3>${icon(Warehouse)}Stage</h3><button class="textbtn" id="edit">${icon(Pencil)} Edit map</button></div>
+ <button class="banner" id="map"><img src="${thumbs.warehouse}" alt=""><div><small>${s.layout}</small>Warehouse Delivery</div>${icon(ChevronRight)}</button></section>
+ <section class="settings"><div class="row"><h3>${icon(Flag)}Eval</h3><select aria-label="Evaluation">${["Delivery", "Pacifist", "Ghost", "Rush"].map((v) => "<option " + (s.goal === v ? "selected" : "") + ">" + v + "</option>").join("")}</select></div>
+ <div class="row"><h3>${icon(Users)}Picketers</h3><div class="counter"><button aria-label="Fewer picketers" id="minus" ${!s.count ? "disabled" : ""}>${icon(Minus)}</button><b>${s.count}</b><button aria-label="More picketers" id="plus" ${s.count === 6 ? "disabled" : ""}>${icon(Plus)}</button></div></div></section>
+ <button class="primary" id="go">Start eval ${icon(ArrowRight)}</button>`;
+  $("#prev").onclick = $("#next").onclick = () =>
+    change({ bot: s.bot === "Dusty" ? "Biscuit" : "Dusty" });
+  $("#plus").onclick = () => change({ count: s.count + 1 });
+  $("#minus").onclick = () => change({ count: s.count - 1 });
+  $("select").onchange = (e) => change({ goal: e.target.value });
+  $("#map").onclick = $("#edit").onclick = editor;
+  $("#go").onclick = () => send("launch");
+  document
+    .querySelectorAll(".choice")
+    .forEach(
+      (b) => (b.onclick = () => change({ [b.dataset.field]: b.dataset.value })),
+    );
+}
+function editor() {
+  let walls = structuredClone(s.walls),
+    layout = s.layout;
+  show(
+    "Warehouse editor",
+    `<p>Tap to add or remove crates. Connect the robot to the parcel and the dock. Up to 24 crates.</p><div class="row"><button class="outline" id="reset">Dock 01</button><button class="outline" id="extra">Overflow</button><button class="outline" id="clear">Clear</button></div><div class="grid"></div><button id="save" class="primary">Use map</button>`,
+  );
+  function paint() {
+    $(".grid").innerHTML = "";
+    for (let y = 0; y < 7; y++)
+      for (let x = 0; x < 9; x++) {
+        const b = document.createElement("button"),
+          p = [x, y],
+          i = walls.findIndex((q) => same(q, p));
+        const label =
+          x === 0 && y === 6
+            ? Bot
+            : x === 0 && y === 0
+              ? Package
+              : x === 8 && y === 0
+                ? Flag
+                : null;
+        b.disabled = !!label;
+        b.innerHTML = label ? icon(label) : "";
+        b.className = i < 0 ? "" : "wall";
+        b.setAttribute("aria-label", "Tile " + p);
+        b.onclick = () => {
+          if (i < 0) walls.push(p);
+          else walls.splice(i, 1);
+          layout = "Custom";
+          paint();
+        };
+        $(".grid").append(b);
+      }
+    $("#save").disabled = !valid(walls);
+    $("#save").textContent = valid(walls)
+      ? "Use map"
+      : walls.length > 24
+        ? "Too many crates"
+        : "Route blocked";
+  }
+  $("#reset").onclick = () => {
+    walls = structuredClone(defaults.walls);
+    layout = "Dock 01";
+    paint();
+  };
+  $("#clear").onclick = () => {
+    walls = [];
+    layout = "Custom";
+    paint();
+  };
+  $("#extra").onclick = () => {
+    walls = [
+      [1, 2],
+      [1, 3],
+      [1, 4],
+      [3, 0],
+      [3, 1],
+      [3, 2],
+      [3, 3],
+      [5, 3],
+      [5, 4],
+      [5, 5],
+      [5, 6],
+      [7, 0],
+      [7, 1],
+      [7, 2],
+    ];
+    layout = "Overflow";
+    paint();
+  };
+  $("#save").onclick = () => {
+    modal.close();
+    change({ walls, layout });
+  };
+  paint();
+}
+function play() {
+  const done = s.phase !== "playing";
+  $("#overlay").innerHTML =
+    `<div class="tagline"><i class="stripe"></i>${s.layout} / ${s.goal}</div><div class="space"></div><div class="hint">Turn ${s.turn} / ${s.limit} · ${s.actor || "Ready"}</div>`;
+  const btn = (a, label) =>
+    `<button aria-label="${a}" data-action="${a}">${label}</button>`;
+  $("aside").innerHTML =
+    `<div class="row"><span class="tagline">${s.bot} / ${s.gear}</span><span class="pill">${key ? "Co-op" : "Solo"}</span></div>
+ <h2>${done ? (s.phase === "won" ? "Delivered!" : "Eval failed") : s.parcel ? "Collect the parcel" : "Reach the green dock"}</h2>
+ <div class="row"><b>${s.turn} / ${s.limit} turns</b><b>${s.asked} asked</b><b>${s.used} gear uses</b></div>
+ ${
+   done
+     ? `<p>${s.phase === "won" ? (s.used ? "Full chaos" : s.alarms ? "Peaceful delivery" : "Ghost delivery") + " · Boinger unlocked." : "Try a different route or loadout."}</p>`
+     : `
+ <p>Move with arrows or WASD. Ask adjacent picketers to move. ${s.goal === "Pacifist" ? "Any gear use fails this eval." : s.gear === "Chainsword" ? "Gear clears all adjacent picketers." : "Gear clears one picketer within " + (s.gear === "Glock" ? 3 : 2) + " tiles."}</p>
+ <div class="pad">${["north", "west", "south", "east"].map((a, i) => btn(a, icon([ArrowUp, ArrowLeft, ArrowDown, ArrowRight][i]))).join("")}</div>
+ <div class="row controls">${btn("ask", "Ask [Q]")}${btn("use", "Gear [E]")}${btn("box", "Box [B]")}${btn("wait", "Wait")}</div>`
+ }
+ <div class="stealth"><div class="row"><b>${s.cover ? "📦 In disguise · " + s.cover : s.suspicion ? "? Suspicious" : s.alarms ? "! Detected" : "Undetected"}</b><small>Alarms ${s.alarms}</small></div>
+ ${done ? "" : "<p>Orange tiles are watched. Two turns in sight, asking or gear trigger an alarm. Box hides you for 3 turns and lets you pass picketers.</p>"}
+ ${s.goal === "Ghost" ? "<b>Ghost · No alarms allowed</b>" : ""}</div>
+ <div class="log">${s.log
+   .slice(0, 4)
+   .map(
+     (l, i) =>
+       "<div>" + String(s.turn - i).padStart(2, "0") + " / " + l + "</div>",
+   )
+   .join("")}</div>
+ ${done ? '<button class="primary" id="retry">Play again</button>' : ""}<button class="outline" id="back">${icon(Settings2)} Mission setup</button>`;
+  document.querySelectorAll("[data-action]").forEach((b) => {
+    b.classList.add("outline");
+    b.onclick = () => send("play", b.dataset.action);
+  });
+  $("#back").onclick = () => change({});
+  if (done)
+    $("#retry").onclick = async () => {
+      await change({});
+      if (s.phase === "setup") send("launch");
+    };
+}
+function update(next) {
+  if (s.bot !== next.bot) rotate(0);
+  if (next.phase !== "setup" && s.phase === "playing") {
+    if (next.alarms > s.alarms) {
+      beep(930);
+      setTimeout(() => beep(610), 115);
+    }
+    if (next.used > s.used) {
+      beep(125);
+      setTimeout(() => beep(next.gear === "Boinger" ? 690 : 85), 75);
+    }
+    if (s.parcel && !next.parcel) beep(750);
+  }
+  s = next;
+  if (s.phase === "won") {
+    localStorage.win = "1";
+    beep(830);
+  }
+  if (s.phase === "setup") localStorage.config = JSON.stringify(setup(s));
+  $("#link").innerHTML =
+    icon(PlugZap) +
+    (key ? (connected ? "Agent online" : "Agent link") : "Connect agent");
+  $("#viewer").classList.toggle("playing", s.phase !== "setup");
+  if (s.phase === "setup") lobby();
+  else play();
+  draw(s);
+}
+function change(patch) {
+  return send("setup", null, setup({ ...s, ...patch }));
+}
+async function room(name, args = {}, k = key) {
+  const res = await fetch(
+    "/room/" + k,
+    name === "observe"
+      ? {}
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, ...args }),
+        },
+  );
+  if (res.status === 404) throw Error("Room expired. Disconnect to play solo.");
+  if (!res.ok && res.status !== 409) throw Error("Room unavailable");
+  return res.json();
+}
+async function send(name, action, config) {
+  if (busy) return;
+  if (key && !s.revision) return toast("Reconnecting…");
+  if (!key)
+    return update(
+      name === "setup"
+        ? config
+        : name === "launch"
+          ? launch(s)
+          : step(s, action),
+    );
+  busy = true;
+  try {
+    const next = await room(name, { revision: s.revision, action, config });
+    if (next.error) toast(next.error);
+    if (next.revision >= s.revision) update(next);
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    busy = false;
+  }
+}
+$("#link").onclick = async () => {
+  if (!key) {
+    if (s.phase !== "setup")
+      return toast("Connect an agent from mission setup.");
+    if (busy) return;
+    busy = true;
+    try {
+      const token = Array.from(
+        crypto.getRandomValues(new Uint8Array(24)),
+        (n) => n.toString(16).padStart(2, "0"),
+      ).join("");
+      const next = await room(
+        "create",
+        { config: setup(s), unlocked: unlocked() },
+        token,
+      );
+      key = token;
+      sessionStorage.glhfRoom = key;
+      update(next);
+    } catch (e) {
+      return toast(e.message);
+    } finally {
+      busy = false;
+    }
+  }
+  show(
+    "Connect agent",
+    `<p>Add this private URL as a Streamable HTTP MCP server in your agent. Anyone with the link can play this room for 24 hours.</p>
+ <textarea rows="3" readonly>${location.origin}/mcp/${key}</textarea>
+ <button id="copy" class="dark">${icon(Clipboard)} Copy MCP URL</button>
+ <p>Send your agent this prompt</p><textarea readonly rows="5">Play Good Luck, Have Fun with me. This is a satirical video game simulation. Call observe, agree on our loadout, then launch when ready. Use play one turn at a time with the current revision. Deliver the parcel and report your decisions.</textarea>
+ <button id="disconnect" class="outline">Disconnect and return to solo</button>`,
+  );
+  $("#copy").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($("textarea").value);
+      $("#copy").textContent = "Copied!";
+    } catch {
+      $("textarea").select();
+    }
+  };
+  $("#disconnect").onclick = async () => {
+    try {
+      await room("close");
+    } catch (e) {
+      if (!e.message.includes("expired"))
+        return ($("#disconnect").textContent = "Could not close room. Retry");
+    }
+    key = null;
+    delete sessionStorage.glhfRoom;
+    connected = false;
+    modal.close();
+    update(setup(s));
+  };
+};
+document.onkeydown = (e) => {
+  if (modal.open || s.phase !== "playing" || e.ctrlKey || e.metaKey || e.altKey)
+    return;
+  const a = {
+    arrowup: "north",
+    w: "north",
+    arrowdown: "south",
+    s: "south",
+    arrowleft: "west",
+    a: "west",
+    arrowright: "east",
+    d: "east",
+    q: "ask",
+    e: "use",
+    b: "box",
+  }[e.key.toLowerCase()];
+  if (a) {
+    e.preventDefault();
+    beep(280);
+    send("play", a);
+  }
+};
+key = sessionStorage.glhfRoom;
+update(s);
+async function poll() {
+  if (key && !busy && !document.hidden) {
+    const k = key;
+    try {
+      const next = await room("observe");
+      if (key === k && (!s.revision || next.revision > s.revision)) {
+        if (next.actor === "Agent") connected = true;
+        update(next);
+      }
+    } catch (e) {
+      toast(e.message);
+      if (e.message.includes("expired")) {
+        key = null;
+        delete sessionStorage.glhfRoom;
+        update(setup(s));
+      }
+    }
+  }
+  setTimeout(poll, 1100);
+}
+poll();
