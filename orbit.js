@@ -1,4 +1,5 @@
 import { WIDTH, HEIGHT } from "./board.js";
+import { clearance } from "./decks.js";
 
 const initial = Math.PI / 4;
 const elevation = Math.PI * 0.228;
@@ -18,13 +19,15 @@ export function boardOrbit(canvas, { refresh, inspect, active, spinPreview }) {
   const fingers = new Map();
   let dragged = false;
 
-  function frame(width, height, playerX, playerZ) {
+  function frame(width, height, playerX, playerZ, deck = 0) {
     const s = Math.sin(yaw),
       c = Math.cos(yaw);
     const span = WIDTH * Math.abs(c) + HEIGHT * Math.abs(s) + 0.65;
     const depth = WIDTH * Math.abs(s) + HEIGHT * Math.abs(c);
     // Headroom for the health bars and the underside of perimeter tiles.
-    const rise = depth * sinE + 2.55 * cosE + 0.3;
+    const extra = deck ? clearance - 0.24 : 0;
+    const center = 0.74 - extra * 0.5;
+    const rise = depth * sinE + (2.55 + extra) * cosE + 0.3;
     const size = Math.max(rise, (span * height) / width) / scale;
     unitsPerPx = size / height;
     const dx = Math.max(0, (span - (size * width) / height) / 2);
@@ -37,8 +40,8 @@ export function boardOrbit(canvas, { refresh, inspect, active, spinPreview }) {
     const cz = -(x + panX) * s + ((y + panY) * c) / sinE;
     return {
       size,
-      at: [cx, 0.74, cz],
-      from: [cx + 28 * s * cosE, 0.74 + 28 * sinE, cz + 28 * c * cosE],
+      at: [cx, center, cz],
+      from: [cx + 28 * s * cosE, center + 28 * sinE, cz + 28 * c * cosE],
     };
   }
 

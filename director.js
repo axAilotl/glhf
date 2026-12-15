@@ -39,6 +39,7 @@ export function situation(s, action) {
               : "The robot just clocked in for its delivery shift";
   const report = {
     stage: s.theme,
+    floors: s.floors,
     robot: s.bot,
     round: s.turn,
     incident,
@@ -47,6 +48,8 @@ export function situation(s, action) {
     lastSeen:
       s.alert || s.roundAlarm || s.seenThisRound ? s.lastSeen : undefined,
     squad: active,
+    hazards: s.fires?.map((f) => f.at),
+    countdown: s.marks?.map((m) => m.at),
     previous: s.lastOrder?.order,
   };
   return {
@@ -99,6 +102,8 @@ const venues = {
   diner: "drive-through burger joint",
   server: "data center",
   desert: "desert trading post",
+  office: "corporate cube farm",
+  city: "city skywalk",
 };
 const bits = [
   "overworked union rep",

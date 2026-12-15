@@ -1,20 +1,14 @@
 import { likeButton } from "./reaction.js";
 import { Check, Link2, Pencil, Save, Share2, Trash2, ArrowRight } from "lucide";
-import { MAP_FIELDS, HEIGHT, WIDTH } from "./board.js";
+import { MAP_FIELDS, HEIGHT, WIDTH, floorOf } from "./board.js";
 import { openEditor, mapPreview } from "./editor.js";
-import { normalizeMap } from "./shared-map.js";
+import { normalizeMap, mapThemes as themes } from "./shared-map.js";
 import { share, openLinks } from "./sharing.js";
 import { $, icon, modal, show, safe } from "./ui.js";
 import "./map-library.css";
 
 const key = "glhf-maps-1";
 const activeKey = "glhf-active-map";
-const themes = {
-  warehouse: "Warehouse",
-  server: "Data center",
-  diner: "Diner",
-  desert: "Desert",
-};
 const mapName = (title, board) =>
   (typeof title === "string" && title.trim().slice(0, 60)) ||
   themes[board.theme] + " remix";
@@ -55,7 +49,11 @@ function store(board, title, previous) {
 }
 
 function identity(board) {
-  return JSON.stringify([board.theme, ...MAP_FIELDS.map((k) => board[k])]);
+  return JSON.stringify([
+    board.theme,
+    board.floors ?? 1,
+    ...MAP_FIELDS.map((k) => board[k] ?? []),
+  ]);
 }
 
 export function savedMap(s) {
@@ -98,6 +96,7 @@ export function editMap(board, use, record, title = record?.title) {
 function summary(board) {
   return (
     themes[board.theme] +
+    (board.floors === 2 ? " · 2 levels" : "") +
     " · " +
     board.count +
     " picketer" +
@@ -105,10 +104,10 @@ function summary(board) {
   );
 }
 
-function row({ title, data }, index) {
+function row({ title, data }, index, difficulty) {
   return `<div class="saved-map">
   <button data-load-map="${index}" title="Use this map">
-   ${mapPreview(data, true)}
+   ${mapPreview({ ...data, difficulty }, true, floorOf(data.start))}
    <span><strong>${safe(title)}</strong><small>${summary(data)}</small></span>
   </button>
   <div class="row">
@@ -166,7 +165,7 @@ export function openMapLibrary(s, use) {
     `<div class="row map-library-tools">
  <small>Saved on this browser</small>
  <button class="textbtn" id="map-links">${icon(Link2)} My links</button></div>
- <div class="saved-maps">${maps.map(row).join("") || "<p>Edit the current map and choose Save map to keep it here.</p>"}</div>
+ <div class="saved-maps">${maps.map((record, i) => row(record, i, s.difficulty)).join("") || "<p>Edit the current map and choose Save map to keep it here.</p>"}</div>
  <p class="map-notice" aria-live="polite"></p>
  <button id="edit-current" class="outline">${icon(Pencil)} Edit current map</button>`,
   );
@@ -176,7 +175,8 @@ export function openMapLibrary(s, use) {
     const { data, title } = record;
     $('[data-load-map="' + i + '"]').onclick = () =>
       applyMap(use, data, record);
-    $('[data-edit-map="' + i + '"]').onclick = () => editMap(data, use, record);
+    $('[data-edit-map="' + i + '"]').onclick = () =>
+      editMap({ ...data, difficulty: s.difficulty }, use, record);
     $('[data-share-map="' + i + '"]').onclick = () =>
       publish(data, title, back);
     $('[data-delete-map="' + i + '"]').onclick = () =>
@@ -184,8 +184,9 @@ export function openMapLibrary(s, use) {
   });
 }
 
-export function openSharedMap({ title, data }, change) {
+export function openSharedMap({ title, data }, change, difficulty) {
   const board = normalizeMap(data);
+  const preview = { ...board, difficulty };
   const name = mapName(title, board);
   const setup = $("#my-maps");
   const use = (map) => (!setup || setup.isConnected) && change(map);
@@ -193,7 +194,14 @@ export function openSharedMap({ title, data }, change) {
     "Shared map",
     `<section class="shared-map">
    <div class="row map-credit"><div><strong>${safe(name)}</strong><small>${summary(board)} · ${WIDTH}&nbsp;×&nbsp;${HEIGHT}</small></div></div>
-   ${mapPreview(board)}
+   ${
+     board.floors === 2
+       ? `<div class="map-controls preview-levels" role="group" aria-label="Preview level">
+   ${[0, 1].map((level) => `<button data-preview-floor="${level}" aria-pressed="${level === floorOf(board.start)}">Level ${level}</button>`).join("")}
+   </div>`
+       : ""
+   }
+   ${mapPreview(preview, false, floorOf(board.start))}
    <div class="map-key"><span>Robot</span><span>Parcel</span><span>Dock</span></div>
    <div class="row">
    <button class="outline" id="copy-map">${icon(Save)} Save copy</button>
@@ -204,9 +212,20 @@ export function openSharedMap({ title, data }, change) {
  </section>`,
   );
   $(".map-credit").append(likeButton());
+  const floors = modal.querySelectorAll("[data-preview-floor]");
+  for (const button of floors)
+    button.onclick = () => {
+      for (const other of floors)
+        other.setAttribute("aria-pressed", button === other);
+      $(".shared-map .map-preview").outerHTML = mapPreview(
+        preview,
+        false,
+        Number(button.dataset.previewFloor),
+      );
+    };
   let copy;
   $("#play-map").onclick = () => applyMap(use, board, copy);
-  $("#remix-map").onclick = () => editMap(board, use, null, name);
+  $("#remix-map").onclick = () => editMap(preview, use, null, name);
   $("#copy-map").onclick = (e) => {
     try {
       copy = store(board, name);

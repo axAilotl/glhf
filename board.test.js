@@ -8,25 +8,26 @@ import {
   validateMap,
   expandLegacy,
   MAX_SPAWNS,
+  atFloor,
+  same as equal,
 } from "./board.js";
 
-const equal = (p, q) => p[0] === q[0] && p[1] === q[1];
 const taxi = (p, q) => Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]);
 const includes = (list, t) => list.some((p) => equal(p, t));
 function trip(m, blocks) {
-  const a = path(m.start, m.packageAt, blocks),
-    b = path(m.packageAt, m.dock, blocks);
+  const a = path(m.start, m.packageAt, blocks, m),
+    b = path(m.packageAt, m.dock, blocks, m);
   assert.ok(a.length && b.length, "Both delivery legs need walking routes");
   return [...a, ...b];
 }
 function wallGaps(m, blocks, depth) {
   const floor = (p) => inBounds(p) && !includes(blocks, p);
-  return m.walls.filter(([x, y]) =>
+  return m.walls.filter(([x, y, z]) =>
     [
       [1, 0],
       [0, 1],
     ].some(([dx, dy]) => {
-      const tile = (n) => [x + n * dx, y + n * dy];
+      const tile = (n) => atFloor([x + n * dx, y + n * dy], z);
       return (
         floor(tile(-1)) &&
         floor(tile(depth)) &&
@@ -39,7 +40,7 @@ for (const name of maps)
   test(name + " · free routes, shortcuts and safe setup", () => {
     const m = preset(name);
     assert.equal(validateMap(m), "");
-    assert.equal(m.spawns.length, MAX_SPAWNS);
+    assert.equal(m.spawns.length, m.floors === 2 ? MAX_SPAWNS : 12);
     assert.ok(m.spawns.every((p) => taxi(m.start, p) >= 7));
     assert.equal(m.boxesAt.length, 2);
     assert.ok(m.boxesAt.every((p) => taxi(m.start, p) >= 6));
@@ -55,7 +56,7 @@ for (const name of maps)
     const ordinary = trip(m, blocked);
     for (const box of m.boxesAt)
       assert.ok(
-        path(m.start, box, blocked).length,
+        path(m.start, box, blocked, m).length,
         "Both boxes are reachable without breaking crates",
       );
     assert.ok(

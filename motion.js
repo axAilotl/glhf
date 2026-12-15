@@ -1,5 +1,8 @@
-import { same } from "./board.js";
-import { box, group } from "./models.js";
+import { Vector3 } from "three";
+import { same, floorOf, connectorAt } from "./board.js";
+import { gadgetMotion } from "./gadget-motion.js";
+import { clearance } from "./decks.js";
+import { box, group, cyl } from "./models.js";
 
 const bound = (x) => Math.max(0, Math.min(x, 1));
 const adjacent = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) === 1;
@@ -7,33 +10,44 @@ const adjacent = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) === 1;
 export function animateTurn(
   old,
   s,
-  { world, midX, midZ, walkers, pawn, model },
+  { world, midX, midZ, walkers, actors, pawn, model },
 ) {
   const start = performance.now();
-  const moving = adjacent(old.pos, s.pos);
+  const fall = s.falls?.find((f) => f.kind === "robot");
+  const trip = fall ? { ...fall, kind: "drop" } : s.jump;
+  const moving = !trip && adjacent(old.pos, s.pos);
+  const portal = trip && (!trip.kind || trip.kind === "Portal");
+  const crossing =
+    trip && !portal ? travel(s, trip, pawn, world, midX, midZ) : null;
   const dx = moving ? old.pos[0] - s.pos[0] : 0,
     dz = moving ? old.pos[1] - s.pos[1] : 0;
-  const arm = s.used > old.used;
+  const arm = s.used > old.used && s.lastEvent?.action !== "special";
   let cargo;
   if (s.gear === "Magnet" && arm && old.parcel && !s.parcel) {
     cargo = group(world);
     box(cargo, 0xffbc00, 0, 0, 0, 0.5, 0.5, 0.5, 0.035);
     box(cargo, 0xfff4ca, 0, 0, 0, 0.14, 0.515, 0.515);
   }
-  // Animation never interpolates across more than one edge. Skipped revisions
-  // and replay seeks are redrawn directly by draw().
+  // Ordinary footsteps animate one edge. Only recorded jumps interpolate
+  // across longer distances. Skipped revisions are redrawn directly.
   for (const w of walkers) {
     const i = old.patrol.findIndex((u) => u.id === w.unit.id);
-    w.from =
-      i >= 0 && adjacent(old.visitors[i], w.pos) ? old.visitors[i] : w.pos;
+    if (s.jump?.kind === "Transpose" && same(s.jump.from, w.pos)) {
+      actors.push({ kind: "picketer", pos: w.pos, node: w.person });
+      w.from = w.pos;
+    } else
+      w.from =
+        i >= 0 && adjacent(old.visitors[i], w.pos) ? old.visitors[i] : w.pos;
     w.lunge =
       w.unit.id === s.impact?.id
         ? s.impact.from
         : s.workerEvents.find((e) => e.id === w.unit.id)?.at;
   }
   const bursts = [];
-  function burst([x, y], n, colors) {
-    const fx = group(world, x - midX, 0.48, y - midZ);
+  function burst(p, n, colors, dust = false) {
+    if (floorOf(p) !== floorOf(s.pos)) return;
+    const [x, y] = p;
+    const fx = group(world, x - midX, dust ? 0.098 : 0.48, y - midZ);
     for (let i = 0; i < n; i++) {
       const bit = box(fx, colors[i % colors.length], 0, 0, 0, 0.12, 0.18, 0.09);
       const a = i * 2.399,
@@ -42,12 +56,20 @@ export function animateTurn(
         bit,
         x: Math.cos(a) * speed,
         z: Math.sin(a) * speed,
-        h: 0.7 + (i % 7) * 0.21,
+        h: dust ? 0.16 + i * 0.039 : 0.7 + (i % 7) * 0.21,
       });
     }
   }
+  const extras = gadgetMotion(old, s, {
+    actors,
+    pawn,
+    world,
+    midX,
+    midZ,
+    burst,
+  });
   const rings = [];
-  if (s.jump) {
+  if (portal) {
     for (const [i, at] of [s.jump.from, s.jump.to].entries()) {
       const ring = group(world, at[0] - midX, 0.09, at[1] - midZ);
       for (let j = 0; j < 12; j++) {
@@ -64,7 +86,7 @@ export function animateTurn(
           0.21,
         );
       }
-      rings.push(ring);
+      rings.push({ ring, i, active: floorOf(at) === floorOf(s.pos) });
     }
   }
   const party = [0xff5319, 0xffc11a, 0x8844ea, 0x27ddc2];
@@ -86,6 +108,8 @@ export function animateTurn(
   }
   for (const [i, u] of old.patrol.entries()) {
     const next = s.patrol.find((v) => v.id === u.id);
+    if (!next && s.carry?.kind === "picketer" && s.carry.unit.id === u.id)
+      continue;
     if (!next || next.hp < u.hp)
       burst(
         old.visitors[i],
@@ -138,19 +162,30 @@ export function animateTurn(
     pawn.position.set(
       dx * (1 - t) ** 2,
       Math.abs(Math.sin(t * 2 * Math.PI)) *
-        (["Biscuit", "Otto"].includes(s.bot) ? 0.065 : 0.015),
+        (["Biscuit", "Otto", "Reboot", "Stampede"].includes(s.bot)
+          ? 0.065
+          : 0.015),
       dz * (1 - t) ** 2,
     );
-    if (s.jump) {
+    if (s.lastEvent?.action === "special")
+      model?.userData.special?.(bound(elapsed / 415));
+    extras(bound(elapsed / 415));
+    if (crossing) crossing(bound(elapsed / 415));
+    if (portal) {
       const progress = bound(elapsed / 420);
       const at = progress < 0.5 ? s.jump.from : s.jump.to;
       pawn.position.set(at[0] - s.pos[0], 0, at[1] - s.pos[1]);
-      pawn.scale.setScalar(bound((Math.abs(progress - 0.5) - 0.055) / 0.445));
-      for (const [i, ring] of rings.entries()) {
+      pawn.scale.setScalar(
+        floorOf(at) === floorOf(s.pos)
+          ? bound((Math.abs(progress - 0.5) - 0.055) / 0.445)
+          : 0,
+      );
+      for (const { ring, i, active } of rings) {
         ring.rotation.y = progress * Math.PI;
         ring.position.y = 0.08 + Math.sin(Math.PI * progress) * 0.62;
         ring.visible =
-          i === 0 ? progress < 0.62 : progress > 0.38 && progress < 1;
+          active &&
+          (i === 0 ? progress < 0.62 : progress > 0.38 && progress < 1);
       }
     }
     if (arm && s.gear === "Chainsword") pawn.rotation.y = t * Math.PI * 2;
@@ -161,5 +196,61 @@ export function animateTurn(
       bit.scale.setScalar(1 - k * k);
     }
     return m < 1 || (bursts.length && k < 1);
+  };
+}
+
+// Anchor the new deck at y=0. Ascending pieces emerge through it and
+// descents arrive from the same height as the recessed deck in the overview.
+function travel(s, trip, pawn, world, midX, midZ) {
+  const { from, to, kind } = trip;
+  const x = from[0] - to[0],
+    z = from[1] - to[1];
+  const y = (floorOf(from) - floorOf(to)) * clearance;
+  const jets = kind === "Jetpack" ? group(pawn) : null;
+  if (jets)
+    for (const d of [-1, 1]) {
+      cyl(jets, 0xff8020, d * 0.196, -0.186, 0, 0.115, 0.39, "y", 8);
+      cyl(jets, 0x47ffff, d * 0.196, -0.456, 0, 0.061, 0.17, "y", 8);
+    }
+  const cable =
+    kind === "Grapple" ? group(world, to[0] - midX, 0, to[1] - midZ) : null;
+  const up = new Vector3(0, 1, 0),
+    delta = new Vector3();
+  if (cable) {
+    box(cable, 0x1a2531, 0, 0.5, 0, 0.069, 1, 0.069);
+    box(cable, 0xffec68, 0, 0.5, 0, 0.081, 0.151, 0.081);
+  }
+  const link = kind === "climb" && connectorAt(s, from);
+  if (link === "elevators")
+    box(pawn, 0x00cdfa, 0, -0.044, 0, 0.956, 0.114, 0.956);
+  return (t) => {
+    const landing = kind === "drop" || kind === "trample";
+    const u = landing ? bound(t / 0.78) : t;
+    const arc = Math.sin(Math.PI * u);
+    let travel = u * u * (3 - 2 * u),
+      lift = y * (1 - travel);
+    if (kind === "Transpose") {
+      travel = u;
+      lift += arc * 1.177;
+      pawn.scale.setScalar(1 - arc * 0.72);
+    } else if (kind === "drop") {
+      lift = y * (1 - u * u);
+    } else if (kind === "Jetpack") {
+      lift += 1.75 * arc;
+      jets.scale.y = arc * (0.84 + Math.sin(t * 50) * 0.16);
+      jets.visible = u < 1;
+    } else if (kind === "Grapple") {
+      travel = 1 - (1 - u) ** 2;
+      lift = y * (1 - travel) + arc * 0.73;
+      delta.set(x * (1 - travel), lift + 0.46, z * (1 - travel));
+      cable.scale.y = delta.length();
+      cable.quaternion.setFromUnitVectors(up, delta.normalize());
+      cable.visible = t < 0.91;
+    } else if (link === "stairs" || link === "ladders") {
+      lift += 0.079 * Math.abs(Math.sin(u * Math.PI * 4));
+    } else if (kind === "trample") lift += arc * 0.57;
+    pawn.position.set(x * (1 - travel), lift, z * (1 - travel));
+    if (landing)
+      pawn.scale.y = 1 - Math.sin(Math.PI * bound((t - 0.78) / 0.22)) * 0.15;
   };
 }

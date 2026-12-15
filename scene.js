@@ -1,4 +1,22 @@
-import { WIDTH, HEIGHT } from "./board.js";
+import {
+  WIDTH,
+  HEIGHT,
+  CONNECTORS,
+  floorOf,
+  atFloor,
+  same,
+  has,
+  connectorAt,
+  canRide,
+} from "./board.js";
+import {
+  connector,
+  dropPin,
+  landing,
+  linkLabels,
+  underlay,
+  upperRim,
+} from "./decks.js";
 import { tiers } from "./patrol.js";
 import { boardOrbit } from "./orbit.js";
 import {
@@ -10,7 +28,14 @@ import {
   healthBar,
 } from "./pieces.js";
 import { animateTurn } from "./motion.js";
-import { bots, tools } from "./catalog.js";
+import { loosePositions } from "./units.js";
+import {
+  gadgetLayer,
+  gadgetAt,
+  effectLabel,
+  carriedPiece,
+} from "./gadget-layers.js";
+import { bots, tools, upgrades } from "./catalog.js";
 import { floorColors, prop, scenery } from "./environments.js";
 import * as T from "three";
 import { robot, gear, group, box, cyl } from "./models.js";
@@ -109,7 +134,8 @@ function warehouse() {
   crate(world, 1.92, 0, -1);
   crate(world, 1.55, 0.72, -1);
 }
-let board = false;
+let board = false,
+  selectedFloor = 0;
 const walkers = [],
   meters = [],
   targets = [];
@@ -120,7 +146,13 @@ for (const name of [...bots, ...tools, ...Object.keys(floorColors)]) {
     if (name === "warehouse") warehouse();
     else {
       scene.background = new T.Color(
-        { server: 0x132636, desert: 0x6ddaff, diner: 0xffeaca }[name],
+        {
+          server: 0x132636,
+          desert: 0x6ddaff,
+          diner: 0xffeaca,
+          office: 0xa8dde4,
+          city: 0x87d6ed,
+        }[name],
       );
       scenery(world, name);
     }
@@ -134,7 +166,15 @@ for (const name of [...bots, ...tools, ...Object.keys(floorColors)]) {
     );
   } else if (bots.includes(name)) {
     robot(world, name, "Glock");
-    view(cam, 240, 200, 3.75, [0, 1.39, 0], [4, 4.6, 8]);
+    const quadruped = name === "Biscuit";
+    view(
+      cam,
+      240,
+      200,
+      name === "Stampede" ? 4.28 : quadruped ? 4.44 : 3.75,
+      [0, name === "Stampede" ? 1.58 : quadruped ? 1.77 : 1.39, 0],
+      [4, 4.6, 8],
+    );
   } else {
     const obj = gear(world, name);
     obj.rotation.z = 0.38;
@@ -175,19 +215,25 @@ function render() {
     const { size, at, from } = orbit.frame(
       w,
       h,
-      last.pos[0] - midX + pawn.position.x,
-      last.pos[1] - midZ + pawn.position.z,
+      last.pos[0] - midX + (pawn?.position.x ?? 0),
+      last.pos[1] - midZ + (pawn?.position.z ?? 0),
+      selectedFloor,
     );
     view(cam, w * ratio, h * ratio, size, at, from);
     if (activeCaption) placeCaption();
   } else if (model) {
     model.rotation.y = angle;
+    const quadruped = last.bot === "Biscuit";
+    const heavy = last.bot === "Stampede";
     view(
       cam,
       w * ratio,
       h * ratio,
-      Math.max(4.65, (5.7 * h) / w),
-      [0.12, 1.38, 0],
+      Math.max(
+        heavy ? 5.6 : quadruped ? 5.3 : 4.65,
+        ((heavy ? 7.12 : 5.7) * h) / w,
+      ),
+      [0.12, heavy ? 1.9 : quadruped ? 1.86 : 1.73, 0],
       [4, 4.95, 8],
     );
   }
@@ -265,6 +311,41 @@ function mark(object, name, tile, label) {
   targets.push(object);
 }
 
+export function viewFloor() {
+  return selectedFloor;
+}
+
+export function setFloor(z) {
+  if (
+    !board ||
+    z === selectedFloor ||
+    (z !== 0 && !(z === 1 && last.floors === 2))
+  )
+    return;
+  selectedFloor = z;
+  draw(last);
+}
+
+// Keep map inspection separate from action dispatch. The game, replay and
+// keyboard controls all get the same camera, including its manual floor choice.
+function landingAt(s, p) {
+  const gadget = gadgetAt(s, p);
+  if (gadget) return gadget;
+  if (
+    !s.cooldown &&
+    ["Portal", "Jetpack", "Grapple"].includes(s.gear) &&
+    has(s.exits ?? [], p)
+  )
+    return { name: "portal", kind: s.gear, label: s.gear + " landing" };
+  if (has(s.specialExits ?? [], p) && !has(s.workers, p)) {
+    const kind = s.bot === "Stampede" ? "trample" : "Grapple";
+    return {
+      name: "special",
+      kind,
+      label: kind === "trample" ? "Trample" : "Built-in grapple",
+    };
+  }
+}
 function inspect(e) {
   const b = canvas.getBoundingClientRect(),
     ray = new T.Raycaster(),
@@ -278,12 +359,49 @@ function inspect(e) {
   );
   let obj = ray.intersectObjects(targets, true)[0]?.object;
   while (obj && !obj.userData.target) obj = obj.parent;
-  if (obj) return obj.userData.target;
+  if (obj) {
+    const hit = obj.userData.target;
+    const destination = landingAt(last, hit.tile);
+    if (destination)
+      return {
+        ...hit,
+        name: destination.name,
+        label: [destination.label, hit.label].filter(Boolean).join(" · "),
+      };
+    return hit;
+  }
   ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), 0), p);
-  const tile = [Math.round(p.x) + midX, Math.round(p.z) + midZ];
-  const at = (q) => q && q[0] === tile[0] && q[1] === tile[1];
-  if (last.gear === "Portal" && !last.cooldown && last.exits.some(at))
-    return { tile, name: "portal", label: "Portal exit" };
+  const tile = atFloor(
+    [Math.round(p.x) + midX, Math.round(p.z) + midZ],
+    selectedFloor,
+  );
+  const at = (q) => same(q, tile);
+  const destination = landingAt(last, tile);
+  if (destination) return { tile, ...destination };
+  const lower = atFloor(tile, 0);
+  if (selectedFloor && has(last.drops ?? [], lower)) {
+    const cost = has(last.visitors, lower)
+      ? "Trample"
+      : upgrades[last.bot]
+        ? "Safe landing"
+        : "−1 HP";
+    return { tile, label: "Drop to L0 · " + cost };
+  }
+  const link = connectorAt(last, tile);
+  if (link) {
+    const allowed = canRide(last.bot, link);
+    const direction = selectedFloor ? "L0" : "L1";
+    const detail = !allowed
+      ? "Unavailable for " + last.bot
+      : at(last.pos) && last.connector?.allowed === false
+        ? "Landing blocked"
+        : "to " + direction;
+    return {
+      tile,
+      label: linkLabels[link] + " · " + detail,
+      name: allowed && at(last.pos) ? "climb" : undefined,
+    };
+  }
   const label = last.pickups.some(at)
     ? `Disguise · ${last.boxSteps ?? 2} hidden steps`
     : last.repairs.some(at)
@@ -302,6 +420,13 @@ function inspect(e) {
 function tap(e) {
   if (last.phase !== "playing" || document.querySelector("#seek")) return;
   const { tile, name } = inspect(e);
+  if (name === "climb")
+    return document.querySelector('[data-action="climb"]')?.click();
+  if (
+    selectedFloor !== floorOf(last.pos) &&
+    !["special", "portal", "gadget"].includes(name)
+  )
+    return;
   if (name) {
     document.dispatchEvent(new CustomEvent(name, { detail: [...tile] }));
     return;
@@ -332,10 +457,18 @@ for (const event of ["pointerleave", "pointerdown", "wheel"])
   canvas.addEventListener(event, () => (tooltip.hidden = true));
 canvas.addEventListener("pointermove", (e) => {
   if (!board || e.buttons || e.pointerType !== "mouse") return;
-  const { tile, label } = inspect(e);
+  const hit = inspect(e);
+  const { tile } = hit;
+  const effect = effectLabel(last, tile);
+  const label = [hit.label, effect].filter(Boolean).join(" · ");
+  canvas.style.cursor = hit.name ? "pointer" : "";
   tooltip.hidden = !label;
   if (!label) return;
-  tooltip.textContent = label + " · " + tile;
+  tooltip.textContent =
+    label +
+    " · " +
+    tile.slice(0, 2) +
+    (last.floors === 2 ? " · L" + selectedFloor : "");
   tooltip.style.left =
     Math.max(
       0,
@@ -358,6 +491,7 @@ function player(g, s) {
     model.scale.setScalar(0.34);
     model.rotation.y = Math.atan2(s.heading[0], s.heading[1]);
   }
+  if (s.carry) pawn.userData.cargo = carriedPiece(pawn, s.carry);
   if (!s.parcel) box(pawn, 0xffb000, -0.22, 0.86, 0, 0.34, 0.34, 0.34, 0.02);
 }
 
@@ -376,7 +510,18 @@ function memoryLabel(unit) {
 
 function buildBoard(s) {
   const terrain = new T.Group();
+  if (selectedFloor) {
+    underlay(terrain, s);
+    for (const [x, y] of s.drops ?? [])
+      dropPin(group(terrain, x - midX, 0, y - midZ), !!upgrades[s.bot]);
+  }
+  const loose = loosePositions(s);
+  const workers = [];
   const protectedTiles = [
+    ...loose,
+    ...(s.fires ?? []).map((f) => f.at),
+    ...(s.marks ?? []).map((m) => m.at),
+    ...(s.targets ?? []),
     s.pos,
     s.parcel,
     s.dock,
@@ -386,13 +531,19 @@ function buildBoard(s) {
     ...s.boosts,
     ...s.repairs,
     ...(s.ammoPacks ?? []),
-    ...(s.gear === "Portal" ? s.exits : []),
-  ].filter(Boolean);
+    ...(s.exits ?? []),
+    ...(s.specialExits ?? []),
+    ...CONNECTORS.flatMap((key) => s[key] ?? []).map((p) =>
+      atFloor(p, selectedFloor),
+    ),
+  ].filter((p) => p && floorOf(p) === selectedFloor);
   for (let x = 0; x < WIDTH; x++)
     for (let y = 0; y < HEIGHT; y++) {
-      const at = (p) => p && p[0] === x && p[1] === y;
+      const point = atFloor([x, y], selectedFloor);
+      const at = (p) => same(p, point);
       if (s.voids.some(at)) continue;
       const tile = group(terrain, x - midX, 0, y - midZ);
+      if (selectedFloor) upperRim(tile, point, s.voids);
       const danger = at(s.threat?.tile) || at(s.threat?.source);
       const watched = s.sight.some(at);
       const color = danger
@@ -455,16 +606,17 @@ function buildBoard(s) {
             : s.ammoPacks?.some(at)
               ? "ammo"
               : null;
-      if (item) pickup(tile, item, idx !== -1 || at(s.pos));
-      if (s.gear === "Portal" && !s.cooldown && s.exits?.some(at)) {
-        const exit = group(world, x - midX, 0.075, y - midZ);
-        cyl(exit, 0x7123e2, 0, 0, 0, 0.468, 0.074, "y", 16);
-        cyl(exit, 0x47ffff, 0, 0.04, 0, 0.36, 0.048, "y", 16);
-        cyl(exit, 0x311858, 0, 0.064, 0, 0.25, 0.012, "y", 16);
-        for (const d of [-1, 1])
-          box(exit, 0x47ffff, d * 0.397, 0.2, 0, 0.078, 0.28, 0.078);
-        mark(exit, "portal", [x, y], "Portal exit");
-      }
+      const occupied = idx !== -1 || at(s.pos) || loose.some(at);
+      if (item) pickup(tile, item, occupied);
+      const link = connectorAt(s, point);
+      if (link) connector(tile, link, point, occupied, danger, watched);
+      const destination = landingAt(s, point);
+      if (destination && destination.name !== "gadget")
+        landing(
+          tile,
+          destination.kind,
+          link || item || idx !== -1 || at(s.parcel) || at(s.dock),
+        );
       const boxIndex = s.crates.findIndex(at);
       if (boxIndex !== -1) {
         const g = group(world, x - midX, 0, y - midZ);
@@ -480,6 +632,7 @@ function buildBoard(s) {
       if (helper !== -1) {
         const g = group(world, x - midX, 0, y - midZ);
         const { crew, bar } = worker(g, s.workerHP[helper]);
+        workers.push({ node: g, pos: point, kind: "worker" });
         mark(
           crew,
           "worker",
@@ -519,7 +672,18 @@ function buildBoard(s) {
       }
       if (at(s.pos)) player(group(world, x - midX, 0, y - midZ), s);
     }
+  const actors = gadgetLayer(
+    s,
+    selectedFloor,
+    terrain,
+    world,
+    midX,
+    midZ,
+    mark,
+    meters,
+  );
   batchTerrain(terrain);
+  return [...actors, ...workers];
 }
 
 export function draw(s) {
@@ -527,9 +691,23 @@ export function draw(s) {
   tooltip.hidden = true;
   if (s.phase === "setup" || !board) orbit.reset();
   board = s.phase !== "setup";
+  if (!board || s.floors !== 2) selectedFloor = 0;
+  else if (
+    before?.runId !== s.runId ||
+    (before?.seq && !s.seq) ||
+    floorOf(before?.pos) !== floorOf(s.pos)
+  )
+    selectedFloor = floorOf(s.pos);
+  document.querySelectorAll("[data-floor-view]").forEach((button) => {
+    button.setAttribute(
+      "aria-pressed",
+      String(Number(button.dataset.floorView) === selectedFloor),
+    );
+  });
   floor.visible = !board;
   cancelAnimationFrame(frame);
   world.clear();
+  pawn = model = null;
   for (const b of batches) b.dispose();
   walls.length =
     batches.length =
@@ -538,10 +716,13 @@ export function draw(s) {
     targets.length =
       0;
   last = s;
+  canvas.style.cursor = "";
+  let actors;
   if (!board) model = robot(world, s.bot, s.gear);
-  else buildBoard(s);
+  else actors = buildBoard(s);
   if (
     board &&
+    pawn &&
     before?.phase === "playing" &&
     before.runId === s.runId &&
     s.tick === before.tick + 1 &&
@@ -552,6 +733,7 @@ export function draw(s) {
       midX,
       midZ,
       walkers,
+      actors,
       pawn,
       model,
     });
@@ -570,11 +752,23 @@ function placeCaption() {
   if (!node || !activeCaption) return;
   const { bot, id, at } = activeCaption;
   const walker = id == null ? null : walkers.find((w) => w.unit.id === id);
-  const [x, z] = bot ? last.pos : (walker?.pos ?? at);
+  const origin = bot ? last.pos : (walker?.pos ?? at);
+  if (!origin) return;
+  const offDeck = floorOf(origin) !== selectedFloor;
+  const text =
+    (offDeck ? "L" + floorOf(origin) + " · " : "") + activeCaption.text;
+  if (node.textContent !== text) node.textContent = text;
+  if (offDeck) {
+    node.style.left =
+      Math.max(0, (el.clientWidth - node.offsetWidth) / 2) + "px";
+    node.style.top = "12px";
+    return;
+  }
+  const [x, z] = origin;
   const moving = bot ? pawn : walker?.person;
   const p = new T.Vector3(
     x - midX + (moving?.position.x ?? 0),
-    1.58,
+    1.58 + (moving?.position.y ?? 0),
     z - midZ + (moving?.position.z ?? 0),
   ).project(cam);
   node.style.left =

@@ -128,7 +128,11 @@ test("Portal crosses exactly one aligned wall, consumes a round, and swapping pr
   const crossed = step(thin, "use", [2, 10]);
   assert.deepEqual(crossed.pos, [2, 10]);
   assert.equal(crossed.turn, 2);
-  assert.deepEqual(crossed.jump, { from: [0, 10], to: [2, 10] });
+  assert.deepEqual(crossed.jump, {
+    from: [0, 10],
+    to: [2, 10],
+    kind: "Portal",
+  });
   assert.equal(crossed.cooldown, 3);
   assert.throws(
     () => step(step(step(crossed, "swap"), "swap"), "use"),
@@ -185,7 +189,10 @@ test("gear scales by damage, does not erase a full-strength Marshal, and walls o
     seed(s);
     const next = step(s, "use", [1, 10]);
     const unit = next.patrol.find((u) => u.tier === 3);
-    assert.equal(unit.hp, 5 - kitStats[weapon].damage);
+    assert.equal(
+      unit.hp,
+      5 - (weapon === "Mortar" ? 0 : kitStats[weapon].damage),
+    );
     assert.equal(next.ammo, s.maxAmmo ? s.maxAmmo - 1 : null);
   }
   const s = game({ walls: [[0, 9]] });

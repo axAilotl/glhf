@@ -1,3 +1,4 @@
+import { flashes } from "./gadgets.js";
 import { validateMap, BOX_STEPS } from "./board.js";
 import { launch, step } from "./game.js";
 export function startRun(config, runId = crypto.randomUUID()) {
@@ -53,6 +54,7 @@ export function playEvent(state, event, onPatrol) {
     event.action === "say"
       ? {
           ...state,
+          ...flashes(),
           lastSpoke: state.tick,
           speech: { id: event.seq, text: event.text },
           jump: null,

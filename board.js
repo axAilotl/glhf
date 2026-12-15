@@ -1,6 +1,8 @@
+import { upperStages } from "./upper-stages.js";
 export const WIDTH = 15,
   HEIGHT = 11;
 export const ANCHORS = ["start", "packageAt", "dock"];
+export const CONNECTORS = ["elevators", "ramps", "stairs", "ladders"];
 export const LAYERS = [
   "walls",
   "voids",
@@ -11,51 +13,84 @@ export const LAYERS = [
   "boosts",
   "workers",
   "spawns",
+  "dronesAt",
+  ...CONNECTORS,
 ];
 export const MAP_FIELDS = [...ANCHORS, ...LAYERS];
-export const MAX_SPAWNS = 12;
+export const MAX_SPAWNS = 24;
+export const MAX_DRONES = 6;
 export const BOX_STEPS = 3;
+
+// Preserve the original two-coordinate format on the ground floor.
+export const floorOf = (p) => p?.[2] ?? 0;
+export const atFloor = ([x, y], z) => (z === 1 ? [x, y, 1] : [x, y]);
+export const offset = (p, [dx, dy]) =>
+  atFloor([p[0] + dx, p[1] + dy], floorOf(p));
 export const inBounds = (p) =>
   Array.isArray(p) &&
-  p.length === 2 &&
+  (p.length === 2 || (p.length === 3 && p[2] === 1)) &&
   Number.isInteger(p[0]) &&
   Number.isInteger(p[1]) &&
   p[0] >= 0 &&
-  p[1] >= 0 &&
   p[0] < WIDTH &&
+  p[1] >= 0 &&
   p[1] < HEIGHT;
-const id = ([x, y]) => y * WIDTH + x;
-export const distance = ([x, y], [a, b]) => Math.abs(x - a) + Math.abs(y - b);
-
-export const same = (a, b) => !!a && !!b && a[0] === b[0] && a[1] === b[1];
+const area = WIDTH * HEIGHT;
+export const tileId = (p) => floorOf(p) * area + p[1] * WIDTH + p[0];
+const position = (n) =>
+  atFloor([n % WIDTH, Math.floor((n % area) / WIDTH)], Math.floor(n / area));
+export const distance = (p, q) =>
+  Math.abs(p[0] - q[0]) +
+  Math.abs(p[1] - q[1]) +
+  Math.abs(floorOf(p) - floorOf(q));
+export const same = (a, b) =>
+  !!a && !!b && a[0] === b[0] && a[1] === b[1] && floorOf(a) === floorOf(b);
 export const has = (list, tile) => list.some((p) => same(p, tile));
 export const terrain = (s) => [...s.walls, ...s.voids, ...s.crates];
+export const connectorAt = (board, point) =>
+  CONNECTORS.find((key) => has(board[key] ?? [], atFloor(point, 0)));
+export function canRide(bot, kind) {
+  if (kind === "elevators" || kind === "ramps") return true;
+  if (kind === "stairs") return !!bot && bot !== "Dusty";
+  return kind === "ladders" && ["Otto", "Reboot", "Picketer"].includes(bot);
+}
 
-// Return actual walked tiles, excluding the origin. No diagonal or wraparound steps.
-export function path(start, end, blocked = []) {
+// Cross floors at a connector only. Without a chassis, look for a path
+// that every robot can take so custom maps never require a specific unlock.
+export function path(start, end, blocked, board, bot) {
   if (!inBounds(start) || !inBounds(end)) return [];
-  const origin = id(start),
-    target = id(end);
+  const origin = tileId(start),
+    target = tileId(end);
   if (origin === target) return [];
-  const prev = new Int16Array(WIDTH * HEIGHT).fill(-1);
-  for (const p of blocked) if (inBounds(p)) prev[id(p)] = -2;
+  const two = board?.floors === 2;
+  const prev = new Int16Array(
+    area * (two || floorOf(start) || floorOf(end) ? 2 : 1),
+  ).fill(-1);
+  for (const p of blocked) if (inBounds(p)) prev[tileId(p)] = -2;
   if (prev[target] === -2) return [];
+  const links = new Set();
+  if (two)
+    for (const k of CONNECTORS)
+      if (canRide(bot, k))
+        for (const point of board[k] ?? []) links.add(tileId(point));
   prev[origin] = origin;
   const queue = [origin];
   for (const n of queue) {
-    const col = n % WIDTH;
+    const index = n % area,
+      col = n % WIDTH;
     for (const next of [
-      n + WIDTH,
+      index < area - WIDTH ? n + WIDTH : -1,
       col ? n - 1 : -1,
-      n - WIDTH,
+      index >= WIDTH ? n - WIDTH : -1,
       col < WIDTH - 1 ? n + 1 : -1,
+      links.has(index) ? (n < area ? n + area : n - area) : -1,
     ]) {
       if (prev[next] !== -1) continue;
       prev[next] = n;
       if (next === target) {
         const route = [];
         for (let at = target; at !== origin; at = prev[at])
-          route.push([at % WIDTH, Math.floor(at / WIDTH)]);
+          route.push(position(at));
         return route.reverse();
       }
       queue.push(next);
@@ -63,7 +98,6 @@ export function path(start, end, blocked = []) {
   }
   return [];
 }
-
 // Uppercase letters A–L order the picketers as their count increases.
 const legend = {
   s: "start",
@@ -77,29 +111,38 @@ const legend = {
   a: "ammoAt",
   t: "boosts",
   w: "workers",
+  j: "dronesAt",
+  e: "elevators",
+  m: "ramps",
+  h: "stairs",
+  l: "ladders",
 };
-function readStage(theme, title, rows) {
+function readStage(theme, title, lower, upper) {
   const map = {
     theme,
     title,
+    floors: upper ? 2 : 1,
     ...Object.fromEntries(LAYERS.map((key) => [key, []])),
   };
-  if (rows.length !== HEIGHT || rows.some((row) => row.length !== WIDTH))
-    throw Error("Incorrect map dimensions");
-  rows.forEach((row, y) =>
-    [...row].forEach((glyph, x) => {
-      const p = [x, y],
-        key = legend[glyph];
-      if (glyph === ".") return;
-      if (/^[A-L]$/.test(glyph)) map.spawns[glyph.charCodeAt(0) - 65] = p;
-      else if (ANCHORS.includes(key)) map[key] = p;
-      else map[key].push(p);
-    }),
-  );
+  for (const [z, rows] of (upper ? [lower, upper] : [lower]).entries()) {
+    if (rows.length !== HEIGHT || rows.some((row) => row.length !== WIDTH))
+      throw Error("Incorrect map dimensions");
+    rows.forEach((row, y) =>
+      [...row].forEach((glyph, x) => {
+        const p = atFloor([x, y], z),
+          key = legend[glyph];
+        if (glyph === ".") return;
+        if (/^[A-X]$/.test(glyph)) map.spawns[glyph.charCodeAt(0) - 65] = p;
+        else if (ANCHORS.includes(key)) map[key] = p;
+        else map[key].push(p);
+      }),
+    );
+  }
   const blocked = [...map.walls, ...map.voids, ...map.crates];
   map.workers.sort(
     (a, b) =>
-      path(map.start, a, blocked).length - path(map.start, b, blocked).length,
+      path(map.start, a, blocked, map).length -
+      path(map.start, b, blocked, map).length,
   );
   return map;
 }
@@ -169,6 +212,12 @@ export const stages = {
     "....~~#....~~~~",
     "s..~~~#..~~~~~~",
   ]),
+  ...Object.fromEntries(
+    Object.entries(upperStages).map(([name, args]) => [
+      name,
+      readStage(...args),
+    ]),
+  ),
 };
 export const maps = Object.keys(stages);
 export function preset(layout) {
@@ -178,35 +227,58 @@ export function preset(layout) {
 
 export function validateMap(map) {
   if (!map || typeof map !== "object") return "Missing map.";
+  const floors = map.floors ?? 1;
+  if (floors !== 1 && floors !== 2) return "Choose one or two floors.";
   const occupied = new Set();
   for (const key of MAP_FIELDS) {
-    const layer = ANCHORS.includes(key) ? [map[key]] : map[key];
-    if (!Array.isArray(layer) || layer.length > WIDTH * HEIGHT)
+    const link = CONNECTORS.includes(key);
+    const layer = ANCHORS.includes(key)
+      ? [map[key]]
+      : (link || key === "dronesAt") && map[key] === undefined
+        ? []
+        : map[key];
+    if (!Array.isArray(layer) || layer.length > area * floors)
       return "Invalid map layer.";
     for (const p of layer) {
-      if (!inBounds(p)) return "Place all tiles inside the grid.";
-      if (occupied.has(id(p))) return "Only one object can occupy a tile.";
-      occupied.add(id(p));
+      if (!inBounds(p) || floorOf(p) >= floors)
+        return "Place all tiles inside the grid.";
+      if (link && (floors !== 2 || floorOf(p) !== 0))
+        return "Place connectors on both floors using ground coordinates.";
+      if (link) {
+        const top = tileId(p) + area;
+        if (occupied.has(top)) return "Keep both ends of a connector clear.";
+        occupied.add(top);
+      }
+      if (occupied.has(tileId(p))) return "Only one object can occupy a tile.";
+      occupied.add(tileId(p));
     }
   }
   if (map.boxesAt.length > 2) return "Use at most two disguises.";
-  if (map.spawns.length > MAX_SPAWNS) return "Use at most 12 picketer spawns.";
+  if (floors === 2 && !map.elevators?.length && !map.ramps?.length)
+    return "Add an elevator or ramp for every chassis.";
+  if (map.spawns.length > 12 * floors)
+    return "Use at most " + 12 * floors + " picketer spawns.";
+  if ((map.dronesAt?.length ?? 0) > MAX_DRONES)
+    return "Use at most 6 service bots.";
   if (map.workers.length > 4) return "Use at most four workers.";
   if (map.boxesAt.some((p) => distance(p, map.start) < 6))
     return "Place disguises at least 6 tiles from the robot.";
   if (map.spawns.some((p) => distance(p, map.start) < 7))
     return "Place picketers at least 7 tiles from the robot.";
   if (
-    [...map.repairs, ...map.ammoAt, ...map.boosts].some(
-      (p) => distance(p, map.start) < 3,
-    )
+    [
+      ...map.repairs,
+      ...map.ammoAt,
+      ...map.boosts,
+      ...(map.dronesAt ?? []),
+    ].some((p) => distance(p, map.start) < 3)
   )
-    return "Place power-ups at least 3 tiles from the robot.";
+    return "Place power-ups and service bots at least 3 tiles from the robot.";
   const fixed = [...map.walls, ...map.voids];
   const blocked = [...fixed, ...map.crates, ...map.workers];
-  if (!path(map.start, map.packageAt, blocked).length)
+  if (!path(map.start, map.packageAt, blocked, map).length)
     return "Open a path to the parcel without breaking crates.";
-  if (!path(map.packageAt, map.dock, blocked).length)
+  if (!path(map.packageAt, map.dock, blocked, map).length)
     return "Open a path from the parcel to the dock without breaking crates.";
   for (const p of [
     ...map.boxesAt,
@@ -214,9 +286,13 @@ export function validateMap(map) {
     ...map.ammoAt,
     ...map.boosts,
     ...map.spawns,
+    ...(map.dronesAt ?? []),
     ...map.workers,
+    ...CONNECTORS.flatMap((k) =>
+      (map[k] ?? []).flatMap((p) => [p, atFloor(p, 1)]),
+    ),
   ]) {
-    if (!path(map.start, p, fixed).length)
+    if (!path(map.start, p, fixed, map, "Picketer").length)
       return "An item or character is cut off from the floor.";
   }
   return "";

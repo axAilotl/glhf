@@ -1,4 +1,12 @@
-import { HEIGHT, WIDTH, MAX_SPAWNS, inBounds, maps, same } from "./board.js";
+import {
+  HEIGHT,
+  WIDTH,
+  MAX_SPAWNS,
+  MAX_DRONES,
+  inBounds,
+  maps,
+  same,
+} from "./board.js";
 import { actions, setup, dirs } from "./game.js";
 import { normalizeMap } from "./shared-map.js";
 import { lines } from "./patrol.js";
@@ -35,6 +43,21 @@ const tileLists = [
   "exits",
 ];
 const fields = [
+  "fires",
+  "marks",
+  "arcs",
+  "bolts",
+  "blasts",
+  "double",
+  "carry",
+  "drones",
+  "falls",
+  "targets",
+  "specialCooldown",
+  "jetCharges",
+  "resetReady",
+  "specialExits",
+  "drops",
   ...counters,
   ...tileLists,
   "phase",
@@ -54,6 +77,15 @@ const keys = [...fields, "message", "bark", "units"];
 
 function picture(s) {
   const frame = Object.fromEntries(fields.map((k) => [k, s[k] ?? null]));
+  if (s.double)
+    frame.double = { pos: s.double.pos, remaining: s.double.remaining };
+  if (s.carry) {
+    const {
+      kind,
+      unit: { id, hp, tier },
+    } = s.carry;
+    frame.carry = { kind, unit: { id, hp, tier } };
+  }
   frame.message = s.log[0];
   frame.bark = s.bark ? [s.bark.at, s.bark.clip ?? null] : null;
   // Patrol data usually changes together, pack each unit into a short tuple.
@@ -106,7 +138,7 @@ function check(ok) {
 const number = (n, max = 4096) => Number.isInteger(n) && n >= 0 && n <= max;
 const unitId = (id) => number(id, MAX_SPAWNS - 1);
 const text = (s, len) => typeof s === "string" && s.length <= len;
-const list = (v, test, max = WIDTH * HEIGHT) =>
+const list = (v, test, max = WIDTH * HEIGHT * 2) =>
   Array.isArray(v) && v.length <= max && v.every((item) => test(item));
 const modeNames = [
   "patrol",
@@ -161,7 +193,7 @@ function cleanEvent(raw, seq, round) {
   check(
     raw?.seq === seq &&
       raw.round === round &&
-      ["Human", "Agent"].includes(raw.actor),
+      ["Human", "Agent", "Clock"].includes(raw.actor),
   );
   const { actor, action, target, note, director } = raw;
   const e = { seq, round, actor, action };
@@ -172,7 +204,8 @@ function cleanEvent(raw, seq, round) {
     check(actions.includes(action));
     if (target != null) {
       check(
-        ["ask", "use", "break", "help"].includes(action) && inBounds(target),
+        ["ask", "use", "break", "help", "special", "shove"].includes(action) &&
+          inBounds(target),
       );
       e.target = target;
     }
@@ -222,6 +255,74 @@ function decode(frame, initial, event) {
       ),
   );
   for (const k of tileLists) check(list(s[k], inBounds));
+  for (const k of ["drops", "specialExits"]) {
+    s[k] ??= [];
+    check(list(s[k], inBounds, 40));
+  }
+  for (const key of ["fires", "marks"]) {
+    s[key] ??= [];
+    check(list(s[key], (e) => inBounds(e?.at) && number(e.remaining, 3), 12));
+    s[key] = s[key].map(({ at, remaining }) => ({ at, remaining }));
+  }
+  for (const key of ["targets", "bolts", "blasts"]) {
+    s[key] ??= [];
+    check(list(s[key], inBounds, 64));
+  }
+  s.arcs ??= [];
+  check(
+    list(s.arcs, (edge) => list(edge, inBounds, 2) && edge.length === 2, 12),
+  );
+  s.drones ??= [];
+  check(
+    list(
+      s.drones,
+      (d) =>
+        number(d?.id, MAX_DRONES - 1) && number(d.hp, 3) && inBounds(d.pos),
+      MAX_DRONES,
+    ),
+  );
+  s.drones = s.drones.map(({ id, hp, pos }) => ({ id, hp, pos }));
+  s.falls ??= [];
+  check(
+    list(
+      s.falls,
+      (e) =>
+        inBounds(e?.from) &&
+        inBounds(e.to) &&
+        ["worker", "picketer", "robot", "bot", "double"].includes(e.kind) &&
+        (e.id == null || unitId(e.id)),
+      4,
+    ),
+  );
+  s.falls = s.falls.map(({ from, to, kind, id }) => ({ from, to, kind, id }));
+  if (s.carry != null) {
+    const { kind, unit } = s.carry;
+    check(["worker", "picketer", "bot"].includes(kind) && number(unit?.hp, 5));
+    const { id, hp, tier } = unit;
+    if (kind !== "worker") check(unitId(id));
+    if (kind === "picketer") check(number(tier, 3) && tier > 0);
+    s.carry = {
+      kind,
+      unit: {
+        hp,
+        ...(kind !== "worker" ? { id } : {}),
+        ...(kind === "picketer" ? { tier } : {}),
+      },
+    };
+  }
+  if (s.double != null) {
+    const { pos, remaining } = s.double;
+    check(inBounds(pos) && number(remaining, 3));
+    s.double = { pos, remaining };
+  }
+  s.jetCharges ??= 0;
+  s.specialCooldown ??= 0;
+  s.resetReady ??= false;
+  check(
+    number(s.jetCharges, 3) &&
+      number(s.specialCooldown, 2) &&
+      typeof s.resetReady === "boolean",
+  );
   check(
     list(s.workerHP, (n) => number(n, 4), 4) &&
       s.workers.length === s.workerHP.length,
@@ -269,7 +370,20 @@ function decode(frame, initial, event) {
   if (s.jump !== null) {
     const { from, to } = s.jump;
     check(inBounds(from) && inBounds(to));
-    s.jump = { from, to };
+    const { kind } = s.jump;
+    check(
+      kind === undefined ||
+        [
+          "Portal",
+          "Grapple",
+          "Jetpack",
+          "trample",
+          "climb",
+          "drop",
+          "Transpose",
+        ].includes(kind),
+    );
+    s.jump = kind ? { from, to, kind } : { from, to };
   }
   if (s.threat !== null) {
     const { id, tile, source } = s.threat;

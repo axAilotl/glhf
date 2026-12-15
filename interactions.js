@@ -1,26 +1,10 @@
+import { hit, shove } from "./units.js";
+import { gadget, gadgetNames } from "./gadgets.js";
 import { kitStats } from "./catalog.js";
 import { clearLine } from "./patrol.js";
-import { inBounds, same, has, terrain, distance } from "./board.js";
-export const walkable = (s, tile) =>
-  inBounds(tile) &&
-  !has(terrain(s), tile) &&
-  !has(s.visitors, tile) &&
-  !has(s.workers, tile);
-export function portalExits(s) {
-  const exits = [];
-  for (const [dx, dy] of [
-    [0, -1],
-    [1, 0],
-    [0, 1],
-    [-1, 0],
-  ]) {
-    const [x, y] = s.pos,
-      landing = [x + 2 * dx, y + 2 * dy];
-    if (has(s.walls, [x + dx, y + dy]) && walkable(s, landing))
-      exits.push(landing);
-  }
-  return exits;
-}
+import { same, terrain, distance } from "./board.js";
+import { fly } from "./mobility.js";
+export { walkable } from "./mobility.js";
 function visible(s, p, limit) {
   return !!p && distance(s.pos, p) <= limit && clearLine(s.pos, p, terrain(s));
 }
@@ -50,18 +34,13 @@ function rescue(s, target, range) {
   return "Worker evacuated. HR owes you one.";
 }
 function damage(s, hits, gear) {
-  const ids = hits.map(({ i }) => i).sort((a, b) => b - a);
-  let cleared = 0;
-  for (const i of ids) {
-    const unit = s.patrol[i];
-    unit.hp -= gear.damage;
-    if (unit.hp <= 0) {
-      s.patrol.splice(i, 1);
-      s.visitors.splice(i, 1);
-      s.cleared++;
-      cleared++;
-    } else if (s.gear === "Slime") unit.stun = 2;
+  const before = s.cleared;
+  for (const { p } of hits) {
+    hit(s, p, gear.damage);
+    const i = s.visitors.findIndex((v) => same(v, p));
+    if (i >= 0 && s.gear === "Slime") s.patrol[i].stun = 2;
   }
+  const cleared = s.cleared - before;
   return (
     s.gear +
     " · " +
@@ -77,7 +56,15 @@ function damage(s, hits, gear) {
 }
 export function interact(s, action, target) {
   const gear = kitStats[s.gear];
-  if (action === "help") return rescue(s, target, 1);
+  if (action === "shove") return shove(s, target);
+  if (action === "help") {
+    if (!target && s.carry?.kind === "worker") {
+      s.rescued++;
+      s.carry = null;
+      return "Carried worker evacuated.";
+    }
+    return rescue(s, target, 1);
+  }
   if (action === "ask") {
     const {
       chosen: { i },
@@ -87,8 +74,16 @@ export function interact(s, action, target) {
     return "Distracted for two patrol phases.";
   }
   if (s.cooldown) throw Error("Arm still recharging.");
+  if (gear.ammo && !s.ammo) throw Error("Out of ammo. Find an ammo pack.");
+  if (action === "use" && gadgetNames.includes(s.gear)) {
+    const msg = gadget(s, target);
+    s.used++;
+    if (gear.ammo) s.ammo--;
+    s.cooldown = gear.cooldown || 0;
+    s.cooldowns[s.gear] = s.cooldown;
+    return msg;
+  }
   if (gear.ammo) {
-    if (!s.ammo) throw Error("Out of ammo. Find an ammo pack.");
     s.ammo--;
   }
   s.cooldown = gear.cooldown || 0;
@@ -109,23 +104,7 @@ export function interact(s, action, target) {
     s.shield = 2;
     return "Bubble up! Two rounds of protection.";
   }
-  if (s.gear === "Portal") {
-    const exits = portalExits(s);
-    const to = target
-      ? exits.find((p) => same(p, target))
-      : exits.length === 1
-        ? exits[0]
-        : null;
-    if (!to)
-      throw Error(
-        exits.length
-          ? "Choose a highlighted portal exit."
-          : "Stand beside a single wall with clear floor beyond it.",
-      );
-    s.jump = { from: s.pos, to };
-    s.pos = to;
-    return "Portal · crossed one wall.";
-  }
+  if (["Portal", "Jetpack", "Grapple"].includes(s.gear)) return fly(s, target);
   if (s.gear === "Magnet") {
     if (
       !s.parcel ||
@@ -136,7 +115,12 @@ export function interact(s, action, target) {
     s.parcel = null;
     return "Magnetic pickup! Head for the dock.";
   }
-  const { chosen, available } = selectTarget(s, s.visitors, gear.range, target);
+  const { chosen, available } = selectTarget(
+    s,
+    [...s.visitors, ...(s.drones ?? []).map((v) => v.pos)],
+    gear.range,
+    target,
+  );
   return damage(
     s,
     ["Chainsword", "Bass"].includes(s.gear) ? available : [chosen],

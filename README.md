@@ -4,28 +4,40 @@
 
 ## Get the parcel to the dock
 
-Choose a chassis, a weapon and a utility. Click the stage banner to choose Dock 01, Overflow, Data Center, Burger Borough or Dune Shift. Find the yellow parcel, pick it up and reach the green dock. Workers in hard hats are optional rescues.
+Choose a chassis, a weapon and a utility. Collect the yellow parcel and reach the green dock. You can also rescue workers in hard hats. Click the stage banner to choose one of nine routes.
 
-| Chassis                  | Starting HP | Moves per round |
-| ------------------------ | ----------: | --------------: |
-| Dusty, autonomous vacuum |           2 |               2 |
-| Biscuit, quadruped       |           3 |               3 |
-| Otto, humanoid           |           4 |               2 |
-| Tread, salvage bot       |           5 |               1 |
+- **Tier 1** includes Dock 01, Overflow, Data Center, Burger Borough and Dune Shift. These single-floor stages support up to 12 picketers.
+- **Tier 2** adds Parcel Heights, Cubicle Farm, Skywalk and Dune Crossing. Each has two 15 × 11 floors, wandering service bots and up to 24 picketers. You can play these maps with any chassis, including Dusty.
 
-Your first delivery unlocks Boinger and grants every chassis one extra HP at level 2. Three deliveries earn an additional move per round at level 3. Progress and your last setup stay in this browser.
+| Chassis                      | Base HP | Base moves | Deliveries to unlock | Special (F)                                               |
+| ---------------------------- | ------: | ---------: | -------------------: | --------------------------------------------------------- |
+| Dusty, autonomous vacuum     |       2 |          2 |                    0 | —                                                         |
+| Biscuit, quadruped           |       3 |          3 |                    0 | —                                                         |
+| Otto, humanoid               |       4 |          2 |                    0 | —                                                         |
+| Tread, salvage bot           |       5 |          1 |                    0 | —                                                         |
+| Faxwell, tracked fax machine |       6 |          3 |                    1 | Grapple to the other floor with no cooldown               |
+| Reboot, returns clerk        |       7 |          3 |                    2 | Repair 3 HP and block shoves for two rounds, once per run |
+| Stampede, armored mail press |       9 |          2 |                    3 | Trample an adjacent unit and take its square              |
+
+Your first delivery also unlocks Boinger and grants every chassis one extra HP at level 2. Three deliveries earn an additional move per round at level 3. Progress and your last setup stay in this browser.
 
 - Drag to rotate the board through 360°, Shift-drag to pan, and pinch or scroll to zoom. Camera buttons include a reset. Directions stay fixed to the grid.
 - Tap an adjacent tile or press WASD or the arrow keys. Each input moves one square. Picketers respond when the move counter runs out. Space ends the round early.
-- **X** switches equipment for free. **E** uses the selected slot. You can also tap a picketer or a highlighted Portal exit. **R** or a tap on a striped crate with your weapon selected breaks it in one or two hits. These actions end the round except for switching.
-- **Q** distracts one adjacent picketer for two patrol phases. **H** evacuates a neighboring worker. Picketers can corner workers and wear down their HP.
-- **B** spends a collected blue disguise when you're out of sight and safe. Every preset has two boxes. Carry both and use them one at a time. Each hides your next three steps. All occupied tiles remain blocked. Green kits restore up to two HP, gold boosts add two moves, and pink packs replenish your ranged weapon even with the utility active.
+- **X** switches equipment for free. **E** uses the selected slot. **R** strikes a nearby striped crate with compatible gear. **F** activates a built-in special. **V** shoves an adjacent unit. The game offers a choice of tiles when you have multiple targets.
+- **Q** distracts an adjacent picketer for two patrol phases. **H** evacuates a neighboring worker or one you’re carrying. Picketers can corner workers and wear down their HP.
+- **B** spends a collected blue disguise when you're out of sight and safe. Every preset has two boxes. Carry both and use them one at a time. Each hides your next three steps. Green kits restore up to two HP, gold boosts add two moves, and pink packs replenish your ranged weapon even with the utility active.
+
+### Change floors
+
+Use **L0** and **L1** to inspect either floor during play or a replay. Press **C** on a connector to spend one move changing levels. Every chassis can take an elevator or ramp. All except Dusty can take stairs. Only Otto and Reboot can climb ladders. Picketers can follow on all four.
+
+Step into a gap upstairs to drop onto clear ground below. A fall costs 1 HP. Faxwell, Reboot and Stampede land safely. Stampede can also land on a picketer by dropping or using Jetpack. **V** can push a whole line of units one tile if the far end has somewhere to go. A picketer pushed over a ledge takes fall damage and can trigger a hazard on the landing tile. A blocked landing stops the shove.
 
 ## Pick a route
 
-**Delivery** allows combat without a score penalty. **Ghost** ends at the first alarm. **Pacifist** disallows Use on either slot. **Rush** gives you six rounds beyond the shortest open route at your chassis speed.
+**Delivery** allows combat without a score penalty. **Ghost** ends at the first alarm. **Pacifist** fails on gear use, specials or clearing a picketer. **Rush** gives you six rounds beyond the shortest open route at your chassis speed.
 
-Orange stripes indicate current sight. Rookies have 2 HP and watch four tiles straight ahead. Lookouts have 3 HP and see six. Marshals have 5 HP and cover a three-tile-deep cone. Each step counts. Two consecutive sightings or a loud action (Ask, Use or Break) trigger an alarm. Picketers can chase, call for backup and intercept the parcel or dock.
+Choose **Easy**, **Normal** or **Hard** to adjust the mix of rookies, lookouts and marshals independently of the count. Setup shows the numbers before launch. Orange stripes indicate current sight on the selected floor. Rookies have 2 HP and watch four tiles straight ahead. Lookouts have 3 HP and see six. Marshals have 5 HP and cover a three-tile-deep cone. Each step counts. Two consecutive sightings or a loud action (Ask, Use, Break, Shove or Special) trigger an alarm. Picketers can chase, call for backup and intercept the parcel or dock.
 
 **Picketers remember the turn you took.** Rookies lose the trail as soon as you slip out of sight. A Lookout checks the lane you entered for one patrol phase. A Marshal keeps searching for two. Neither gets updates on where you moved while hidden. A well-timed Ask still distracts them and clears their clue.
 
@@ -33,15 +45,22 @@ Orange stripes indicate current sight. Rookies have 2 HP and watch four tiles st
 
 A red tile means a shove is coming. Leave it before the end of the round, stop the picketer or activate Bubble. A shove costs one HP, even if pinned. When pushed away from the parcel, retrieve it where it fell before finishing the delivery.
 
-**Portal** crosses exactly one adjacent wall onto clear floor two tiles away in the same direction. Two wall tiles, a crate, missing floor or an occupied landing block the jump. Portal cannot damage scenery. It ends the round and needs three rounds to recharge. **Magnet** picks up the parcel within three tiles along a clear line. **Bubble** protects against shoves this round and next. A swap preserves both slots' cooldowns.
+### Mix the two slots
 
-The foam popper, Boomer disc, Slime and Bass have finite ammo. Each use or crate hit takes one charge. Slime also stuns and Bass hits multiple targets. Chainsword and the spring-loaded Boinger are melee gear with unlimited uses. Melee loadouts leave ammo off the board.
+Using gear ends the round. A swap costs no moves and preserves both cooldowns. Ranged gear uses ammo. Chainsword and Boinger are unlimited melee options, and their loadouts leave ammo off the board.
+
+- **Portal** crosses one adjacent wall to the clear tile beyond, or goes directly up or down one floor. It recharges in three rounds. **Grapple** reaches the other floor within three tiles and recharges in two rounds. **Jetpack** has three flights per run, each up to three tiles. Changing floors costs one tile of range.
+- **Magnet** picks up the parcel along a clear line within three tiles. **Bubble** blocks shoves this round and next.
+- **Flamer** leaves a trail of hot sauce for three rounds. Each unit can burn once per round. **Mortar** puts a visible timer on one tile. After the next player turn, before patrols move, the impact hits whatever is there. **Arc** jumps through adjacent robots, including the courier, and hits each one once.
+- **Transpose** swaps places with a visible unit and deals zero direct damage. **Double** draws attention by repeating up to your last three movements, one per patrol phase. **Forklift** carries a worker, picketer or service bot. Use it again to put the passenger down, even over a ledge.
+
+Try carrying a service bot, swapping to Mortar to mark an empty tile, then swapping back and setting the bot on the mark. The timer belongs to the tile. The replay records who was there when it expired.
 
 ## Make a map
 
-Open **Edit map**. Paint or erase tiles on a 15 × 11 grid. Move the robot, parcel and dock, place items and workers, and set up to 12 picketer spawns in activation order. Use **Void** to cut away the floor, double up **Wall** tiles to block Portal, or put breakable crates across shortcuts. **Route** previews a walkable path through both objectives. Undo and redo work per brush stroke.
+Open **Edit map**. Paint a 15 × 11 grid and optionally add a second floor. Pick a warehouse, data center, diner, desert, office or city theme. Switch between **L0** and **L1** to place the robot, parcel, dock, items, workers and up to six wandering service bots. Set up to 12 picketer spawns on a single-floor map or 24 across two floors, in activation order. Connectors reserve both landing tiles. Include a ramp or elevator on a two-floor map. Use **Void** to cut away the floor, double up **Wall** tiles to block Portal, or put breakable crates across shortcuts. **Route** previews a walkable path through both objectives. Undo and redo work per brush stroke.
 
-The editor keeps disguises at least six tiles away from spawn, picketers seven and power-ups three. A map needs a continuous path to both objectives without moving workers or breaking crates. The preview checks geometry. Patrol timing is up to you.
+The editor keeps disguises at least six tiles away from spawn, picketers seven and power-ups and service bots three. A map needs a continuous path that even Dusty can take to both objectives without moving workers or breaking crates. The preview checks geometry. Patrol timing is up to you.
 
 Give the map a name and choose **Save map** to keep it in **My maps** on this browser. Reopen it to update it or save another copy. **Use map** applies the draft to the current setup. When your agent changes the room during an edit, you can still save your own draft.
 
@@ -53,10 +72,12 @@ Choose **Connect agent** and register the private URL with a Streamable HTTP MCP
 
 The host can add a public mission brief and controls whether the agent can change setup. Give the agent permission in the connection dialog to enable `stage`, `scenario`, `loadout` and `edit_map`. Only the human can return a running game to setup.
 
-1. Call `observe` for the game state. Coordinates are zero-based `[x,y]` from the top left, with east increasing x and south increasing y.
+1. Call `observe` for the game state. Coordinates are zero-based `[x,y]` on the ground or `[x,y,1]` upstairs, with east increasing x and south increasing y. Check `availableBots` for unlocks.
 2. Call `launch` when ready. Every change needs the latest `revision`. A stale command returns the current state without applying the move.
-3. Call `play` with one `action`. A direction spends one move. Check `movesLeft`, `threat`, `sight`, `ammo`, `cooldowns` and `exits`. Forecasts in `nextVisitors` and `nextSight` assume a quiet patrol phase. A sighting can change them. Supply `target` for a particular tile, including when choosing among multiple Portal exits.
+3. Call `play` with one `action`. A direction spends one move. Check `movesLeft`, `threat`, `sight`, `ammo`, `cooldowns` and `exits`. Forecasts in `nextVisitors` and `nextSight` assume a quiet patrol phase. A sighting can change them. Use `climb` on an allowed `connector`. Choose a `target` from `exits` for movement gear, `targets` for gadgets, `specialExits` for grapple or trample, or `shoveTargets` for `shove`. Inspect `marks`, `fires`, `carry`, `double` and `drones` before acting.
 4. Add an optional public `note` of up to 180 characters to explain the goal of an action. Use `say` with up to 160 characters of dialogue once per gameplay step. Speech and swaps change the revision and cost zero moves.
+
+**The agent has 15 seconds per round.** The server sends a `deadline` in Unix milliseconds. Partial moves, speech and swaps don’t buy extra time. Expiry spends the remaining moves, advances the patrol, records a Clock event and changes the revision. Observe again before acting. A human can take over by playing a move. Human play has no timer.
 
 The game plays back accepted actions in order even when several arrive together. The **Say** button also works for human players. Click in the browser to enable audio. Flite loads on first robot speech and generates audio locally. Improvised picketer lines also use Flite. Prerecorded picketer clips use Piper en_US-lessac-medium. Captions remain available when muted.
 
@@ -69,6 +90,10 @@ Enable **Let the agent edit mission setup and build maps** in **Connect agent**.
   "revision": 2,
   "base": "blank",
   "theme": "server",
+  "floors": 2,
+  "elevators": [[1, 9]],
+  "packageAt": [2, 3, 1],
+  "dronesAt": [[5, 6, 1]],
   "walls": [
     [4, 3],
     [4, 4]
@@ -82,7 +107,7 @@ Enable **Let the agent edit mission setup and build maps** in **Connect agent**.
 }
 ```
 
-Preview returns `mapPreview` and keeps the room unchanged. Repeat the call without `preview` to apply it. Omit `base` to edit the current map. Each supplied layer replaces its entire list and an empty list clears it. The browser editor and agent share placement and route validation. You can then inspect, save and share the board from **Edit map**. The MCP tools cannot publish a link.
+Preview returns `mapPreview` and keeps the room unchanged. Repeat the call without `preview` to apply it. Omit `base` to edit the current map. Each supplied layer replaces its entire list across both floors and an empty list clears it. Use ground coordinates for paired `elevators`, `ramps`, `stairs` and `ladders`. Set `difficulty` with `scenario`. The browser editor and agent share placement and route validation. You can then inspect, save and share the board from **Edit map**. The MCP tools cannot publish a link.
 
 ## Watch and share a replay
 
@@ -114,7 +139,7 @@ npm test
 npm run dev
 ```
 
-In a second terminal, run `npm run smoke -- http://127.0.0.1:8787` with the URL Wrangler printed. Set `CHROMIUM` if your browser is outside `/usr/bin/chromium`. The smoke test uses Chromium and an MCP SDK client to share a mission, complete Ghost, check replays and test a custom board. It creates two temporary sharing links, opens them in an independent browser profile and removes them. Rebuild after frontend edits.
+In a second terminal, run `npm run smoke -- http://127.0.0.1:8787` with the URL Wrangler printed. Set `CHROMIUM` if your browser is outside `/usr/bin/chromium`. The smoke test uses Chromium and an MCP SDK client to share a mission, complete Ghost, check replays and test a custom board. It creates two temporary sharing links, opens them in an independent browser profile and removes them. Run `node floors-smoke.mjs http://127.0.0.1:8787` for the real 15-second timeout, unlocks, two-floor editor, combined gadgets and a co-op ledge shove. Rebuild after frontend edits.
 
 The default development command disables remote bindings. Use `node ai-smoke.mjs http://127.0.0.1:8787 --local-only` to exercise the fallback. Running `node ai-smoke.mjs https://glhf.cgic.ai` requests a live order and line, then verifies playback offline. It uses the deployed game’s shared AI allowance.
 

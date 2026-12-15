@@ -1,5 +1,9 @@
+import { loosePositions, fall, surface, openTile } from "./units.js";
 import {
-  WIDTH,
+  offset as add,
+  tileId as key,
+  floorOf,
+  atFloor,
   inBounds as inside,
   path,
   same as equal,
@@ -20,15 +24,14 @@ const directions = [
   [0, -1],
   [1, 0],
 ];
-const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
-const key = ([x, y]) => y * WIDTH + x;
+
 const facing = (from, to) =>
   directions.findIndex((d) => equal(add(from, d), to));
 
 // Visit every cell touched by a centre-to-centre ray. Exact corner crossings
 // touch both side cells. A target itself can be solid (e.g. a breakable crate).
 export function clearLine(a, b, obstacles = []) {
-  if (!inside(a) || !inside(b)) return false;
+  if (!inside(a) || !inside(b) || floorOf(a) !== floorOf(b)) return false;
   const solid =
     obstacles instanceof Set ? obstacles : new Set(obstacles.map(key));
   let [x, y] = a;
@@ -42,7 +45,8 @@ export function clearLine(a, b, obstacles = []) {
     const order = (2 * ix + 1) * dy - (2 * iy + 1) * dx;
     if (
       order === 0 &&
-      (solid.has(key([x + sx, y])) || solid.has(key([x, y + sy])))
+      (solid.has(key(atFloor([x + sx, y], floorOf(a)))) ||
+        solid.has(key(atFloor([x, y + sy], floorOf(a)))))
     )
       return false;
     if (order <= 0) {
@@ -53,7 +57,8 @@ export function clearLine(a, b, obstacles = []) {
       y += sy;
       iy++;
     }
-    if ((ix < dx || iy < dy) && solid.has(key([x, y]))) return false;
+    if ((ix < dx || iy < dy) && solid.has(key(atFloor([x, y], floorOf(a)))))
+      return false;
   }
   return true;
 }
@@ -66,10 +71,10 @@ function field(pos, unit, solid) {
   for (let depth = 1; depth <= range; depth++) {
     const span = cone ? depth - 1 : 0;
     for (let side = -span; side <= span; side++) {
-      const p = [
-        pos[0] + dx * depth - dy * side,
-        pos[1] + dy * depth + dx * side,
-      ];
+      const p = atFloor(
+        [pos[0] + dx * depth - dy * side, pos[1] + dy * depth + dx * side],
+        floorOf(pos),
+      );
       if (inside(p) && !solid.has(key(p)) && clearLine(pos, p, solid))
         tiles.push(p);
     }
@@ -112,10 +117,20 @@ export function vision(s) {
   return [...visible.values()];
 }
 
+const mixes = {
+  Easy: [1, 1, 2, 1, 1, 2, 1, 3],
+  Normal: [1, 2, 3],
+  Hard: [3, 2, 3, 1, 3, 2, 3, 2],
+};
+export function tierFor(i, difficulty) {
+  const list = mixes[difficulty] ?? mixes.Normal;
+  return list[(i + (list.length === 8 ? Math.floor(i / 8) : 0)) % list.length];
+}
+const beside = (a, b) => floorOf(a) === floorOf(b) && gap(a, b) === 1;
 export function seed(s) {
   const solid = new Set(terrain(s).map(key));
   s.patrol = s.visitors.map((pos, id) => {
-    const tier = (id % 3) + 1;
+    const tier = tierFor(id, s.difficulty);
     const maxHP = tiers[tier].hp;
     const unit = {
       id,
@@ -173,21 +188,31 @@ function pace(unit, p, blocked) {
   return q;
 }
 
-function approach(unit, p, target, blocked) {
-  const next = path(
+function approach(s, unit, p, target, blocked) {
+  let next = path(
     p,
     target,
     blocked.filter((q) => !equal(q, target)),
+    s,
+    "Picketer",
   )[0];
+  // At a busy stairwell the far end may be ringed by moving pieces.
+  // Plan past the queue but keep the next step strictly unoccupied.
+  if (!next && s.floors === 2) {
+    const immediate = blocked.filter(
+      (q) => gap(q, p) === 1 && !equal(q, target),
+    );
+    next = path(p, target, [...terrain(s), ...immediate], s, "Picketer")[0];
+  }
   if (!next) {
     unit.face = (unit.face + 1) % 4;
     return;
   }
-  unit.face = facing(p, next);
+  if (floorOf(p) === floorOf(next)) unit.face = facing(p, next);
   if (!contains(blocked, next)) return next;
 }
 
-function investigate(unit, pos, blocked, robot) {
+function investigate(s, unit, pos, blocked, robot) {
   const { target, direction, visible } = unit.memory;
   unit.mode = visible ? "pursue" : "search";
   unit.stride = 0;
@@ -204,10 +229,11 @@ function investigate(unit, pos, blocked, robot) {
     unit.face = direction;
     next = side;
   } else if (!equal(pos, target)) {
-    next = approach(unit, pos, target, obstacles);
+    next = approach(s, unit, pos, target, obstacles);
   }
   if (next && contains(blocked, next)) return;
   const at = next || pos;
+  if (floorOf(at) !== floorOf(target)) return next;
   if (equal(at, target)) {
     if (direction != null) unit.face = direction;
   } else if (at[0] === target[0] || at[1] === target[1]) {
@@ -247,7 +273,7 @@ function move(s, directive) {
   const lead = nearest(s, s.lastSeen);
   const worker = s.workers[0];
   const aggressor = nearest(s, worker);
-  const obstacles = [...terrain(s), s.pos, s.dock];
+  const obstacles = [...terrain(s), s.pos, s.dock, ...loosePositions(s)];
   if (s.parcel) obstacles.push(s.parcel);
   s.visitors.forEach((pos, i) => {
     const unit = s.patrol[i];
@@ -263,7 +289,7 @@ function move(s, directive) {
       !s.alert &&
       i === aggressor &&
       !unit.stun &&
-      gap(pos, worker) === 1;
+      beside(pos, worker);
     if (!harassing) unit.pressure = 0;
     if (unit.stun > 0) {
       unit.mode = "stunned";
@@ -271,8 +297,18 @@ function move(s, directive) {
       return;
     }
     let next;
-    if (tracking) {
-      next = investigate(unit, pos, blocked, s.pos);
+    if (
+      s.double &&
+      floorOf(pos) === floorOf(s.double.pos) &&
+      gap(pos, s.double.pos) <= tiers[unit.tier].range &&
+      clearLine(pos, s.double.pos, terrain(s))
+    ) {
+      unit.mode = "pursue";
+      unit.stride = 0;
+      delete unit.memory;
+      next = approach(s, unit, pos, s.double.pos, blocked);
+    } else if (tracking) {
+      next = investigate(s, unit, pos, blocked, s.pos);
       // Replace rather than mutate memory so a forecast cannot age live clues.
       const remaining = tracking.remaining - (tracking.visible ? 0 : 1);
       if (remaining > 0)
@@ -283,13 +319,13 @@ function move(s, directive) {
         !objective &&
         (i === lead || unit.id % 2 === 0 || gap(pos, s.lastSeen) <= 2);
       unit.mode = objective?.mode ?? (chase ? "pursue" : "intercept");
-      if (s.alert && !s.cover && gap(pos, s.pos) === 1) {
+      if (s.alert && !s.cover && beside(pos, s.pos)) {
         unit.face = facing(pos, s.pos);
         return;
       }
       const target =
         objective?.target ?? (chase ? s.lastSeen : s.parcel || s.dock);
-      next = approach(unit, pos, target, blocked);
+      next = approach(s, unit, pos, target, blocked);
     } else if (i === aggressor) {
       unit.mode = "harass";
       if (harassing) {
@@ -297,7 +333,7 @@ function move(s, directive) {
         harass(s, unit, worker);
         return;
       }
-      next = approach(unit, pos, worker, blocked);
+      next = approach(s, unit, pos, worker, blocked);
     } else {
       unit.mode = "patrol";
       next = pace(unit, pos, blocked);
@@ -345,18 +381,20 @@ export function resolveShove(s) {
   s.impact = null;
   if (!threat || s.shield || s.cover || !equal(s.pos, threat.tile)) return;
   const i = s.patrol.findIndex((u) => u.id === threat.id);
-  if (i < 0 || s.patrol[i].stun || gap(s.visitors[i], s.pos) !== 1) return;
+  if (i < 0 || s.patrol[i].stun || !beside(s.visitors[i], s.pos)) return;
   const from = s.pos,
     source = s.visitors[i];
-  const away = from.map((n, k) => n - source[k]);
-  const blocked = [...terrain(s), ...s.visitors, ...s.workers];
+  const away = [from[0] - source[0], from[1] - source[1]];
   const landing = [away, ...directions]
-    .map((d) => add(from, d))
-    .find((p) => inside(p) && !contains(blocked, p));
+    .map((d) => surface(s, add(from, d)))
+    .find((p) => openTile(s, p));
   const dropped = !s.parcel && !!landing;
   if (dropped) s.parcel = from;
-  if (landing) s.pos = landing;
-  s.integrity--;
+  if (landing) {
+    s.pos = landing;
+    if (floorOf(from) !== floorOf(landing)) fall(s, from, landing);
+  }
+  s.integrity = Math.max(0, s.integrity - 1);
   s.impact = { id: threat.id, from, source, dropped };
   return dropped
     ? "Shoved! Recover the dropped parcel."
@@ -415,7 +453,7 @@ export function chatter(s, old) {
     return say(!s.parcel ? 12 : s.turn % 2 ? 11 : 13, s.threat.source);
   if (s.asked > old.asked) {
     const index = s.patrol.findIndex(
-      (u, i) => u.stun && gap(s.visitors[i], s.pos) === 1,
+      (u, i) => u.stun && beside(s.visitors[i], s.pos),
     );
     if (index >= 0) return say(7, s.visitors[index]);
   }

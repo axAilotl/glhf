@@ -1,66 +1,20 @@
-import * as T from "three";
-import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-const ink = 0x20232a,
-  rubber = 0x10131a,
-  metal = 0x525963,
-  white = 0xeeeade,
-  orange = 0xff5715,
-  gold = 0xffbb18,
-  cyan = 0x47ffff;
-const mats = new Map(),
-  geos = new Map();
-function mesh(parent, key, build, color, x, y, z) {
-  if (!geos.has(key)) geos.set(key, build());
-  if (!mats.has(color))
-    mats.set(
-      color,
-      color === cyan
-        ? new T.MeshBasicMaterial({ color })
-        : new T.MeshStandardMaterial({
-            color,
-            roughness: 0.56,
-            metalness: color === metal ? 0.45 : 0.08,
-          }),
-    );
-  const o = new T.Mesh(geos.get(key), mats.get(color));
-  o.castShadow = o.receiveShadow = true;
-  o.position.set(x, y, z);
-  parent.add(o);
-  return o;
-}
-export function group(parent, x = 0, y = 0, z = 0) {
-  const g = new T.Group();
-  parent.add(g);
-  g.position.set(x, y, z);
-  return g;
-}
-export function box(p, c, x, y, z, w, h, d, r = 0) {
-  const o = mesh(
-    p,
-    [w, h, d, r].join(),
-    () =>
-      r ? new RoundedBoxGeometry(w, h, d, 3, r) : new T.BoxGeometry(w, h, d),
-    c,
-    x,
-    y,
-    z,
-  );
-  return o;
-}
-export function cyl(p, c, x, y, z, r, h, axis = "y", n = 48) {
-  const o = mesh(
-    p,
-    "c" + [r, h, n],
-    () => new T.CylinderGeometry(r, r, h, n),
-    c,
-    x,
-    y,
-    z,
-  );
-  if (axis === "x") o.rotation.z = Math.PI / 2;
-  if (axis === "z") o.rotation.x = Math.PI / 2;
-  return o;
-}
+import {
+  group,
+  box,
+  cyl,
+  ink,
+  metal,
+  white,
+  orange,
+  gold,
+  cyan,
+  rubber,
+} from "./primitives.js";
+import { expressBots } from "./express.js";
+import { gadgetModels } from "./gadget-models.js";
+import { attachJetpack, mobilityGear } from "./mobility-gear.js";
+export { group, box, cyl } from "./primitives.js";
+
 function joint(g, x, y, r) {
   for (const [c, radius, d] of [
     [ink, r, 0.45],
@@ -82,6 +36,12 @@ function link(g, x, y, a, b) {
 }
 export function gear(parent, name) {
   const p = group(parent);
+  if (Object.hasOwn(gadgetModels, name)) {
+    gadgetModels[name](p);
+    return p;
+  }
+  if (name === "Jetpack" || name === "Grapple" || name === "Throttle")
+    return mobilityGear(p, name);
   if (name === "Boomer") {
     box(p, ink, 0.18, 0, 0, 0.65, 0.23, 0.23, 0.06);
     const disc = group(p, 0.67, 0.12, 0);
@@ -304,6 +264,12 @@ function newChassis(root, bot, tool) {
 export function robot(parent, bot, tool) {
   const root = group(parent),
     dog = bot === "Biscuit";
+  if (tool === "Jetpack") {
+    attachJetpack(root, bot);
+    tool = "Throttle";
+  }
+  if (Object.hasOwn(expressBots, bot))
+    return expressBots[bot](root, gear(root, tool), tool);
   if (bot === "Otto" || bot === "Tread") return newChassis(root, bot, tool);
   const limbs = [];
   if (!dog) {

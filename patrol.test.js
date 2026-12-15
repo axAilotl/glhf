@@ -204,7 +204,7 @@ const routes = {
   ],
 };
 const moves = { N: "north", S: "south", E: "east", W: "west", ".": "wait" };
-for (const layout of maps)
+for (const layout of Object.keys(routes))
   for (const count of [7, 12]) {
     test(
       layout + " has a clean Ghost route with " + count + " picketers",
@@ -255,7 +255,7 @@ const mobilityRoutes = {
     "NNNNNENEENNN.SWWWN.NS.SEE.ENEE..E.NE....E.S...N.SEEENEEE",
   ],
 };
-for (const layout of maps) {
+for (const layout of Object.keys(mobilityRoutes)) {
   test(layout + " supports Ghost runs at every other movement budget", () => {
     for (const [index, [bot, level, budget]] of [
       ["Tread", 1, 1],

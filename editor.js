@@ -1,5 +1,6 @@
 import {
   Bot,
+  RobotVacuum,
   Package,
   Flag,
   Square,
@@ -20,6 +21,13 @@ import {
   Save,
   CopyPlus,
   Share2,
+  Elevator,
+  StairsArrowUpRight,
+  TriangleRight,
+  WavesLadder,
+  Layers,
+  LayersPlus,
+  LayersMinus,
 } from "lucide";
 import {
   WIDTH,
@@ -28,14 +36,21 @@ import {
   LAYERS,
   MAP_FIELDS,
   MAX_SPAWNS,
+  MAX_DRONES,
+  distance,
+  CONNECTORS,
+  floorOf,
+  atFloor,
   same,
   maps,
+  stages,
   preset,
   validateMap,
   path,
 } from "./board.js";
-import { tiers } from "./patrol.js";
+import { tierFor, tiers } from "./patrol.js";
 import { icon, show, modal } from "./ui.js";
+import { mapThemes } from "./shared-map.js";
 import "./editor.css";
 
 const palette = {
@@ -71,6 +86,31 @@ const palette = {
   ],
   ammoAt: ["Ammo", Boxes, "Restock your tool. Keep 3 tiles from the robot."],
   boosts: ["Boost", Zap, "Grant extra movement. Keep 3 tiles from the robot."],
+  elevators: [
+    "Elevator",
+    Elevator,
+    "Connect both levels here. All robots can ride.",
+  ],
+  ramps: [
+    "Ramp",
+    TriangleRight,
+    "A sloped passage between levels for every robot.",
+  ],
+  stairs: [
+    "Stairs",
+    StairsArrowUpRight,
+    "A shortcut for walkers and tracked robots.",
+  ],
+  ladders: [
+    "Ladder",
+    WavesLadder,
+    "A climbing shortcut. Tracked robots cannot climb.",
+  ],
+  dronesAt: [
+    "Service bot",
+    RobotVacuum,
+    "Neutral service bots wander on their own. Keep 3 tiles from the start.",
+  ],
   spawns: [
     "Picketer",
     Megaphone,
@@ -85,29 +125,33 @@ const tileName = (type) => (type === "floor" ? "Floor" : palette[type][0]);
 function tileIndex(board) {
   const tiles = new Map();
   for (const key of MAP_FIELDS) {
-    const pts = ANCHORS.includes(key) ? [board[key]] : board[key];
-    pts.forEach((p, i) => tiles.set(String(p), { key, i }));
+    const pts = ANCHORS.includes(key) ? [board[key]] : (board[key] ?? []);
+    pts.forEach((p, i) => {
+      tiles.set(String(p), { key, i });
+      if (CONNECTORS.includes(key))
+        tiles.set(String(atFloor(p, 1)), { key, i });
+    });
   }
   return tiles;
 }
 
 // Use the editor palette for both the full preview and saved-map thumbnails.
-export function mapPreview(board, compact = false) {
+export function mapPreview(board, compact = false, floor = 0) {
   const tiles = tileIndex(board);
   const cells = Array.from({ length: WIDTH * HEIGHT }, (_, n) => {
     const { key, i } = tiles.get(
-      [n % WIDTH, Math.floor(n / WIDTH)].toString(),
+      atFloor([n % WIDTH, Math.floor(n / WIDTH)], floor).toString(),
     ) ?? { key: "floor" };
     const spawn = key === "spawns";
     const tier = spawn
       ? ' data-tier="' +
-        ((i % 3) + 1) +
+        tierFor(i, board.difficulty) +
         '"' +
         (i >= board.count ? ' class="inactive"' : "")
       : "";
     return `<span data-kind="${key}"${tier}>${compact || key === "floor" ? "" : symbols[key]}</span>`;
   });
-  return `<span class="map-grid map-preview${compact ? " miniature" : ""}" role="img" aria-label="Map preview" data-theme="${board.theme}" style="--columns:${WIDTH}">${cells.join("")}</span>`;
+  return `<span class="map-grid map-preview${compact ? " miniature" : ""}" role="img" aria-label="Map preview · Level ${floor}" data-theme="${board.theme}" style="--columns:${WIDTH}">${cells.join("")}</span>`;
 }
 
 function route(board) {
@@ -118,42 +162,54 @@ function route(board) {
     ...board.workers,
   ];
   return [
-    ...path(board.start, board.packageAt, blocked),
-    ...path(board.packageAt, board.dock, blocked),
+    ...path(board.start, board.packageAt, blocked, board),
+    ...path(board.packageAt, board.dock, blocked, board),
   ];
 }
 
 function toolbar() {
   return `
  <div class="map-editor">
- <div class="map-options">
- ${maps.map((layout, i) => `<button data-layout="${layout}" id="${i === 1 ? "extra" : "preset" + i}">${layout}</button>`).join("")}
+ <div class="map-options" aria-label="Stage templates">
+ ${maps.map((layout, i) => `<button data-layout="${layout}" id="${i === 1 ? "extra" : "preset" + i}">${stages[layout].floors === 2 ? icon(Layers) : ""}${layout}</button>`).join("")}
  <button id="clear" title="Remove terrain, items and characters">Clear</button>
  </div>
  <div class="map-shell">
  <section class="map-table">
  <div class="row">
- <small>${WIDTH} × ${HEIGHT} grid</small>
+ <div class="map-controls floor-controls" role="group" aria-label="Edit level">
+ <button data-edit-floor="0">Level 0</button>
+ <button data-edit-floor="1">Level 1</button>
+ <button id="add-floor" aria-label="Add level 1" title="Add an upper level">${icon(LayersPlus)} Level 1</button>
+ <button id="remove-floor" aria-label="Remove level 1" title="Remove level 1 and its links">${icon(LayersMinus)}</button>
+ </div>
  <div class="map-controls">
  <button id="route" aria-pressed="false">${icon(Route)} Route</button>
  <button id="undo" aria-label="Undo" title="Undo">${icon(Undo2)}</button>
  <button id="redo" aria-label="Redo" title="Redo">${icon(Redo2)}</button>
  </div></div>
  <div class="map-grid" aria-label="Map tiles" style="--columns:${WIDTH}"></div>
+ <div class="map-population">
+ <label>Picketers <select aria-label="Picketer count" id="population"></select></label>
+ <p>Picketers activate in placement order. All service bots roam.</p>
+ </div>
  </section>
  <section class="map-tools">
+ <label class="map-theme">Theme<select id="map-theme">${Object.entries(
+   mapThemes,
+ )
+   .map(([id, theme]) => `<option value="${id}">${theme}</option>`)
+   .join("")}</select></label>
  <div class="row"><h3>Paint tiles</h3><small>Tap or drag</small></div>
  <div class="map-palette">
  ${Object.entries(palette)
    .map(
      ([key, [name, , description]]) =>
-       `<button data-tool="${key}" data-kind="${key}" title="${description}"><i>${symbols[key]}</i>${name}</button>`,
+       `<button data-tool="${key}" data-kind="${key}" title="${description}"><i>${symbols[key]}</i><span>${name}${key === "dronesAt" ? ' <span id="drone-count"></span>' : ""}</span></button>`,
    )
    .join("")}
  </div>
  <p class="map-guide"></p>
- <label>Picketers <select aria-label="Picketer count" id="population"></select></label>
- <p>Spawns activate in placement order up to the picketer count.</p>
  </section>
  </div>
  <div class="map-footer">
@@ -170,10 +226,15 @@ function toolbar() {
 export function openEditor(s, { title, record, store, share, use }) {
   let board = structuredClone(
     Object.fromEntries(
-      [...MAP_FIELDS, "layout", "theme", "count"].map((key) => [key, s[key]]),
+      [...MAP_FIELDS, "layout", "theme", "count"].map((key) => [
+        key,
+        s[key] ?? [],
+      ]),
     ),
   );
-  let tool = "walls",
+  board.floors = s.floors ?? 1;
+  let floor = floorOf(board.start),
+    tool = "walls",
     preview = false,
     stroke;
   const undo = [],
@@ -206,15 +267,36 @@ export function openEditor(s, { title, record, store, share, use }) {
     const tiles = tileIndex(board);
     const tilesInRoute = preview && !problem ? route(board) : [];
     const trace = new Set(tilesInRoute.map(String));
+    const duplex = board.floors === 2;
     grid.dataset.theme = board.theme;
-    for (const b of cells) {
+    grid.dataset.floor = floor;
+    grid.setAttribute("aria-label", "Map tiles · Level " + floor);
+    get("#map-theme").value = board.theme;
+    get("#add-floor").hidden = duplex;
+    get("#remove-floor").hidden = !duplex;
+    for (const button of all("[data-edit-floor]")) {
+      const level = Number(button.dataset.editFloor);
+      button.hidden = level === 1 && !duplex;
+      button.setAttribute("aria-pressed", level === floor);
+      button.title = ANCHORS.filter((k) => floorOf(board[k]) === level)
+        .map(tileName)
+        .join(" · ");
+    }
+    for (const key of CONNECTORS)
+      get('[data-tool="' + key + '"]').hidden = !duplex;
+    if (!duplex && CONNECTORS.includes(tool)) selectTool("walls");
+    for (const [n, b] of cells.entries()) {
+      b.dataset.cell = atFloor(
+        [n % WIDTH, Math.floor(n / WIDTH)],
+        floor,
+      ).toString();
       const p = b.dataset.cell;
       const { key, i } = tiles.get(p) ?? { key: "floor" };
       const spawn = key === "spawns";
       const inactive = spawn && i >= board.count;
       b.classList.toggle("inactive", inactive);
       b.classList.toggle("on-route", trace.has(p));
-      const tier = spawn ? (i % 3) + 1 : null;
+      const tier = spawn ? tierFor(i, s.difficulty) : null;
       if (tier) b.dataset.tier = tier;
       else delete b.dataset.tier;
       const label =
@@ -240,6 +322,7 @@ export function openEditor(s, { title, record, store, share, use }) {
     get("#route").setAttribute("aria-pressed", preview);
     get("#undo").disabled = !undo.length;
     get("#redo").disabled = !redo.length;
+    get("#drone-count").textContent = board.dronesAt.length + "/" + MAX_DRONES;
     const population = get("#population");
     if (population.options.length !== board.spawns.length + 1)
       population.replaceChildren(
@@ -260,22 +343,23 @@ export function openEditor(s, { title, record, store, share, use }) {
       status.classList.contains("invalid") ? TriangleAlert : Check,
     );
     status.append(
-      problem ||
+      (!success && note) ||
+        problem ||
         note ||
         (preview
-          ? "Shortest open route · " + tilesInRoute.length + " tiles"
+          ? "All-robot route · " + tilesInRoute.length + " steps"
           : "Parcel and dock reachable"),
     );
   }
   function remember() {
-    undo.push(structuredClone(board));
+    undo.push({ board: structuredClone(board), floor });
     if (undo.length > 50) undo.shift();
     redo.length = 0;
   }
   function rewind(from, to) {
     if (!from.length) return;
-    to.push(board);
-    board = from.pop();
+    to.push({ board, floor });
+    ({ board, floor } = from.pop());
     draw();
   }
   function paint(cell) {
@@ -291,18 +375,50 @@ export function openEditor(s, { title, record, store, share, use }) {
       );
       return;
     }
+    if (CONNECTORS.includes(key)) {
+      const other = atFloor(p, 1 - floor);
+      const occupied = tileIndex(board).get(String(other));
+      if (occupied && !CONNECTORS.includes(occupied.key)) {
+        draw(
+          "Clear the " +
+            tileName(occupied.key).toLowerCase() +
+            " on level " +
+            (1 - floor) +
+            " first.",
+        );
+        return;
+      }
+    }
+    const capacity = board.floors === 2 ? MAX_SPAWNS : 12;
+    if (key === "spawns" && board.spawns.length >= capacity) {
+      draw("This map already has " + capacity + " picketers.");
+      return;
+    }
+    if (key === "dronesAt") {
+      if (board.dronesAt.length >= MAX_DRONES) {
+        draw("This map already has " + MAX_DRONES + " service bots.");
+        return;
+      }
+      if (distance(board.start, p) < 3) {
+        draw("Keep service bots at least 3 tiles from the robot.");
+        return;
+      }
+    }
     if (!stroke.changed) remember();
     stroke.changed = true;
     board.layout = "Custom";
-    if (previous !== "floor")
-      board[previous] = board[previous].filter((q) => !same(p, q));
+    // A link occupies one landing on each level but is stored only once.
+    if (previous !== "floor") {
+      const old = CONNECTORS.includes(previous) ? atFloor(p, 0) : p;
+      board[previous] = board[previous].filter((q) => !same(old, q));
+    }
     if (ANCHORS.includes(key)) board[key] = p;
     else if (key !== "floor") {
       if (key === "spawns" && board.count === board.spawns.length)
         board.count++;
-      board[key].push(p);
+      board[key].push(CONNECTORS.includes(key) ? atFloor(p, 0) : p);
     }
-    board.count = Math.min(board.count, board.spawns.length, MAX_SPAWNS);
+    board.count = Math.min(board.count, board.spawns.length, capacity);
     draw();
   }
   function begin(cell, erase) {
@@ -381,21 +497,70 @@ export function openEditor(s, { title, record, store, share, use }) {
   all("[data-tool]").forEach(
     (b) => (b.onclick = () => selectTool(b.dataset.tool)),
   );
+  for (const button of all("[data-edit-floor]")) {
+    button.onclick = () => {
+      floor = Number(button.dataset.editFloor);
+      draw();
+    };
+  }
+  get("#map-theme").onchange = (e) => {
+    remember();
+    board.theme = e.target.value;
+    board.layout = "Custom";
+    draw();
+  };
+  get("#add-floor").onclick = () => {
+    remember();
+    floor = 1;
+    board.floors = 2;
+    board.layout = "Custom";
+    selectTool("elevators");
+    draw();
+  };
+  get("#remove-floor").onclick = () => {
+    const anchor = ANCHORS.find((key) => floorOf(board[key]) === 1);
+    if (anchor) {
+      draw("Move the " + tileName(anchor).toLowerCase() + " to level 0 first.");
+      return;
+    }
+    if (board.spawns.filter((p) => !floorOf(p)).length > 12) {
+      draw("Keep at most 12 picketers on level 0 first.");
+      return;
+    }
+    remember();
+    for (const key of LAYERS)
+      board[key] = CONNECTORS.includes(key)
+        ? []
+        : board[key].filter((p) => !floorOf(p));
+    board.count = Math.min(board.count, board.spawns.length);
+    board.floors = 1;
+    board.layout = "Custom";
+    floor = 0;
+    draw("Level 1 removed. Undo to restore it.", true);
+  };
   all("[data-layout]").forEach(
     (b) =>
       (b.onclick = () => {
         remember();
+        const stage = preset(b.dataset.layout);
         board = {
-          ...preset(b.dataset.layout),
-          count: board.spawns.length ? board.count : s.count,
+          ...stage,
+          floors: stage.floors ?? 1,
+          count: Math.min(
+            stage.spawns.length,
+            board.spawns.length ? board.count : s.count,
+          ),
         };
+        floor = floorOf(board.start);
         draw();
       }),
   );
   get("#clear").onclick = () => {
     remember();
+    floor = 0;
     board = {
       ...preset("Dock 01"),
+      floors: 1,
       theme: board.theme,
       layout: "Custom",
       count: 0,
