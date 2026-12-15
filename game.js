@@ -1,4 +1,11 @@
-import { seed, respond, chatter, pickups, path } from "./patrol.js";
+import {
+  seed,
+  resolveShove,
+  respond,
+  chatter,
+  pickups,
+  path,
+} from "./patrol.js";
 export const defaults = {
   bot: "Dusty",
   gear: "Glock",
@@ -108,6 +115,7 @@ export function step(state, action) {
     throw Error("Invalid turn");
   const s = structuredClone(state);
   if (!s.patrol) seed(s);
+  s.integrity ??= 3;
   if (action === "box" && !s.boxes) throw Error("Pick up a blue box first.");
   let msg = "";
   s.turn++;
@@ -144,7 +152,12 @@ export function step(state, action) {
             : 1;
     let near = s.visitors
       .filter((p) => distance(p, s.pos) <= reach)
-      .sort((a, b) => distance(a, s.pos) - distance(b, s.pos));
+      .sort(
+        (a, b) =>
+          Number(same(b, s.threat?.source)) -
+            Number(same(a, s.threat?.source)) ||
+          distance(a, s.pos) - distance(b, s.pos),
+      );
     if (action === "use") s.used++;
     if (!near.length) msg = "Nobody in range.";
     else {
@@ -165,6 +178,7 @@ export function step(state, action) {
   }
   const loud = action === "use" || action === "ask";
   if (loud) s.cover = 0;
+  const impact = resolveShove(s);
   const exposed =
     !s.cover &&
     (s.sight.some((p) => same(p, s.pos)) ||
@@ -188,6 +202,11 @@ export function step(state, action) {
   if (!s.parcel && same(s.pos, s.dock)) {
     s.phase = "won";
     msg = "Delivered. Capitalism survives.";
+  }
+  if (impact) msg = impact;
+  if (s.integrity <= 0) {
+    s.phase = "lost";
+    msg = "Robot disabled. Three hits ended your shift.";
   }
   if (s.goal === "Ghost" && s.alarms) {
     s.phase = "lost";

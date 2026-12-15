@@ -125,6 +125,14 @@ export function feedback(old, s) {
           sound("noise", 1800, 350, 0.14, 0.22, t);
         }
     }
+    if (s.impact) {
+      sound("noise", 2300, 95, 0.32, 0.65, 0.08);
+      sound("sine", 155, 39, 0.37, 0.45, 0.085);
+      sound("triangle", 640, 115, 0.24, 0.19, 0.15);
+    } else if (s.threat) {
+      for (const time of [0, 0.12])
+        sound("square", 510, 350, 0.09, 0.038, time);
+    }
     if (s.cover > old.cover) {
       sound("noise", 4400, 350, 0.43, 0.3);
       sound("noise", 900, 170, 0.33, 0.24, 0.12);

@@ -60,6 +60,7 @@ try {
   assert.ok(await p.isDisabled("[data-action=box]"));
   await p.click("[data-action=north]");
   await p.waitForSelector("[data-action=box]:enabled");
+  await p.getByText("Shove incoming").waitFor();
   await p.click("[data-action=box]");
   await p.getByText(/In disguise/).waitFor();
   await call("play", { action: "north" }, true);
@@ -80,6 +81,18 @@ try {
   console.log(
     "MCP co-op, stale turn, ghost delivery, unlock, disconnect passed",
   );
+  await p.selectOption("select", "Delivery");
+  await p.click("#go");
+  await p.keyboard.press("w");
+  await p.getByText("Shove incoming").waitFor();
+  if (process.env.WARNING) await p.screenshot({ path: process.env.WARNING });
+  for (const hp of [2, 1, 0]) {
+    await p.click("[data-action=wait]");
+    await p.getByText("Integrity " + hp + "/3").waitFor();
+  }
+  await p.locator("h2", { hasText: "Robot disabled" }).waitFor();
+  await p.click("#back");
+  console.log("Patrol warning, knockback damage and disabled robot passed");
   await p.click("#edit");
   await p.click("#extra");
   await p.click("#save");

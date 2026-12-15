@@ -8,7 +8,9 @@ Choose Dusty or Biscuit, equip cartoon gear and select a warehouse. The stage ba
 
 Move with WASD, arrow keys, adjacent tiles or the on-screen pad. Collect the yellow parcel and walk to the green dock. Every action spends a turn. Picketers patrol between actions. A sighting brings them to your last known position while others move toward the parcel or dock. Break sight and wait out the search. Orange stripes mark watched tiles for the current action. Crates interrupt sight.
 
-- **Q** asks one neighboring picketer to leave.
+Red tiles mark an incoming shove. Move to a free tile, use a disguise or clear the attacker before the end of your next turn. A blocked move leaves you exposed. A hit costs one integrity, even when pinned. If pushed while carrying the parcel, return to the tile where you dropped it. The third hit disables your robot. Agents can read `threat`, `impact` and `integrity` in the game state.
+
+- **Q** asks one neighboring picketer to leave, prioritizing an announced attacker.
 - You start without a disguise. Walk onto a blue pickup, then press **B** to spend a cardboard box for the following five turns. It hides you and lets you pass occupied tiles.
 - **E** activates your gear. The foam Glock sends one picketer within three squares to lunch. The chainsword clears all adjacent picketers. Boinger reaches two squares. Distances use Manhattan geometry.
 - **Wait** advances the sight cycle. Two consecutive exposed turns trigger an alarm. Asking or using gear immediately causes one.

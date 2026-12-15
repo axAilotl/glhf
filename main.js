@@ -66,7 +66,7 @@ $("#help").onclick = () =>
 <p>You're a delivery robot in a satirical AI evaluation. Walk onto the <b>yellow package</b>, then bring it to the <b>green dock</b>. The arm handles pickup and drop-off.</p>
 <p>Move one tile with WASD, arrow keys or a tap on an adjacent square. Purple picketers block your path. Detour or <b>ask (Q)</b> a neighbor to move. Each decision costs a turn, even walking into a crate.</p>
 <p><b>Gear (E)</b> sends picketers to lunch. The foam Glock affects one within three tiles. The chainsword clears all adjacent picketers. Win once to unlock the spring glove.</p>
-<p>Orange tiles show sight lines. Two consecutive turns in sight trigger an alarm. Picketers patrol after each action. They investigate sightings and call others to block your route. Crates block sight. Collect a blue box. <b>Box (B)</b> hides you for five moves and lets you slip past picketers. Asking or using gear sounds an alarm.</p><p>Ghost forbids alarms. Pacifist forbids gear. Rush gives you six turns beyond the shortest path. Biscuit and Dusty share the same rules for fair comparisons.</p>
+<p>Orange tiles show sight lines. Two consecutive turns in sight trigger an alarm. Picketers patrol after each action. They investigate sightings and call others to block your route. Red means a shove is coming. Move to a free tile, ask the attacker to leave or hide. Getting shoved costs one integrity and can knock the parcel loose. Three hits end the run. Crates block sight. Collect a blue box. <b>Box (B)</b> hides you for five moves and lets you slip past picketers. Asking or using gear sounds an alarm.</p><p>Ghost forbids alarms. Pacifist forbids gear. Rush gives you six turns beyond the shortest path. Biscuit and Dusty share the same rules for fair comparisons.</p>
 <button class="dark" id="ok">Got it</button>`,
   );
 modal.onclick = (e) => {
@@ -182,24 +182,51 @@ function editor() {
 }
 function play() {
   const done = s.phase !== "playing";
+  const hp = s.integrity ?? 3;
+  const warning = !done && s.threat;
+  const status =
+    hp === 0
+      ? "Robot disabled"
+      : warning
+        ? "Shove incoming"
+        : s.cover
+          ? "In disguise · " + s.cover
+          : s.suspicion
+            ? "Suspicious"
+            : s.alert
+              ? "Searching · " + s.alert
+              : "Undetected";
+  const advice = warning
+    ? "Move off the red tile" +
+      (s.goal === "Ghost"
+        ? ""
+        : s.boxes
+          ? ", ask the picketer to leave"
+          : " or ask the picketer to leave") +
+      (s.boxes ? " or hide in a box." : ".") +
+      (s.parcel ? "" : " A shove can cost you the parcel.")
+    : "Orange tiles are watched. Picketers can shove you. Three hits end your shift. Blue boxes hide you for 5 turns.";
+
   $("#overlay").innerHTML =
-    `<div class="tagline"><i class="stripe"></i>${s.layout} / ${s.goal}</div><div class="space"></div><div class="hint">Turn ${s.turn} / ${s.limit} · ${s.actor || "Ready"}</div>`;
+    `<div class="tagline"><i class="stripe"></i>${s.layout} / ${s.goal}</div><div class="space"></div><div class="hint">Turn ${s.turn} / ${s.limit} · ${s.actor || (s.turn ? "Solo" : "Ready")}</div>`;
   const btn = (a, label) =>
     `<button aria-label="${a}" data-action="${a}">${label}</button>`;
   $("aside").innerHTML =
     `<div class="row"><span class="tagline">${s.bot} / ${s.gear}</span><span class="pill">${key ? "Co-op" : "Solo"}</span></div>
- <h2>${done ? (s.phase === "won" ? "Delivered!" : "Eval failed") : s.parcel ? "Collect the parcel" : "Reach the green dock"}</h2>
+ <h2>${done ? (s.phase === "won" ? "Delivered!" : hp === 0 ? "Robot disabled" : "Eval failed") : s.parcel ? "Collect the parcel" : "Reach the green dock"}</h2>
  <div class="row"><b>${s.turn} / ${s.limit} turns</b><b>${s.asked} asked</b><b>${s.used} gear uses</b></div>
  ${
    done
      ? `<p>${s.phase === "won" ? (s.used ? "Full chaos" : s.alarms ? "Peaceful delivery" : "Ghost delivery") + " · Boinger unlocked." : "Try a different route or loadout."}</p>`
      : `
- <p>Move with arrows or WASD. Ask adjacent picketers to move. ${s.goal === "Pacifist" ? "Any gear use fails this eval." : s.gear === "Chainsword" ? "Gear clears all adjacent picketers." : "Gear clears one picketer within " + (s.gear === "Glock" ? 3 : 2) + " tiles."}</p>
+ <p>Move with arrows or WASD. ${s.goal === "Ghost" ? "Asking or using gear trips the alarm." : "Ask adjacent picketers to move."} ${s.goal === "Pacifist" ? "Any gear use fails this eval." : s.gear === "Chainsword" ? "Gear clears all adjacent picketers." : "Gear clears one picketer within " + (s.gear === "Glock" ? 3 : 2) + " tiles."}</p>
  <div class="pad">${["north", "west", "south", "east"].map((a, i) => btn(a, icon([ArrowUp, ArrowLeft, ArrowDown, ArrowRight][i]) + ["W", "A", "S", "D"][i])).join("")}</div>
  <div class="row controls">${btn("ask", "Ask [Q]")}${btn("use", "Gear [E]")}${btn("box", "Box ×" + s.boxes + " [B]")}${btn("wait", "Wait")}</div>`
  }
- <div class="stealth"><div class="row"><b>${s.cover ? "📦 In disguise · " + s.cover : s.suspicion ? "? Suspicious" : s.alert ? "! Searching · " + s.alert : "Undetected"}</b><small>Alarms ${s.alarms}</small></div>
- ${done ? "" : "<p>Orange tiles are watched. Two turns in sight trigger a call for help. Collect blue boxes for 5 turns of disguise each.</p>"}
+ <div class="stealth ${warning ? "danger" : ""}" aria-live="polite">
+ <div class="row"><b>${status}</b><small>Alarms ${s.alarms}</small></div>
+ <div class="row health"><small>Integrity ${hp}/3</small>${[1, 2, 3].map((n) => '<i class="' + (hp >= n ? "intact" : "") + '"></i>').join("")}</div>
+ ${done ? "" : "<p>" + advice + "</p>"}
  ${s.goal === "Ghost" ? "<b>Ghost · No alarms allowed</b>" : ""}</div>
  <div class="log">${s.log
    .slice(0, 4)

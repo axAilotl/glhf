@@ -123,3 +123,38 @@ test("quiet patrol forecast and backup pursuit use separate destinations", () =>
       path(quiet.visitors[1], s.parcel, s.walls).length,
   );
 });
+test("announced shoves can be dodged, canceled or avoided by disguise", () => {
+  const first = step(launch(setup()), "north");
+  assert.deepEqual(first.threat.tile, first.pos);
+  assert.deepEqual(first.threat.source, [0, 4]);
+  for (const action of ["east", "ask", "box", "use"]) {
+    const s = step(first, action);
+    assert.equal(s.integrity, 3, action);
+    assert.equal(s.impact, null);
+  }
+  const blocked = step(first, "north");
+  assert.equal(blocked.integrity, 2);
+  assert.deepEqual(blocked.pos, [0, 6]);
+});
+test("a robot ignoring the picket line loses the run", () => {
+  let s = step(launch(setup()), "north");
+  for (let hp = 2; hp >= 0; hp--) {
+    assert.ok(s.threat);
+    s = step(s, "wait");
+    assert.equal(s.integrity, hp);
+  }
+  assert.equal(s.phase, "lost");
+  assert.match(s.log[0], /disabled/);
+});
+test("a dropped parcel remains on the board and can be recovered", () => {
+  let s = launch(setup());
+  for (const a of ["north", "ask", ...Array(5).fill("north"), "wait", "wait"])
+    s = step(s, a);
+  assert.equal(s.parcel, null);
+  assert.ok(s.threat);
+  const drop = step(s, "wait");
+  assert.deepEqual(drop.parcel, s.pos);
+  assert.equal(drop.impact.dropped, true);
+  assert.deepEqual(drop.pos, [1, 0]);
+  assert.equal(step(drop, "west").parcel, null);
+});

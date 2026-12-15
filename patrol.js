@@ -58,6 +58,8 @@ export function seed(s) {
     face: [0, 3, 1, 0, 2, 1][id],
     stride: 0,
   }));
+  s.integrity ??= 3;
+  s.threat = null;
   s.alert = 0;
   s.boxes = 0;
   s.pickups = pickups(s.walls);
@@ -65,18 +67,24 @@ export function seed(s) {
   return forecast(s);
 }
 function move(s) {
+  const lead = nearest(s, s.lastSeen);
   s.visitors.forEach((p, i) => {
     const unit = s.patrol[i];
     const blocked = [
       ...s.walls,
       s.pos,
       ...s.visitors.filter((_, j) => j !== i),
-      ...s.pickups,
+      ...(s.alert ? [] : s.pickups),
     ];
     let q;
     if (s.alert) {
-      // Alternate between approaching the last sighting and cutting off the objective.
-      const target = unit.id % 2 === 0 ? s.lastSeen : s.parcel || s.dock;
+      // Always send the closest responder, even if the original pursuer is gone.
+      const chase = i === lead || unit.id % 2 === 0 || gap(p, s.lastSeen) <= 2;
+      const target = chase ? s.lastSeen : s.parcel || s.dock;
+      if (gap(p, s.pos) === 1 && !s.cover) {
+        unit.face = directions.findIndex((d) => matches(add(p, d), s.pos));
+        return;
+      }
       const route = path(
         p,
         target,
@@ -97,7 +105,7 @@ function move(s) {
       }
       unit.stride++;
     }
-    if (q && free(q, blocked) && !matches(q, [0, 0]) && !matches(q, s.dock))
+    if (q && free(q, blocked) && !matches(q, s.parcel) && !matches(q, s.dock))
       s.visitors[i] = q;
   });
 }
@@ -109,12 +117,60 @@ function forecast(s) {
   s.nextVisitors = preview.visitors;
   return s;
 }
+
+const gap = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+function nearest(s, target) {
+  if (!target) return -1;
+  return s.visitors.reduce(
+    (best, p, i) =>
+      best < 0 || gap(p, target) < gap(s.visitors[best], target) ? i : best,
+    -1,
+  );
+}
+
+// An announced shove resolves only against the original tile and attacker.
+export function resolveShove(s) {
+  const threat = s.threat;
+  s.threat = null;
+  s.impact = null;
+  if (!threat || s.cover || !matches(s.pos, threat.tile)) return;
+  const i = s.patrol.findIndex((u) => u.id === threat.id);
+  if (i < 0 || gap(s.visitors[i], s.pos) !== 1) return;
+  const from = s.pos,
+    source = s.visitors[i];
+  const away = from.map((n, k) => n - source[k]);
+  const landing = [away, ...directions]
+    .map((d) => add(from, d))
+    .find((p) => free(p, [...s.walls, ...s.visitors]));
+  const dropped = !s.parcel && !!landing;
+  if (dropped) s.parcel = from;
+  if (landing) s.pos = landing;
+  s.integrity--;
+  s.impact = { id: threat.id, from, source, dropped };
+  return dropped
+    ? "Shoved! Recover the dropped parcel."
+    : landing
+      ? "Shoved back! Integrity −1."
+      : "Pinned against the wall! Integrity −1.";
+}
+
 export function respond(s, alarm) {
-  if (alarm || s.suspicion) {
+  const close = s.visitors.some((p) => gap(p, s.pos) === 1);
+  if (alarm || s.suspicion || (!s.cover && close && s.alert)) {
     s.lastSeen = s.pos;
-    s.alert = alarm ? 4 : 2;
+    s.alert = Math.max(s.alert, alarm ? 6 : 3);
   }
   move(s);
+  const i = nearest(s, s.pos);
+  if (
+    s.phase === "playing" &&
+    !s.cover &&
+    s.alert &&
+    i >= 0 &&
+    gap(s.visitors[i], s.pos) === 1
+  ) {
+    s.threat = { id: s.patrol[i].id, source: s.visitors[i], tile: s.pos };
+  }
   s.alert = Math.max(0, s.alert - 1);
   forecast(s);
 }
@@ -130,8 +186,17 @@ export const lines = [
   "My sign! I just made that!",
   "No justice, no shipping!",
   "Hey! Who ordered a robot?",
+  "Back it up, bot!",
+  "Drop the package!",
+  "You’re not getting through!",
+  "Return to sender!",
 ];
 export function chatter(s, old) {
+  if (s.impact || (s.threat && s.alarms === old.alarms)) {
+    const clip = s.impact ? 14 : !s.parcel ? 12 : s.turn % 2 ? 11 : 13;
+    s.bark = { clip, at: s.threat?.source || s.impact.source, turn: s.turn };
+    return;
+  }
   const speaker = s.visitors
     .map((p, i) => ({
       p,

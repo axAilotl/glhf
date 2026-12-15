@@ -187,15 +187,17 @@ export function draw(s) {
         const at = (p) => p && p[0] === x && p[1] === y;
         box(
           g,
-          at(s.dock)
-            ? 0x47dc9b
-            : at(s.parcel)
-              ? 0xffcc24
-              : s.sight.some(at)
-                ? 0xff9d60
-                : (x + y) % 2
-                  ? 0xd3d2c9
-                  : 0xe1e0d8,
+          at(s.threat?.tile) || at(s.threat?.source)
+            ? 0xff4433
+            : at(s.dock)
+              ? 0x47dc9b
+              : at(s.parcel)
+                ? 0xffcc24
+                : s.sight.some(at)
+                  ? 0xff9d60
+                  : (x + y) % 2
+                    ? 0xd3d2c9
+                    : 0xe1e0d8,
           0,
           -0.05,
           0,
@@ -203,6 +205,12 @@ export function draw(s) {
           0.1,
           0.98,
         );
+        if (at(s.threat?.tile) || at(s.threat?.source)) {
+          for (const sign of [-1, 1]) {
+            box(g, 0xff2617, sign * 0.47, 0.067, 0, 0.062, 0.065, 0.98);
+            box(g, 0xff2617, 0, 0.067, sign * 0.47, 0.98, 0.065, 0.062);
+          }
+        }
         if (s.sight.some(at))
           for (let j of [-1, 0, 1])
             box(g, 0xcc5311, 0.22 * j, 0.013, 0, 0.065, 0.02, 0.43).rotation.y =
@@ -219,6 +227,7 @@ export function draw(s) {
         }
         if (s.pickups.some(at)) {
           const item = group(g);
+          if (s.visitors.some(at)) item.scale.set(1, 0.08, 1);
           box(item, 0x1784fb, 0, 0.04, 0, 0.86, 0.08, 0.86, 0.04);
           box(item, 0xffd396, 0, 0.21, 0, 0.5, 0.28, 0.45, 0.03);
           for (const side of [-1, 1])
@@ -266,7 +275,17 @@ export function draw(s) {
             );
             box(body, 0x6734ac, 0.31 * side, 0.43, 0, 0.15, 0.36, 0.19, 0.05);
           }
-          box(body, 0x884ce1, 0, 0.42, 0, 0.5, 0.52, 0.42, 0.085);
+          box(
+            body,
+            unit.id === s.threat?.id ? 0xe92319 : 0x884ce1,
+            0,
+            0.42,
+            0,
+            0.5,
+            0.52,
+            0.42,
+            0.085,
+          );
           box(body, 0xf5b884, 0, 0.8, 0, 0.49, 0.43, 0.46, 0.09);
           box(body, 0x272134, 0, 0.84, 0.2, 0.51, 0.14, 0.095, 0.03);
           box(
@@ -304,7 +323,7 @@ export function draw(s) {
         if (at(s.pos)) {
           pawn = group(g);
           const rider = pawn;
-          cyl(rider, 0xff5212, 0, 0.025, 0, 0.49, 0.04);
+          cyl(rider, s.threat ? 0xff2015 : 0xff5212, 0, 0.025, 0, 0.49, 0.04);
           if (s.cover) {
             crate(rider, 0, 0, 0, 0.75);
             box(rider, 0x161618, 0, 0.5, 0.39, 0.49, 0.16, 0.04);
@@ -365,6 +384,7 @@ function animateTurn(old, s) {
     w.start =
       old.visitors[old.patrol.findIndex((u) => u.id === w.unit.id)] || w.pos;
   if (s.phase === "won") gone.push(s.pos);
+  if (s.impact) gone.push(s.impact.from);
   for (const [x, y] of gone) {
     const fx = group(world, x - 4, 0.5, y - 3);
     const count = s.phase === "won" ? 52 : 16;
@@ -391,9 +411,14 @@ function animateTurn(old, s) {
   }
   const start = performance.now();
   function tick(now) {
-    const t = Math.min(1, (now - start) / 315);
+    const t = Math.max(
+      0,
+      Math.min(1, (now - start - (s.impact ? 95 : 0)) / 315),
+    );
+    const punch = Math.sin(Math.min(1, (now - start) / 240) * Math.PI);
+    if (s.impact) pawn.rotation.z = Math.sin(t * Math.PI * 2) * 0.46 * (1 - t);
     const m = Math.max(0, Math.min(1, (now - start - 200) / 310));
-    for (const { person, start: from, pos } of walkers) {
+    for (const { person, start: from, pos, unit } of walkers) {
       const x = from[0] - pos[0],
         z = from[1] - pos[1];
       person.position.set(
@@ -402,6 +427,11 @@ function animateTurn(old, s) {
         z * (1 - m),
       );
       person.rotation.z = Math.sin(2 * Math.PI * m) * 0.13;
+      if (unit.id === s.impact?.id) {
+        person.position.x += (s.impact.from[0] - from[0]) * punch * 0.55;
+        person.position.z += (s.impact.from[1] - from[1]) * punch * 0.55;
+        person.rotation.x = punch * 0.38;
+      }
     }
     if (!s.cover && (dx || dz)) model.userData.stride(t);
     pawn.position.set(
