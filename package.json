@@ -13,6 +13,8 @@
   "author": "",
   "type": "module",
   "dependencies": {
+    "@bjorn3/browser_wasi_shim": "^0.4.2",
+    "@echogarden/flite-wasi": "^0.1.1",
     "@fontsource/barlow": "^5.3.1",
     "@fontsource/barlow-condensed": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",

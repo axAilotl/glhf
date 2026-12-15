@@ -131,12 +131,14 @@ export function gear(parent, name) {
 export function robot(parent, bot, tool) {
   const root = group(parent),
     dog = bot === "Biscuit";
+  const limbs = [];
   if (!dog) {
     for (let j of [-1, 1]) {
       cyl(root, rubber, j * 0.9, 0.26, 0, 0.285, 0.44, "x");
+      const brush = group(root, j * 0.87, 0.077, 0.84);
+      limbs.push({ part: brush, side: j });
       for (let i = 0; i < 7; i++)
-        box(root, metal, j * 0.87, 0.077, 0.84, 0.09, 0.075, 0.64).rotation.y =
-          i * 0.88;
+        box(brush, metal, 0, 0, 0, 0.09, 0.075, 0.64).rotation.y = i * 0.88;
     }
     for (let [y, r, h, c] of [
       [0.26, 1.13, 0.23, rubber],
@@ -173,7 +175,9 @@ export function robot(parent, bot, tool) {
     box(root, ink, 0, 1.36, 0, 1.25, 0.21, 1.65, 0.09);
     for (let j of [-1, 1])
       for (let k of [-1, 1]) {
-        let leg = group(root, j * 0.67, 0, k * 0.66);
+        const hip = group(root, j * 0.67, 1.13, k * 0.66);
+        limbs.push({ part: hip, side: j * k });
+        let leg = group(hip, 0, -1.13, 0);
         leg.rotation.y = Math.PI / 2;
         link(leg, 0, 1.13, -0.32, 0.65);
         link(leg, -0.32, 0.65, 0.07, 0.12);
@@ -216,5 +220,17 @@ export function robot(parent, bot, tool) {
   obj.rotation.z = tool === "Chainsword" ? 0.35 : 0.09;
   if (tool === "Chainsword") obj.position.set(0.14, -0.08, 0);
   box(mount, metal, -0.24, -0.27, 0, 0.41, 0.19, 0.45, 0.045);
+  root.userData.stride = (t) => {
+    const swing = Math.sin(t * 2 * Math.PI);
+    for (const { part, side } of limbs) {
+      if (dog) {
+        part.rotation.x = swing * side * 0.42;
+        part.position.y =
+          1.13 + Math.max(0, side * Math.sin(4 * t * Math.PI)) * 0.13;
+      } else part.rotation.y = t * side * 4 * Math.PI;
+    }
+    head.rotation.z = swing * 0.082;
+    arm.rotation.x = swing * 0.13;
+  };
   return root;
 }

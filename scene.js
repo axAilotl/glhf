@@ -116,7 +116,8 @@ for (const name of [
 scene.background = null;
 const el = document.querySelector("#stage");
 el.append(canvas);
-let frame,
+let walkers = [],
+  frame,
   pawn,
   angle = 0,
   board = false,
@@ -132,9 +133,9 @@ function render() {
       cam,
       w * ratio,
       h * ratio,
-      Math.max(7.8, (10.3 * h) / w),
-      [0, 0, 0],
-      [0, 12, 6],
+      Math.max(8.35, (12.05 * h) / w),
+      [0, 0.37, 0],
+      [10, 11.8, 10],
     );
   else {
     model.rotation.y = angle;
@@ -173,6 +174,7 @@ export function draw(s) {
   board = s.phase !== "setup";
   cancelAnimationFrame(frame);
   world.clear();
+  walkers = [];
   const before = last;
   last = s;
   if (!board) {
@@ -215,24 +217,89 @@ export function draw(s) {
           box(g, 0xfff7c7, 0, 0.31, 0, 0.13, 0.64, 0.65);
           cyl(g, 0xffa000, 0, 1, 0, 0.19, 0.26, "y", 3).rotation.z = Math.PI;
         }
-        if (s.visitors.some(at) && !at(s.pos)) {
-          box(g, 0x804eca, 0, 0.35, 0, 0.59, 0.71, 0.53, 0.14);
-          box(g, 0x392642, 0, 0.62, 0.21, 0.48, 0.23, 0.16, 0.07);
-          for (let j of [-1, 1])
-            box(g, 0xffffff, 0.11 * j, 0.63, 0.3, 0.08, 0.1, 0.02);
-          box(g, 0x433649, 0.29, 0.61, 0, 0.05, 0.82, 0.06);
-          box(g, 0xffece2, 0.21, 1.06, 0, 0.63, 0.36, 0.05);
-          for (let k = 0; k < 3; k++)
+        if (s.pickups.some(at)) {
+          const item = group(g);
+          box(item, 0x1784fb, 0, 0.04, 0, 0.86, 0.08, 0.86, 0.04);
+          box(item, 0xffd396, 0, 0.21, 0, 0.5, 0.28, 0.45, 0.03);
+          for (const side of [-1, 1])
             box(
-              g,
-              0xee3838,
-              0.06 + k * 0.15,
-              1.06,
-              0.03,
-              0.06,
-              0.23,
+              item,
+              0xffe1a3,
+              side * 0.34,
+              0.42,
+              0,
+              0.28,
+              0.05,
+              0.45,
+            ).rotation.z = side * 0.54;
+          box(item, 0x1266de, 0, 0.56, 0, 0.09, 0.36, 0.09);
+          for (const side of [-1, 1])
+            box(
+              item,
+              0x1266de,
+              0.09 * side,
+              0.49,
+              0,
+              0.09,
+              0.25,
+              0.09,
+            ).rotation.z = -side * 0.75;
+        }
+        const idx = s.visitors.findIndex(at);
+        if (idx !== -1 && !at(s.pos)) {
+          const unit = s.patrol[idx],
+            person = group(g);
+          walkers.push({ person, unit, pos: s.visitors[idx] });
+          const body = group(person);
+          body.rotation.y = (-unit.face * Math.PI) / 2;
+          for (const side of [-1, 1]) {
+            box(
+              body,
+              0x222035,
+              0.14 * side,
+              0.105,
+              0.035,
+              0.19,
+              0.21,
+              0.29,
+              0.04,
+            );
+            box(body, 0x6734ac, 0.31 * side, 0.43, 0, 0.15, 0.36, 0.19, 0.05);
+          }
+          box(body, 0x884ce1, 0, 0.42, 0, 0.5, 0.52, 0.42, 0.085);
+          box(body, 0xf5b884, 0, 0.8, 0, 0.49, 0.43, 0.46, 0.09);
+          box(body, 0x272134, 0, 0.84, 0.2, 0.51, 0.14, 0.095, 0.03);
+          box(
+            body,
+            s.alert ? 0xff4020 : 0x6227aa,
+            0,
+            1,
+            0,
+            0.56,
+            0.21,
+            0.55,
+            0.08,
+          );
+          box(body, 0x402455, 0, 0.956, 0.28, 0.56, 0.056, 0.19);
+          box(person, 0x563e27, 0.38, 0.85, 0.02, 0.048, 1.05, 0.05);
+          const sign = group(person, 0.38, 1.34, 0.02);
+          sign.rotation.y = 0.78;
+          box(sign, 0xfff7df, 0, 0, 0, 0.7, 0.39, 0.048);
+          for (let k = -1; k < 2; k++)
+            box(
+              sign,
+              0xeb3b1b,
+              k * 0.15,
+              0,
+              0.027,
+              0.085,
+              0.24,
               0.02,
             ).rotation.z = -0.32;
+          if (s.alert) {
+            box(person, 0xff3720, -0.08, 1.51, 0, 0.11, 0.31, 0.11);
+            box(person, 0xff3720, -0.08, 1.27, 0, 0.11, 0.09, 0.11);
+          }
         }
         if (at(s.pos)) {
           pawn = group(g);
@@ -246,7 +313,7 @@ export function draw(s) {
           } else {
             model = robot(rider, s.bot, s.gear);
             model.scale.setScalar(0.34);
-            model.rotation.y = -0.38;
+            model.rotation.y = Math.atan2(s.heading[0], s.heading[1]);
           }
           if (!s.parcel)
             box(rider, 0xffb000, -0.22, 0.86, 0, 0.34, 0.34, 0.34, 0.02);
@@ -292,8 +359,11 @@ function animateTurn(old, s) {
     dz = old.pos[1] - s.pos[1];
   const bursts = [];
   const gone = old.visitors.filter(
-    (p) => !s.visitors.some((q) => p[0] === q[0] && p[1] === q[1]),
+    (_, i) => !s.patrol.some((u) => u.id === old.patrol[i].id),
   );
+  for (const w of walkers)
+    w.start =
+      old.visitors[old.patrol.findIndex((u) => u.id === w.unit.id)] || w.pos;
   if (s.phase === "won") gone.push(s.pos);
   for (const [x, y] of gone) {
     const fx = group(world, x - 4, 0.5, y - 3);
@@ -321,10 +391,23 @@ function animateTurn(old, s) {
   }
   const start = performance.now();
   function tick(now) {
-    const t = Math.min(1, (now - start) / 170);
+    const t = Math.min(1, (now - start) / 315);
+    const m = Math.max(0, Math.min(1, (now - start - 200) / 310));
+    for (const { person, start: from, pos } of walkers) {
+      const x = from[0] - pos[0],
+        z = from[1] - pos[1];
+      person.position.set(
+        x * (1 - m),
+        Math.abs(Math.sin(2 * m * Math.PI)) * 0.12,
+        z * (1 - m),
+      );
+      person.rotation.z = Math.sin(2 * Math.PI * m) * 0.13;
+    }
+    if (!s.cover && (dx || dz)) model.userData.stride(t);
     pawn.position.set(
       dx * (1 - t) ** 2,
-      Math.sin(t * Math.PI) * 0.17,
+      Math.abs(Math.sin(t * 2 * Math.PI)) *
+        (s.bot === "Biscuit" ? 0.065 : 0.015),
       dz * (1 - t) ** 2,
     );
     pawn.rotation.y =
@@ -336,7 +419,32 @@ function animateTurn(old, s) {
       bit.scale.setScalar(1 - k * k);
     }
     render();
-    if (t < 1 || (bursts.length && k < 1)) frame = requestAnimationFrame(tick);
+    if (m < 1 || (bursts.length && k < 1)) frame = requestAnimationFrame(tick);
   }
-  frame = requestAnimationFrame(tick);
+  tick(start);
+}
+
+let bubbleTimer;
+export function caption(text, at, bot) {
+  let bubble = el.querySelector(".bubble");
+  if (!bubble) {
+    bubble = document.createElement("div");
+    el.append(bubble);
+  }
+  clearTimeout(bubbleTimer);
+  const p = new T.Vector3(at[0] - 4, 1.42, at[1] - 3).project(cam);
+  bubble.className = bot ? "bubble radio" : "bubble";
+  bubble.textContent = text;
+  bubble.style.left =
+    Math.max(
+      0,
+      Math.min(
+        el.clientWidth - bubble.offsetWidth,
+        ((p.x + 1) * el.clientWidth) / 2 - bubble.offsetWidth / 2,
+      ),
+    ) + "px";
+  bubble.style.top =
+    Math.max(0, ((1 - p.y) * el.clientHeight) / 2 - bubble.offsetHeight - 8) +
+    "px";
+  bubbleTimer = setTimeout(() => bubble.remove(), bot ? 5300 : 2200);
 }

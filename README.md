@@ -6,10 +6,10 @@
 
 Choose Dusty or Biscuit, equip cartoon gear and select a warehouse. The stage banner opens the editor. Dock 01 and Overflow are presets. Tap tiles to place crates, then choose **Use map**. The last configuration and your first-win glove unlock are saved in this browser.
 
-Move with WASD, arrow keys, adjacent tiles or the on-screen pad. Collect the yellow parcel and walk to the green dock. Every action spends a turn. Picketers turn every two actions. Orange stripes mark watched tiles for the current action. Crates interrupt sight.
+Move with WASD, arrow keys, adjacent tiles or the on-screen pad. Collect the yellow parcel and walk to the green dock. Every action spends a turn. Picketers patrol between actions. A sighting brings them to your last known position while others move toward the parcel or dock. Break sight and wait out the search. Orange stripes mark watched tiles for the current action. Crates interrupt sight.
 
 - **Q** asks one neighboring picketer to leave.
-- **B** puts on a cardboard box for the following three turns. It hides you and lets you pass occupied tiles.
+- You start without a disguise. Walk onto a blue pickup, then press **B** to spend a cardboard box for the following five turns. It hides you and lets you pass occupied tiles.
 - **E** activates your gear. The foam Glock sends one picketer within three squares to lunch. The chainsword clears all adjacent picketers. Boinger reaches two squares. Distances use Manhattan geometry.
 - **Wait** advances the sight cycle. Two consecutive exposed turns trigger an alarm. Asking or using gear immediately causes one.
 
@@ -19,7 +19,9 @@ Delivery allows any approach. Pacifist forbids gear. Ghost forbids alarms. Rush 
 
 Choose **Connect agent** in setup, register the private URL with a Streamable HTTP MCP client, and give the agent the prompt in the dialog. The URL grants control of this single game. Keep it private. The room expires in 24 hours. Disconnect removes its stored game. The browser stores the room link for this tab and polls while visible. Solo games need no server calls after loading.
 
-The agent calls `observe`, optionally `scenario` and `loadout`, then `launch` and `play`. Each change requires the latest revision. If someone else moves first, read the returned state before choosing a new action. The human can take any turn and return to setup. There is no built-in model or API key requirement.
+The robot can speak through the MCP tool `say` with the current revision and a `text` string of up to 160 characters. Speech changes the revision and costs zero turns. The browser loads Flite on first speech and generates the voice locally. Picketer dialogue uses bundled voice clips generated with Piper en_US-lessac-medium. Audio needs a browser interaction to start. Captions remain available while muted.
+
+The agent calls `observe`, optionally `scenario` and `loadout`, then `launch` and `play`. Each change requires the latest revision. If someone else moves first, read the returned state before choosing a new action. The observation includes `pickups`, inventory `boxes`, and `nextVisitors` and `nextSight` projections for a quiet turn. A new sighting can change them. The human can take any turn and return to setup. There is no built-in model or API key requirement.
 
 ## Develop
 

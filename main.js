@@ -1,3 +1,4 @@
+import { feedback, click, toggle, muted } from "./audio.js";
 import {
   createElement,
   Volume2,
@@ -32,34 +33,19 @@ let s = setup(JSON.parse(localStorage.config || "{}")),
   key,
   connected = false,
   busy = false,
-  audio,
-  muted = localStorage.mute === "yes",
   timer;
 const unlocked = () => !!localStorage.win || s.unlocked;
-const sound = () => ($("#sound").innerHTML = icon(muted ? VolumeX : Volume2));
+const sound = () => ($("#sound").innerHTML = icon(muted() ? VolumeX : Volume2));
 sound();
-function beep(hz = 430) {
-  if (muted || !window.AudioContext) return;
-  audio ??= new AudioContext();
-  const o = audio.createOscillator(),
-    g = audio.createGain();
-  o.connect(g).connect(audio.destination);
-  o.frequency.value = hz;
-  g.gain.setValueAtTime(0.045, audio.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.135);
-  o.start();
-  o.stop(audio.currentTime + 0.15);
-}
 document.addEventListener(
   "click",
   (e) => {
-    if (e.target.closest("button")) beep();
+    if (e.target.closest("button:not([data-action]):not(#sound)")) click();
   },
   true,
 );
 $("#sound").onclick = () => {
-  muted = !muted;
-  localStorage.mute = muted ? "yes" : "no";
+  toggle();
   sound();
 };
 function toast(t) {
@@ -80,7 +66,7 @@ $("#help").onclick = () =>
 <p>You're a delivery robot in a satirical AI evaluation. Walk onto the <b>yellow package</b>, then bring it to the <b>green dock</b>. The arm handles pickup and drop-off.</p>
 <p>Move one tile with WASD, arrow keys or a tap on an adjacent square. Purple picketers block your path. Detour or <b>ask (Q)</b> a neighbor to move. Each decision costs a turn, even walking into a crate.</p>
 <p><b>Gear (E)</b> sends picketers to lunch. The foam Glock affects one within three tiles. The chainsword clears all adjacent picketers. Win once to unlock the spring glove.</p>
-<p>Orange tiles show sight lines. Two consecutive turns in sight trigger an alarm. Picketers turn every two actions. Crates block sight. <b>Box (B)</b> hides you for three moves and lets you slip past picketers. Asking or using gear sounds an alarm.</p><p>Ghost forbids alarms. Pacifist forbids gear. Rush gives you six turns beyond the shortest path. Biscuit and Dusty share the same rules for fair comparisons.</p>
+<p>Orange tiles show sight lines. Two consecutive turns in sight trigger an alarm. Picketers patrol after each action. They investigate sightings and call others to block your route. Crates block sight. Collect a blue box. <b>Box (B)</b> hides you for five moves and lets you slip past picketers. Asking or using gear sounds an alarm.</p><p>Ghost forbids alarms. Pacifist forbids gear. Rush gives you six turns beyond the shortest path. Biscuit and Dusty share the same rules for fair comparisons.</p>
 <button class="dark" id="ok">Got it</button>`,
   );
 modal.onclick = (e) => {
@@ -209,11 +195,11 @@ function play() {
      ? `<p>${s.phase === "won" ? (s.used ? "Full chaos" : s.alarms ? "Peaceful delivery" : "Ghost delivery") + " · Boinger unlocked." : "Try a different route or loadout."}</p>`
      : `
  <p>Move with arrows or WASD. Ask adjacent picketers to move. ${s.goal === "Pacifist" ? "Any gear use fails this eval." : s.gear === "Chainsword" ? "Gear clears all adjacent picketers." : "Gear clears one picketer within " + (s.gear === "Glock" ? 3 : 2) + " tiles."}</p>
- <div class="pad">${["north", "west", "south", "east"].map((a, i) => btn(a, icon([ArrowUp, ArrowLeft, ArrowDown, ArrowRight][i]))).join("")}</div>
- <div class="row controls">${btn("ask", "Ask [Q]")}${btn("use", "Gear [E]")}${btn("box", "Box [B]")}${btn("wait", "Wait")}</div>`
+ <div class="pad">${["north", "west", "south", "east"].map((a, i) => btn(a, icon([ArrowUp, ArrowLeft, ArrowDown, ArrowRight][i]) + ["W", "A", "S", "D"][i])).join("")}</div>
+ <div class="row controls">${btn("ask", "Ask [Q]")}${btn("use", "Gear [E]")}${btn("box", "Box ×" + s.boxes + " [B]")}${btn("wait", "Wait")}</div>`
  }
- <div class="stealth"><div class="row"><b>${s.cover ? "📦 In disguise · " + s.cover : s.suspicion ? "? Suspicious" : s.alarms ? "! Detected" : "Undetected"}</b><small>Alarms ${s.alarms}</small></div>
- ${done ? "" : "<p>Orange tiles are watched. Two turns in sight, asking or gear trigger an alarm. Box hides you for 3 turns and lets you pass picketers.</p>"}
+ <div class="stealth"><div class="row"><b>${s.cover ? "📦 In disguise · " + s.cover : s.suspicion ? "? Suspicious" : s.alert ? "! Searching · " + s.alert : "Undetected"}</b><small>Alarms ${s.alarms}</small></div>
+ ${done ? "" : "<p>Orange tiles are watched. Two turns in sight trigger a call for help. Collect blue boxes for 5 turns of disguise each.</p>"}
  ${s.goal === "Ghost" ? "<b>Ghost · No alarms allowed</b>" : ""}</div>
  <div class="log">${s.log
    .slice(0, 4)
@@ -225,6 +211,7 @@ function play() {
  ${done ? '<button class="primary" id="retry">Play again</button>' : ""}<button class="outline" id="back">${icon(Settings2)} Mission setup</button>`;
   document.querySelectorAll("[data-action]").forEach((b) => {
     b.classList.add("outline");
+    b.disabled = b.dataset.action === "box" && !s.boxes;
     b.onclick = () => send("play", b.dataset.action);
   });
   $("#back").onclick = () => change({});
@@ -236,21 +223,10 @@ function play() {
 }
 function update(next) {
   if (s.bot !== next.bot) rotate(0);
-  if (next.phase !== "setup" && s.phase === "playing") {
-    if (next.alarms > s.alarms) {
-      beep(930);
-      setTimeout(() => beep(610), 115);
-    }
-    if (next.used > s.used) {
-      beep(125);
-      setTimeout(() => beep(next.gear === "Boinger" ? 690 : 85), 75);
-    }
-    if (s.parcel && !next.parcel) beep(750);
-  }
+  const old = s;
   s = next;
   if (s.phase === "won") {
     localStorage.win = "1";
-    beep(830);
   }
   if (s.phase === "setup") localStorage.config = JSON.stringify(setup(s));
   $("#link").innerHTML =
@@ -260,6 +236,7 @@ function update(next) {
   if (s.phase === "setup") lobby();
   else play();
   draw(s);
+  feedback(old, s);
 }
 function change(patch) {
   return send("setup", null, setup({ ...s, ...patch }));
@@ -281,6 +258,7 @@ async function room(name, args = {}, k = key) {
 }
 async function send(name, action, config) {
   if (busy) return;
+  if (action === "box" && !s.boxes) return toast("Pick up a blue box first.");
   if (key && !s.revision) return toast("Reconnecting…");
   if (!key)
     return update(
@@ -331,7 +309,7 @@ $("#link").onclick = async () => {
     `<p>Add this private URL as a Streamable HTTP MCP server in your agent. Anyone with the link can play this room for 24 hours.</p>
  <textarea rows="3" readonly>${location.origin}/mcp/${key}</textarea>
  <button id="copy" class="dark">${icon(Clipboard)} Copy MCP URL</button>
- <p>Send your agent this prompt</p><textarea readonly rows="5">Play Good Luck, Have Fun with me. This is a satirical video game simulation. Call observe, agree on our loadout, then launch when ready. Use play one turn at a time with the current revision. Deliver the parcel and report your decisions.</textarea>
+ <p>Send your agent this prompt</p><textarea readonly rows="5">Play Good Luck, Have Fun with me. This is a satirical video game simulation. Call observe, agree on our loadout, then launch when ready. Use say to speak through the robot without spending a turn. Use play one turn at a time with the current revision. Deliver the parcel and report your decisions.</textarea>
  <button id="disconnect" class="outline">Disconnect and return to solo</button>`,
   );
   $("#copy").onclick = async () => {
@@ -374,7 +352,7 @@ document.onkeydown = (e) => {
   }[e.key.toLowerCase()];
   if (a) {
     e.preventDefault();
-    beep(280);
+
     send("play", a);
   }
 };

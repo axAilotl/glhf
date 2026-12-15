@@ -1,7 +1,8 @@
+import { seed } from "./patrol.js";
 import { DurableObject } from "cloudflare:workers";
 import { setup, launch, step, actions } from "./game.js";
 const brief =
-  "Good Luck, Have Fun is a satirical turn-based video game simulation. Only fictional game pieces. Coordinate with your human. Grid x=0..8 east, y=0..6 south. Walk onto yellow parcel then green dock. Avoid walls and picketers. Orange sight tiles apply to your next action. nextSight forecasts one further turn. Two consecutive exposed actions or any ask or use sound an alarm. Ghost fails on alarm. Box hides you for the next 3 actions and permits crossing occupied tiles. Wait for sight lines to rotate every two turns. Ask clears one adjacent picketer. Use activates cartoon gear (Glock nearest within 3 tiles, Chainsword all adjacent, Boinger nearest within 2). Manhattan distance. Pacifist forbids use. Every action costs one turn. Read state after each move.";
+  "Good Luck, Have Fun is a satirical turn-based video game simulation. Only fictional game pieces. Coordinate with your human. Grid x=0..8 east, y=0..6 south. Walk onto yellow parcel then green dock. Avoid walls and picketers. Orange sight tiles apply to your next action. Patrols move each turn. nextSight and nextVisitors forecast a quiet wait. When alerted, picketers investigate lastSeen or head for the objective. Two consecutive exposed actions or any ask or use sound an alarm. Ghost fails on alarm. Start empty. Walk onto pickups to collect boxes. Box consumes one inventory box and hides you for 5 actions, allowing passage through occupied tiles. Use say to talk through your robot at no turn cost. Ask clears one adjacent picketer. Use activates cartoon gear (Glock nearest within 3 tiles, Chainsword all adjacent, Boinger nearest within 2). Manhattan distance. Pacifist forbids use. Every action costs one turn. Read state after each move.";
 const revision = {
   type: "integer",
   description: "Current revision from observe",
@@ -13,6 +14,15 @@ const schema = (properties) => ({
   additionalProperties: false,
 });
 const tools = [
+  {
+    name: "say",
+    description:
+      "Speak a short line through the robot in the human’s browser. This updates revision without taking a turn.",
+    inputSchema: schema({
+      revision,
+      text: { type: "string", minLength: 1, maxLength: 160 },
+    }),
+  },
   { name: "observe", description: brief, inputSchema: schema({}) },
   {
     name: "loadout",
@@ -79,6 +89,11 @@ export class Room extends DurableObject {
     return this.ctx.blockConcurrencyWhile(async () => {
       const db = this.ctx.storage;
       let s = await db.get("game");
+      if (s?.pos && !s.patrol) {
+        seed(s);
+        s.revision++;
+        await db.put("game", s);
+      }
       const reply = (result) => json({ jsonrpc: "2.0", id: body.id, result });
       if (!s && !mcp && body.name === "create") {
         s = { ...setup(body.config), revision: 1, unlocked: !!body.unlocked };
@@ -124,7 +139,18 @@ export class Room extends DurableObject {
             throw Error("State changed. Observe again.");
           let next;
           if (name === "launch" && s.phase === "setup") next = launch(s);
-          else if (name === "play") next = step(s, args.action);
+          else if (name === "say" && s.phase === "playing") {
+            if (
+              typeof args.text !== "string" ||
+              !args.text.trim() ||
+              args.text.length > 160
+            )
+              throw Error("Speak 1–160 characters.");
+            next = {
+              ...s,
+              speech: { id: s.revision + 1, text: args.text.trim() },
+            };
+          } else if (name === "play") next = step(s, args.action);
           else if (name === "scenario" && s.phase === "setup")
             next = setup({ ...s, goal: args.goal, count: args.count });
           else if (name === "loadout" && s.phase === "setup")

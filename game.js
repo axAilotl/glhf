@@ -1,3 +1,4 @@
+import { seed, respond, chatter, pickups, path } from "./patrol.js";
 export const defaults = {
   bot: "Dusty",
   gear: "Glock",
@@ -45,23 +46,9 @@ export function valid(walls) {
   return Number.isFinite(routeLength(walls));
 }
 export function routeLength(walls) {
-  const seen = new Map([["0,0", 0]]);
-  for (const [key, d] of seen) {
-    const [x, y] = key.split(",").map(Number);
-    for (const [dx, dy] of Object.values(dirs)) {
-      const p = [x + dx, y + dy];
-      if (
-        p[0] >= 0 &&
-        p[0] < 9 &&
-        p[1] >= 0 &&
-        p[1] < 7 &&
-        !seen.has(String(p)) &&
-        !walls.some((q) => same(p, q))
-      )
-        seen.set(String(p), d + 1);
-    }
-  }
-  return seen.get("0,6") + seen.get("8,0");
+  const a = path([0, 6], [0, 0], walls),
+    b = path([0, 0], [8, 0], walls);
+  return a.length && b.length ? a.length + b.length : Infinity;
 }
 export function setup(config = {}) {
   let c = { ...defaults };
@@ -77,27 +64,6 @@ export function setup(config = {}) {
   if (valid(config.walls)) c.walls = config.walls;
   return { ...c, phase: "setup", turn: 0, log: [] };
 }
-export function vision(s, turn = s.turn) {
-  const tiles = [];
-  for (const [x, y] of s.visitors) {
-    const [a, b] = [dirs.south, dirs.west, dirs.north, dirs.east][
-      (Math.floor(turn / 2) + x * 2 + y + 1) % 4
-    ];
-    for (let i = 1; i <= 4; i++) {
-      const p = [x + a * i, y + b * i];
-      if (
-        p[0] < 0 ||
-        p[0] > 8 ||
-        p[1] < 0 ||
-        p[1] > 6 ||
-        s.walls.some((q) => same(q, p))
-      )
-        break;
-      if (!tiles.some((q) => same(q, p))) tiles.push(p);
-    }
-  }
-  return tiles;
-}
 export function launch(s) {
   const spots = [
     [0, 3],
@@ -111,6 +77,7 @@ export function launch(s) {
     for (let x = 0; x < 9; x++)
       if (!spots.some((p) => same(p, [x, y]))) spots.push([x, y]);
   const length = routeLength(s.walls);
+  const items = pickups(s.walls);
   const game = {
     ...setup(s),
     phase: "playing",
@@ -121,7 +88,10 @@ export function launch(s) {
       s.goal === "Rush" ? length + 6 : Math.max(36, Math.ceil(length * 1.5)),
     visitors: spots
       .filter(
-        (p) => ![...s.walls, [0, 6], [0, 0], [8, 0]].some((q) => same(q, p)),
+        (p) =>
+          ![...s.walls, ...items, [0, 6], [0, 0], [8, 0]].some((q) =>
+            same(q, p),
+          ),
       )
       .slice(0, s.count),
     cover: 0,
@@ -131,12 +101,14 @@ export function launch(s) {
     asked: 0,
     log: ["Find the yellow parcel. HR is watching."],
   };
-  return { ...game, sight: vision(game), nextSight: vision(game, 1) };
+  return seed(game);
 }
 export function step(state, action) {
   if (state.phase !== "playing" || !actions.includes(action))
     throw Error("Invalid turn");
   const s = structuredClone(state);
+  if (!s.patrol) seed(s);
+  if (action === "box" && !s.boxes) throw Error("Pick up a blue box first.");
   let msg = "";
   s.turn++;
   if (dirs[action]) {
@@ -153,10 +125,12 @@ export function step(state, action) {
       msg = "Picket line! Ask them to move.";
     else {
       s.pos = p;
+      s.heading = dirs[action];
       msg = "Moved " + action;
     }
   } else if (action === "box") {
-    s.cover = 4;
+    s.cover = 6;
+    s.boxes--;
     msg = "Just a box. Definitely no robot.";
   } else if (action === "wait") msg = "Taking a union break.";
   else {
@@ -177,6 +151,7 @@ export function step(state, action) {
       if (action === "ask") s.asked++;
       const gone =
         action === "use" && s.gear === "Chainsword" ? near : [near[0]];
+      s.patrol = s.patrol.filter((_, i) => !gone.includes(s.visitors[i]));
       s.visitors = s.visitors.filter((p) => !gone.includes(p));
       msg =
         action === "ask"
@@ -201,8 +176,11 @@ export function step(state, action) {
     if (!loud) msg = "Spotted! Someone called management.";
   } else if (s.suspicion) msg = "Suspicious… get out of sight or hide!";
   s.cover = Math.max(0, s.cover - 1);
-  s.sight = vision(s);
-  s.nextSight = vision(s, s.turn + 1);
+  if (s.pickups.some((p) => same(p, s.pos))) {
+    s.pickups = s.pickups.filter((p) => !same(p, s.pos));
+    s.boxes++;
+    msg = "Disguise collected. Press B to hide.";
+  }
   if (s.parcel && same(s.pos, s.parcel)) {
     s.parcel = null;
     msg = "Parcel secured. Head to the green dock.";
@@ -223,6 +201,8 @@ export function step(state, action) {
     s.phase = "lost";
     msg = "Shift over. Parcel undelivered.";
   }
+  respond(s, s.alarms > state.alarms);
+  chatter(s, state.patrol ? state : s);
   s.log = [msg, ...s.log].slice(0, 6);
   return s;
 }

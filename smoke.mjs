@@ -12,7 +12,23 @@ const browser = await chromium.launch({
 try {
   const p = await browser.newPage({ viewport: { width: 1360, height: 820 } });
   p.setDefaultTimeout(30000);
-  p.on("pageerror", console.error);
+  const errors = [];
+  p.on("pageerror", (e) => {
+    errors.push(e);
+    console.error(e);
+  });
+  await p.addInitScript(() => {
+    window.voices = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer?.duration > 0.25)
+        window.voices.push({
+          speed: this.playbackRate.value,
+          duration: this.buffer.duration,
+        });
+      return start.apply(this, args);
+    };
+  });
   await p.goto(process.argv[2] || "http://localhost:8787");
   await p.waitForSelector("#go");
   await p.selectOption("select", "Ghost");
@@ -21,7 +37,7 @@ try {
   await p.click("#close");
   const client = new Client({ name: "smoke", version: "1" });
   await client.connect(new StreamableHTTPClientTransport(url));
-  assert.equal((await client.listTools()).tools.length, 5);
+  assert.equal((await client.listTools()).tools.length, 6);
   let state;
   async function call(name, args = {}, stale = false) {
     const result = await client.callTool({
@@ -37,11 +53,18 @@ try {
   await call("loadout", { bot: "Biscuit", gear: "Chainsword" });
   await p.waitForSelector('.choice.on[data-value="Biscuit"]');
   await call("launch");
+  await call("say", { text: "Special delivery for the picket line!" });
+  await p.locator(".bubble.radio").waitFor();
+  await p.waitForFunction(() => window.voices.some((v) => v.speed !== 1));
+  assert.equal(state.turn, 0);
+  assert.ok(await p.isDisabled("[data-action=box]"));
+  await p.click("[data-action=north]");
+  await p.waitForSelector("[data-action=box]:enabled");
   await p.click("[data-action=box]");
   await p.getByText(/In disguise/).waitFor();
   await call("play", { action: "north" }, true);
-  assert.equal(state.turn, 1);
-  for (const action of [...Array(6).fill("north"), ...Array(8).fill("east")]) {
+  assert.equal(state.turn, 2);
+  for (const action of [...Array(5).fill("north"), ...Array(8).fill("east")]) {
     if (!state.cover) await call("play", { action: "box" });
     await call("play", { action });
   }
@@ -62,10 +85,15 @@ try {
   await p.click("#save");
   await p.selectOption("select", "Delivery");
   await p.click("#go");
+  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
   await p.keyboard.press("e");
   await p.getByText("1 gear uses").waitFor();
+  await p.waitForFunction(() =>
+    window.voices.some((v) => v.speed === 1 && v.duration > 1.01),
+  );
   await p.keyboard.press("w");
   await p.getByText(/2 \/ 36 turns/).waitFor();
+  assert.deepEqual(errors, []);
   console.log("Map editor and solo keyboard controls passed");
 } finally {
   await browser.close();
