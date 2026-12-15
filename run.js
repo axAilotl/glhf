@@ -1,6 +1,17 @@
+import { validateMap, BOX_STEPS } from "./board.js";
 import { launch, step } from "./game.js";
 export function startRun(config, runId = crypto.randomUUID()) {
   return { ...launch(config), runId, seq: 0 };
+}
+// Replaying a pre-buff game must keep both its original pickups and sight timing.
+export function restoreRun(initial, runId) {
+  const s = startRun(initial, runId);
+  if (initial.boxSteps === BOX_STEPS) return s;
+  const rules = { boxesAt: initial.boxesAt, boxSteps: 2, boxCapacity: 1 };
+  const saved = { ...s.initial, ...rules };
+  const error = validateMap(saved);
+  if (error) throw Error(error);
+  return { ...s, ...rules, initial: saved, pickups: [...saved.boxesAt] };
 }
 export function makeEvent(state, name, args, actor) {
   if (state.phase !== "playing") throw Error("Launch a run before playing.");

@@ -9,6 +9,7 @@ import {
   stats,
 } from "./catalog.js";
 import {
+  BOX_STEPS,
   WIDTH,
   HEIGHT,
   validateMap,
@@ -49,6 +50,8 @@ export const defaults = {
   level: 1,
   brief: "",
   count: 7,
+  boxSteps: BOX_STEPS,
+  boxCapacity: 2,
 };
 export function setup(config = {}) {
   const c = { ...defaults };
@@ -148,9 +151,9 @@ function collect(s, end = false) {
     s.parcel = null;
     return "Parcel secured. Head for the green dock.";
   }
-  if (!s.boxes && take("pickups")) {
-    s.boxes = 1;
-    return "Box collected · 2 hidden steps.";
+  if (s.boxes < (s.boxCapacity ?? 1) && take("pickups")) {
+    s.boxes++;
+    return `Box collected · ${s.boxSteps ?? 2} hidden steps.`;
   }
   if (s.ammo < s.maxAmmo && take("ammoPacks")) {
     s.ammo = s.maxAmmo;
@@ -250,8 +253,8 @@ export function step(state, action, target) {
     if (!s.boxes || s.cover || s.threat || s.suspicion || has(s.sight, s.pos))
       throw Error("Use a collected box out of sight before anyone spots you.");
     s.boxes--;
-    s.cover = 2;
-    msg = "Disguised for the next two steps.";
+    s.cover = s.boxSteps ?? 2;
+    msg = `Disguised for the next ${s.cover} steps.`;
   } else if (action === "wait") {
     msg = "Ended round early.";
   } else {

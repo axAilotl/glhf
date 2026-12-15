@@ -6,7 +6,14 @@ import {
   CircleHelp,
   History,
 } from "lucide";
-import { agentCode, makeEvent, playEvent, startRun } from "./run.js";
+import { BOX_STEPS } from "./board.js";
+import {
+  agentCode,
+  makeEvent,
+  playEvent,
+  startRun,
+  restoreRun,
+} from "./run.js";
 import { setup } from "./game.js";
 import { draw } from "./scene.js";
 import { feedback, click, toggle, muted } from "./audio.js";
@@ -66,7 +73,7 @@ $("#help").onclick = () =>
 <p><b>One move, one tile.</b> When your last move is spent, picketers act. Using gear, asking, helping, breaking a crate or hiding ends the round. Swap with X any time. A first delivery earns +1 HP at level 2, and three deliveries earn +1 move at level 3.</p>
 <p><b>Patrols.</b> Rookies have 2 HP and see 4 tiles. Lookouts have 3 HP and see 6. Marshals have 5 HP and watch a cone 3 tiles deep. Two consecutive steps in orange or making noise triggers an alarm. Leave a red tile before the round ends to dodge a shove. A hit can drop the parcel.</p>
 <p><b>Interact.</b> Tap a picketer to use the equipped weapon or a striped crate to break it in one or two hits. Q distracts an adjacent picketer. Rescue a worker in a yellow hat by moving next to them and tapping Help. Rescues are optional. Portal crosses one thin wall into the highlighted exit. It cannot cross gaps or crates.</p>
-<p><b>Items.</b> Green repairs up to 2 HP, gold adds 2 moves this round and pink refills ranged ammo. Blue gives one disguise. Wear it out of sight for two steps. Occupied tiles are always blocked.</p>
+<p><b>Items.</b> Green repairs up to 2 HP, gold adds 2 moves this round and pink refills ranged ammo. Each preset has two blue boxes. Carry both and use one at a time out of sight for ${BOX_STEPS} hidden steps. Occupied tiles are always blocked.</p>
 <p>Delivery has no penalty for combat. Ghost fails on an alarm. Asking, breaking crates and activating either slot make noise. Pacifist forbids Use. Rush leaves six extra rounds. Complete a delivery to unlock Boinger.</p>
 <p>Public notes, speech and mission briefs are saved with replays. Your last 12 runs stay on this browser.</p><button class="dark" id="ok">Got it</button>`,
   );
@@ -175,7 +182,7 @@ function receive(response) {
   }
   let cursor = s;
   if (cursor.runId !== next.runId) {
-    cursor = startRun(next.initial, next.runId);
+    cursor = restoreRun(next.initial, next.runId);
     if (events.length)
       queue.push({
         ...cursor,

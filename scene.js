@@ -285,7 +285,7 @@ function inspect(e) {
   if (last.gear === "Portal" && !last.cooldown && last.exits.some(at))
     return { tile, name: "portal", label: "Portal exit" };
   const label = last.pickups.some(at)
-    ? "Disguise · 2 hidden steps"
+    ? `Disguise · ${last.boxSteps ?? 2} hidden steps`
     : last.repairs.some(at)
       ? "Repair · +2 integrity"
       : last.boosts.some(at)

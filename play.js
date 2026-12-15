@@ -60,7 +60,7 @@ function status(s, done) {
       : s.shield
         ? "Bubble · " + s.shield
         : s.cover
-          ? "Hidden · " + s.cover + " steps"
+          ? "Hidden · " + s.cover + (s.cover === 1 ? " step" : " steps")
           : s.suspicion
             ? "Suspicious"
             : s.alert

@@ -59,6 +59,8 @@ try {
   }
   await call("observe");
   assert.match(state.brief, /Stay quiet/);
+  assert.equal(state.boxesAt.length, 2);
+  assert.equal(state.boxSteps, 3);
   await call("scenario", { goal: "Rush", count: 0 }, true);
   assert.equal(state.goal, "Ghost");
   await p.check("#allow");
@@ -147,6 +149,9 @@ try {
   await p.click('[data-cell="6,2"]');
   await p.click('[data-tool="ammoAt"]');
   await p.click('[data-cell="3,8"]');
+  await p.click('[data-tool="boxesAt"]');
+  await p.click('[data-cell="4,8"]');
+  await p.click('[data-cell="5,8"]');
   await p.click('[data-tool="walls"]');
   await p.click('[data-cell="0,9"]');
   await p.click('[data-cell="0,8"]');
@@ -200,6 +205,21 @@ try {
   assert.equal(state.ammoPacks.length, 0);
   assert.equal(state.gear, "Portal");
   await p.getByText(/Ammo pack · refilled/).waitFor();
+  await call("play", { action: "east" });
+  await call("play", { action: "east" });
+  assert.equal(state.boxes, 2);
+  await p.getByText("Box ×2", { exact: true }).waitFor();
+  for (const action of ["north", "south"]) {
+    await call("play", { action: "box" });
+    await p.getByText("Hidden · 3 steps", { exact: true }).waitFor();
+    for (const left of [2, 1, 0]) {
+      await call("play", { action });
+      assert.equal(state.cover, left);
+    }
+    await p.getByText("Undetected", { exact: true }).waitFor();
+  }
+  assert.equal(state.boxes, 0);
+  console.log("Both boxes collected and used for three steps apiece");
   await p.click("#link");
   await p.click("#disconnect");
   await client.close();

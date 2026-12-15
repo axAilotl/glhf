@@ -19,7 +19,7 @@ Your first delivery unlocks Boinger and grants every chassis one extra HP at lev
 - Tap an adjacent tile or press WASD or the arrow keys. Each input moves one square. Picketers respond when the move counter runs out. Space ends the round early.
 - **X** switches equipment for free. **E** uses the selected slot. You can also tap a picketer or a highlighted Portal exit. **R** or a tap on a striped crate with your weapon selected breaks it in one or two hits. These actions end the round except for switching.
 - **Q** distracts one adjacent picketer for two patrol phases. **H** evacuates a neighboring worker. Picketers can corner workers and wear down their HP.
-- **B** spends a collected blue disguise when you're out of sight and safe. It hides your next two steps. Carry one at a time. All occupied tiles remain blocked. Green kits restore up to two HP, gold boosts add two moves, and pink packs replenish your ranged weapon even with the utility active.
+- **B** spends a collected blue disguise when you're out of sight and safe. Every preset has two boxes. Carry both and use them one at a time. Each hides your next three steps. All occupied tiles remain blocked. Green kits restore up to two HP, gold boosts add two moves, and pink packs replenish your ranged weapon even with the utility active.
 
 ## Pick a route
 

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { launch, step, dirs, distance } from "./game.js";
 import { weapons, kitStats } from "./catalog.js";
-import { makeEvent, playEvent, startRun } from "./run.js";
+import { makeEvent, playEvent, startRun, restoreRun } from "./run.js";
 import { seed } from "./patrol.js";
 import { maps } from "./board.js";
 import { walkable } from "./interactions.js";
@@ -50,7 +50,7 @@ test("adjacent wall, void, crate, worker, enemy and board edge cannot be travers
   for (const layer of ["walls", "voids", "crates", "workers", "visitors"]) {
     const s = game();
     s[layer] = [[0, 9]];
-    s.cover = 2;
+    s.cover = 3;
     assert.throws(() => step(s, "north"), /Blocked/);
     assert.throws(() => step(s, "west"), /Blocked/);
     assert.throws(() => step(s, "east", [1, 9]), /target/);
@@ -77,19 +77,51 @@ test("end-of-round forecast doesn't touch live patrols or advance for a free swa
     assert.deepEqual(step(single, "wait").visitors, s.nextVisitors);
   }
 });
-test("one collected box, no stacking or activating in sight, two hidden moves", () => {
-  let s = game({ boxesAt: [[6, 10]] });
+test("two boxes each hide three moves without refreshing active cover", () => {
+  let s = game({
+    boxesAt: [
+      [6, 10],
+      [7, 10],
+    ],
+  });
   assert.throws(() => step(s, "box"));
-  for (let i = 0; i < 6; i++) s = step(s, "east");
-  assert.equal(s.boxes, 1);
+  for (let i = 0; i < 7; i++) s = step(s, "east");
+  assert.equal(s.boxes, 2);
+  assert.deepEqual(s.pickups, []);
   assert.throws(() => step({ ...s, sight: [s.pos] }, "box"));
-  s = step(s, "box");
+  for (const direction of ["west", "east"]) {
+    const count = s.boxes;
+    s = step(s, "box");
+    assert.equal(s.cover, 3);
+    assert.equal(s.boxes, count - 1);
+    assert.throws(() => step(s, "box"));
+    s = step(s, "swap");
+    assert.equal(s.cover, 3);
+    for (const remaining of [2, 1, 0]) {
+      const tile = s.pos.map((v, i) => v + dirs[direction][i]);
+      s = step({ ...s, sight: [tile] }, direction);
+      assert.equal(s.cover, remaining);
+      assert.equal(s.suspicion, 0);
+    }
+  }
+  assert.equal(s.boxes, 0);
+  assert.throws(() => step(s, "box"));
+  assert.equal(step({ ...s, sight: [[8, 10]] }, "east").suspicion, 1);
+});
+test("earlier replays keep their original pickups and two-step disguise", () => {
+  const old = startRun({ layout: "Dock 01", count: 0 }).initial;
+  delete old.boxSteps;
+  delete old.boxCapacity;
+  old.boxesAt = [[8, 8]];
+  let s = restoreRun(old, "old");
+  assert.deepEqual(s.pickups, [[8, 8]]);
+  for (const action of [...Array(8).fill("east"), "north", "north", "box"])
+    s = step(s, action);
   assert.equal(s.cover, 2);
-  assert.equal(s.boxes, 0);
-  s = step(s, "west");
-  s = step(s, "east");
-  assert.equal(s.boxes, 0);
-  assert.equal(s.cover, 0);
+  assert.equal(s.turn, 7);
+  const fresh = startRun(old);
+  assert.equal(fresh.pickups.length, 2);
+  assert.equal(fresh.boxSteps, 3);
 });
 test("Portal crosses exactly one aligned wall, consumes a round, and swapping preserves recharge", () => {
   const thin = game({ utility: "Portal", gear: "Portal", walls: [[1, 10]] });

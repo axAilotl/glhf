@@ -1,4 +1,4 @@
-import { startRun, playEvent, makeEvent, describe } from "./run.js";
+import { restoreRun, playEvent, makeEvent, describe } from "./run.js";
 import { icon, $, safe, toast, show, modal } from "./ui.js";
 import { overlay } from "./play.js";
 import { draw } from "./scene.js";
@@ -48,7 +48,7 @@ export function frames(tape) {
     tape.events.length > 4096
   )
     throw Error("Unsupported replay.");
-  const states = [startRun(tape.initial, tape.id)];
+  const states = [restoreRun(tape.initial, tape.id)];
   for (const raw of tape.events) {
     const s = states.at(-1);
     const e = makeEvent(

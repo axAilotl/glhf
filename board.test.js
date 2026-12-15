@@ -41,8 +41,8 @@ for (const name of maps)
     assert.equal(validateMap(m), "");
     assert.equal(m.spawns.length, MAX_SPAWNS);
     assert.ok(m.spawns.every((p) => taxi(m.start, p) >= 7));
-    assert.equal(m.boxesAt.length, 1);
-    assert.ok(taxi(m.start, m.boxesAt[0]) >= 6);
+    assert.equal(m.boxesAt.length, 2);
+    assert.ok(m.boxesAt.every((p) => taxi(m.start, p) >= 6));
     assert.ok(
       m.repairs.length &&
         m.ammoAt.length &&
@@ -53,6 +53,11 @@ for (const name of maps)
     const solid = [...m.walls, ...m.voids, ...m.workers];
     const blocked = [...solid, ...m.crates];
     const ordinary = trip(m, blocked);
+    for (const box of m.boxesAt)
+      assert.ok(
+        path(m.start, box, blocked).length,
+        "Both boxes are reachable without breaking crates",
+      );
     assert.ok(
       trip(m, solid).length < ordinary.length,
       "Crates should provide a shortcut",
