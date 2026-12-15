@@ -1,3 +1,4 @@
+import { bots, tools, maps, stages, preset } from "./catalog.js";
 import {
   seed,
   resolveShove,
@@ -11,18 +12,7 @@ export const defaults = {
   gear: "Glock",
   count: 3,
   goal: "Delivery",
-  layout: "Dock 01",
-  walls: [
-    [2, 1],
-    [2, 2],
-    [2, 4],
-    [2, 5],
-    [6, 1],
-    [6, 2],
-    [6, 4],
-    [6, 5],
-    [4, 3],
-  ],
+  ...preset("Dock 01"),
 };
 export const dirs = {
   north: [0, -1],
@@ -60,15 +50,17 @@ export function routeLength(walls) {
 export function setup(config = {}) {
   let c = { ...defaults };
   for (const [key, values] of Object.entries({
-    gear: ["Chainsword", "Glock", "Boinger"],
-    bot: ["Dusty", "Biscuit"],
+    gear: tools,
+    bot: bots,
     goal: ["Delivery", "Pacifist", "Ghost", "Rush"],
     count: [0, 1, 2, 3, 4, 5, 6],
-    layout: ["Dock 01", "Custom", "Overflow"],
+    layout: [...maps, "Custom"],
+    theme: Object.values(stages).map((m) => m.theme),
   })) {
     if (values.includes(config[key])) c[key] = config[key];
   }
-  if (valid(config.walls)) c.walls = config.walls;
+  if (c.layout !== "Custom") Object.assign(c, preset(c.layout));
+  else if (valid(config.walls)) c.walls = config.walls;
   return { ...c, phase: "setup", turn: 0, log: [] };
 }
 export function launch(s) {
@@ -102,6 +94,8 @@ export function launch(s) {
       )
       .slice(0, s.count),
     cover: 0,
+    shield: 0,
+    cooldown: 0,
     suspicion: 0,
     alarms: 0,
     used: 0,
@@ -117,6 +111,9 @@ export function step(state, action) {
   if (!s.patrol) seed(s);
   s.integrity ??= 3;
   if (action === "box" && !s.boxes) throw Error("Pick up a blue box first.");
+  if (action === "use" && s.cooldown) throw Error("Arm still recharging.");
+  s.cooldown = Math.max(0, (s.cooldown || 0) - 1);
+  s.shield = Math.max(0, (s.shield || 0) - 1);
   let msg = "";
   s.turn++;
   if (dirs[action]) {
@@ -140,6 +137,34 @@ export function step(state, action) {
     s.cover = 6;
     s.boxes--;
     msg = "Just a box. Definitely no robot.";
+  } else if (
+    action === "use" &&
+    ["Magnet", "Portal", "Bubble"].includes(s.gear)
+  ) {
+    s.used++;
+    if (s.gear === "Magnet") {
+      if (!s.parcel) msg = "Already carrying the parcel.";
+      else if (distance(s.pos, s.parcel) > 4)
+        msg = "Parcel outside magnetic range.";
+      else {
+        s.parcel = null;
+        msg = "Magnetic pickup! Get to the dock.";
+      }
+    } else if (s.gear === "Portal") {
+      const route = path(s.pos, s.parcel || s.dock, s.walls).slice(0, 3);
+      const landing = route
+        .reverse()
+        .find((p) => !s.visitors.some((v) => same(p, v)));
+      if (landing) {
+        s.pos = landing;
+        s.cooldown = 3;
+        msg = "Express delivery. Mind the gap.";
+      } else msg = "Portal exit blocked.";
+    } else {
+      s.shield = 3;
+      s.cooldown = 3;
+      msg = "Bubble up! Shove protection active.";
+    }
   } else if (action === "wait") msg = "Taking a union break.";
   else {
     const reach =

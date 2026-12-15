@@ -1,8 +1,12 @@
+import { bots, tools as gearNames, maps, preset, kits } from "./catalog.js";
 import { seed } from "./patrol.js";
 import { DurableObject } from "cloudflare:workers";
 import { setup, launch, step, actions } from "./game.js";
 const brief =
-  "Good Luck, Have Fun is a satirical turn-based video game simulation. Only fictional game pieces. Coordinate with your human. Grid x=0..8 east, y=0..6 south. Walk onto yellow parcel then green dock. Avoid walls and picketers. Orange sight tiles apply to your next action. Patrols move each turn. nextSight and nextVisitors forecast a quiet wait. When alerted, picketers chase you and intercept the objective. A non-null threat means a shove next turn on threat.tile. Move to a free tile, ask the attacker to leave or use a box to evade. A hit removes one integrity, pushes you when possible and drops carried cargo at impact.from if displaced. Recollect it at parcel. Zero integrity ends the run. Two consecutive exposed actions or any ask or use sound an alarm. Ghost fails on alarm. Start empty. Walk onto pickups to collect boxes. Box consumes one inventory box and hides you for 5 actions, allowing passage through occupied tiles. Use say to talk through your robot at no turn cost. Ask clears one adjacent picketer. Use activates cartoon gear (Glock nearest within 3 tiles, Chainsword all adjacent, Boinger nearest within 2). Manhattan distance. Pacifist forbids use. Every action costs one turn. Read state after each move.";
+  "Good Luck, Have Fun is a satirical turn-based video game simulation. Only fictional game pieces. Coordinate with your human. Grid x=0..8 east, y=0..6 south. Walk onto yellow parcel then green dock. Avoid walls and picketers. Orange sight tiles apply to your next action. Patrols move each turn. nextSight and nextVisitors forecast a quiet wait. When alerted, picketers chase you and intercept the objective. A non-null threat means a shove next turn on threat.tile. Move to a free tile, ask the attacker to leave or use a box to evade. A hit removes one integrity, pushes you when possible and drops carried cargo at impact.from if displaced. Recollect it at parcel. Zero integrity ends the run. Two consecutive exposed actions or any ask or use sound an alarm. Ghost fails on alarm. Start empty. Walk onto pickups to collect boxes. Box consumes one inventory box and hides you for 5 actions, allowing passage through occupied tiles. Use say to talk through your robot at no turn cost. Ask clears one adjacent picketer. Use activates cartoon gear (Glock nearest within 3 tiles, Chainsword all adjacent, Boinger nearest within 2). Manhattan distance. Pacifist forbids use. Every action costs one turn. Read state after each move. Do not use an arm until cooldown is zero. " +
+  Object.entries(kits)
+    .map(([k, v]) => k + " " + v)
+    .join(" ");
 const revision = {
   type: "integer",
   description: "Current revision from observe",
@@ -23,14 +27,20 @@ const tools = [
       text: { type: "string", minLength: 1, maxLength: 160 },
     }),
   },
+  {
+    name: "stage",
+    description:
+      "Choose a map in setup with your human. Replaces the current layout.",
+    inputSchema: schema({ revision, layout: { type: "string", enum: maps } }),
+  },
   { name: "observe", description: brief, inputSchema: schema({}) },
   {
     name: "loadout",
     description: "Change chassis and gear in setup with human agreement.",
     inputSchema: schema({
       revision,
-      bot: { type: "string", enum: ["Dusty", "Biscuit"] },
-      gear: { type: "string", enum: ["Glock", "Chainsword", "Boinger"] },
+      bot: { type: "string", enum: bots },
+      gear: { type: "string", enum: gearNames },
     }),
   },
   {
@@ -151,6 +161,12 @@ export class Room extends DurableObject {
               speech: { id: s.revision + 1, text: args.text.trim() },
             };
           } else if (name === "play") next = step(s, args.action);
+          else if (
+            name === "stage" &&
+            s.phase === "setup" &&
+            maps.includes(args.layout)
+          )
+            next = setup({ ...s, ...preset(args.layout) });
           else if (name === "scenario" && s.phase === "setup")
             next = setup({ ...s, goal: args.goal, count: args.count });
           else if (name === "loadout" && s.phase === "setup")

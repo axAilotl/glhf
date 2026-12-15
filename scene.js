@@ -1,3 +1,5 @@
+import { bots, tools } from "./catalog.js";
+import { floorColors, prop, scenery } from "./environments.js";
 import * as T from "three";
 import { robot, gear, group, box, cyl } from "./models.js";
 const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
@@ -23,6 +25,17 @@ const rim = new T.DirectionalLight(0xfff4dd, 2.5);
 rim.position.set(2, 4, -5);
 scene.add(sun, rim, new T.HemisphereLight(0xfffaff, 0xe4d9cd, 1.65));
 const world = group(scene);
+const bubble = new T.Mesh(
+  new T.SphereGeometry(0.68, 24, 16),
+  new T.MeshBasicMaterial({
+    color: 0x15ccff,
+    transparent: true,
+    opacity: 0.3,
+    depthWrite: false,
+  }),
+);
+bubble.position.y = 0.53;
+
 const floor = new T.Mesh(
   new T.PlaneGeometry(50, 50),
   new T.ShadowMaterial({ opacity: 0.15 }),
@@ -77,17 +90,16 @@ function warehouse() {
   crate(world, 1.55, 0.72, -1);
 }
 export const thumbs = {};
-for (const name of [
-  "Dusty",
-  "Biscuit",
-  "Glock",
-  "Chainsword",
-  "Boinger",
-  "warehouse",
-]) {
+for (const name of [...bots, ...tools, ...Object.keys(floorColors)]) {
   world.clear();
-  if (name === "warehouse") {
-    warehouse();
+  if (name in floorColors) {
+    if (name === "warehouse") warehouse();
+    else {
+      scene.background = new T.Color(
+        { server: 0x132636, desert: 0x6ddaff, diner: 0xffeaca }[name],
+      );
+      scenery(world, name);
+    }
     view(
       new T.PerspectiveCamera(31, 4, 0.1, 80),
       920,
@@ -96,7 +108,7 @@ for (const name of [
       [0, 1.75, -4],
       [0.5, 2.25, 6],
     );
-  } else if (name === "Dusty" || name === "Biscuit") {
+  } else if (bots.includes(name)) {
     robot(world, name, "Glock");
     view(cam, 240, 200, 3.75, [0, 1.39, 0], [4, 4.6, 8]);
   } else {
@@ -195,9 +207,7 @@ export function draw(s) {
                 ? 0xffcc24
                 : s.sight.some(at)
                   ? 0xff9d60
-                  : (x + y) % 2
-                    ? 0xd3d2c9
-                    : 0xe1e0d8,
+                  : floorColors[s.theme ?? "warehouse"][(x + y) % 2],
           0,
           -0.05,
           0,
@@ -219,7 +229,10 @@ export function draw(s) {
           for (let j of [-1, 1])
             box(g, 0xffffff, 0.13 * j, 0.02, 0, 0.38, 0.04, 0.11).rotation.y =
               -j * 0.7;
-        if (s.walls.some(at)) crate(g, 0, 0, 0, 0.89);
+        if (s.walls.some(at)) {
+          if (!s.theme || s.theme === "warehouse") crate(g, 0, 0, 0, 0.89);
+          else prop(g, s.theme, x, y);
+        }
         if (at(s.parcel)) {
           box(g, 0xffb000, 0, 0.31, 0, 0.64, 0.62, 0.64, 0.035);
           box(g, 0xfff7c7, 0, 0.31, 0, 0.13, 0.64, 0.65);
@@ -323,6 +336,7 @@ export function draw(s) {
         if (at(s.pos)) {
           pawn = group(g);
           const rider = pawn;
+          if (s.shield > 1) rider.add(bubble);
           cyl(rider, s.threat ? 0xff2015 : 0xff5212, 0, 0.025, 0, 0.49, 0.04);
           if (s.cover) {
             crate(rider, 0, 0, 0, 0.75);
@@ -376,6 +390,12 @@ canvas.onclick = (e) => {
 function animateTurn(old, s) {
   const dx = old.pos[0] - s.pos[0],
     dz = old.pos[1] - s.pos[1];
+  let cargo;
+  if (s.gear === "Magnet" && s.used > old.used && old.parcel && !s.parcel) {
+    cargo = group(world);
+    box(cargo, 0xffbc00, 0, 0, 0, 0.5, 0.5, 0.5, 0.035);
+    box(cargo, 0xfff4ca, 0, 0, 0, 0.14, 0.515, 0.515);
+  }
   const bursts = [];
   const gone = old.visitors.filter(
     (_, i) => !s.patrol.some((u) => u.id === old.patrol[i].id),
@@ -418,6 +438,16 @@ function animateTurn(old, s) {
     const punch = Math.sin(Math.min(1, (now - start) / 240) * Math.PI);
     if (s.impact) pawn.rotation.z = Math.sin(t * Math.PI * 2) * 0.46 * (1 - t);
     const m = Math.max(0, Math.min(1, (now - start - 200) / 310));
+    if (cargo) {
+      const k = Math.min(1, (now - start) / 500);
+      cargo.position.set(
+        old.parcel[0] * (1 - k) + s.pos[0] * k - 4,
+        0.5 + Math.sin(Math.PI * k) * 1.8,
+        old.parcel[1] * (1 - k) + s.pos[1] * k - 3,
+      );
+      cargo.rotation.y = k * Math.PI * 2;
+      cargo.visible = k < 1;
+    }
     for (const { person, start: from, pos, unit } of walkers) {
       const x = from[0] - pos[0],
         z = from[1] - pos[1];
@@ -434,10 +464,13 @@ function animateTurn(old, s) {
       }
     }
     if (!s.cover && (dx || dz)) model.userData.stride(t);
+    if (s.used > old.used && s.gear === "Portal" && t < 1)
+      pawn.scale.setScalar(1 - 0.92 * Math.sin(Math.PI * t));
+    else pawn.scale.setScalar(1);
     pawn.position.set(
       dx * (1 - t) ** 2,
       Math.abs(Math.sin(t * 2 * Math.PI)) *
-        (s.bot === "Biscuit" ? 0.065 : 0.015),
+        (["Biscuit", "Otto"].includes(s.bot) ? 0.065 : 0.015),
       dz * (1 - t) ** 2,
     );
     pawn.rotation.y =

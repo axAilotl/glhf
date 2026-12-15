@@ -86,7 +86,12 @@ async function speak(text, bot, clip) {
       const filter = audio.createBiquadFilter();
       filter.type = "highpass";
       filter.frequency.value = 340;
-      source.playbackRate.value = bot === "Dusty" ? 1.21 : 0.94;
+      source.playbackRate.value = {
+        Dusty: 1.21,
+        Biscuit: 0.94,
+        Otto: 1.06,
+        Tread: 0.8,
+      }[bot];
       source.connect(filter).connect(gain);
       const echo = audio.createDelay();
       echo.delayTime.value = 0.025;
@@ -141,7 +146,11 @@ export function feedback(old, s) {
       for (const t of [0, 0.22]) sound("sawtooth", 330, 740, 0.21, 0.07, t);
     if (s.used > old.used) {
       sound("noise", 2400, 90, 0.35, 0.38);
-      if (s.gear === "Chainsword")
+      if (["Magnet", "Portal", "Bubble"].includes(s.gear)) {
+        const base = { Magnet: 150, Portal: 275, Bubble: 465 }[s.gear];
+        for (let i = 0; i < 3; i++)
+          sound("sine", base, base * (2 + i), 0.44, 0.19, i * 0.065);
+      } else if (s.gear === "Chainsword")
         for (let i = 0; i < 6; i++)
           sound("sawtooth", 115 + i * 25, 59, 0.155, 0.11, i * 0.047);
       else

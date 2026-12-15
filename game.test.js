@@ -1,48 +1,23 @@
+import { maps, stages } from "./catalog.js";
 import { vision, path } from "./patrol.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { setup, launch, step, valid, defaults, same, dirs } from "./game.js";
-const overflow = [
-  [1, 2],
-  [1, 3],
-  [1, 4],
-  [3, 0],
-  [3, 1],
-  [3, 2],
-  [3, 3],
-  [5, 3],
-  [5, 4],
-  [5, 5],
-  [5, 6],
-  [7, 0],
-  [7, 1],
-  [7, 2],
-];
-const north = Array(6).fill("north"),
-  east = Array(8).fill("east");
-for (const [layout, walls, path] of [
-  ["Dock 01", defaults.walls, [...north, ...east]],
-  [
-    "Overflow",
-    overflow,
-    [
-      ...north,
-      "east",
-      "east",
-      ...Array(4).fill("south"),
-      "east",
-      "east",
-      ...Array(2).fill("north"),
-      ...east.slice(4, 6),
-      "south",
-      "east",
-      "east",
-      "north",
-      "north",
-      "north",
-    ],
-  ],
-]) {
+import { setup, launch, step, valid, same, dirs } from "./game.js";
+for (const layout of maps) {
+  const { walls } = stages[layout];
+  const route = [
+    ...path([0, 6], [0, 0], walls),
+    ...path([0, 0], [8, 0], walls),
+  ];
+  const moves = route.map((p, i) => {
+    const start = route[i - 1] || [0, 6];
+    return Object.keys(dirs).find((key) =>
+      same(
+        dirs[key],
+        p.map((v, j) => v - start[j]),
+      ),
+    );
+  });
   for (const mode of ["peaceful", "stealth", "chaos"])
     test(layout + " " + mode, () => {
       let game = launch(
@@ -61,7 +36,7 @@ for (const [layout, walls, path] of [
       const act = (a) => {
         game = step(game, a);
       };
-      for (const d of path) {
+      for (const d of moves) {
         if (mode === "stealth" && !game.cover && game.boxes) act("box");
         const target = game.pos.map((v, i) => v + dirs[d][i]);
         while (mode !== "stealth" && game.visitors.some((v) => same(v, target)))
@@ -157,4 +132,36 @@ test("a dropped parcel remains on the board and can be recovered", () => {
   assert.equal(drop.impact.dropped, true);
   assert.deepEqual(drop.pos, [1, 0]);
   assert.equal(step(drop, "west").parcel, null);
+});
+
+test("Magnet retrieves a parcel at range, Portal crosses occupied tiles and recharges", () => {
+  let s = launch(setup({ bot: "Tread", gear: "Magnet", count: 0 }));
+  assert.ok(step(s, "use").parcel);
+  s = step(step(s, "north"), "north");
+  assert.equal(step(s, "use").parcel, null);
+  let t = launch(setup({ bot: "Otto", gear: "Portal", count: 1 }));
+  t = step(t, "north");
+  assert.ok(t.threat);
+  t = step(t, "use");
+  assert.deepEqual(t.pos, [0, 2]);
+  assert.equal(t.integrity, 3);
+  assert.throws(() => step(t, "use"), /recharging/);
+  for (let i = 0; i < 3; i++) t = step(t, "east");
+  assert.equal(t.cooldown, 0);
+});
+test("Bubble absorbs the announced hit and gives two more turns of cover", () => {
+  let s = step(launch(setup({ gear: "Bubble" })), "north");
+  assert.ok(s.threat);
+  for (const a of ["use", "wait", "wait"]) {
+    s = step(s, a);
+    assert.equal(s.integrity, 3);
+  }
+  assert.ok(s.threat);
+  assert.equal(step(s, "wait").integrity, 2);
+});
+test("custom edits preserve the selected environment", () => {
+  const s = setup({ layout: "Dune Shift" });
+  const custom = setup({ ...s, layout: "Custom", walls: [] });
+  assert.equal(launch(custom).theme, "desert");
+  assert.deepEqual(custom.walls, []);
 });

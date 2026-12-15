@@ -82,7 +82,34 @@ function link(g, x, y, a, b) {
 }
 export function gear(parent, name) {
   const p = group(parent);
-  if (name === "Glock") {
+  if (name === "Magnet") {
+    cyl(p, metal, -0.09, 0, 0, 0.17, 0.49, "x");
+    box(p, 0xe8301e, 0.23, 0, 0, 0.37, 1, 0.39, 0.16);
+    for (const j of [-1, 1]) {
+      box(p, 0xe8301e, 0.57, j * 0.34, 0, 0.81, 0.32, 0.39, 0.07);
+      box(p, white, 1.02, j * 0.34, 0, 0.25, 0.32, 0.4, 0.035);
+      box(p, ink, 1.17, j * 0.34, 0, 0.075, 0.28, 0.36, 0.022);
+    }
+  } else if (name === "Bubble" || name === "Portal") {
+    const c = name === "Portal" ? 0x803beb : 0x0398ba;
+    cyl(p, ink, 0.12, 0, 0, 0.235, 0.84, "x");
+    for (let i = 0; i < 4; i++)
+      cyl(p, i % 2 ? cyan : c, 0.1 + i * 0.125, 0, 0, 0.265, 0.08, "x");
+    const emitter = group(p, 0.74, 0, 0);
+    emitter.rotation.y = -0.62;
+    for (let i = 0; i < 16; i++) {
+      const ring = group(emitter);
+      ring.rotation.x = (i * Math.PI) / 8;
+      box(ring, i % 4 === 0 ? white : c, 0, 0.47, 0, 0.23, 0.13, 0.2, 0.035);
+      box(ring, cyan, 0, 0.39, 0, 0.19, 0.045, 0.18);
+    }
+    if (name === "Bubble") {
+      cyl(emitter, 0x1b8dbb, 0, 0, 0, 0.39, 0.12, "x", 8);
+      for (const j of [-1, 1])
+        box(emitter, white, 0.08, 0, 0, 0.06, 0.46, 0.11, 0.02).rotation.x =
+          j * 0.785;
+    }
+  } else if (name === "Glock") {
     box(p, rubber, -0.21, -0.17, 0, 0.34, 0.56, 0.31, 0.05).rotation.z = -0.2;
     box(p, ink, 0.1, 0.08, 0, 1.14, 0.32, 0.36, 0.05);
     box(p, metal, 0.09, 0.22, 0, 1.21, 0.25, 0.38, 0.04);
@@ -128,9 +155,125 @@ export function gear(parent, name) {
   }
   return p;
 }
+
+function newChassis(root, bot, tool) {
+  const human = bot === "Otto",
+    paint = human ? 0x3184ed : gold,
+    parts = [];
+  if (human) {
+    for (const j of [-1, 1]) {
+      const leg = group(root, 0.285 * j, 1.22, 0);
+      parts.push({ leg, j });
+      box(leg, metal, 0, -0.32, 0, 0.33, 0.64, 0.4, 0.08);
+      box(leg, white, 0, -0.32, 0.1, 0.36, 0.4, 0.32, 0.07);
+      cyl(leg, ink, 0, -0.61, 0, 0.19, 0.4, "x");
+      box(leg, paint, 0, -0.89, 0.035, 0.4, 0.49, 0.45, 0.075);
+      box(leg, ink, 0, -1.105, 0.11, 0.47, 0.225, 0.68, 0.07);
+      box(leg, white, 0, -1.052, 0.285, 0.45, 0.13, 0.36, 0.055);
+    }
+    box(root, ink, 0, 1.26, 0, 0.92, 0.33, 0.56, 0.13);
+    cyl(root, metal, 0, 1.48, 0, 0.315, 0.25);
+    box(root, white, 0, 1.87, 0, 1.07, 0.72, 0.7, 0.16);
+    box(root, paint, 0, 1.99, 0.28, 1, 0.34, 0.24, 0.09);
+    box(root, ink, 0, 1.96, 0.411, 0.49, 0.175, 0.055, 0.02);
+    for (let i = -1; i <= 1; i++)
+      box(root, cyan, i * 0.123, 1.965, 0.447, 0.06, 0.077, 0.02);
+    cyl(root, ink, 0, 2.27, 0, 0.23, 0.23);
+    for (const j of [-1, 1])
+      box(root, paint, j * 0.682, 2.02, 0, 0.43, 0.44, 0.68, 0.11);
+    link(root, -0.73, 1.99, -0.84, 1.42);
+    joint(root, -0.84, 1.42, 0.18);
+    box(root, white, -0.86, 1.23, 0.167, 0.34, 0.42, 0.49, 0.075);
+    box(root, ink, -0.86, 0.98, 0.25, 0.32, 0.22, 0.36, 0.06);
+    for (const j of [-1, 1])
+      box(root, metal, -0.86 + j * 0.119, 0.89, 0.34, 0.105, 0.2, 0.34, 0.04);
+  } else {
+    for (const j of [-1, 1]) {
+      const track = group(root, j * 0.762, 0.417, 0);
+      box(track, rubber, 0, 0, 0, 0.525, 0.78, 2.35, 0.235);
+      for (const y of [-1, 1])
+        for (let i = -5; i <= 5; i++)
+          box(track, metal, 0, y * 0.388, i * 0.178, 0.54, 0.055, 0.115, 0.016);
+      for (let i = -1; i <= 1; i++) {
+        const wheel = group(track, j * 0.29, 0, i * 0.736);
+        parts.push({ wheel });
+        cyl(wheel, metal, 0, 0, 0, 0.338, 0.13, "x");
+        cyl(wheel, paint, 0.078 * j, 0, 0, 0.246, 0.06, "x");
+        cyl(wheel, ink, 0.118 * j, 0, 0, 0.099, 0.07, "x");
+        for (let k = 0; k < 6; k++)
+          cyl(
+            wheel,
+            ink,
+            0.115 * j,
+            Math.sin(k * 1.047) * 0.17,
+            Math.cos(k * 1.047) * 0.17,
+            0.034,
+            0.04,
+            "x",
+            8,
+          );
+      }
+    }
+    box(root, paint, 0, 0.734, 0, 1.47, 0.67, 2, 0.145);
+    box(root, ink, 0, 0.81, 0.97, 1.17, 0.34, 0.14, 0.067);
+    for (let j of [-1, 1])
+      cyl(root, cyan, j * 0.428, 0.82, 1.05, 0.092, 0.04, "z");
+    for (let i = -2; i <= 2; i++)
+      box(root, metal, i * 0.112, 0.813, 1.05, 0.055, 0.165, 0.028);
+    cyl(root, ink, 0, 1.091, 0, 0.59, 0.15);
+    link(root, 0, 1.14, -0.355, 1.66);
+  }
+  const head = group(
+    root,
+    human ? 0 : -0.35,
+    human ? 2.63 : 1.89,
+    human ? 0 : 0.21,
+  );
+  if (human) {
+    box(head, white, 0, 0, 0, 0.98, 0.78, 0.81, 0.173);
+    box(head, ink, 0, 0.025, 0.291, 0.923, 0.458, 0.31, 0.132);
+    for (const j of [-1, 1]) {
+      cyl(head, paint, j * 0.49, 0, 0, 0.21, 0.11, "x");
+      box(head, cyan, j * 0.194, 0.037, 0.45, 0.105, 0.22, 0.034, 0.015);
+    }
+    box(head, metal, 0, -0.263, 0.39, 0.265, 0.054, 0.039);
+  } else {
+    box(head, paint, 0, 0, 0, 1.24, 0.61, 0.68, 0.099);
+    for (const j of [-1, 1]) {
+      cyl(head, metal, j * 0.31, 0, 0.32, 0.274, 0.25, "z");
+      cyl(head, rubber, j * 0.31, 0, 0.456, 0.219, 0.07, "z");
+      cyl(head, cyan, j * 0.31, 0, 0.5, 0.118, 0.03, "z");
+    }
+    cyl(head, ink, -0.443, 0.5, -0.16, 0.032, 0.49);
+    cyl(head, orange, -0.443, 0.774, -0.16, 0.064, 0.098);
+  }
+  const arm = group(root, human ? 0.68 : 0.38, human ? 1.95 : 1.15, -0.04);
+  link(arm, 0, 0, 0.45, human ? -0.37 : 0.55);
+  link(arm, 0.45, human ? -0.37 : 0.55, 0.66, human ? 0.21 : 1.16);
+  joint(arm, 0.45, human ? -0.37 : 0.55, 0.21);
+  const hand = group(arm, 0.74, human ? 0.37 : 1.35);
+  box(hand, metal, -0.13, -0.214, 0, 0.38, 0.26, 0.44, 0.045);
+  hand.rotation.y = -0.22;
+  const item = gear(hand, tool);
+  item.rotation.z = tool === "Chainsword" ? 0.94 : 0.38;
+  if (tool === "Chainsword") item.scale.setScalar(0.79);
+  root.userData.stride = (t) => {
+    const wave = Math.sin(t * Math.PI * 2);
+    for (const { leg, j, wheel } of parts) {
+      if (leg) {
+        leg.rotation.x = wave * j * 0.54;
+        leg.position.y = 1.22 + Math.max(0, j * wave) * 0.16;
+      } else wheel.rotation.x = t * Math.PI * 3;
+    }
+    head.rotation.z = 0.06 * wave;
+    arm.rotation.x = -wave * 0.16;
+  };
+  return root;
+}
 export function robot(parent, bot, tool) {
   const root = group(parent),
     dog = bot === "Biscuit";
+  if (bot === "Otto" || bot === "Tread") return newChassis(root, bot, tool);
   const limbs = [];
   if (!dog) {
     for (let j of [-1, 1]) {

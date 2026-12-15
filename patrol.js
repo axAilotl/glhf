@@ -133,7 +133,7 @@ export function resolveShove(s) {
   const threat = s.threat;
   s.threat = null;
   s.impact = null;
-  if (!threat || s.cover || !matches(s.pos, threat.tile)) return;
+  if (!threat || s.shield || s.cover || !matches(s.pos, threat.tile)) return;
   const i = s.patrol.findIndex((u) => u.id === threat.id);
   if (i < 0 || gap(s.visitors[i], s.pos) !== 1) return;
   const from = s.pos,
@@ -165,6 +165,7 @@ export function respond(s, alarm) {
   if (
     s.phase === "playing" &&
     !s.cover &&
+    !(s.shield > 1) &&
     s.alert &&
     i >= 0 &&
     gap(s.visitors[i], s.pos) === 1

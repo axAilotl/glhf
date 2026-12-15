@@ -37,7 +37,7 @@ try {
   await p.click("#close");
   const client = new Client({ name: "smoke", version: "1" });
   await client.connect(new StreamableHTTPClientTransport(url));
-  assert.equal((await client.listTools()).tools.length, 6);
+  assert.equal((await client.listTools()).tools.length, 7);
   let state;
   async function call(name, args = {}, stale = false) {
     const result = await client.callTool({
@@ -49,6 +49,12 @@ try {
   }
   await call("observe");
   assert.equal(state.goal, "Ghost");
+  await call("stage", { layout: "Data Center" });
+  await call("loadout", { bot: "Tread", gear: "Portal" });
+  await p.waitForSelector('.choice.on[data-value="Tread"]');
+  await p.locator("#map").getByText("Data Center").waitFor();
+  assert.equal(state.theme, "server");
+  await call("stage", { layout: "Dock 01" });
   await call("scenario", { goal: "Ghost", count: 5 });
   await call("loadout", { bot: "Biscuit", gear: "Chainsword" });
   await p.waitForSelector('.choice.on[data-value="Biscuit"]');
@@ -106,6 +112,25 @@ try {
   );
   await p.keyboard.press("w");
   await p.getByText(/2 \/ 36 turns/).waitFor();
+  await p.click("#back");
+  for (const [bot, gear, layout] of [
+    ["Otto", "Portal", "Data Center"],
+    ["Tread", "Bubble", "Dune Shift"],
+    ["Otto", "Magnet", "Burger Borough"],
+  ]) {
+    await p.click('[data-value="' + bot + '"]');
+    await p.click('[data-value="' + gear + '"]');
+    await p.click("#map");
+    await p.click('[data-map="' + layout + '"]');
+    await p.click("#go");
+    await p.click('[data-action="use"]');
+    await p.getByText("1 gear uses").waitFor();
+    if (gear !== "Magnet") assert.ok(await p.isDisabled('[data-action="use"]'));
+    await p.click("#back");
+  }
+  console.log(
+    "New stages, MCP stage selection, chassis, arm tools and recharge passed",
+  );
   assert.deepEqual(errors, []);
   console.log("Map editor and solo keyboard controls passed");
 } finally {

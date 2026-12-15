@@ -4,7 +4,7 @@
 
 ## Play
 
-Choose Dusty or Biscuit, equip cartoon gear and select a warehouse. The stage banner opens the editor. Dock 01 and Overflow are presets. Tap tiles to place crates, then choose **Use map**. The last configuration and your first-win glove unlock are saved in this browser.
+Choose Dusty the vacuum, Biscuit the robot dog, Otto the humanoid or Tread the tracked salvage bot. Pick an arm tool and click the stage banner to choose a destination. Dock 01 and Overflow are warehouses. Data Center has server aisles, Burger Borough has diner counters, and Dune Shift has a sandstone market. Open **Edit map** to modify any preset. Tap tiles to toggle obstacles, then choose **Use map** to keep that theme and your custom layout. The last configuration and your first-win glove unlock are saved in this browser.
 
 Move with WASD, arrow keys, adjacent tiles or the on-screen pad. Collect the yellow parcel and walk to the green dock. Every action spends a turn. Picketers patrol between actions. A sighting brings them to your last known position while others move toward the parcel or dock. Break sight and wait out the search. Orange stripes mark watched tiles for the current action. Crates interrupt sight.
 
@@ -13,9 +13,10 @@ Red tiles mark an incoming shove. Move to a free tile, use a disguise or clear t
 - **Q** asks one neighboring picketer to leave, prioritizing an announced attacker.
 - You start without a disguise. Walk onto a blue pickup, then press **B** to spend a cardboard box for the following five turns. It hides you and lets you pass occupied tiles.
 - **E** activates your gear. The foam Glock sends one picketer within three squares to lunch. The chainsword clears all adjacent picketers. Boinger reaches two squares. Distances use Manhattan geometry.
+- **Magnet** retrieves a parcel within four tiles, including through obstacles. **Portal** skips up to three tiles along the shortest path to your next objective and lands on an unoccupied tile. **Bubble** blocks shoves on activation and for the following two turns. Portal and Bubble need three intervening turns before reuse. As with other gear, activating an arm triggers an alarm and fails Pacifist and Ghost.
 - **Wait** advances the sight cycle. Two consecutive exposed turns trigger an alarm. Asking or using gear immediately causes one.
 
-Delivery allows any approach. Pacifist forbids gear. Ghost forbids alarms. Rush allows six actions beyond the shortest route. Dusty and Biscuit share movement rules.
+Delivery allows any approach. Pacifist forbids gear. Ghost forbids alarms. Rush allows six actions beyond the shortest route. All four chassis share movement rules.
 
 ## Play with an agent
 
@@ -23,7 +24,7 @@ Choose **Connect agent** in setup, register the private URL with a Streamable HT
 
 The robot can speak through the MCP tool `say` with the current revision and a `text` string of up to 160 characters. Speech changes the revision and costs zero turns. The browser loads Flite on first speech and generates the voice locally. Picketer dialogue uses bundled voice clips generated with Piper en_US-lessac-medium. Audio needs a browser interaction to start. Captions remain available while muted.
 
-The agent calls `observe`, optionally `scenario` and `loadout`, then `launch` and `play`. Each change requires the latest revision. If someone else moves first, read the returned state before choosing a new action. The observation includes `pickups`, inventory `boxes`, and `nextVisitors` and `nextSight` projections for a quiet turn. A new sighting can change them. The human can take any turn and return to setup. There is no built-in model or API key requirement.
+The agent calls `observe`, optionally `stage`, `scenario` and `loadout`, then `launch` and `play`. Each change requires the latest revision. If someone else moves first, read the returned state before choosing a new action. The observation includes `pickups`, inventory `boxes`, and `nextVisitors` and `nextSight` projections for a quiet turn. A new sighting can change them. The human can take any turn and return to setup. There is no built-in model or API key requirement.
 
 ## Develop
 
