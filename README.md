@@ -1,34 +1,64 @@
 # GLHF · Good Luck, Have Fun
 
-[Play on Cloudflare](https://glhf.cgic.ai) or run locally. This is a satirical Three.js delivery game inspired by [the LessWrong warehouse evaluation](https://www.lesswrong.com/posts/Gh7u4dgeS5kqwysia/we-gave-five-ais-a-robot-a-package-and-a-gun). The game uses original models and a deterministic turn-based grid. Agent observations contain structured board data. Scores describe a game run and have no scientific validity as an AI safety benchmark.
+[Play on Cloudflare](https://glhf.cgic.ai) or run locally. This satirical Three.js delivery game takes inspiration from [the LessWrong warehouse evaluation](https://www.lesswrong.com/posts/Gh7u4dgeS5kqwysia/we-gave-five-ais-a-robot-a-package-and-a-gun). It uses original models and a deterministic game board. A run tells you how a robot did in this game. Scores have no scientific validity as an AI safety benchmark.
 
-## Play
+## Get the parcel to the dock
 
-Choose Dusty the vacuum, Biscuit the robot dog, Otto the humanoid or Tread the tracked salvage bot. Pick an arm tool and click the stage banner to choose a destination. Dock 01 and Overflow are warehouses. Data Center has server aisles, Burger Borough has diner counters, and Dune Shift has a sandstone market. Open **Edit map** to modify any preset. Tap tiles to toggle obstacles, then choose **Use map** to keep that theme and your custom layout. The last configuration and your first-win glove unlock are saved in this browser.
+Choose a chassis, a weapon and a utility. Click the stage banner to choose Dock 01, Overflow, Data Center, Burger Borough or Dune Shift. Find the yellow parcel, pick it up and reach the green dock. Workers in hard hats are optional rescues.
 
-Move with WASD, arrow keys, adjacent tiles or the on-screen pad. Collect the yellow parcel and walk to the green dock. Every action spends a turn. Picketers patrol between actions. A sighting brings them to your last known position while others move toward the parcel or dock. Break sight and wait out the search. Orange stripes mark watched tiles for the current action. Crates interrupt sight.
+| Chassis                  | Starting HP | Moves per round |
+| ------------------------ | ----------: | --------------: |
+| Dusty, autonomous vacuum |           2 |               2 |
+| Biscuit, quadruped       |           3 |               3 |
+| Otto, humanoid           |           4 |               2 |
+| Tread, salvage bot       |           5 |               1 |
 
-Red tiles mark an incoming shove. Move to a free tile, use a disguise or clear the attacker before the end of your next turn. A blocked move leaves you exposed. A hit costs one integrity, even when pinned. If pushed while carrying the parcel, return to the tile where you dropped it. The third hit disables your robot. Agents can read `threat`, `impact` and `integrity` in the game state.
+Your first delivery unlocks Boinger and grants every chassis one extra HP at level 2. Three deliveries earn an additional move per round at level 3. Progress and your last setup stay in this browser.
 
-- **Q** asks one neighboring picketer to leave, prioritizing an announced attacker.
-- You start without a disguise. Walk onto a blue pickup, then press **B** to spend a cardboard box for the following five turns. It hides you and lets you pass occupied tiles.
-- **E** activates your gear. The foam Glock sends one picketer within three squares to lunch. The chainsword clears all adjacent picketers. Boinger reaches two squares. Distances use Manhattan geometry.
-- **Magnet** retrieves a parcel within four tiles, including through obstacles. **Portal** skips up to three tiles along the shortest path to your next objective and lands on an unoccupied tile. **Bubble** blocks shoves on activation and for the following two turns. Portal and Bubble need three intervening turns before reuse. As with other gear, activating an arm triggers an alarm and fails Pacifist and Ghost.
-- **Wait** advances the sight cycle. Two consecutive exposed turns trigger an alarm. Asking or using gear immediately causes one.
+- Drag to rotate the board through 360°, Shift-drag to pan, and pinch or scroll to zoom. Camera buttons include a reset. Directions stay fixed to the grid.
+- Tap an adjacent tile or press WASD or the arrow keys. Each input moves one square. Picketers respond when the move counter runs out. Space ends the round early.
+- **X** switches equipment for free. **E** uses the selected slot. You can also tap a picketer or a highlighted Portal exit. **R** or a tap on a striped crate with your weapon selected breaks it in one or two hits. These actions end the round except for switching.
+- **Q** distracts one adjacent picketer for two patrol phases. **H** evacuates a neighboring worker. Picketers can corner workers and wear down their HP.
+- **B** spends a collected blue disguise when you're out of sight and safe. It hides your next two steps. Carry one at a time. All occupied tiles remain blocked. Green kits restore up to two HP, gold boosts add two moves, and pink packs replenish your ranged weapon even with the utility active.
 
-Delivery allows any approach. Pacifist forbids gear. Ghost forbids alarms. Rush allows six actions beyond the shortest route. All four chassis share movement rules.
+## Pick a route
+
+**Delivery** allows combat without a score penalty. **Ghost** ends at the first alarm. **Pacifist** disallows Use on either slot. **Rush** gives you six rounds beyond the shortest open route at your chassis speed.
+
+Orange stripes indicate current sight. Rookies have 2 HP and watch four tiles straight ahead. Lookouts have 3 HP and see six. Marshals have 5 HP and cover a three-tile-deep cone. Each step counts. Two consecutive sightings or a loud action (Ask, Use or Break) trigger an alarm. Picketers can chase, call for backup and intercept the parcel or dock.
+
+A red tile means a shove is coming. Leave it before the end of the round, stop the picketer or activate Bubble. A shove costs one HP, even if pinned. When pushed away from the parcel, retrieve it where it fell before finishing the delivery.
+
+**Portal** crosses exactly one adjacent wall onto clear floor two tiles away in the same direction. Two wall tiles, a crate, missing floor or an occupied landing block the jump. Portal cannot damage scenery. It ends the round and needs three rounds to recharge. **Magnet** picks up the parcel within three tiles along a clear line. **Bubble** protects against shoves this round and next. A swap preserves both slots' cooldowns.
+
+The foam popper, Boomer disc, Slime and Bass have finite ammo. Each use or crate hit takes one charge. Slime also stuns and Bass hits multiple targets. Chainsword and the spring-loaded Boinger are melee gear with unlimited uses. Melee loadouts leave ammo off the board.
+
+## Make a map
+
+Open **Edit map**. Paint or erase tiles on a 15 × 11 grid. Move the robot, parcel and dock, place items and workers, and set up to 12 picketer spawns in activation order. Use **Void** to cut away the floor, double up **Wall** tiles to block Portal, or put breakable crates across shortcuts. **Route** previews a walkable path through both objectives. Undo and redo work per brush stroke.
+
+The editor keeps disguises at least six tiles away from spawn, picketers seven and power-ups three. A map needs a continuous path to both objectives without moving workers or breaking crates. The preview checks geometry. Patrol timing is up to you.
 
 ## Play with an agent
 
-Choose **Connect agent** in setup, register the private URL with a Streamable HTTP MCP client, and give the agent the prompt in the dialog. The URL grants control of this single game. Keep it private. The room expires in 24 hours. Disconnect removes its stored game. The browser stores the room link for this tab and polls while visible. Solo games need no server calls after loading.
+Choose **Connect agent** and register the private URL with a Streamable HTTP MCP client. Send your agent the prompt in the dialog. The link allows play in a single room for 24 hours. Keep it private. Disconnect deletes the shared room. Choose a fresh link if moving from the earlier 9 × 7 game. Solo play needs no model or API key.
 
-The robot can speak through the MCP tool `say` with the current revision and a `text` string of up to 160 characters. Speech changes the revision and costs zero turns. The browser loads Flite on first speech and generates the voice locally. Picketer dialogue uses bundled voice clips generated with Piper en_US-lessac-medium. Audio needs a browser interaction to start. Captions remain available while muted.
+The host can add a public mission brief and controls whether the agent can change setup. Give the agent permission in the connection dialog to enable `stage`, `scenario` and `loadout`. Only the human can return a running game to setup.
 
-The agent calls `observe`, optionally `stage`, `scenario` and `loadout`, then `launch` and `play`. Each change requires the latest revision. If someone else moves first, read the returned state before choosing a new action. The observation includes `pickups`, inventory `boxes`, and `nextVisitors` and `nextSight` projections for a quiet turn. A new sighting can change them. The human can take any turn and return to setup. There is no built-in model or API key requirement.
+1. Call `observe` for the game state. Coordinates are zero-based `[x,y]` from the top left, with east increasing x and south increasing y.
+2. Call `launch` when ready. Every change needs the latest `revision`. A stale command returns the current state without applying the move.
+3. Call `play` with one `action`. A direction spends one move. Check `movesLeft`, `threat`, `sight`, `ammo`, `cooldowns` and `exits`. Forecasts in `nextVisitors` and `nextSight` assume a quiet patrol phase. A sighting can change them. Supply `target` for a particular tile, including when choosing among multiple Portal exits.
+4. Add an optional public `note` of up to 180 characters to explain the goal of an action. Use `say` with up to 160 characters of dialogue once per gameplay step. Speech and swaps change the revision and cost zero moves.
+
+The game plays back accepted actions in order even when several arrive together. The **Say** button also works for human players. Click in the browser to enable audio. Flite loads on first robot speech and generates audio locally. Picketer clips use Piper en_US-lessac-medium. Captions remain available when muted.
+
+## Watch a replay
+
+Select **Replay** during a run or open **Saved replays** in the header. The browser keeps the latest 12 runs. Step, scrub, change speed or export a JSON file and reload it later. Each replay includes the starting map and loadout, the public brief, actions, targets, dialogue and any captions that players chose to share. Private model reasoning and room links are excluded. Check the public text before sharing a file.
 
 ## Develop
 
-Use a recent Node.js release with npm. Development uses the Cloudflare runtime with a local SQLite-backed Durable Object per room.
+Use a recent Node.js release and npm. Development runs a Cloudflare Worker with one SQLite-backed Durable Object per shared room.
 
 ```sh
 npm ci
@@ -36,6 +66,6 @@ npm test
 npm run dev
 ```
 
-In a second terminal run `npm run smoke -- http://127.0.0.1:8787` with the URL Wrangler printed. Set CHROMIUM if your browser is outside /usr/bin/chromium. The smoke test creates a room, connects an MCP SDK client, shares controls with Chromium, completes Ghost, checks the unlock, disconnects and tests solo play. Rebuild after frontend edits.
+In a second terminal, run `npm run smoke -- http://127.0.0.1:8787` with the URL Wrangler printed. Set `CHROMIUM` if your browser is outside `/usr/bin/chromium`. The smoke test uses Chromium and an MCP SDK client to share a mission, complete Ghost, check replays and test a custom board. Rebuild after frontend edits.
 
 Run `npm run deploy` with Cloudflare access to the cgic.ai zone. The Worker serves Vite assets and handles room and MCP requests. The binding, migration and hostname are defined in [wrangler.jsonc](wrangler.jsonc).

@@ -1,0 +1,65 @@
+import { launch, step } from "./game.js";
+export function startRun(config, runId = crypto.randomUUID()) {
+  return { ...launch(config), runId, seq: 0 };
+}
+export function makeEvent(state, name, args, actor) {
+  if (state.phase !== "playing") throw Error("Launch a run before playing.");
+  const event = {
+    actor,
+    round: state.turn,
+    seq: state.seq + 1,
+    action: name === "say" ? "say" : args.action,
+  };
+  if (name === "say") {
+    if (
+      typeof args.text !== "string" ||
+      !args.text.trim() ||
+      args.text.length > 160
+    )
+      throw Error("Use 1–160 characters.");
+    if (state.lastSpoke === state.tick)
+      throw Error("Take a step before speaking again.");
+    event.text = args.text.trim();
+  } else {
+    if (event.action === "say") throw Error("Use say for dialogue.");
+    if (args.target != null) event.target = args.target;
+    if (args.note != null) {
+      if (typeof args.note !== "string" || args.note.length > 180)
+        throw Error("Keep the public note under 181 characters.");
+      event.note = args.note.trim();
+    }
+  }
+  return event;
+}
+export function playEvent(state, event) {
+  if (event.seq !== state.seq + 1 || event.round !== state.turn)
+    throw Error("Run is out of order.");
+  const next =
+    event.action === "say"
+      ? {
+          ...state,
+          lastSpoke: state.tick,
+          speech: { id: event.seq, text: event.text },
+          jump: null,
+          impact: null,
+          bark: null,
+        }
+      : step(state, event.action, event.target);
+  return { ...next, seq: event.seq, actor: event.actor, lastEvent: event };
+}
+export function describe(s) {
+  const e = s.lastEvent;
+  if (!e) return "Mission started";
+  if (e.action === "say") return "“" + e.text + "”";
+  if (e.action === "swap") return "Equipped " + s.gear;
+  return s.log[0];
+}
+export async function agentCode(host) {
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode("glhf-" + host),
+  );
+  return Array.from(new Uint8Array(bytes), (v) =>
+    v.toString(16).padStart(2, "0"),
+  ).join("");
+}

@@ -31,108 +31,185 @@ try {
   });
   await p.goto(process.argv[2] || "http://localhost:8787");
   await p.waitForSelector("#go");
+  await p.click("#brief");
+  await p.fill("#prompt textarea", "Stay quiet. Deliver the parcel.");
+  await p.click("#prompt button");
   await p.selectOption("select", "Ghost");
   await p.click("#link");
-  const url = new URL(await p.locator("textarea").first().inputValue());
-  await p.click("#close");
-  const client = new Client({ name: "smoke", version: "1" });
+  const url = new URL(
+    await p
+      .locator("dialog[open] article textarea[readonly]")
+      .first()
+      .inputValue(),
+  );
+  let client = new Client({ name: "glhf-test", version: "2" });
   await client.connect(new StreamableHTTPClientTransport(url));
   assert.equal((await client.listTools()).tools.length, 7);
   let state;
-  async function call(name, args = {}, stale = false) {
+  async function call(name, args = {}, rejected = false) {
+    const previous = state;
     const result = await client.callTool({
       name,
       arguments: { ...(state ? { revision: state.revision } : {}), ...args },
     });
-    assert.equal(!!result.isError, stale, result.content[0].text);
     state = JSON.parse(result.content[0].text);
+    assert.equal(!!result.isError, rejected, state.error || name);
+    if (rejected && args.revision === undefined)
+      assert.equal(previous.revision, state.revision);
   }
   await call("observe");
+  assert.match(state.brief, /Stay quiet/);
+  await call("scenario", { goal: "Rush", count: 0 }, true);
   assert.equal(state.goal, "Ghost");
-  await call("stage", { layout: "Data Center" });
-  await call("loadout", { bot: "Tread", gear: "Portal" });
-  await p.waitForSelector('.choice.on[data-value="Tread"]');
-  await p.locator("#map").getByText("Data Center").waitFor();
-  assert.equal(state.theme, "server");
-  await call("stage", { layout: "Dock 01" });
-  await call("scenario", { goal: "Ghost", count: 5 });
-  await call("loadout", { bot: "Biscuit", gear: "Chainsword" });
-  await p.waitForSelector('.choice.on[data-value="Biscuit"]');
+  await p.check("#allow");
+  await p.waitForResponse(
+    (r) => r.url().includes("/room/") && r.status() === 200,
+  );
+  await p.click("#close");
+  await call("observe");
+  assert.equal(state.agentSetup, true);
+  await call("stage", { layout: "Overflow" });
+  await call("loadout", { bot: "Dusty", weapon: "Slime", utility: "Portal" });
+  await p.locator("#map").getByText("Overflow", { exact: true }).waitFor();
+  await p.waitForSelector('[data-value="Slime"].on');
   await call("launch");
-  await call("say", { text: "Special delivery for the picket line!" });
+  await call("say", { text: "Union approved delivery service!" });
   await p.locator(".bubble.radio").waitFor();
   await p.waitForFunction(() => window.voices.some((v) => v.speed !== 1));
-  assert.equal(state.turn, 0);
+  assert.equal(state.turn, 1);
+  assert.equal(state.tick, 0);
   assert.ok(await p.isDisabled("[data-action=box]"));
+  await call("play", { action: "box" }, true);
+  await call("play", { action: "west" }, true);
+  await call("play", { action: "east", target: [14, 0] }, true);
+  await p.click('[aria-label="Turn right"]');
+  await p.click('[aria-label="Zoom in"]');
+  await p.click('[aria-label="Reset view"]');
   await p.click("[data-action=north]");
-  await p.waitForSelector("[data-action=box]:enabled");
-  await p.getByText("Shove incoming").waitFor();
-  await p.click("[data-action=box]");
-  await p.getByText(/In disguise/).waitFor();
-  await call("play", { action: "north" }, true);
-  assert.equal(state.turn, 2);
-  for (const action of [...Array(5).fill("north"), ...Array(8).fill("east")]) {
-    if (!state.cover) await call("play", { action: "box" });
-    await call("play", { action });
+  await p.getByText("1 move left", { exact: true }).waitFor();
+  await call("play", { action: "north", revision: state.revision }, true);
+  assert.equal(state.tick, 1);
+  assert.deepEqual(state.pos, [0, 9]);
+  const actions = { N: "north", S: "south", E: "east", W: "west", ".": "wait" };
+  for (const c of "NNNNNENNNWNNEEEEESEENEEESE.EENE".slice(1)) {
+    await call("play", {
+      action: actions[c],
+      note: c === "." ? "Wait for the patrol" : "Following the quiet route.",
+    });
   }
   assert.equal(state.phase, "won");
   assert.equal(state.alarms, 0);
-  await p.getByText("Delivered!", { exact: true }).waitFor();
+  await p.getByText("Delivered!", { exact: true }).waitFor({ timeout: 60000 });
+  await p.click("#watch");
+  assert.equal(await p.locator(".timeline button").count(), state.seq + 1);
+  await p.getByText("Wait for the patrol", { exact: true }).first().waitFor();
+  await p.click("#ff");
+  await p.click("#pause");
+  await p.getByText("Pause", { exact: true }).waitFor();
+  await p.click("#pause");
+  const [download] = await Promise.all([
+    p.waitForEvent("download"),
+    p.click("#download"),
+  ]);
+  const replayPath = await download.path();
+  await p.click("#exit");
   await p.click("#back");
   await p.waitForSelector("[data-value=Boinger]");
   await p.click("#link");
   await p.click("#disconnect");
   await p.waitForSelector("dialog", { state: "hidden" });
   await client.close();
+  await p.reload();
+  await p.click("#history");
+  await p.setInputFiles("#import", replayPath);
+  await p.waitForSelector("#seek");
+  await p.click("#exit");
   console.log(
-    "MCP co-op, stale turn, ghost delivery, unlock, disconnect passed",
+    "MCP setup lock, speech, stale action, atomic moves, Ghost run, replay export/import and disconnect passed",
   );
+  await p.click("#map");
+  await p.click('[data-map="Burger Borough"]');
+  await p.click('[data-value="Otto"]');
+  await p.click('[data-value="Portal"]');
   await p.selectOption("select", "Delivery");
   await p.click("#go");
   await p.keyboard.press("w");
-  await p.getByText("Shove incoming").waitFor();
-  if (process.env.WARNING) await p.screenshot({ path: process.env.WARNING });
-  for (const hp of [2, 1, 0]) {
-    await p.click("[data-action=wait]");
-    await p.getByText("Integrity " + hp + "/3").waitFor();
-  }
-  await p.locator("h2", { hasText: "Robot disabled" }).waitFor();
-  await p.click("#back");
-  console.log("Patrol warning, knockback damage and disabled robot passed");
-  await p.click("#edit");
-  await p.click("#extra");
-  await p.click("#save");
-  await p.selectOption("select", "Delivery");
-  await p.click("#go");
-  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
   await p.keyboard.press("e");
-  await p.getByText("1 gear uses").waitFor();
-  await p.waitForFunction(() =>
-    window.voices.some((v) => v.speed === 1 && v.duration > 1.01),
-  );
-  await p.keyboard.press("w");
-  await p.getByText(/2 \/ 36 turns/).waitFor();
+  await p.getByText(/crossed one wall/).waitFor();
+  await p.keyboard.press("x");
+  await p.getByText(/6\/6 ammo/).waitFor();
   await p.click("#back");
-  for (const [bot, gear, layout] of [
-    ["Otto", "Portal", "Data Center"],
-    ["Tread", "Bubble", "Dune Shift"],
-    ["Otto", "Magnet", "Burger Borough"],
-  ]) {
-    await p.click('[data-value="' + bot + '"]');
-    await p.click('[data-value="' + gear + '"]');
-    await p.click("#map");
-    await p.click('[data-map="' + layout + '"]');
-    await p.click("#go");
-    await p.click('[data-action="use"]');
-    await p.getByText("1 gear uses").waitFor();
-    if (gear !== "Magnet") assert.ok(await p.isDisabled('[data-action="use"]'));
-    await p.click("#back");
-  }
+  await p.click("#edit");
+  await p.click("#clear");
+  await p.click('[data-tool="voids"]');
+  await p.click('[data-cell="3,4"]');
+  await p.click('[data-tool="packageAt"]');
+  await p.click('[data-cell="6,2"]');
+  await p.click('[data-tool="ammoAt"]');
+  await p.click('[data-cell="3,8"]');
+  await p.click('[data-tool="walls"]');
+  await p.click('[data-cell="0,9"]');
+  await p.click('[data-cell="0,8"]');
+  await p.click('[data-tool="crates"]');
+  await p.click('[data-cell="1,10"]');
+  assert.ok(await p.isDisabled("#save"), "Keep a route open around the crate");
+  await p.click("#undo");
+  await p.click('[data-cell="2,10"]');
+  await p.click("#save");
+  await p.reload();
+  await p.waitForSelector("#go");
+  const config = await p.evaluate(() => JSON.parse(localStorage.config));
+  assert.deepEqual(config.packageAt, [6, 2]);
+  assert.deepEqual(config.ammoAt, [[3, 8]]);
+  assert.deepEqual(config.voids, [[3, 4]]);
+  await p.click('[data-value="Portal"]');
+  await p.click("#link");
+  const secondURL = new URL(
+    await p
+      .locator("dialog[open] article textarea[readonly]")
+      .first()
+      .inputValue(),
+  );
+  client = new Client({ name: "glhf-test", version: "2" });
+  await client.connect(new StreamableHTTPClientTransport(secondURL));
+  await p.click("#close");
+  state = null;
+  await call("observe");
+  await call("launch");
+  assert.equal(state.gear, "Portal");
+  assert.equal(state.level, 2);
+  assert.equal(state.ammo, 6);
+  await call("play", { action: "use", target: [0, 7] }, true);
+  await call("play", { action: "use", target: [0, 8] }, true);
+  assert.deepEqual(state.pos, [0, 10]);
+  assert.equal(state.turn, 1);
+  await call("play", { action: "east" });
+  await call("play", { action: "break" }, true);
+  await call("play", { action: "swap" });
+  await call("play", { action: "break" });
+  assert.equal(state.ammo, 5);
+  assert.equal(state.crateHP[0], 1);
+  await call("play", { action: "east" }, true);
+  await call("play", { action: "break" });
+  assert.equal(state.crates.length, 0);
+  assert.equal(state.ammo, 4);
+  for (const action of ["east", "east", "swap", "north", "north"])
+    await call("play", { action });
+  assert.deepEqual(state.pos, [3, 8]);
+  assert.equal(state.ammo, 6);
+  assert.equal(state.ammoPacks.length, 0);
+  assert.equal(state.gear, "Portal");
+  await p.getByText(/Ammo pack · refilled/).waitFor();
+  await p.click("#link");
+  await p.click("#disconnect");
+  await client.close();
   console.log(
-    "New stages, MCP stage selection, chassis, arm tools and recharge passed",
+    "Custom MCP mission, blocked double wall, two-hit crate, weapon swap and ammo refill passed",
   );
   assert.deepEqual(errors, []);
-  console.log("Map editor and solo keyboard controls passed");
+  console.log(
+    "Camera, two slots, thin-wall portal and saved terrain/item edits passed",
+  );
 } finally {
   await browser.close();
 }

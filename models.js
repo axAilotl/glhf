@@ -82,7 +82,38 @@ function link(g, x, y, a, b) {
 }
 export function gear(parent, name) {
   const p = group(parent);
-  if (name === "Magnet") {
+  if (name === "Boomer") {
+    box(p, ink, 0.18, 0, 0, 0.65, 0.23, 0.23, 0.06);
+    const disc = group(p, 0.67, 0.12, 0);
+    disc.rotation.z = 0.32;
+    disc.rotation.x = 0.38;
+    cyl(disc, 0xf52b66, 0, 0, 0, 0.53, 0.145);
+    cyl(disc, white, 0, 0.074, 0, 0.409, 0.036);
+    cyl(disc, 0xf52b66, 0, 0.109, 0, 0.298, 0.05);
+    for (let i = 0; i < 8; i++) {
+      const fin = group(disc);
+      fin.rotation.y = (i * Math.PI) / 4;
+      box(fin, gold, 0, 0, 0.49, 0.16, 0.165, 0.18, 0.06);
+    }
+  } else if (name === "Slime") {
+    cyl(p, ink, 0.25, 0, 0, 0.22, 0.97, "x");
+    for (const j of [-1, 1])
+      cyl(p, 0x64c922, 0.4 + j * 0.32, 0, 0, 0.37, 0.19, "x");
+    cyl(p, 0x46a323, 0.37, 0, 0, 0.325, 0.55, "x");
+    cyl(p, 0xa6fe44, 0.86, 0, 0, 0.229, 0.31, "x");
+    box(p, 0x97ff36, 0.82, -0.26, 0.13, 0.18, 0.5, 0.145, 0.066);
+    for (const j of [-1, 1])
+      box(p, white, 0.4, 0.12, j * 0.3, 0.21, 0.134, 0.066, 0.032);
+  } else if (name === "Bass") {
+    const speaker = group(p, 0.46, 0.07, 0);
+    speaker.rotation.y = -0.6;
+    box(speaker, 0x5726ae, 0, 0, 0, 0.65, 1.08, 0.79, 0.092);
+    for (const i of [-1, 1]) {
+      cyl(speaker, rubber, 0.327, i * 0.259, 0, 0.25, 0.105, "x");
+      cyl(speaker, cyan, 0.389, i * 0.259, 0, 0.19, 0.038, "x");
+      cyl(speaker, ink, 0.421, i * 0.259, 0, 0.146, 0.069, "x");
+    }
+  } else if (name === "Magnet") {
     cyl(p, metal, -0.09, 0, 0, 0.17, 0.49, "x");
     box(p, 0xe8301e, 0.23, 0, 0, 0.37, 1, 0.39, 0.16);
     for (const j of [-1, 1]) {

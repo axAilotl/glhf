@@ -1,0 +1,334 @@
+.bot-spec {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.bot-spec span,
+.round b {
+  font: var(--mono);
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+  background: #fff9;
+  border: 1px solid #bfc1ba;
+  padding: 5px 8px;
+  border-radius: 4px;
+}
+#viewer:not(.playing) + aside {
+  gap: clamp(11px, 1.6vh, 22px);
+  padding-block: clamp(16px, 2.3vh, 30px);
+}
+#viewer:not(.playing) + aside .banner {
+  height: clamp(55px, 7.9vh, 90px);
+}
+#viewer:not(.playing) + aside .pick {
+  margin-top: 7px;
+}
+#viewer:not(.playing) + aside .explain {
+  margin: -4px 0 0;
+  line-height: 1.18;
+  min-height: 2.36em;
+}
+#viewer:not(.playing) + aside .gear img {
+  height: clamp(29px, 4.3vh, 45px);
+}
+#viewer:not(.playing) + aside .bot img {
+  height: clamp(45px, 7vh, 78px);
+}
+.gear .choice {
+  font-size: clamp(12px, 1vw, 15px);
+}
+.playing #stage {
+  inset: 7% 1% 4%;
+}
+.playing #overlay {
+  padding: 16px 22px;
+}
+.playing + aside {
+  gap: clamp(10px, 1.65vh, 22px);
+  padding: clamp(16px, 2.4vh, 38px) clamp(22px, 2.1vw, 38px);
+}
+.playing + aside .stealth {
+  padding: 12px;
+}
+.map-title {
+  align-items: center;
+  width: 100%;
+}
+.camera {
+  display: flex;
+  gap: 5px;
+}
+.camera button {
+  pointer-events: auto;
+  border: 1px solid #c7c7bc;
+  background: #fcfcf7;
+  box-shadow: 0 1px 0 #1515101c;
+  padding: 7px;
+}
+.camera button:hover {
+  background: white;
+  border-color: #a2a292;
+}
+.camera button:active {
+  color: var(--orange);
+}
+.camera button:nth-child(3) {
+  margin-left: 5px;
+}
+.round b {
+  background: #efefe9;
+  border-color: transparent;
+}
+.round b:last-child {
+  background: #ffe9dd;
+  color: #9b3108;
+}
+.turn-controls,
+.act,
+.loadout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.pad {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.turn-controls {
+  gap: 13px;
+}
+.pad button svg {
+  transform: rotate(calc(45deg + var(--orbit, 0deg)));
+}
+.act button,
+.controls button {
+  font-size: 14px;
+  white-space: nowrap;
+  padding: 8px 3px;
+}
+.controls button {
+  min-width: 0;
+}
+.controls #say {
+  flex: 0.75;
+}
+.controls button:last-child {
+  flex: 1.44;
+  background: #202120;
+  color: white;
+}
+.act [data-action="use"] {
+  background: #ff581b;
+  color: white;
+  border-color: #ff581b;
+}
+.loadout button {
+  padding: 7px;
+  font-weight: 700;
+}
+.loadout button[aria-pressed="true"] {
+  background: #fff0e7;
+  border-color: #ff5319;
+  box-shadow: inset 0 0 0 1px #ff5319;
+}
+.loadout small {
+  margin-top: 2px;
+}
+.gear-hint {
+  margin-top: -6px;
+}
+.gear-hint,
+.feed p,
+.brief {
+  font-size: 14px;
+  color: #585950;
+  line-height: 1.3;
+}
+.feed {
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 4px;
+  max-height: 124px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.feed p:first-of-type {
+  color: var(--ink);
+  font-size: 15px;
+}
+.timeline,
+.film-list {
+  position: relative;
+  max-height: 40vh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.timeline button,
+.film-list [data-film] {
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  width: 100%;
+  gap: 5px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.timeline button[aria-current] {
+  background: #ffe4d4;
+}
+.timeline small,
+.film-list small {
+  font-size: 10px;
+  color: #55564d;
+}
+.timeline em {
+  font-weight: 600;
+  font-size: 14px;
+  color: #89451e;
+}
+#seek {
+  width: 100%;
+  accent-color: var(--orange);
+}
+.brief {
+  overflow-wrap: anywhere;
+  max-height: 14vh;
+  overflow: auto;
+}
+.upload {
+  padding: 12px;
+  display: grid;
+  gap: 6px;
+  cursor: pointer;
+}
+#prompt {
+  display: grid;
+  gap: 15px;
+}
+#prompt textarea {
+  margin-top: 10px;
+}
+#prompt textarea:focus {
+  outline: 2px solid var(--orange);
+}
+@media (max-height: 805px) and (min-width: 851px) {
+  header {
+    height: 60px;
+  }
+  main {
+    min-height: calc(100dvh - 60px);
+  }
+  #viewer:not(.playing) + aside {
+    padding-block: 12px;
+    gap: 10px;
+  }
+  #viewer:not(.playing) + aside .gear img {
+    height: 28px;
+  }
+  #viewer:not(.playing) + aside .primary {
+    height: 48px;
+  }
+  #viewer:not(.playing) + aside .bot img {
+    height: 46px;
+  }
+  #viewer:not(.playing) + aside h2,
+  .playing + aside h2 {
+    font-size: 31px;
+  }
+  #viewer:not(.playing) + aside .settings {
+    gap: 6px;
+  }
+  .playing + aside {
+    gap: 10px;
+    padding-block: 14px;
+  }
+}
+@media (min-width: 851px) {
+  #viewer {
+    position: sticky;
+    top: 0;
+    max-height: 100dvh;
+  }
+}
+@media (max-width: 850px) {
+  .playing #overlay {
+    padding: 10px;
+  }
+  .playing #stage {
+    inset: 11% 0 5%;
+  }
+  .playing #overlay .tagline {
+    font-size: 10px;
+  }
+  .camera {
+    gap: 2px;
+  }
+  .camera button {
+    padding: 5px;
+  }
+  .camera button svg {
+    width: 16px;
+    height: 16px;
+  }
+  #viewer.playing {
+    height: clamp(315px, 45svh, 530px);
+  }
+  .playing + aside {
+    gap: 10px;
+    padding: 14px;
+  }
+  .playing + aside .stealth {
+    padding: 9px;
+  }
+  .playing + aside h2 {
+    font-size: 25px;
+  }
+  .playing + aside .pad button,
+  .playing + aside .outline {
+    min-height: 38px;
+  }
+  header {
+    padding: 0 10px;
+    gap: 2px;
+  }
+  header button {
+    padding: 7px;
+  }
+  .bot-spec {
+    margin-top: 6px;
+  }
+  .bot-spec span {
+    font-size: 10px;
+    padding: 4px;
+  }
+  .turn-controls {
+    gap: 6px;
+  }
+  .gear .choice {
+    flex-direction: row;
+  }
+}
+@media (max-width: 405px) {
+  .gear .choice {
+    flex-direction: column;
+    font-size: 13px;
+  }
+  .camera button {
+    padding: 3px;
+  }
+  .map-title .tagline i {
+    display: none;
+  }
+  .brand {
+    font-size: 29px;
+  }
+  .brand img {
+    width: 28px;
+  }
+  #link {
+    padding: 9px;
+  }
+  .footer-actions button {
+    font-size: 13px;
+  }
+}

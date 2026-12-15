@@ -116,7 +116,7 @@ export function feedback(old, s) {
     return;
   }
   const fresh = old.phase === "setup";
-  if (fresh || s.turn !== old.turn) {
+  if (fresh || s.tick !== old.tick) {
     if (fresh) {
       sound("sawtooth", 60, 330, 0.44, 0.04);
       sound("noise", 500, 4000, 0.55, 0.15);
@@ -144,12 +144,21 @@ export function feedback(old, s) {
     }
     if (s.alarms > old.alarms)
       for (const t of [0, 0.22]) sound("sawtooth", 330, 740, 0.21, 0.07, t);
-    if (s.used > old.used) {
+    if (s.used > old.used || s.lastEvent?.action === "break") {
       sound("noise", 2400, 90, 0.35, 0.38);
       if (["Magnet", "Portal", "Bubble"].includes(s.gear)) {
         const base = { Magnet: 150, Portal: 275, Bubble: 465 }[s.gear];
         for (let i = 0; i < 3; i++)
           sound("sine", base, base * (2 + i), 0.44, 0.19, i * 0.065);
+      } else if (s.gear === "Bass") {
+        for (let i = 0; i < 3; i++)
+          sound("sine", 155, 37, 0.3, 0.28, i * 0.125);
+      } else if (s.gear === "Slime") {
+        for (let i = 0; i < 4; i++)
+          sound("sine", 190 + i * 57, 650, 0.11, 0.12, i * 0.055);
+      } else if (s.gear === "Boomer") {
+        sound("triangle", 450, 1200, 0.16, 0.13);
+        sound("triangle", 1200, 290, 0.22, 0.13, 0.13);
       } else if (s.gear === "Chainsword")
         for (let i = 0; i < 6; i++)
           sound("sawtooth", 115 + i * 25, 59, 0.155, 0.11, i * 0.047);
@@ -162,7 +171,15 @@ export function feedback(old, s) {
           0.23,
         );
     }
-    if (s.boxes > old.boxes || (old.parcel && !s.parcel) || s.phase === "won")
+    if (
+      s.boxes > old.boxes ||
+      s.rescued > old.rescued ||
+      s.ammo > old.ammo ||
+      s.repairs.length < old.repairs?.length ||
+      s.boosts.length < old.boosts?.length ||
+      (old.parcel && !s.parcel) ||
+      s.phase === "won"
+    )
       (s.phase === "won" ? [392, 494, 587, 784, 988] : [650, 975]).forEach(
         (n, i) => sound("triangle", n, n, 0.38, 0.16, i * 0.085),
       );
@@ -175,8 +192,8 @@ export function feedback(old, s) {
     speak(s.speech.text, s.bot);
   } else if (
     performance.now() >= radioUntil &&
-    (fresh || s.turn !== old.turn) &&
-    s.bark?.turn === s.turn
+    (fresh || s.tick !== old.tick) &&
+    s.bark?.tick === s.tick
   ) {
     const { at, clip } = s.bark;
     caption(lines[clip], at, false);

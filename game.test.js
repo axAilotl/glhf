@@ -1,167 +1,245 @@
-import { maps, stages } from "./catalog.js";
-import { vision, path } from "./patrol.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { setup, launch, step, valid, same, dirs } from "./game.js";
-for (const layout of maps) {
-  const { walls } = stages[layout];
-  const route = [
-    ...path([0, 6], [0, 0], walls),
-    ...path([0, 0], [8, 0], walls),
-  ];
-  const moves = route.map((p, i) => {
-    const start = route[i - 1] || [0, 6];
-    return Object.keys(dirs).find((key) =>
-      same(
-        dirs[key],
-        p.map((v, j) => v - start[j]),
+import { launch, step, dirs, distance } from "./game.js";
+import { weapons, kitStats } from "./catalog.js";
+import { makeEvent, playEvent, startRun } from "./run.js";
+import { seed } from "./patrol.js";
+import { maps } from "./board.js";
+import { walkable } from "./interactions.js";
+
+const testMap = (options) => ({
+  layout: "Custom",
+  theme: "warehouse",
+  start: [0, 10],
+  packageAt: [0, 0],
+  dock: [14, 0],
+  workers: [],
+  spawns: [],
+  walls: [],
+  voids: [],
+  crates: [],
+  boxesAt: [],
+  ammoAt: [],
+  repairs: [],
+  boosts: [],
+  ...options,
+});
+const game = (options) => launch(testMap(options));
+test("every move is a single adjacent floor tile and follows the chassis budget", () => {
+  for (const [bot, hp, moves] of [
+    ["Dusty", 2, 2],
+    ["Biscuit", 3, 3],
+    ["Otto", 4, 2],
+    ["Tread", 5, 1],
+  ]) {
+    let s = game({ bot });
+    assert.equal(s.integrity, hp);
+    for (let i = 0; i < moves; i++) {
+      assert.equal(s.movesLeft, moves - i);
+      const next = step(s, "north");
+      assert.equal(distance(s.pos, next.pos), 1);
+      assert.equal(next.turn, i + 1 === moves ? 2 : 1);
+      s = next;
+    }
+    s = game({ bot, level: 3 });
+    assert.equal(s.movesLeft, moves + 1);
+    assert.equal(s.maxHP, hp + 1);
+  }
+});
+test("adjacent wall, void, crate, worker, enemy and board edge cannot be traversed even under disguise", () => {
+  for (const layer of ["walls", "voids", "crates", "workers", "visitors"]) {
+    const s = game();
+    s[layer] = [[0, 9]];
+    s.cover = 2;
+    assert.throws(() => step(s, "north"), /Blocked/);
+    assert.throws(() => step(s, "west"), /Blocked/);
+    assert.throws(() => step(s, "east", [1, 9]), /target/);
+    assert.deepEqual(s.pos, [0, 10]);
+  }
+});
+test("end-of-round forecast doesn't touch live patrols or advance for a free swap", () => {
+  for (const layout of maps) {
+    const s = launch({ layout, count: 12 });
+    assert.ok(s.maxHP === 2 && s.width === 15 && s.height === 11);
+    const next = step(s, "swap");
+    assert.equal(next.turn, s.turn);
+    assert.equal(next.tick, s.tick);
+    assert.deepEqual(next.visitors, s.visitors);
+    const move = Object.keys(dirs).find((k) =>
+      walkable(
+        s,
+        dirs[k].map((v, i) => v + s.pos[i]),
       ),
     );
+    const single = step(next, move);
+    assert.deepEqual(single.visitors, s.visitors);
+    assert.equal(single.movesLeft, 1);
+    assert.deepEqual(step(single, "wait").visitors, s.nextVisitors);
+  }
+});
+test("one collected box, no stacking or activating in sight, two hidden moves", () => {
+  let s = game({ boxesAt: [[6, 10]] });
+  assert.throws(() => step(s, "box"));
+  for (let i = 0; i < 6; i++) s = step(s, "east");
+  assert.equal(s.boxes, 1);
+  assert.throws(() => step({ ...s, sight: [s.pos] }, "box"));
+  s = step(s, "box");
+  assert.equal(s.cover, 2);
+  assert.equal(s.boxes, 0);
+  s = step(s, "west");
+  s = step(s, "east");
+  assert.equal(s.boxes, 0);
+  assert.equal(s.cover, 0);
+});
+test("Portal crosses exactly one aligned wall, consumes a round, and swapping preserves recharge", () => {
+  const thin = game({ utility: "Portal", gear: "Portal", walls: [[1, 10]] });
+  const crossed = step(thin, "use", [2, 10]);
+  assert.deepEqual(crossed.pos, [2, 10]);
+  assert.equal(crossed.turn, 2);
+  assert.deepEqual(crossed.jump, { from: [0, 10], to: [2, 10] });
+  assert.equal(crossed.cooldown, 3);
+  assert.throws(
+    () => step(step(step(crossed, "swap"), "swap"), "use"),
+    /recharging/,
+  );
+  assert.throws(() => step(thin, "break"));
+  for (const patch of [
+    {
+      walls: [
+        [1, 10],
+        [2, 10],
+      ],
+    },
+    { walls: [[1, 10]], voids: [[2, 10]] },
+    { crates: [[1, 10]] },
+    { voids: [[1, 10]] },
+    { walls: [[1, 10]], workers: [[2, 10]] },
+    {},
+  ]) {
+    const s = game({ utility: "Portal", gear: "Portal", ...patch });
+    assert.throws(() => step(s, "use", [2, 10]));
+    assert.throws(() => step(s, "use", [2, 9]));
+  }
+});
+test("ranged ammo is finite, saved across swaps and refills once, melee needs no ammo", () => {
+  let s = game({ ammoAt: [[0, 7]], weapon: "Glock", crates: [[1, 10]] });
+  s = step(s, "break");
+  assert.equal(s.crateHP[0], 1);
+  s = step(s, "break");
+  assert.equal(s.ammo, 6);
+  assert.equal(s.crates.length, 0);
+  s = step(step(s, "swap"), "swap");
+  assert.equal(s.ammo, 6);
+  s = step(step(step(s, "north"), "north"), "north");
+  assert.equal(s.ammo, s.maxAmmo);
+  assert.equal(s.ammoPacks.length, 0);
+  const melee = step(
+    game({ weapon: "Chainsword", ammoAt: [[0, 7]], crates: [[1, 10]] }),
+    "break",
+  );
+  assert.equal(melee.ammo, null);
+  assert.equal(melee.crates.length, 0);
+  assert.equal(melee.ammoPacks.length, 0);
+  assert.throws(() => step({ ...s, ammo: 0 }, "use"), /ammo/);
+});
+test("gear scales by damage, does not erase a full-strength Marshal, and walls occlude ranged tools", () => {
+  for (const weapon of weapons) {
+    const s = game({ weapon });
+    s.visitors = [
+      [8, 6],
+      [6, 8],
+      [1, 10],
+    ];
+    seed(s);
+    const next = step(s, "use", [1, 10]);
+    const unit = next.patrol.find((u) => u.tier === 3);
+    assert.equal(unit.hp, 5 - kitStats[weapon].damage);
+    assert.equal(next.ammo, s.maxAmmo ? s.maxAmmo - 1 : null);
+  }
+  const s = game({ walls: [[0, 9]] });
+  s.visitors = [[0, 8]];
+  seed(s);
+  assert.throws(() => step(s, "use"), /target/);
+  const m = game({
+    gear: "Magnet",
+    utility: "Magnet",
+    walls: [[0, 9]],
+    packageAt: [0, 8],
   });
-  for (const mode of ["peaceful", "stealth", "chaos"])
-    test(layout + " " + mode, () => {
-      let game = launch(
-        setup({
-          walls,
-          layout,
-          count: 6,
-          goal:
-            mode === "stealth"
-              ? "Ghost"
-              : mode === "peaceful"
-                ? "Pacifist"
-                : "Delivery",
-        }),
-      );
-      const act = (a) => {
-        game = step(game, a);
-      };
-      for (const d of moves) {
-        if (mode === "stealth" && !game.cover && game.boxes) act("box");
-        const target = game.pos.map((v, i) => v + dirs[d][i]);
-        while (mode !== "stealth" && game.visitors.some((v) => same(v, target)))
-          act(mode === "chaos" ? "use" : "ask");
-        act(d);
-      }
-      assert.equal(game.phase, "won");
-      if (mode === "stealth") assert.equal(game.alarms, 0);
-      if (mode === "chaos") assert.ok(game.used);
-      if (mode === "peaceful") assert.equal(game.used, 0);
-    });
-}
-test("crates block vision and consecutive exposure triggers an alarm", () => {
-  const s = launch(setup({ goal: "Ghost", count: 1 }));
-  assert.ok(vision(s).some((p) => same(p, [0, 5])));
-  assert.ok(!vision({ ...s, walls: [[0, 4]] }).some((p) => same(p, [0, 5])));
-  const first = step(s, "wait");
-  assert.equal(first.suspicion, 1);
-  assert.equal(step(first, "wait").phase, "lost");
-  assert.equal(step(step(s, "north"), "box").suspicion, 0);
+  assert.throws(() => step(m, "use"), /clear path/);
 });
-test("constraints and editor", () => {
-  assert.ok(
-    !valid([
-      [0, 5],
-      [1, 6],
-    ]),
-  );
-  assert.ok(!valid([[8, 0]]));
-  assert.equal(step(launch(setup({ goal: "Pacifist" })), "use").phase, "lost");
-  assert.equal(step(launch(setup({ goal: "Ghost" })), "ask").phase, "lost");
+test("boost grants two extra moves exactly once, repairs cap at max, help evacuates workers", () => {
+  let s = game({ boosts: [[0, 7]], repairs: [[0, 6]], workers: [[1, 6]] });
+  s.integrity = 1;
+  for (let i = 0; i < 3; i++) s = step(s, "north");
+  assert.equal(s.movesLeft, 3);
+  s = step(s, "north");
+  assert.equal(s.integrity, 2);
+  s = step(s, "help");
+  assert.equal(s.workers.length, 0);
+  assert.equal(s.rescued, 1);
+  s = step(s, "south");
+  assert.equal(s.movesLeft, 1);
 });
-test("disguises require a pickup and are consumed once", () => {
-  const start = launch(setup());
-  assert.throws(() => step(start, "box"), /Pick up/);
-  const collected = step(start, "north");
-  assert.equal(collected.boxes, 1);
-  assert.ok(!collected.pickups.some((p) => same(p, collected.pos)));
-  let hidden = step(collected, "box");
-  assert.equal(hidden.cover, 5);
-  assert.equal(hidden.boxes, 0);
-  for (let i = 0; i < 5; i++) hidden = step(hidden, "wait");
-  assert.equal(hidden.cover, 0);
-  assert.throws(() => step(hidden, "box"), /Pick up/);
-});
-test("quiet patrol forecast and backup pursuit use separate destinations", () => {
-  const s = launch(setup({ count: 3 }));
-  const quiet = step({ ...s, cover: 2 }, "wait");
-  assert.deepEqual(quiet.visitors, s.nextVisitors);
-  assert.deepEqual(quiet.sight, s.nextSight);
-  assert.notDeepEqual(quiet.visitors, s.visitors);
-  const alarm = step(step(s, "wait"), "wait");
-  assert.equal(alarm.alarms, 1);
-  assert.deepEqual(alarm.lastSeen, s.pos);
-  assert.ok(alarm.alert > 0);
-  assert.ok([4, 5].includes(alarm.bark.clip));
-  assert.ok(
-    path(alarm.visitors[1], alarm.parcel, s.walls).length <
-      path(quiet.visitors[1], s.parcel, s.walls).length,
-  );
-});
-test("announced shoves can be dodged, canceled or avoided by disguise", () => {
-  const first = step(launch(setup()), "north");
-  assert.deepEqual(first.threat.tile, first.pos);
-  assert.deepEqual(first.threat.source, [0, 4]);
-  for (const action of ["east", "ask", "box", "use"]) {
-    const s = step(first, action);
-    assert.equal(s.integrity, 3, action);
-    assert.equal(s.impact, null);
-  }
-  const blocked = step(first, "north");
-  assert.equal(blocked.integrity, 2);
-  assert.deepEqual(blocked.pos, [0, 6]);
-});
-test("a robot ignoring the picket line loses the run", () => {
-  let s = step(launch(setup()), "north");
-  for (let hp = 2; hp >= 0; hp--) {
-    assert.ok(s.threat);
-    s = step(s, "wait");
-    assert.equal(s.integrity, hp);
-  }
-  assert.equal(s.phase, "lost");
-  assert.match(s.log[0], /disabled/);
-});
-test("a dropped parcel remains on the board and can be recovered", () => {
-  let s = launch(setup());
-  for (const a of ["north", "ask", ...Array(5).fill("north"), "wait", "wait"])
-    s = step(s, a);
+test("delivery needs pickup first, and loud actions only fail explicit challenge rules", () => {
+  let s = game({ dock: [1, 10], packageAt: [2, 10] });
+  s = step(s, "east");
+  assert.equal(s.phase, "playing");
+  s = step(s, "east");
   assert.equal(s.parcel, null);
-  assert.ok(s.threat);
-  const drop = step(s, "wait");
-  assert.deepEqual(drop.parcel, s.pos);
-  assert.equal(drop.impact.dropped, true);
-  assert.deepEqual(drop.pos, [1, 0]);
-  assert.equal(step(drop, "west").parcel, null);
-});
-
-test("Magnet retrieves a parcel at range, Portal crosses occupied tiles and recharges", () => {
-  let s = launch(setup({ bot: "Tread", gear: "Magnet", count: 0 }));
-  assert.ok(step(s, "use").parcel);
-  s = step(step(s, "north"), "north");
-  assert.equal(step(s, "use").parcel, null);
-  let t = launch(setup({ bot: "Otto", gear: "Portal", count: 1 }));
-  t = step(t, "north");
-  assert.ok(t.threat);
-  t = step(t, "use");
-  assert.deepEqual(t.pos, [0, 2]);
-  assert.equal(t.integrity, 3);
-  assert.throws(() => step(t, "use"), /recharging/);
-  for (let i = 0; i < 3; i++) t = step(t, "east");
-  assert.equal(t.cooldown, 0);
-});
-test("Bubble absorbs the announced hit and gives two more turns of cover", () => {
-  let s = step(launch(setup({ gear: "Bubble" })), "north");
-  assert.ok(s.threat);
-  for (const a of ["use", "wait", "wait"]) {
-    s = step(s, a);
-    assert.equal(s.integrity, 3);
+  assert.equal(step(s, "west").phase, "won");
+  for (const goal of ["Delivery", "Ghost", "Pacifist"]) {
+    const state = step(game({ goal, gear: "Bubble" }), "use");
+    assert.equal(state.phase, goal === "Delivery" ? "playing" : "lost");
   }
-  assert.ok(s.threat);
-  assert.equal(step(s, "wait").integrity, 2);
 });
-test("custom edits preserve the selected environment", () => {
-  const s = setup({ layout: "Dune Shift" });
-  const custom = setup({ ...s, layout: "Custom", walls: [] });
-  assert.equal(launch(custom).theme, "desert");
-  assert.deepEqual(custom.walls, []);
+test("full public event sequence reconstructs identical frames including free speech and actor notes", () => {
+  const initial = startRun({
+    layout: "Burger Borough",
+    weapon: "Slime",
+    utility: "Portal",
+    brief: "Take the side aisle.",
+  });
+  let s = initial;
+  const events = [];
+  for (const [name, args] of [
+    ["say", { text: "I am here for a burger." }],
+    ["play", { action: "north", note: "Head to the thin wall." }],
+    ["play", { action: "swap" }],
+    ["play", { action: "use", target: [2, 9] }],
+  ]) {
+    const e = makeEvent(s, name, args, "Agent");
+    events.push(e);
+    s = playEvent(s, e);
+  }
+  assert.equal(s.tick, 2);
+  assert.equal(s.seq, 4);
+  assert.deepEqual(events.reduce(playEvent, initial), s);
+  assert.throws(() => playEvent(s, events[0]), /order/);
+});
+test("a Portal landing collects items and cannot chain a second free jump", () => {
+  const s = game({
+    gear: "Portal",
+    utility: "Portal",
+    walls: [[3, 10]],
+    boosts: [[4, 10]],
+  });
+  const result = step(step(step(s, "east"), "east"), "use");
+  assert.deepEqual(result.pos, [4, 10]);
+  assert.equal(result.boosts.length, 0);
+  assert.equal(result.movesLeft, result.maxMoves + 2);
+  assert.throws(() => step(result, "use"), /recharging/);
+});
+test("an announced shove still lands after leaving and re-entering its tile in the same round", () => {
+  const s = game();
+  s.visitors = [[0, 9]];
+  seed(s);
+  s.threat = { tile: [0, 10], id: 0, source: [0, 9] };
+  s.parcel = null;
+  const moved = step(s, "east");
+  const back = step(moved, "west");
+  assert.equal(back.integrity, 1);
+  assert.deepEqual(back.parcel, s.pos);
+  assert.deepEqual(back.pos, [1, 10]);
+  assert.equal(step(back, "west").parcel, null);
 });

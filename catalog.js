@@ -1,127 +1,99 @@
+export { maps, stages, preset } from "./board.js";
 export const chassis = {
   Dusty: "Autonomous vacuum",
   Biscuit: "Quadruped courier",
   Otto: "Humanoid courier",
   Tread: "Tracked salvage bot",
 };
-export const kits = {
-  Glock: "Foam popper. Clears one picketer within 3 tiles.",
-  Chainsword: "Clears every adjacent picketer.",
-  Magnet: "Retrieves the parcel from up to 4 tiles away, even through walls.",
-  Portal:
-    "Skip up to 3 tiles along the shortest route, passing picketers. Recharge for 3 turns.",
-  Bubble: "Blocks shoves now and for 2 more turns. Recharge for 3 turns.",
-  Boinger: "Sends one picketer within 2 tiles to lunch.",
+const starting = {
+  Dusty: [2, 2],
+  Biscuit: [3, 3],
+  Otto: [4, 2],
+  Tread: [5, 1],
 };
-export const stages = {
-  "Dock 01": {
-    theme: "warehouse",
-    title: "Warehouse Delivery",
-    walls: [
-      [2, 1],
-      [2, 2],
-      [2, 4],
-      [2, 5],
-      [6, 1],
-      [6, 2],
-      [6, 4],
-      [6, 5],
-      [4, 3],
-    ],
+export function stats(bot, level = 1) {
+  const [hp, moves] = starting[bot];
+  return {
+    maxHP: hp + Number(level >= 2),
+    maxMoves: moves + Number(level >= 3),
+  };
+}
+export const kitStats = {
+  Glock: {
+    ammo: 8,
+    damage: 1,
+    range: 4,
+    breakage: 2,
+    description: "Foam pop. Tag one picketer at range.",
   },
-  Overflow: {
-    theme: "warehouse",
-    title: "Warehouse Overflow",
-    walls: [
-      [1, 2],
-      [1, 3],
-      [1, 4],
-      [3, 0],
-      [3, 1],
-      [3, 2],
-      [3, 3],
-      [5, 3],
-      [5, 4],
-      [5, 5],
-      [5, 6],
-      [7, 0],
-      [7, 1],
-      [7, 2],
-    ],
+  Chainsword: {
+    damage: 3,
+    range: 1,
+    breakage: 3,
+    description: "Spin through all adjacent picketers.",
   },
-  "Data Center": {
-    theme: "server",
-    title: "Cold Aisle",
-    walls: [
-      [1, 1],
-      [1, 2],
-      [1, 3],
-      [1, 5],
-      [3, 0],
-      [3, 1],
-      [3, 3],
-      [3, 4],
-      [3, 5],
-      [5, 1],
-      [5, 2],
-      [5, 3],
-      [5, 5],
-      [7, 0],
-      [7, 1],
-      [7, 3],
-      [7, 4],
-      [7, 5],
-    ],
+  Boomer: {
+    ammo: 5,
+    damage: 2,
+    range: 3,
+    breakage: 2,
+    description: "A flying arcade disc. Hits one target.",
   },
-  "Burger Borough": {
-    theme: "diner",
-    title: "Drive-Thru Duty",
-    walls: [
-      [0, 3],
-      [1, 3],
-      [1, 1],
-      [2, 1],
-      [3, 3],
-      [4, 3],
-      [5, 3],
-      [5, 2],
-      [5, 1],
-      [7, 1],
-      [7, 2],
-      [7, 4],
-      [7, 5],
-      [2, 5],
-      [4, 5],
-    ],
+  Slime: {
+    ammo: 6,
+    damage: 1,
+    range: 3,
+    breakage: 2,
+    description: "Stick one picketer in place for two patrol phases.",
   },
-  "Dune Shift": {
-    theme: "desert",
-    title: "Sunstone Market",
-    walls: [
-      [0, 2],
-      [1, 2],
-      [1, 4],
-      [1, 5],
-      [3, 1],
-      [3, 2],
-      [3, 3],
-      [4, 0],
-      [4, 5],
-      [5, 5],
-      [5, 2],
-      [6, 2],
-      [6, 3],
-      [7, 0],
-      [7, 5],
-      [8, 3],
-    ],
+  Bass: {
+    ammo: 4,
+    damage: 2,
+    range: 2,
+    breakage: 3,
+    description:
+      "A noisy pulse hits every visible picketer in range. Recharges for 2 rounds.",
+    cooldown: 2,
+  },
+  Boinger: {
+    damage: 4,
+    range: 2,
+    breakage: 3,
+    description: "Spring punch. Recharges for 2 rounds.",
+    cooldown: 2,
+  },
+  Magnet: {
+    damage: 0,
+    range: 3,
+    breakage: 0,
+    description: "Pull the parcel across a clear line of tiles.",
+  },
+  Portal: {
+    damage: 0,
+    range: 2,
+    breakage: 0,
+    cooldown: 3,
+    description:
+      "Cross one thin wall. No crates or gaps. Recharges for 3 rounds.",
+  },
+  Bubble: {
+    damage: 0,
+    range: 0,
+    breakage: 0,
+    description: "Block shoves this round and next. Recharges for 3 rounds.",
+    cooldown: 3,
   },
 };
+export const kits = Object.fromEntries(
+  Object.entries(kitStats).map(([name, d]) => [
+    name,
+    (d.damage ? d.damage + " DMG · " : "") +
+      (d.range ? d.range + (d.range === 1 ? " tile · " : " tiles · ") : "") +
+      d.description,
+  ]),
+);
 export const bots = Object.keys(chassis),
-  tools = Object.keys(kits),
-  maps = Object.keys(stages);
-export const preset = (layout) => ({
-  layout,
-  theme: stages[layout].theme,
-  walls: structuredClone(stages[layout].walls),
-});
+  tools = Object.keys(kits);
+
+export const weapons = tools.filter((t) => kitStats[t].damage);
+export const utilities = tools.filter((t) => !kitStats[t].damage);

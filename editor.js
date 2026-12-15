@@ -1,0 +1,384 @@
+import {
+  Bot,
+  Package,
+  Flag,
+  Square,
+  BrickWall,
+  SquareDashed,
+  Box,
+  PackageOpen,
+  HeartPulse,
+  Boxes,
+  Zap,
+  HardHat,
+  Megaphone,
+  Undo2,
+  Redo2,
+  Route,
+  Check,
+  TriangleAlert,
+  createElement,
+} from "lucide";
+import {
+  WIDTH,
+  HEIGHT,
+  ANCHORS,
+  LAYERS,
+  MAP_FIELDS,
+  MAX_SPAWNS,
+  same,
+  maps,
+  preset,
+  validateMap,
+  path,
+} from "./board.js";
+import { tiers } from "./patrol.js";
+import "./editor.css";
+
+const palette = {
+  walls: [
+    "Wall",
+    BrickWall,
+    "A portal can cross one wall. Double it to stop jumps.",
+  ],
+  crates: [
+    "Crate",
+    Box,
+    "A breakable shortcut. The main route must stay open.",
+  ],
+  voids: ["Void", SquareDashed, "Remove the floor to carve out a gap."],
+  floor: ["Erase", Square, "Restore a walkable tile or remove an item."],
+  start: ["Robot", Bot, "Move the starting position."],
+  packageAt: ["Parcel", Package, "Move the parcel onto a free tile."],
+  dock: ["Dock", Flag, "Choose where to deliver the parcel."],
+  workers: [
+    "Worker",
+    HardHat,
+    "Place up to four workers for optional rescues.",
+  ],
+  boxesAt: [
+    "Disguise",
+    PackageOpen,
+    "Up to two boxes, at least 6 tiles from the robot.",
+  ],
+  repairs: [
+    "Repair",
+    HeartPulse,
+    "Restore health. Keep 3 tiles from the robot.",
+  ],
+  ammoAt: ["Ammo", Boxes, "Restock your tool. Keep 3 tiles from the robot."],
+  boosts: ["Boost", Zap, "Grant extra movement. Keep 3 tiles from the robot."],
+  spawns: [
+    "Picketer",
+    Megaphone,
+    "Place spawns in order, at least 7 tiles from the robot.",
+  ],
+};
+const icon = (component) => createElement(component).outerHTML;
+const symbols = Object.fromEntries(
+  Object.entries(palette).map(([key, [, component]]) => [key, icon(component)]),
+);
+const tileName = (type) => (type === "floor" ? "Floor" : palette[type][0]);
+
+function route(board) {
+  const blocked = [
+    ...board.walls,
+    ...board.voids,
+    ...board.crates,
+    ...board.workers,
+  ];
+  return [
+    ...path(board.start, board.packageAt, blocked),
+    ...path(board.packageAt, board.dock, blocked),
+  ];
+}
+
+function toolbar() {
+  return `
+ <div class="map-options">
+ ${maps.map((layout, i) => `<button data-layout="${layout}" id="${i === 1 ? "extra" : "preset" + i}">${layout}</button>`).join("")}
+ <button id="clear" title="Remove terrain, items and characters">Clear</button>
+ </div>
+ <div class="map-shell">
+ <section class="map-table">
+ <div class="row">
+ <small>${WIDTH} × ${HEIGHT} grid</small>
+ <div class="map-controls">
+ <button id="route" aria-pressed="false">${icon(Route)} Route</button>
+ <button id="undo" aria-label="Undo" title="Undo">${icon(Undo2)}</button>
+ <button id="redo" aria-label="Redo" title="Redo">${icon(Redo2)}</button>
+ </div></div>
+ <div class="map-grid" aria-label="Map tiles" style="--columns:${WIDTH}"></div>
+ </section>
+ <section class="map-tools">
+ <div class="row"><h3>Paint tiles</h3><small>Tap or drag</small></div>
+ <div class="map-palette">
+ ${Object.entries(palette)
+   .map(
+     ([key, [name, , description]]) =>
+       `<button data-tool="${key}" data-kind="${key}" title="${description}"><i>${symbols[key]}</i>${name}</button>`,
+   )
+   .join("")}
+ </div>
+ <p class="map-guide"></p>
+ <label>Picketers <select aria-label="Picketer count" id="population"></select></label>
+ <p>Spawns activate in placement order up to the picketer count.</p>
+ </section>
+ </div>
+ <div class="row map-footer"><div aria-live="polite" id="validation"></div><button class="primary" id="save">Use map</button></div>`;
+}
+export function openEditor(s, show, save) {
+  let board = structuredClone(
+    Object.fromEntries(
+      [...MAP_FIELDS, "layout", "theme", "count"].map((key) => [key, s[key]]),
+    ),
+  );
+  let tool = "walls",
+    preview = false,
+    stroke;
+  const undo = [],
+    redo = [];
+  show("Map editor", toolbar());
+  const modal = document.querySelector("dialog");
+  const get = (query) => modal.querySelector(query);
+  const all = (query) => modal.querySelectorAll(query);
+  const grid = get(".map-grid");
+  const cells = [];
+  for (let y = 0; y < HEIGHT; y++)
+    for (let x = 0; x < WIDTH; x++) {
+      const b = document.createElement("button");
+      b.dataset.cell = x + "," + y;
+      b.tabIndex = x === 0 && y === 0 ? 0 : -1;
+      grid.append(b);
+      cells.push(b);
+    }
+  function selectTool(name) {
+    tool = name;
+    all("[data-tool]").forEach((b) =>
+      b.setAttribute("aria-pressed", b.dataset.tool === tool),
+    );
+    get(".map-guide").textContent = palette[tool][2];
+  }
+  function draw(note) {
+    const problem = validateMap(board);
+    const tiles = new Map();
+    for (const key of MAP_FIELDS) {
+      const pts = ANCHORS.includes(key) ? [board[key]] : board[key];
+      pts.forEach((p, i) => tiles.set(String(p), { key, i }));
+    }
+    const tilesInRoute = preview && !problem ? route(board) : [];
+    const trace = new Set(tilesInRoute.map(String));
+    grid.dataset.theme = board.theme;
+    for (const b of cells) {
+      const p = b.dataset.cell;
+      const { key, i } = tiles.get(p) ?? { key: "floor" };
+      const spawn = key === "spawns";
+      const inactive = spawn && i >= board.count;
+      b.classList.toggle("inactive", inactive);
+      b.classList.toggle("on-route", trace.has(p));
+      const tier = spawn ? (i % 3) + 1 : null;
+      if (tier) b.dataset.tier = tier;
+      else delete b.dataset.tier;
+      const label =
+        tileName(key) +
+        (spawn
+          ? " " +
+            (i + 1) +
+            " · " +
+            tiers[tier].name +
+            (inactive ? " (reserve)" : "")
+          : "") +
+        " · " +
+        p;
+      if (b.title === label) continue;
+      b.title = label;
+      b.setAttribute("aria-label", label);
+      b.dataset.kind = key;
+      b.innerHTML = spawn ? String(i + 1) : key === "floor" ? "" : symbols[key];
+    }
+    all("[data-layout]").forEach((b) =>
+      b.setAttribute("aria-pressed", board.layout === b.dataset.layout),
+    );
+    get("#route").setAttribute("aria-pressed", preview);
+    get("#undo").disabled = !undo.length;
+    get("#redo").disabled = !redo.length;
+    const population = get("#population");
+    if (population.options.length !== board.spawns.length + 1)
+      population.replaceChildren(
+        ...Array.from(
+          { length: board.spawns.length + 1 },
+          (_, n) => new Option(n, n),
+        ),
+      );
+    population.value = String(board.count);
+    get("#save").disabled = !!problem;
+    const status = get("#validation");
+    status.classList.toggle("invalid", !!problem || !!note);
+    status.innerHTML = icon(problem || note ? TriangleAlert : Check);
+    status.append(
+      problem ||
+        note ||
+        (preview
+          ? "Shortest open route · " + tilesInRoute.length + " tiles"
+          : "Parcel and dock reachable"),
+    );
+  }
+  function remember() {
+    undo.push(structuredClone(board));
+    if (undo.length > 50) undo.shift();
+    redo.length = 0;
+  }
+  function rewind(from, to) {
+    if (!from.length) return;
+    to.push(board);
+    board = from.pop();
+    draw();
+  }
+  function paint(cell) {
+    if (!cell || !stroke || stroke.visited.has(cell)) return;
+    stroke.visited.add(cell);
+    const p = cell.dataset.cell.split(",").map(Number);
+    const previous = cell.dataset.kind;
+    const key = stroke.brush;
+    if (previous === key) return;
+    if (ANCHORS.includes(previous)) {
+      draw(
+        "Move the " + tileName(previous).toLowerCase() + " with its own tool.",
+      );
+      return;
+    }
+    if (!stroke.changed) remember();
+    stroke.changed = true;
+    board.layout = "Custom";
+    if (previous !== "floor")
+      board[previous] = board[previous].filter((q) => !same(p, q));
+    if (ANCHORS.includes(key)) board[key] = p;
+    else if (key !== "floor") {
+      if (key === "spawns" && board.count === board.spawns.length)
+        board.count++;
+      board[key].push(p);
+    }
+    board.count = Math.min(board.count, board.spawns.length, MAX_SPAWNS);
+    draw();
+  }
+  function begin(cell, erase) {
+    stroke = {
+      last: cell,
+      visited: new Set(),
+      changed: false,
+      brush:
+        erase || (!ANCHORS.includes(tool) && cell.dataset.kind === tool)
+          ? "floor"
+          : tool,
+    };
+    paint(cell);
+  }
+  function tileAt(x, y) {
+    return document.elementFromPoint(x, y)?.closest("[data-cell]");
+  }
+  grid.oncontextmenu = (e) => e.preventDefault();
+  grid.onpointerdown = (e) => {
+    const cell = e.target.closest("[data-cell]");
+    if (!cell || !e.isPrimary || ![0, 2].includes(e.button)) return;
+    e.preventDefault();
+    grid.setPointerCapture(e.pointerId);
+    begin(cell, e.button === 2);
+  };
+  grid.onpointermove = (e) => {
+    if (!stroke || !e.isPrimary || ANCHORS.includes(stroke.brush)) return;
+    const next = tileAt(e.clientX, e.clientY);
+    if (!next || next === stroke.last) return;
+    // A fast drag can skip several cells between pointer events.
+    const [x, y] = stroke.last.dataset.cell.split(",").map(Number);
+    const [toX, toY] = next.dataset.cell.split(",").map(Number);
+    const steps = Math.max(Math.abs(toX - x), Math.abs(toY - y));
+    for (let i = 1; i <= steps; i++) {
+      const col = Math.round(x + ((toX - x) * i) / steps);
+      const row = Math.round(y + ((toY - y) * i) / steps);
+      paint(cells[row * WIDTH + col]);
+    }
+    stroke.last = next;
+  };
+  grid.onlostpointercapture = () => (stroke = null);
+  grid.onclick = (e) => {
+    if (e.detail === 0 && e.target.dataset.cell) {
+      begin(e.target, false);
+      stroke = null;
+    }
+  };
+  grid.onkeydown = (e) => {
+    const idx = cells.indexOf(e.target);
+    const step = {
+      ArrowDown: WIDTH,
+      ArrowUp: -WIDTH,
+      ArrowLeft: -1,
+      ArrowRight: 1,
+    }[e.key];
+    if (
+      !step ||
+      idx < 0 ||
+      !cells[idx + step] ||
+      (Math.abs(step) === 1 &&
+        Math.floor(idx / WIDTH) !== Math.floor((idx + step) / WIDTH))
+    )
+      return;
+    e.preventDefault();
+    cells[idx].tabIndex = -1;
+    cells[idx + step].tabIndex = 0;
+    cells[idx + step].focus();
+  };
+  get("article").onkeydown = (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      get(e.shiftKey ? "#redo" : "#undo")?.click();
+    }
+  };
+  modal.addEventListener(
+    "close",
+    () => {
+      modal.querySelector("article").onkeydown = null;
+    },
+    { once: true },
+  );
+  all("[data-tool]").forEach(
+    (b) => (b.onclick = () => selectTool(b.dataset.tool)),
+  );
+  all("[data-layout]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        remember();
+        board = {
+          ...preset(b.dataset.layout),
+          count: board.spawns.length ? board.count : s.count,
+        };
+        draw();
+      }),
+  );
+  get("#clear").onclick = () => {
+    remember();
+    board = {
+      ...preset("Dock 01"),
+      theme: board.theme,
+      layout: "Custom",
+      count: 0,
+    };
+    for (const key of LAYERS) board[key] = [];
+    draw();
+  };
+  get("#population").onchange = (e) => {
+    remember();
+    board.count = Number(e.target.value);
+    draw();
+  };
+  get("#route").onclick = () => {
+    preview = !preview;
+    draw();
+  };
+  get("#undo").onclick = () => rewind(undo, redo);
+  get("#redo").onclick = () => rewind(redo, undo);
+  get("#save").onclick = () => {
+    if (!validateMap(board)) save(board);
+  };
+  selectTool(tool);
+  draw();
+}

@@ -455,36 +455,12 @@ textarea {
   border-radius: 8px;
   z-index: 8;
 }
-.grid {
-  display: grid;
-  grid-template-columns: repeat(9, 1fr);
-  gap: 3px;
-}
-.grid button {
-  padding: 0;
-  aspect-ratio: 1;
-  background: #dfdfda;
-  border-radius: 3px;
-}
-.grid button.wall {
-  background: #b37a42;
-}
-.grid button:disabled {
-  background: #ffb311;
-  opacity: 1;
-}
-.playing #stage {
-  inset: 8% 1%;
-}
 .playing canvas {
   cursor: pointer !important;
 }
-.playing #overlay {
-  padding: 23px;
-}
 .pad {
   display: grid;
-  grid-template-columns: repeat(3, 54px);
+  font: var(--mono);
   justify-content: center;
   gap: 5px;
 }
@@ -499,16 +475,6 @@ textarea {
 }
 .pad button:nth-child(2) {
   grid-column: 1;
-}
-.log {
-  font: var(--mono);
-  min-height: 96px;
-  line-height: 1.7;
-  color: #696962;
-}
-.log div:first-child {
-  color: var(--ink);
-  font-weight: bold;
 }
 @media (max-width: 850px) {
   header {
@@ -570,17 +536,8 @@ textarea {
   #viewer:not(.playing):after {
     width: 62%;
   }
-  .playing #overlay {
-    padding: 12px;
-  }
-  .playing + aside {
-    gap: 12px;
-  }
   .playing + aside h2 {
     font-size: 27px;
-  }
-  .playing + aside .log {
-    min-height: 0;
   }
 }
 .stealth {
@@ -598,9 +555,6 @@ textarea {
   flex: 1;
   padding: 6px 2px;
   font-size: 14px;
-}
-.playing + aside {
-  gap: clamp(12px, 2vh, 24px);
 }
 .bubble {
   position: absolute;
@@ -629,13 +583,6 @@ textarea {
 }
 .bubble.radio:after {
   border-top-color: #171b21;
-}
-.pad {
-  grid-template-columns: repeat(2, 76px);
-  font: var(--mono);
-}
-.pad button svg {
-  transform: rotate(45deg);
 }
 .pad button:nth-child(2) {
   grid-row: 1;
@@ -667,8 +614,7 @@ textarea {
 .danger .intact {
   background: #e23f1f;
 }
-.pick.gear,
-.presets {
+.pick.gear {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
@@ -708,25 +654,8 @@ textarea {
   min-height: 2.4em;
   color: #53544e;
 }
-.presets [aria-pressed="true"] {
-  background: #ffe5d7;
-  border-color: var(--orange);
-}
-.grid[data-theme="server"] .wall {
-  background: #25445c;
-}
-.grid[data-theme="diner"] .wall {
-  background: #e84227;
-}
-.grid[data-theme="desert"] .wall {
-  background: #d29251;
-}
 article .banner {
   margin: 0;
-}
-#viewer:not(.playing) + aside {
-  gap: clamp(13px, 2vh, 24px);
-  padding-block: clamp(18px, 2.6vh, 34px);
 }
 @media (max-width: 400px) {
   .gear .choice {

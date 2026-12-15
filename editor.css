@@ -1,0 +1,351 @@
+dialog:has(.map-shell) {
+  padding: clamp(14px, 2.5vw, 28px);
+  width: min(970px, 96vw);
+  max-width: 96vw;
+  max-height: 96dvh;
+}
+article:has(.map-shell) {
+  gap: 14px;
+}
+.map-options,
+.map-controls,
+.map-tools label,
+#validation {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.map-options {
+  flex-wrap: wrap;
+}
+.map-options button,
+.map-controls button,
+.map-palette button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 14px;
+  padding: 6px 11px;
+  min-height: 35px;
+}
+.map-controls button {
+  padding: 3px 9px;
+}
+.map-options button[aria-pressed="true"],
+.map-controls button[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: white;
+}
+.map-options #clear {
+  margin-left: auto;
+}
+.map-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 286px;
+  gap: 22px;
+}
+.map-table {
+  display: grid;
+  gap: 9px;
+  align-self: start;
+}
+.map-table small,
+.map-tools small {
+  font-size: 11px;
+}
+.map-grid {
+  --wall: #776149;
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 2px;
+  touch-action: none;
+  user-select: none;
+  background: #303330;
+  border-radius: 9px;
+  border: 4px solid #303330;
+}
+.map-grid[data-theme="server"] {
+  --wall: #40586d;
+}
+.map-grid[data-theme="diner"] {
+  --wall: #ba3021;
+}
+.map-grid[data-theme="desert"] {
+  --wall: #975830;
+}
+.map-grid button,
+.map-palette i {
+  color: var(--fg, white);
+  background: var(--bg);
+  padding: 0;
+  border-radius: 3px;
+  display: grid;
+  place-items: center;
+}
+.map-grid button {
+  cursor: crosshair;
+  aspect-ratio: 1;
+  font:
+    700 clamp(11px, 1.4vw, 16px) Barlow,
+    sans-serif;
+}
+.map-grid svg {
+  width: 62%;
+  height: 62%;
+  pointer-events: none;
+}
+.map-grid button:is(:active, :hover, :focus-visible) {
+  outline: 2px solid var(--orange);
+  outline-offset: -2px;
+  transform: none;
+}
+.map-grid .on-route[data-kind="floor"]::after {
+  content: "";
+  background: #205a44;
+  width: 23%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.map-grid .on-route:not([data-kind="floor"]) {
+  box-shadow: inset 0 0 0 2px #47e4a6;
+}
+.map-shell [data-kind="floor"] {
+  --bg: #eeefe8;
+  --fg: #8d918b;
+}
+.map-shell [data-kind="walls"] {
+  --bg: var(--wall, #776149);
+  --fg: #fff4;
+}
+.map-palette [data-kind="walls"] {
+  --fg: #fff;
+}
+.map-shell [data-kind="crates"] {
+  --bg: #d88542;
+  --fg: #43220e;
+}
+.map-shell [data-kind="voids"] {
+  --bg: #303330;
+  --fg: #ffffff33;
+}
+.map-palette [data-kind="voids"] {
+  --fg: white;
+}
+.map-shell [data-kind="start"] {
+  --bg: #f95218;
+}
+.map-shell [data-kind="dock"] {
+  --bg: #51dfab;
+  --fg: #06442c;
+}
+.map-shell [data-kind="packageAt"] {
+  --bg: #ffca20;
+  --fg: #513409;
+}
+.map-shell [data-kind="spawns"] {
+  --bg: #7141bb;
+}
+.map-shell [data-kind="spawns"][data-tier="2"] {
+  --bg: #255cba;
+}
+.map-shell [data-kind="spawns"][data-tier="3"] {
+  --bg: #a53648;
+}
+.map-shell [data-kind="spawns"].inactive {
+  --bg: #dbcbf2;
+  --fg: #6436a2;
+}
+.map-shell [data-kind="workers"] {
+  --bg: #43385a;
+  --fg: #ffda71;
+}
+.map-shell [data-kind="boxesAt"] {
+  --bg: #1875d5;
+}
+.map-shell [data-kind="repairs"] {
+  --bg: #12825e;
+}
+.map-shell [data-kind="boosts"] {
+  --bg: #ead257;
+  --fg: #5a3705;
+}
+.map-shell [data-kind="ammoAt"] {
+  --bg: #b51f76;
+}
+.map-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.map-tools h3 {
+  font-size: 21px;
+}
+.map-tools .row {
+  height: 35px;
+}
+.map-palette {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.map-palette button {
+  justify-content: start;
+  text-align: left;
+  padding: 4px 7px;
+  gap: 8px;
+}
+.map-palette button[aria-pressed="true"] {
+  background: #fff1e8;
+  border-color: var(--orange);
+  box-shadow: inset 0 0 0 1px var(--orange);
+}
+.map-palette i {
+  width: 24px;
+  height: 24px;
+}
+.map-palette svg {
+  width: 16px;
+  height: 16px;
+}
+.map-tools label {
+  justify-content: space-between;
+  font-size: 15px;
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+}
+.map-tools p {
+  font-size: 14px;
+  line-height: 1.25;
+  color: #5c5f57;
+}
+.map-tools .map-guide {
+  min-height: 2.5em;
+  color: var(--ink);
+}
+#validation {
+  font-size: 15px;
+  line-height: 1.25;
+  color: #1a7052;
+}
+#validation svg {
+  flex-shrink: 0;
+}
+#validation.invalid {
+  color: #b33211;
+}
+.map-footer {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.map-footer #save {
+  height: 45px;
+  width: 170px;
+  font-size: 21px;
+}
+@media (max-width: 830px) {
+  .map-shell {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .map-palette {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .map-tools .map-guide {
+    min-height: 0;
+  }
+  .map-tools .row {
+    height: auto;
+  }
+  .map-tools label {
+    padding-top: 5px;
+  }
+  .map-options #clear {
+    margin: 0;
+  }
+}
+@media (max-width: 570px) {
+  article:has(.map-shell) {
+    gap: 10px;
+  }
+  .map-palette {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+  }
+  .map-options {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+  .map-options button,
+  .map-palette button {
+    font-size: 12px;
+    line-height: 1.05;
+    gap: 4px;
+    padding: 3px 2px;
+  }
+  .map-palette button {
+    flex-direction: column;
+    justify-content: center;
+    min-height: 47px;
+  }
+  .map-palette i {
+    width: 20px;
+    height: 20px;
+  }
+  .map-grid {
+    gap: 1px;
+    border-width: 2px;
+    border-radius: 5px;
+  }
+  .map-grid button {
+    border-radius: 2px;
+  }
+  .map-grid svg {
+    width: 85%;
+    height: 85%;
+  }
+  .map-tools {
+    gap: 6px;
+    display: grid;
+    grid-template-columns: 1fr 1.5fr;
+    align-items: center;
+  }
+  .map-tools .map-palette,
+  .map-tools .map-guide {
+    grid-column: 1/-1;
+  }
+  .map-tools label {
+    border-top: none;
+    padding-top: 0;
+    font-size: 13px;
+  }
+  .map-tools select {
+    height: 34px;
+    padding: 0 4px;
+    font-size: 12px;
+  }
+  .map-tools p:last-child {
+    padding-left: 5px;
+    font-size: 12px;
+  }
+  .map-tools p,
+  #validation {
+    font-size: 13px;
+  }
+  .map-tools .row {
+    display: none;
+  }
+  .map-table,
+  .map-shell {
+    gap: 7px;
+  }
+  .map-footer {
+    padding-top: 8px;
+  }
+  .map-footer #save {
+    height: 40px;
+    width: 115px;
+    font-size: 18px;
+    flex-shrink: 0;
+  }
+}

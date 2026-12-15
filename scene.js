@@ -1,3 +1,15 @@
+import { WIDTH, HEIGHT } from "./board.js";
+import { tiers } from "./patrol.js";
+import { boardOrbit } from "./orbit.js";
+import {
+  breakable,
+  carton as crate,
+  pickup,
+  worker,
+  picketer,
+  healthBar,
+} from "./pieces.js";
+import { animateTurn } from "./motion.js";
 import { bots, tools } from "./catalog.js";
 import { floorColors, prop, scenery } from "./environments.js";
 import * as T from "three";
@@ -9,14 +21,14 @@ const canvas = renderer.domElement;
 const scene = new T.Scene(),
   cam = new T.OrthographicCamera();
 const sun = new T.DirectionalLight(0xfff6e6, 2.18);
-sun.position.set(-3, 10, 2);
+sun.position.set(-4.5, 15, 3);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, {
-  left: -7,
-  right: 7,
-  top: 7,
-  bottom: -7,
+  left: -10,
+  right: 10,
+  top: 10,
+  bottom: -10,
   near: 0.1,
   far: 24,
 });
@@ -53,12 +65,20 @@ function view(camera, w, h, size, at, from) {
     camera.bottom = -(camera.top = size / 2);
   } else camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  if (camera === cam && board) {
+    for (const bar of meters) bar.quaternion.copy(cam.quaternion);
+    const yaw = Math.atan2(
+      camera.position.x - at[0],
+      camera.position.z - at[2],
+    );
+    for (const { sign } of walkers) {
+      sign.rotation.y = yaw;
+      sign.position.x = 0.379 * Math.cos(yaw);
+      sign.position.z = -0.379 * Math.sin(yaw);
+    }
+    cutaway(yaw);
+  }
   renderer.render(scene, camera);
-}
-function crate(g, x, y, z, size = 0.72) {
-  box(g, 0xc2864c, x, y + size / 2, z, size, size, size, 0.02);
-  box(g, 0xeac283, x, y + size / 2, z, size * 0.2, size + 0.01, size + 0.012);
-  box(g, 0xfff6da, x + 0.16, y + size * 0.62, z + size / 2, 0.18, 0.12, 0.02);
 }
 function warehouse() {
   scene.background = new T.Color(0x849198);
@@ -89,6 +109,10 @@ function warehouse() {
   crate(world, 1.92, 0, -1);
   crate(world, 1.55, 0.72, -1);
 }
+let board = false;
+const walkers = [],
+  meters = [],
+  targets = [];
 export const thumbs = {};
 for (const name of [...bots, ...tools, ...Object.keys(floorColors)]) {
   world.clear();
@@ -128,28 +152,35 @@ for (const name of [...bots, ...tools, ...Object.keys(floorColors)]) {
 scene.background = null;
 const el = document.querySelector("#stage");
 el.append(canvas);
-let walkers = [],
-  frame,
+const midX = (WIDTH - 1) / 2,
+  midZ = (HEIGHT - 1) / 2;
+let frame,
   pawn,
   angle = 0,
-  board = false,
   model,
   last,
-  drag;
+  captionTile;
+const orbit = boardOrbit(canvas, {
+  refresh: render,
+  active: () => board,
+  spinPreview: (delta) => rotate(delta),
+  inspect: tap,
+});
+
 function render() {
   const { clientWidth: w, clientHeight: h } = el;
   if (!w || !h) return;
   const ratio = Math.min(devicePixelRatio, 2);
-  if (board)
-    view(
-      cam,
-      w * ratio,
-      h * ratio,
-      Math.max(8.35, (12.05 * h) / w),
-      [0, 0.37, 0],
-      [10, 11.8, 10],
+  if (board) {
+    const { size, at, from } = orbit.frame(
+      w,
+      h,
+      last.pos[0] - midX + pawn.position.x,
+      last.pos[1] - midZ + pawn.position.z,
     );
-  else {
+    view(cam, w * ratio, h * ratio, size, at, from);
+    if (captionTile) placeCaption();
+  } else if (model) {
     model.rotation.y = angle;
     view(
       cam,
@@ -161,209 +192,80 @@ function render() {
     );
   }
 }
-new ResizeObserver(() => {
-  if (model || board) render();
-}).observe(el);
-canvas.onpointerdown = (e) => {
-  if (!board) {
-    drag = e.clientX;
-    canvas.setPointerCapture(e.pointerId);
-  }
-};
-canvas.onpointermove = (e) => {
-  if (drag != null) {
-    angle += (e.clientX - drag) * 0.013;
-    drag = e.clientX;
-    render();
-  }
-};
-canvas.onlostpointercapture = () => (drag = null);
+new ResizeObserver(render).observe(el);
 export function rotate(n) {
+  if (board) return orbit.rotate(n);
   angle = n ? angle + n : 0;
   render();
 }
-export function draw(s) {
-  board = s.phase !== "setup";
-  cancelAnimationFrame(frame);
-  world.clear();
-  walkers = [];
-  const before = last;
-  last = s;
-  if (!board) {
-    model = robot(world, s.bot, s.gear);
-  } else {
-    box(world, 0x303741, 0, -0.21, 0, 9.22, 0.36, 7.22, 0.08);
-    for (let x = 0; x < 9; x++)
-      for (let y = 0; y < 7; y++) {
-        const g = group(world, x - 4, 0, y - 3);
-        const at = (p) => p && p[0] === x && p[1] === y;
-        box(
-          g,
-          at(s.threat?.tile) || at(s.threat?.source)
-            ? 0xff4433
-            : at(s.dock)
-              ? 0x47dc9b
-              : at(s.parcel)
-                ? 0xffcc24
-                : s.sight.some(at)
-                  ? 0xff9d60
-                  : floorColors[s.theme ?? "warehouse"][(x + y) % 2],
-          0,
-          -0.05,
-          0,
-          0.98,
-          0.1,
-          0.98,
-        );
-        if (at(s.threat?.tile) || at(s.threat?.source)) {
-          for (const sign of [-1, 1]) {
-            box(g, 0xff2617, sign * 0.47, 0.067, 0, 0.062, 0.065, 0.98);
-            box(g, 0xff2617, 0, 0.067, sign * 0.47, 0.98, 0.065, 0.062);
-          }
-        }
-        if (s.sight.some(at))
-          for (let j of [-1, 0, 1])
-            box(g, 0xcc5311, 0.22 * j, 0.013, 0, 0.065, 0.02, 0.43).rotation.y =
-              0.42;
-        if (at(s.dock))
-          for (let j of [-1, 1])
-            box(g, 0xffffff, 0.13 * j, 0.02, 0, 0.38, 0.04, 0.11).rotation.y =
-              -j * 0.7;
-        if (s.walls.some(at)) {
-          if (!s.theme || s.theme === "warehouse") crate(g, 0, 0, 0, 0.89);
-          else prop(g, s.theme, x, y);
-        }
-        if (at(s.parcel)) {
-          box(g, 0xffb000, 0, 0.31, 0, 0.64, 0.62, 0.64, 0.035);
-          box(g, 0xfff7c7, 0, 0.31, 0, 0.13, 0.64, 0.65);
-          cyl(g, 0xffa000, 0, 1, 0, 0.19, 0.26, "y", 3).rotation.z = Math.PI;
-        }
-        if (s.pickups.some(at)) {
-          const item = group(g);
-          if (s.visitors.some(at)) item.scale.set(1, 0.08, 1);
-          box(item, 0x1784fb, 0, 0.04, 0, 0.86, 0.08, 0.86, 0.04);
-          box(item, 0xffd396, 0, 0.21, 0, 0.5, 0.28, 0.45, 0.03);
-          for (const side of [-1, 1])
-            box(
-              item,
-              0xffe1a3,
-              side * 0.34,
-              0.42,
-              0,
-              0.28,
-              0.05,
-              0.45,
-            ).rotation.z = side * 0.54;
-          box(item, 0x1266de, 0, 0.56, 0, 0.09, 0.36, 0.09);
-          for (const side of [-1, 1])
-            box(
-              item,
-              0x1266de,
-              0.09 * side,
-              0.49,
-              0,
-              0.09,
-              0.25,
-              0.09,
-            ).rotation.z = -side * 0.75;
-        }
-        const idx = s.visitors.findIndex(at);
-        if (idx !== -1 && !at(s.pos)) {
-          const unit = s.patrol[idx],
-            person = group(g);
-          walkers.push({ person, unit, pos: s.visitors[idx] });
-          const body = group(person);
-          body.rotation.y = (-unit.face * Math.PI) / 2;
-          for (const side of [-1, 1]) {
-            box(
-              body,
-              0x222035,
-              0.14 * side,
-              0.105,
-              0.035,
-              0.19,
-              0.21,
-              0.29,
-              0.04,
-            );
-            box(body, 0x6734ac, 0.31 * side, 0.43, 0, 0.15, 0.36, 0.19, 0.05);
-          }
-          box(
-            body,
-            unit.id === s.threat?.id ? 0xe92319 : 0x884ce1,
-            0,
-            0.42,
-            0,
-            0.5,
-            0.52,
-            0.42,
-            0.085,
-          );
-          box(body, 0xf5b884, 0, 0.8, 0, 0.49, 0.43, 0.46, 0.09);
-          box(body, 0x272134, 0, 0.84, 0.2, 0.51, 0.14, 0.095, 0.03);
-          box(
-            body,
-            s.alert ? 0xff4020 : 0x6227aa,
-            0,
-            1,
-            0,
-            0.56,
-            0.21,
-            0.55,
-            0.08,
-          );
-          box(body, 0x402455, 0, 0.956, 0.28, 0.56, 0.056, 0.19);
-          box(person, 0x563e27, 0.38, 0.85, 0.02, 0.048, 1.05, 0.05);
-          const sign = group(person, 0.38, 1.34, 0.02);
-          sign.rotation.y = 0.78;
-          box(sign, 0xfff7df, 0, 0, 0, 0.7, 0.39, 0.048);
-          for (let k = -1; k < 2; k++)
-            box(
-              sign,
-              0xeb3b1b,
-              k * 0.15,
-              0,
-              0.027,
-              0.085,
-              0.24,
-              0.02,
-            ).rotation.z = -0.32;
-          if (s.alert) {
-            box(person, 0xff3720, -0.08, 1.51, 0, 0.11, 0.31, 0.11);
-            box(person, 0xff3720, -0.08, 1.27, 0, 0.11, 0.09, 0.11);
-          }
-        }
-        if (at(s.pos)) {
-          pawn = group(g);
-          const rider = pawn;
-          if (s.shield > 1) rider.add(bubble);
-          cyl(rider, s.threat ? 0xff2015 : 0xff5212, 0, 0.025, 0, 0.49, 0.04);
-          if (s.cover) {
-            crate(rider, 0, 0, 0, 0.75);
-            box(rider, 0x161618, 0, 0.5, 0.39, 0.49, 0.16, 0.04);
-            for (let j of [-1, 1])
-              box(rider, 0x00ffff, j * 0.12, 0.5, 0.416, 0.06, 0.1, 0.02);
-          } else {
-            model = robot(rider, s.bot, s.gear);
-            model.scale.setScalar(0.34);
-            model.rotation.y = Math.atan2(s.heading[0], s.heading[1]);
-          }
-          if (!s.parcel)
-            box(rider, 0xffb000, -0.22, 0.86, 0, 0.34, 0.34, 0.34, 0.02);
-        }
-      }
-  }
-  if (
-    board &&
-    before?.phase === "playing" &&
-    s.turn > before.turn &&
-    !matchMedia("(prefers-reduced-motion: reduce)").matches
-  )
-    animateTurn(before, s);
-  else render();
+export function zoom(factor) {
+  if (board) orbit.zoom(factor);
 }
-canvas.onclick = (e) => {
-  if (!board || last.phase !== "playing") return;
+
+// Group repeated floor, trim and prop geometry into a few draw calls. Dynamic
+// pieces stay separate so they can move, face the camera and receive clicks.
+const batches = [],
+  walls = [];
+// Lower obstacles only where the active camera would hide a person, pickup,
+// player or objective. Rotation changes the view only, never the board state.
+function cutaway(yaw) {
+  const sine = Math.sin(yaw),
+    cosine = Math.cos(yaw);
+  const transform = new T.Matrix4();
+  for (const wall of walls) {
+    let height = 1;
+    for (const [x, z] of wall.neighbors) {
+      if (x * sine + z * cosine <= 0) continue;
+      const offset = Math.abs(x * cosine - z * sine);
+      height = Math.min(
+        height,
+        0.38 + 0.62 * T.MathUtils.smoothstep(offset, 0.51, 0.92),
+      );
+    }
+    if (height === wall.height) continue;
+    wall.height = height;
+    for (const { batch, index, matrix } of wall.instances) {
+      transform.makeScale(1, height, 1).multiply(matrix);
+      batch.setMatrixAt(index, transform);
+      batch.instanceMatrix.needsUpdate = true;
+    }
+  }
+}
+function batchTerrain(terrain) {
+  terrain.updateMatrixWorld();
+  const groups = new Map();
+  terrain.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const key = obj.geometry.id + ":" + obj.material.id;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(obj);
+  });
+  for (const items of groups.values()) {
+    const batch = new T.InstancedMesh(
+      items[0].geometry,
+      items[0].material,
+      items.length,
+    );
+    for (const [i, mesh] of items.entries()) {
+      batch.setMatrixAt(i, mesh.matrixWorld);
+      mesh.parent.userData.wall?.instances.push({
+        batch,
+        index: i,
+        matrix: mesh.matrixWorld,
+      });
+    }
+    batch.castShadow = batch.receiveShadow = true;
+    batches.push(batch);
+    world.add(batch);
+  }
+}
+
+function mark(object, name, tile, label) {
+  object.userData.target = { name, tile, label };
+  targets.push(object);
+}
+
+function inspect(e) {
   const b = canvas.getBoundingClientRect(),
     ray = new T.Raycaster(),
     p = new T.Vector3();
@@ -374,140 +276,322 @@ canvas.onclick = (e) => {
     },
     cam,
   );
+  let obj = ray.intersectObjects(targets, true)[0]?.object;
+  while (obj && !obj.userData.target) obj = obj.parent;
+  if (obj) return obj.userData.target;
   ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), 0), p);
-  const x = Math.round(p.x) + 4 - last.pos[0],
-    y = Math.round(p.z) + 3 - last.pos[1];
-  if (Math.abs(x) + Math.abs(y) === 1)
-    document
-      .querySelector(
-        '[data-action="' +
-          (x ? (x > 0 ? "east" : "west") : y > 0 ? "south" : "north") +
-          '"]',
-      )
-      ?.click();
-};
+  const tile = [Math.round(p.x) + midX, Math.round(p.z) + midZ];
+  const at = (q) => q && q[0] === tile[0] && q[1] === tile[1];
+  if (last.gear === "Portal" && !last.cooldown && last.exits.some(at))
+    return { tile, name: "portal", label: "Portal exit" };
+  const label = last.pickups.some(at)
+    ? "Disguise · 2 hidden steps"
+    : last.repairs.some(at)
+      ? "Repair · +2 integrity"
+      : last.boosts.some(at)
+        ? "Overdrive · +2 moves"
+        : last.ammoPacks?.some(at)
+          ? "Ammo refill"
+          : at(last.parcel)
+            ? "Parcel"
+            : at(last.dock)
+              ? "Delivery dock"
+              : null;
+  return { tile, label };
+}
+function tap(e) {
+  if (last.phase !== "playing" || document.querySelector("#seek")) return;
+  const { tile, name } = inspect(e);
+  if (name) {
+    document.dispatchEvent(new CustomEvent(name, { detail: [...tile] }));
+    return;
+  }
+  const x = tile[0] - last.pos[0],
+    y = tile[1] - last.pos[1];
+  if (Math.abs(x) + Math.abs(y) === 1) {
+    const dir = x ? (x > 0 ? "east" : "west") : y > 0 ? "south" : "north";
+    document.querySelector('[data-action="' + dir + '"]')?.click();
+  }
+}
 
-function animateTurn(old, s) {
-  const dx = old.pos[0] - s.pos[0],
-    dz = old.pos[1] - s.pos[1];
-  let cargo;
-  if (s.gear === "Magnet" && s.used > old.used && old.parcel && !s.parcel) {
-    cargo = group(world);
-    box(cargo, 0xffbc00, 0, 0, 0, 0.5, 0.5, 0.5, 0.035);
-    box(cargo, 0xfff4ca, 0, 0, 0, 0.14, 0.515, 0.515);
-  }
-  const bursts = [];
-  const gone = old.visitors.filter(
-    (_, i) => !s.patrol.some((u) => u.id === old.patrol[i].id),
-  );
-  for (const w of walkers)
-    w.start =
-      old.visitors[old.patrol.findIndex((u) => u.id === w.unit.id)] || w.pos;
-  if (s.phase === "won") gone.push(s.pos);
-  if (s.impact) gone.push(s.impact.from);
-  for (const [x, y] of gone) {
-    const fx = group(world, x - 4, 0.5, y - 3);
-    const count = s.phase === "won" ? 52 : 16;
-    for (let i = 0; i < count; i++) {
-      const bit = box(
-        fx,
-        [0xff5319, 0xffc11a, 0x8844ea, 0x27ddc2][i % 4],
-        0,
-        0,
-        0,
-        0.12,
-        0.18,
-        0.09,
-      );
-      const a = i * 2.399;
-      const speed = (1 + (i % 4) * 0.27) * (s.phase === "won" ? 2 : 1);
-      bursts.push({
-        bit,
-        x: Math.cos(a) * speed,
-        z: Math.sin(a) * speed,
-        h: 1 + (i % 7) * 0.23,
-      });
-    }
-  }
-  const start = performance.now();
-  function tick(now) {
-    const t = Math.max(
+const tooltip = document.createElement("span");
+tooltip.setAttribute("role", "tooltip");
+Object.assign(tooltip.style, {
+  position: "absolute",
+  zIndex: 3,
+  pointerEvents: "none",
+  borderRadius: "5px",
+  background: "#1c2133",
+  color: "#fff",
+  font: "var(--mono)",
+  padding: "7px 10px",
+});
+el.append(tooltip);
+tooltip.hidden = true;
+for (const event of ["pointerleave", "pointerdown", "wheel"])
+  canvas.addEventListener(event, () => (tooltip.hidden = true));
+canvas.addEventListener("pointermove", (e) => {
+  if (!board || e.buttons || e.pointerType !== "mouse") return;
+  const { tile, label } = inspect(e);
+  tooltip.hidden = !label;
+  if (!label) return;
+  tooltip.textContent = label + " · " + tile;
+  tooltip.style.left =
+    Math.max(
       0,
-      Math.min(1, (now - start - (s.impact ? 95 : 0)) / 315),
-    );
-    const punch = Math.sin(Math.min(1, (now - start) / 240) * Math.PI);
-    if (s.impact) pawn.rotation.z = Math.sin(t * Math.PI * 2) * 0.46 * (1 - t);
-    const m = Math.max(0, Math.min(1, (now - start - 200) / 310));
-    if (cargo) {
-      const k = Math.min(1, (now - start) / 500);
-      cargo.position.set(
-        old.parcel[0] * (1 - k) + s.pos[0] * k - 4,
-        0.5 + Math.sin(Math.PI * k) * 1.8,
-        old.parcel[1] * (1 - k) + s.pos[1] * k - 3,
-      );
-      cargo.rotation.y = k * Math.PI * 2;
-      cargo.visible = k < 1;
-    }
-    for (const { person, start: from, pos, unit } of walkers) {
-      const x = from[0] - pos[0],
-        z = from[1] - pos[1];
-      person.position.set(
-        x * (1 - m),
-        Math.abs(Math.sin(2 * m * Math.PI)) * 0.12,
-        z * (1 - m),
-      );
-      person.rotation.z = Math.sin(2 * Math.PI * m) * 0.13;
-      if (unit.id === s.impact?.id) {
-        person.position.x += (s.impact.from[0] - from[0]) * punch * 0.55;
-        person.position.z += (s.impact.from[1] - from[1]) * punch * 0.55;
-        person.rotation.x = punch * 0.38;
-      }
-    }
-    if (!s.cover && (dx || dz)) model.userData.stride(t);
-    if (s.used > old.used && s.gear === "Portal" && t < 1)
-      pawn.scale.setScalar(1 - 0.92 * Math.sin(Math.PI * t));
-    else pawn.scale.setScalar(1);
-    pawn.position.set(
-      dx * (1 - t) ** 2,
-      Math.abs(Math.sin(t * 2 * Math.PI)) *
-        (["Biscuit", "Otto"].includes(s.bot) ? 0.065 : 0.015),
-      dz * (1 - t) ** 2,
-    );
-    pawn.rotation.y =
-      s.used > old.used && s.gear === "Chainsword" ? t * Math.PI * 2 : 0;
-    const k = Math.min(1, (now - start) / (s.phase === "won" ? 950 : 420));
-    for (const { bit, x, z, h } of bursts) {
-      bit.position.set(x * k, h * 4 * k * (1 - k), z * k);
-      bit.rotation.set(k * 6, z, k * 9);
-      bit.scale.setScalar(1 - k * k);
-    }
-    render();
-    if (m < 1 || (bursts.length && k < 1)) frame = requestAnimationFrame(tick);
+      Math.min(e.offsetX + 12, el.clientWidth - tooltip.offsetWidth),
+    ) + "px";
+  tooltip.style.top = Math.max(0, e.offsetY - tooltip.offsetHeight - 12) + "px";
+});
+
+function player(g, s) {
+  pawn = group(g);
+  if (s.shield) pawn.add(bubble);
+  cyl(pawn, s.threat ? 0xff2015 : 0xff5212, 0, 0.025, 0, 0.49, 0.048);
+  if (s.cover) {
+    crate(pawn, 0, 0, 0, 0.75);
+    box(pawn, 0x161618, 0, 0.5, 0.39, 0.49, 0.16, 0.04);
+    for (let j of [-1, 1])
+      box(pawn, 0x00ffff, j * 0.12, 0.5, 0.416, 0.06, 0.1, 0.02);
+  } else {
+    model = robot(pawn, s.bot, s.gear);
+    model.scale.setScalar(0.34);
+    model.rotation.y = Math.atan2(s.heading[0], s.heading[1]);
   }
-  tick(start);
+  if (!s.parcel) box(pawn, 0xffb000, -0.22, 0.86, 0, 0.34, 0.34, 0.34, 0.02);
+}
+
+function buildBoard(s) {
+  const terrain = new T.Group();
+  const protectedTiles = [
+    s.pos,
+    s.parcel,
+    s.dock,
+    ...s.visitors,
+    ...s.workers,
+    ...s.pickups,
+    ...s.boosts,
+    ...s.repairs,
+    ...(s.ammoPacks ?? []),
+    ...(s.gear === "Portal" ? s.exits : []),
+  ].filter(Boolean);
+  for (let x = 0; x < WIDTH; x++)
+    for (let y = 0; y < HEIGHT; y++) {
+      const at = (p) => p && p[0] === x && p[1] === y;
+      if (s.voids.some(at)) continue;
+      const tile = group(terrain, x - midX, 0, y - midZ);
+      const danger = at(s.threat?.tile) || at(s.threat?.source);
+      const watched = s.sight.some(at);
+      const color = danger
+        ? 0xff4433
+        : at(s.dock)
+          ? 0x47dc9b
+          : at(s.parcel)
+            ? 0xffcc24
+            : watched
+              ? 0xff9d60
+              : floorColors[s.theme][(x + y) % 2];
+      // Separate foundations allow exposed edges and real cut-outs.
+      box(tile, 0x303741, 0, -0.214, 0, 1, 0.342, 1);
+      box(tile, color, 0, -0.034, 0, 0.979, 0.068, 0.979);
+      if (danger)
+        for (const side of [-1, 1]) {
+          box(tile, 0xff2617, side * 0.47, 0.067, 0, 0.062, 0.065, 0.98);
+          box(tile, 0xff2617, 0, 0.067, side * 0.47, 0.98, 0.065, 0.062);
+        }
+      if (watched)
+        for (const i of [-1, 0, 1])
+          box(
+            tile,
+            0xcc5311,
+            0.22 * i,
+            0.013,
+            0,
+            0.065,
+            0.02,
+            0.43,
+          ).rotation.y = 0.42;
+      if (at(s.dock))
+        for (const j of [-1, 1])
+          box(tile, 0xffffff, 0.13 * j, 0.02, 0, 0.38, 0.04, 0.11).rotation.y =
+            -j * 0.7;
+      if (s.walls.some(at)) {
+        const obstacle = group(tile);
+        const neighbors = protectedTiles
+          .filter(([px, py]) => Math.abs(x - px) <= 1 && Math.abs(y - py) <= 1)
+          .map(([px, py]) => [x - px, y - py]);
+        if (neighbors.length) {
+          obstacle.userData.wall = { neighbors, instances: [], height: 1 };
+          walls.push(obstacle.userData.wall);
+        }
+        if (s.theme === "warehouse") crate(obstacle, 0, 0, 0, 0.89);
+        else prop(obstacle, s.theme, x, y);
+      }
+      if (at(s.parcel)) {
+        box(tile, 0xffb000, 0, 0.31, 0, 0.64, 0.62, 0.64, 0.035);
+        box(tile, 0xfff7c7, 0, 0.31, 0, 0.13, 0.64, 0.65);
+        cyl(tile, 0xffa000, 0, 1, 0, 0.19, 0.26, "y", 3).rotation.z = Math.PI;
+      }
+      const idx = s.visitors.findIndex(at);
+      const item = s.pickups.some(at)
+        ? "box"
+        : s.repairs.some(at)
+          ? "repair"
+          : s.boosts.some(at)
+            ? "boost"
+            : s.ammoPacks?.some(at)
+              ? "ammo"
+              : null;
+      if (item) pickup(tile, item, idx !== -1 || at(s.pos));
+      if (s.gear === "Portal" && !s.cooldown && s.exits?.some(at)) {
+        const exit = group(world, x - midX, 0.075, y - midZ);
+        cyl(exit, 0x7123e2, 0, 0, 0, 0.468, 0.074, "y", 16);
+        cyl(exit, 0x47ffff, 0, 0.04, 0, 0.36, 0.048, "y", 16);
+        cyl(exit, 0x311858, 0, 0.064, 0, 0.25, 0.012, "y", 16);
+        for (const d of [-1, 1])
+          box(exit, 0x47ffff, d * 0.397, 0.2, 0, 0.078, 0.28, 0.078);
+        mark(exit, "portal", [x, y], "Portal exit");
+      }
+      const boxIndex = s.crates.findIndex(at);
+      if (boxIndex !== -1) {
+        const g = group(world, x - midX, 0, y - midZ);
+        mark(
+          breakable(g),
+          "crate",
+          s.crates[boxIndex],
+          "Breakable crate · " + s.crateHP[boxIndex] + "/3 HP",
+        );
+        meters.push(healthBar(g, 0.967, s.crateHP[boxIndex], 3, 0xffb43a));
+      }
+      const helper = s.workers.findIndex(at);
+      if (helper !== -1) {
+        const g = group(world, x - midX, 0, y - midZ);
+        const { crew, bar } = worker(g, s.workerHP[helper]);
+        mark(
+          crew,
+          "worker",
+          s.workers[helper],
+          "Worker · " + s.workerHP[helper] + "/4 HP",
+        );
+        meters.push(bar);
+      }
+      if (idx !== -1) {
+        const g = group(world, x - midX, 0, y - midZ);
+        const unit = s.patrol[idx],
+          pos = s.visitors[idx];
+        const { person, sign, bar } = picketer(
+          g,
+          unit,
+          unit.id === s.threat?.id,
+          s.alert,
+        );
+        const tier = tiers[unit.tier];
+        mark(
+          person,
+          "picketer",
+          pos,
+          tier.name +
+            " · " +
+            unit.hp +
+            "/" +
+            unit.maxHP +
+            " HP · " +
+            (unit.stun
+              ? "Distracted"
+              : (tier.cone ? "Cone " : "Sight ") + tier.range),
+        );
+        meters.push(bar);
+        walkers.push({ person, sign, unit, pos });
+      }
+      if (at(s.pos)) player(group(world, x - midX, 0, y - midZ), s);
+    }
+  batchTerrain(terrain);
+}
+
+export function draw(s) {
+  const before = last;
+  tooltip.hidden = true;
+  if (s.phase === "setup" || !board) orbit.reset();
+  board = s.phase !== "setup";
+  floor.visible = !board;
+  cancelAnimationFrame(frame);
+  world.clear();
+  for (const b of batches) b.dispose();
+  walls.length =
+    batches.length =
+    meters.length =
+    walkers.length =
+    targets.length =
+      0;
+  last = s;
+  if (!board) model = robot(world, s.bot, s.gear);
+  else buildBoard(s);
+  if (
+    board &&
+    before?.phase === "playing" &&
+    before.runId === s.runId &&
+    s.tick === before.tick + 1 &&
+    !matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    const tick = animateTurn(before, s, {
+      world,
+      midX,
+      midZ,
+      walkers,
+      pawn,
+      model,
+    });
+    function advance(now) {
+      const more = tick(now);
+      render();
+      if (more) frame = requestAnimationFrame(advance);
+    }
+    advance(performance.now());
+  } else render();
 }
 
 let bubbleTimer;
-export function caption(text, at, bot) {
-  let bubble = el.querySelector(".bubble");
-  if (!bubble) {
-    bubble = document.createElement("div");
-    el.append(bubble);
-  }
-  clearTimeout(bubbleTimer);
-  const p = new T.Vector3(at[0] - 4, 1.42, at[1] - 3).project(cam);
-  bubble.className = bot ? "bubble radio" : "bubble";
-  bubble.textContent = text;
-  bubble.style.left =
+function placeCaption() {
+  const node = el.querySelector(".bubble");
+  if (!node || !captionTile) return;
+  const p = new T.Vector3(
+    captionTile[0] - midX,
+    1.58,
+    captionTile[1] - midZ,
+  ).project(cam);
+  node.style.left =
     Math.max(
       0,
       Math.min(
-        el.clientWidth - bubble.offsetWidth,
-        ((p.x + 1) * el.clientWidth) / 2 - bubble.offsetWidth / 2,
+        el.clientWidth - node.offsetWidth,
+        ((p.x + 1) * el.clientWidth) / 2 - node.offsetWidth / 2,
       ),
     ) + "px";
-  bubble.style.top =
-    Math.max(0, ((1 - p.y) * el.clientHeight) / 2 - bubble.offsetHeight - 8) +
-    "px";
-  bubbleTimer = setTimeout(() => bubble.remove(), bot ? 5300 : 2200);
+  node.style.top =
+    Math.max(
+      0,
+      Math.min(
+        el.clientHeight - node.offsetHeight,
+        ((1 - p.y) * el.clientHeight) / 2 - node.offsetHeight - 8,
+      ),
+    ) + "px";
+}
+export function caption(text, at, bot) {
+  let node = el.querySelector(".bubble");
+  if (!node) {
+    node = document.createElement("div");
+    el.append(node);
+  }
+  clearTimeout(bubbleTimer);
+  captionTile = at;
+  node.className = bot ? "bubble radio" : "bubble";
+  node.textContent = text;
+  placeCaption();
+  bubbleTimer = setTimeout(
+    () => {
+      captionTile = null;
+      node.remove();
+    },
+    bot ? 5300 : 2200,
+  );
 }
