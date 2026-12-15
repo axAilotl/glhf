@@ -77,6 +77,32 @@ function field(pos, unit, solid) {
   return tiles;
 }
 
+// Each observer can see a departure from its own field, never the subsequent
+// steps behind cover. A jump has no visible walking direction to follow.
+export function remember(s, previousPos) {
+  if (s.patrolVersion !== 2) return;
+  const solid = new Set(terrain(s).map(key));
+  const walked = !s.jump && gap(previousPos, s.pos) === 1;
+  s.patrol.forEach((unit, i) => {
+    if (unit.tier === 1 || unit.stun > 0) {
+      delete unit.memory;
+      return;
+    }
+    const sight = s.cover ? [] : field(s.visitors[i], unit, solid);
+    const visible = contains(sight, s.pos);
+    if (visible || (walked && contains(sight, previousPos))) {
+      unit.memory = {
+        target: [...s.pos],
+        remaining: unit.tier - 1,
+        direction: visible ? null : facing(previousPos, s.pos),
+        visible,
+      };
+    } else if (unit.memory?.visible) {
+      unit.memory = { ...unit.memory, visible: false };
+    }
+  });
+}
+
 export function vision(s) {
   const solid = new Set(terrain(s).map(key));
   const visible = new Map();
@@ -161,6 +187,37 @@ function approach(unit, p, target, blocked) {
   if (!contains(blocked, next)) return next;
 }
 
+function investigate(unit, pos, blocked, robot) {
+  const { target, direction, visible } = unit.memory;
+  unit.mode = visible ? "pursue" : "search";
+  unit.stride = 0;
+  // Sidestep first to look down the lane the robot just entered. If a wall
+  // blocks that step, walk around it toward the remembered exit instead.
+  const side = direction == null ? null : add(pos, directions[direction]);
+  const obstacles = blocked.filter((p) => !equal(p, robot));
+  let next;
+  if (
+    side &&
+    gap(side, target) < gap(pos, target) &&
+    !contains(obstacles, side)
+  ) {
+    unit.face = direction;
+    next = side;
+  } else if (!equal(pos, target)) {
+    next = approach(unit, pos, target, obstacles);
+  }
+  if (next && contains(blocked, next)) return;
+  const at = next || pos;
+  if (equal(at, target)) {
+    if (direction != null) unit.face = direction;
+  } else if (at[0] === target[0] || at[1] === target[1]) {
+    unit.face = directions.findIndex(
+      (d) => gap(add(at, d), target) < gap(at, target),
+    );
+  }
+  return next;
+}
+
 function harass(s, unit, worker) {
   unit.pressure++;
   if (unit.pressure < 2) return;
@@ -174,9 +231,19 @@ function harass(s, unit, worker) {
   }
 }
 
+function assignment(s, order) {
+  if (s.patrolVersion !== 2) return;
+  if (order === "guard") return { mode: "guard", target: s.dock };
+  if (order === "cutoff")
+    return { mode: "intercept", target: s.parcel || s.dock };
+  if (order === "sweep" && s.lastSeen)
+    return { mode: "pursue", target: s.lastSeen };
+}
+
 // A phase visits each picketer once. Occupancy changes immediately, so later
 // units can follow into vacated tiles but cannot stack or cross one another.
-function move(s) {
+function move(s, directive) {
+  const objective = assignment(s, directive?.order);
   const lead = nearest(s, s.lastSeen);
   const worker = s.workers[0];
   const aggressor = nearest(s, worker);
@@ -189,28 +256,40 @@ function move(s) {
       ...s.workers,
       ...s.visitors.filter((_, j) => j !== i),
     ];
+    const tracking = s.patrolVersion === 2 && unit.memory;
     const harassing =
-      !s.alert && i === aggressor && !unit.stun && gap(pos, worker) === 1;
+      !tracking &&
+      !objective &&
+      !s.alert &&
+      i === aggressor &&
+      !unit.stun &&
+      gap(pos, worker) === 1;
     if (!harassing) unit.pressure = 0;
     if (unit.stun > 0) {
       unit.mode = "stunned";
+      if (tracking) delete unit.memory;
       return;
     }
     let next;
-    if (s.alert) {
+    if (tracking) {
+      next = investigate(unit, pos, blocked, s.pos);
+      // Replace rather than mutate memory so a forecast cannot age live clues.
+      const remaining = tracking.remaining - (tracking.visible ? 0 : 1);
+      if (remaining > 0)
+        unit.memory = { ...tracking, visible: false, remaining };
+      else delete unit.memory;
+    } else if (objective || s.alert) {
       const chase =
-        i === lead || unit.id % 2 === 0 || gap(pos, s.lastSeen) <= 2;
-      unit.mode = chase ? "pursue" : "intercept";
-      if (!s.cover && gap(pos, s.pos) === 1) {
+        !objective &&
+        (i === lead || unit.id % 2 === 0 || gap(pos, s.lastSeen) <= 2);
+      unit.mode = objective?.mode ?? (chase ? "pursue" : "intercept");
+      if (s.alert && !s.cover && gap(pos, s.pos) === 1) {
         unit.face = facing(pos, s.pos);
         return;
       }
-      next = approach(
-        unit,
-        pos,
-        chase ? s.lastSeen : s.parcel || s.dock,
-        blocked,
-      );
+      const target =
+        objective?.target ?? (chase ? s.lastSeen : s.parcel || s.dock);
+      next = approach(unit, pos, target, blocked);
     } else if (i === aggressor) {
       unit.mode = "harass";
       if (harassing) {
@@ -286,14 +365,14 @@ export function resolveShove(s) {
       : "Pinned! Integrity −1.";
 }
 
-export function respond(s, alarm) {
+export function respond(s, alarm, directive) {
   s.threat = null;
   s.workerEvents = [];
   if (alarm || s.suspicion) {
     s.lastSeen ??= s.pos;
     s.alert = Math.max(s.alert, alarm ? 6 : 3);
   }
-  move(s);
+  move(s, directive);
   if (s.phase === "playing" && !s.cover && !s.shield) {
     const i = s.visitors.findIndex((p, j) => {
       const unit = s.patrol[j];

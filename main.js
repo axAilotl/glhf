@@ -20,14 +20,9 @@ import { draw } from "./scene.js";
 import { feedback, click, toggle, muted } from "./audio.js";
 import { lobby } from "./lobby.js";
 import { play } from "./play.js";
+import { newCapture, appendCapture } from "./tape.js";
 import { openSharedMap } from "./map-library.js";
-import {
-  newTape,
-  saveTape,
-  openLibrary,
-  replay,
-  shareReplay,
-} from "./replay.js";
+import { saveTape, openLibrary, replay, shareReplay } from "./replay.js";
 import { $, show, toast, icon, modal } from "./ui.js";
 import "./strategy.css";
 
@@ -36,6 +31,7 @@ const level = () => (progress() >= 3 ? 3 : progress() >= 1 ? 2 : 1);
 const incoming = location.pathname.match(/^\/(replay|map)\/([a-f0-9]{32})\/?$/);
 // A shared link opens independently, even when a browser duplicates a co-op tab.
 let key = incoming ? null : sessionStorage.glhfRoom,
+  liveSolo = false,
   s = readSetup(),
   busy = false,
   connected = false,
@@ -82,6 +78,7 @@ $("#help").onclick = () =>
 <p>Find the yellow parcel and carry it to the green dock. Tap adjacent tiles or use WASD. Drag to orbit, scroll or pinch to zoom, and Shift-drag to pan. Directions stay fixed to the grid.</p>
 <p><b>One move, one tile.</b> When your last move is spent, picketers act. Using gear, asking, helping, breaking a crate or hiding ends the round. Swap with X any time. A first delivery earns +1 HP at level 2, and three deliveries earn +1 move at level 3.</p>
 <p><b>Patrols.</b> Rookies have 2 HP and see 4 tiles. Lookouts have 3 HP and see 6. Marshals have 5 HP and watch a cone 3 tiles deep. Two consecutive steps in orange or making noise triggers an alarm. Leave a red tile before the round ends to dodge a shove. A hit can drop the parcel.</p>
+<p><b>Picketer AI.</b> Rookies forget quickly. Lookouts follow your last visible exit for one patrol phase and Marshals for two. Ask still confuses them. Live AI chooses team orders and improvises lines using game facts. Local patrols take over whenever the models are unavailable. Replays use the recorded actions and voices.</p>
 <p><b>Interact.</b> Tap a picketer to use the equipped weapon or a striped crate to break it in one or two hits. Q distracts an adjacent picketer. Rescue a worker in a yellow hat by moving next to them and tapping Help. Rescues are optional. Portal crosses one thin wall into the highlighted exit. It cannot cross gaps or crates.</p>
 <p><b>Items.</b> Green repairs up to 2 HP, gold adds 2 moves this round and pink refills ranged ammo. Each preset has two blue boxes. Carry both and use one at a time out of sight for ${BOX_STEPS} hidden steps. Occupied tiles are always blocked.</p>
 <p>Delivery has no penalty for combat. Ghost fails on an alarm. Asking, breaking crates and activating either slot make noise. Pacifist forbids Use. Rush leaves six extra rounds. Complete a delivery to unlock Boinger.</p>
@@ -113,7 +110,11 @@ function watch(record, options) {
 function paint() {
   $("#link").innerHTML =
     icon(PlugZap) +
-    (key ? (connected ? "Agent online" : "Agent link") : "Connect agent");
+    (key && !liveSolo
+      ? connected
+        ? "Agent online"
+        : "Agent link"
+      : "Connect agent");
   $("#viewer").classList.toggle("playing", s.phase !== "setup");
   if (s.phase === "setup")
     lobby(s, { linked: key, send, change, unlocked: unlocked() });
@@ -139,10 +140,8 @@ function update(next) {
     tape = null;
     note = "";
   } else {
-    if (tape?.id !== s.runId) tape = newTape(s);
-    if (s.seq && s.seq === tape.events.length + 1)
-      tape.events.push(s.lastEvent);
-    tape.phase = s.phase;
+    if (tape?.id !== s.runId) tape = newCapture(s);
+    if (s.seq && s.seq === tape.events.length + 1) appendCapture(tape, s);
     saveTape(tape);
     if (s.phase === "won" && localStorage.lastWon !== s.runId) {
       localStorage.deliveries = String(progress() + 1);
@@ -221,6 +220,26 @@ function receive(response) {
   else queue.push(next);
   pump();
 }
+async function createRoom(solo) {
+  const token = Array.from(crypto.getRandomValues(new Uint8Array(24)), (n) =>
+    n.toString(16).padStart(2, "0"),
+  ).join("");
+  const next = await room(
+    "create",
+    { config: setup(s), unlocked: unlocked() },
+    token,
+  );
+  key = token;
+  liveSolo = solo;
+  if (!solo) sessionStorage.glhfRoom = key;
+  update(next);
+}
+function releaseSolo() {
+  if (!liveSolo) return;
+  room("close").catch(() => {}); // also expires automatically
+  key = null;
+  liveSolo = false;
+}
 async function send(name, args = {}) {
   if (busy || watching || queue.length) return false;
   if (key && !s.revision) {
@@ -229,12 +248,32 @@ async function send(name, args = {}) {
   }
   if (name === "play" && note) args.note = note;
   busy = true;
+  const waiting = setTimeout(() => {
+    if (s.liveAI && name === "play") $("#viewer").classList.add("thinking");
+  }, 240);
   try {
+    if (liveSolo && name === "setup") releaseSolo();
+    // Live solo uses the same server-owned game as co-op, with no published link.
+    if (!key && name === "launch" && s.liveAI && s.count) {
+      try {
+        await createRoom(true);
+      } catch {
+        toast("Offline · using local patrols.");
+        s = { ...s, liveAI: false };
+      }
+    }
     if (key) {
-      const response = await room(name, { revision: s.revision, ...args });
-      if (!response.error && name === "play") note = "";
-      receive(response);
-      return !response.error;
+      try {
+        const response = await room(name, { revision: s.revision, ...args });
+        if (!response.error && name === "play") note = "";
+        receive(response);
+        return !response.error;
+      } catch (e) {
+        if (!liveSolo) throw e;
+        releaseSolo();
+        toast("Offline · continuing with local patrols.");
+        s = { ...s, liveAI: false };
+      }
     }
     if (name === "setup") update(args.config);
     else if (name === "launch") update(startRun(s));
@@ -248,29 +287,20 @@ async function send(name, args = {}) {
     toast(e.message);
     return false;
   } finally {
+    clearTimeout(waiting);
+    $("#viewer").classList.remove("thinking");
     busy = false;
   }
 }
 $("#link").onclick = async () => {
   if (watching) return $("#exit").click();
   if (busy || queue.length) return;
-  if (!key) {
+  if (!key || liveSolo) {
     if (s.phase !== "setup")
       return toast("Connect an agent from mission setup.");
     busy = true;
     try {
-      const token = Array.from(
-        crypto.getRandomValues(new Uint8Array(24)),
-        (n) => n.toString(16).padStart(2, "0"),
-      ).join("");
-      const next = await room(
-        "create",
-        { config: setup(s), unlocked: unlocked() },
-        token,
-      );
-      key = token;
-      sessionStorage.glhfRoom = key;
-      update(next);
+      await createRoom(false);
     } catch (e) {
       return toast(e.message);
     } finally {
@@ -411,7 +441,14 @@ async function openLink([, kind, id]) {
 if (incoming) openLink(incoming);
 else paint();
 async function poll() {
-  if (key && !busy && !watching && !queue.length && !document.hidden) {
+  if (
+    key &&
+    !liveSolo &&
+    !busy &&
+    !watching &&
+    !queue.length &&
+    !document.hidden
+  ) {
     const k = key,
       revision = s.revision;
     try {

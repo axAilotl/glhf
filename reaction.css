@@ -1,0 +1,38 @@
+#like-share {
+  flex: none;
+  margin-left: auto;
+  min-height: 38px;
+  gap: 6px;
+  padding: 8px 11px;
+  border: 1px solid #cecec6;
+  background: #fff;
+  font: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+#like-share svg {
+  width: 17px;
+  height: 17px;
+}
+#like-share:hover,
+#like-share[aria-pressed="true"] {
+  color: #b72f16;
+  background: #ffede5;
+  border-color: #ed9b82;
+}
+#like-share[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+.map-credit > div {
+  min-width: 0;
+}
+.replay-info .row:has(#like-share) {
+  flex-wrap: wrap;
+}
+.replay-info .row:has(#like-share) > small {
+  flex: 1 1 110px;
+}
+@media (max-width: 390px) {
+  .map-credit small {
+    font-size: 10px;
+  }
+}

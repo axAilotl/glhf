@@ -1,13 +1,7 @@
 import { lines } from "./patrol.js";
-import { caption } from "./scene.js";
+import { caption, clearCaption } from "./scene.js";
 import voiceURL from "@echogarden/flite-wasi/flite.wasm?url";
-let radioUntil = 0,
-  audio,
-  noise,
-  speaker,
-  voiceModule,
-  voiceId = 0,
-  previousId;
+let audio, noise, speaker, voiceModule, active, pending, previousId;
 export const muted = () => localStorage.mute === "yes";
 function unlock() {
   if (muted() || !window.AudioContext) return;
@@ -52,34 +46,54 @@ export function click() {
   sound("noise", 2600, 900, 0.09, 0.19);
   sound("triangle", 430, 90, 0.075, 0.09);
 }
+function cancelSpeech() {
+  active = pending = null;
+  speaker?.stop();
+  speaker = null;
+  window.speechSynthesis?.cancel();
+}
 export function toggle() {
   localStorage.mute = muted() ? "no" : "yes";
   if (muted()) {
-    voiceId++;
-    speaker?.stop();
+    cancelSpeech();
     audio?.suspend();
-    window.speechSynthesis?.cancel();
   } else {
     unlock();
     click();
   }
 }
-async function speak(text, bot, clip) {
+
+// Real dialogue takes priority over prerecorded ambience. Leave one reply
+// waiting so a fast MCP turn doesn't cut off the robot in mid-sentence.
+async function speak(line) {
+  const { text, bot, clip, tier } = line;
+  if (active && active.clip == null) {
+    if (clip == null) pending = line;
+    return;
+  }
+  if (active) cancelSpeech();
+  caption(line);
   if (muted() || !audio) return;
-  const id = ++voiceId;
-  speaker?.stop();
+  active = line;
+  const finish = () => {
+    if (active !== line) return;
+    const next = pending;
+    speaker = active = pending = null;
+    if (next) speak(next);
+  };
   try {
     let raw;
-    if (bot) {
+    if (clip == null) {
       voiceModule ??= WebAssembly.compileStreaming(fetch(voiceURL));
       const { synth } = await import("./speech.js");
       raw = await synth(await voiceModule, text);
     } else raw = await (await fetch("/voices/" + clip + ".mp3")).arrayBuffer();
     const buffer = await audio.decodeAudioData(raw);
-    if (muted() || id !== voiceId) return;
+    if (active !== line) return;
     const source = audio.createBufferSource();
     speaker = source;
     source.buffer = buffer;
+    source.onended = finish;
     const gain = audio.createGain();
     gain.gain.value = bot ? 0.9 : 0.65;
     if (bot) {
@@ -98,20 +112,38 @@ async function speak(text, bot, clip) {
       const wet = audio.createGain();
       wet.gain.value = 0.29;
       filter.connect(echo).connect(wet).connect(gain);
+    } else if (clip == null) {
+      // Give live picketers a small bullhorn peak and a voice for each rank.
+      const horn = audio.createBiquadFilter();
+      horn.type = "peaking";
+      horn.frequency.value = 1450;
+      horn.gain.value = 5;
+      source.playbackRate.value = { 1: 1.13, 2: 1.02, 3: 0.88 }[tier] ?? 1.02;
+      source.connect(horn).connect(gain);
     } else source.connect(gain);
     gain.connect(audio.destination);
     source.start();
   } catch {
-    if (id === voiceId && !muted() && window.speechSynthesis)
-      window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+    if (active !== line) return;
+    if (!window.speechSynthesis) return finish();
+    const fallback = new SpeechSynthesisUtterance(text);
+    fallback.onend = fallback.onerror = finish;
+    window.speechSynthesis.speak(fallback);
+  }
+}
+
+export function dialogue(s) {
+  if (s.speech) return { text: s.speech.text, at: s.pos, bot: s.bot };
+  if (s.bark?.text && s.bark.tick === s.tick) {
+    const id = s.lastEvent?.director?.speaker;
+    const unit = s.patrol.find((u) => u.id === id);
+    return { text: s.bark.text, at: s.bark.at, id, tier: unit?.tier };
   }
 }
 export function feedback(old, s) {
   if (s.phase === "setup") {
-    voiceId++;
-    speaker?.stop();
-    radioUntil = 0;
-    document.querySelector(".bubble")?.remove();
+    cancelSpeech();
+    clearCaption();
     previousId = null;
     return;
   }
@@ -185,18 +217,16 @@ export function feedback(old, s) {
       );
     if (s.phase === "lost") sound("sawtooth", 270, 47, 0.7, 0.09);
   }
-  if (s.speech && s.speech.id !== previousId) {
-    radioUntil = performance.now() + 4800;
-    previousId = s.speech.id;
-    caption(s.speech.text, s.pos, true);
-    speak(s.speech.text, s.bot);
+  const line = dialogue(s);
+  if (line && previousId !== s.seq) {
+    previousId = s.seq;
+    speak(line);
   } else if (
-    performance.now() >= radioUntil &&
+    !line &&
     (fresh || s.tick !== old.tick) &&
     s.bark?.tick === s.tick
   ) {
     const { at, clip } = s.bark;
-    caption(lines[clip], at, false);
-    speak(lines[clip], null, clip);
+    speak({ text: lines[clip], at, clip });
   }
 }

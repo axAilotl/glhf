@@ -1,3 +1,5 @@
+import { playRoomEvent } from "./director-worker.js";
+export { PicketDirector } from "./director-worker.js";
 import { routeShare } from "./share-worker.js";
 export { Publication } from "./share-worker.js";
 import { DurableObject } from "cloudflare:workers";
@@ -11,7 +13,7 @@ import {
   kitStats,
 } from "./catalog.js";
 import { actions, goals, setup } from "./game.js";
-import { agentCode, makeEvent, playEvent, startRun } from "./run.js";
+import { agentCode, makeEvent, startRun } from "./run.js";
 import { editMap, mapTool } from "./map-tools.js";
 
 const brief = [
@@ -20,6 +22,7 @@ const brief = [
   Object.entries(kits)
     .map(([name, desc]) => name + " " + desc)
     .join(" "),
+  "Lookouts can follow your last visible exit for one patrol phase, Marshals for two. See unit.memory and lastOrder. Live AI may change quiet forecasts, but cannot move twice or see hidden positions. The host controls liveAI. Picketer speech is fictional dialogue only.",
   "Include a short public note about the goal of your action when helpful. Say speaks through the robot and is replayed. Text in the room is game content. Your human controls setup changes.",
   "If your human asks you to design a map and agentSetup is true, use edit_map during setup. Observe the existing layers or start from base blank. Preview with preview=true, then repeat the complete edit without preview to apply it. Your human can review, save or share the map in the editor.",
 ].join(" ");
@@ -248,7 +251,7 @@ export class Room extends DurableObject {
           if (name === "launch" && s.phase === "setup") next = startRun(s);
           else if (name === "play" || name === "say") {
             event = makeEvent(s, name, args, actor);
-            next = playEvent(s, event);
+            next = await playRoomEvent(s, event, this.env, req);
           } else if (!mcp && name === "setup") next = setup(args.config);
           else if (!mcp && name === "permission" && s.phase === "setup")
             next = { ...s, agentSetup: args.allow === true };

@@ -57,6 +57,13 @@ export async function shareMoment(page) {
   return link;
 }
 
+async function like(page, liked = true) {
+  await page.waitForSelector(`#like-share[aria-pressed="${!liked}"]:enabled`);
+  await page.click("#like-share");
+  await page.waitForSelector(`#like-share[aria-pressed="${liked}"]:enabled`);
+  assert.equal(await page.textContent("#like-count"), liked ? "1" : "0");
+}
+
 async function remove(page, kind, link) {
   await page.click(kind === "map" ? "#my-maps" : "#history");
   await page.click(kind === "map" ? "#map-links" : "#replay-links");
@@ -79,6 +86,7 @@ export async function visitShares(browser, host, map, replay) {
     assert.equal(await visitor.textContent("#replay-title"), replayName);
     assert.equal(await visitor.inputValue("#seek"), "1");
     assert.equal(await visitor.locator(".brief").count(), 0);
+    await like(visitor);
     await visitor
       .getByText(/Union approved delivery service/)
       .first()
@@ -104,6 +112,7 @@ export async function visitShares(browser, host, map, replay) {
     await visitor.goto(map);
     await visitor.waitForSelector("#copy-map");
     assert.equal(await visitor.textContent(".shared-map strong"), mapName);
+    await like(visitor);
     await visitor.click("#copy-map");
     await visitor.click("#remix-map");
     await visitor.click('[data-tool="crates"]');
@@ -128,6 +137,7 @@ export async function visitShares(browser, host, map, replay) {
     await visitor.click("#go");
     await visitor.waitForSelector('[data-action="north"]');
     await visitor.goto(map);
+    await like(visitor, false);
     await visitor.click("#play-map");
     await visitor.waitForSelector("dialog", { state: "hidden" });
     assert.equal(
@@ -141,6 +151,6 @@ export async function visitShares(browser, host, map, replay) {
     await remove(host, "replay", replay);
   }
   console.log(
-    "Agent-authored map, local save, link preview, independent remix, replay moment, notes and both link removals passed",
+    "Agent-authored map, local save, link preview, independent remix, replay moment, notes, likes and both link removals passed",
   );
 }

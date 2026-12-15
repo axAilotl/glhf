@@ -1,10 +1,13 @@
+import { likeButton } from "./reaction.js";
 import { describe } from "./run.js";
 import { frames, normalizeTape } from "./tape.js";
 import { icon, $, safe, toast, show, modal } from "./ui.js";
 import { openLinks, share } from "./sharing.js";
 import { overlay } from "./play.js";
 import { caption, draw, thumbs } from "./scene.js";
-import { feedback } from "./audio.js";
+import { dialogue, feedback } from "./audio.js";
+import { tiers } from "./patrol.js";
+import { orderLabels } from "./director.js";
 import {
   ArrowLeft,
   Download,
@@ -25,20 +28,10 @@ const libraryKey = "glhf-film-2";
 const titles = { won: "Delivered", lost: "Failed", playing: "Partial run" };
 const defaultTitle = ({ bot, layout }) =>
   layout === "Custom" ? bot + " on a custom map" : bot + " at " + layout;
-const isMoment = (e) => !!(e?.text || e?.note);
+const isMoment = (e) => !!(e?.text || e?.note || e?.director?.line);
 
 function library() {
   return JSON.parse(localStorage.getItem(libraryKey) || "[]");
-}
-export function newTape(s) {
-  return {
-    version: 2,
-    id: s.runId,
-    created: new Date().toISOString(),
-    initial: s.initial,
-    events: [],
-    phase: s.phase,
-  };
 }
 export function saveTape(tape) {
   const records = [tape, ...library().filter((r) => r.id !== tape.id)].slice(
@@ -53,7 +46,7 @@ export function saveTape(tape) {
 }
 function download(tape) {
   const url = URL.createObjectURL(
-    new Blob([JSON.stringify(tape, null, 2)], { type: "application/json" }),
+    new Blob([JSON.stringify(tape)], { type: "application/json" }),
   );
   const a = document.createElement("a");
   a.href = url;
@@ -65,7 +58,9 @@ function download(tape) {
 
 function film(tape, i) {
   const { initial, phase, created, events } = tape;
-  const quote = events.find((e) => e.text)?.text;
+  const quote =
+    events.find((e) => e.director?.line)?.director.line ??
+    events.find((e) => e.text)?.text;
   const date = new Date(created).toLocaleString(undefined, {
     month: "short",
     day: "numeric",
@@ -139,7 +134,7 @@ export function openLibrary(watch) {
     } catch {
       show(
         "Invalid replay",
-        '<p>Choose a GLHF v2 replay file under 3 MB.</p><button class="outline" id="back-film">Back to replays</button>',
+        '<p>Choose a GLHF replay file under 3 MB.</p><button class="outline" id="back-film">Back to replays</button>',
       );
       $("#back-film").onclick = back;
     }
@@ -148,10 +143,14 @@ export function openLibrary(watch) {
 
 function entry(s, i) {
   const e = s.lastEvent;
+  const plan = e?.director;
+  const rank = plan?.line ? (tiers[dialogue(s)?.tier]?.name ?? "Picketer") : "";
   return `<button data-step="${i}" class="${isMoment(e) ? "moment" : ""}">
     <small>${i} · Round ${e?.round ?? 1} · <b>${e?.actor ?? "Setup"}</b> · ${e?.action ?? "Start"}${e?.target ? " → " + e.target : ""} · Tile ${s.pos}</small>
     <span class="${s.speech ? "line" : ""}">${safe(describe(s))}</span>
     ${e?.note ? "<em>" + safe(e.note) + "</em>" : ""}
+    ${plan ? `<small class="director-order">${plan.fallback ? "Local plan" : "Clef"} · ${orderLabels[plan.order]}</small>` : ""}
+    ${plan?.line ? `<span class="picket-line">${rank} “${safe(plan.line)}”</span>` : ""}
   </button>`;
 }
 
@@ -195,6 +194,7 @@ export function replay(tape, exit, { title, url, step } = {}) {
     cue = false;
   title ||= defaultTitle(states[0]);
   $("aside").innerHTML = screen(states, title, !!url);
+  if (url) $("#share-replay").before(likeButton());
   const list = $(".timeline");
   const rows = list.querySelectorAll("[data-step]");
   const seek = $("#seek"),
@@ -211,22 +211,19 @@ export function replay(tape, exit, { title, url, step } = {}) {
     if (b.offsetHeight)
       list.scrollTop = b.offsetTop + (b.offsetHeight - list.clientHeight) / 2;
   }
-  function go(i, voice = true) {
+  function go(i, voice = true, automatic = false) {
     const old = states[index],
       s = states[i];
     rows[index].removeAttribute("aria-current");
     index = i;
     overlay(s, true);
     draw(s);
-    cue = !!s.speech && !voice;
-    if (voice && i) {
-      // Re-selecting a quoted line should speak it again, even after a seek.
-      if (s.speech) feedback(old, { phase: "setup" });
-      feedback(old, s);
-    } else {
-      feedback(s, { phase: "setup" });
-      if (cue) caption(s.speech.text, s.pos, true);
-    }
+    const line = dialogue(s);
+    cue = !!line && !voice;
+    // A seek resets the audio queue. A shared quotation waits for Play.
+    if (!automatic) feedback(old, { phase: "setup" });
+    if (voice && i) feedback(old, s);
+    else if (cue) caption(line, true);
     $("#progress").textContent = i + " / " + last;
     $("#step-title").textContent =
       `HP ${s.integrity}/${s.maxHP} · ${s.movesLeft} ${s.movesLeft === 1 ? "move" : "moves"} · ${s.gear}` +
@@ -240,7 +237,7 @@ export function replay(tape, exit, { title, url, step } = {}) {
   }
   function schedule() {
     if (index === last) return stop();
-    const line = states[index].speech?.text;
+    const line = dialogue(states[index])?.text;
     const delay = Math.max(
       Number($("#speed").value),
       line ? Math.max(2500, line.length * 60) : 0,
@@ -249,7 +246,7 @@ export function replay(tape, exit, { title, url, step } = {}) {
   }
   function advance() {
     if (index === last) return stop();
-    go(index + 1);
+    go(index + 1, true, true);
     schedule();
   }
   pause.onclick = () => {

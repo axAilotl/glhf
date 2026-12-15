@@ -33,6 +33,23 @@ export class Publication extends DurableObject {
       .map(([, v]) => v);
     return new Blob(chunks, { type: "application/json" }).text();
   }
+  // Synchronous reads and writes in one turn keep both keys in sync even when
+  // two viewers react at once. A retry sets the requested state only once.
+  reaction(token, wanted) {
+    const kv = this.ctx.storage.kv;
+    if (!kv.get("owner")) return null;
+    const key = "heart/" + token;
+    let count = kv.get("hearts") ?? 0;
+    let liked = !!token && !!kv.get(key);
+    if (wanted != null && wanted !== liked) {
+      if (wanted) kv.put(key, true);
+      else kv.delete(key);
+      count += wanted ? 1 : -1;
+      kv.put("hearts", count);
+      liked = wanted;
+    }
+    return { count, liked };
+  }
   async remove(owner) {
     if (!owner || owner !== (await this.ctx.storage.get("owner"))) return false;
     await this.ctx.storage.deleteAll();
@@ -91,10 +108,10 @@ async function readUpload(req) {
 
 export async function routeShare(req, env, url) {
   const match = url.pathname.match(
-    /^\/(api\/share\/)?(map|replay)(?:\/([a-f0-9]{32}))?\/?$/,
+    /^\/(api\/share\/)?(map|replay)(?:\/([a-f0-9]{32})(\/like)?)?\/?$/,
   );
   if (!match) return null;
-  const [, api, kind, id] = match;
+  const [, api, kind, id, like] = match;
   const read = req.method === "GET" || req.method === "HEAD";
   if (!read && req.headers.get("Origin") !== url.origin)
     return problem(403, "Use the share button in GLHF.");
@@ -126,6 +143,25 @@ export async function routeShare(req, env, url) {
   }
   if (!id) return missing();
   const post = env.SHARES.getByName(kind + "/" + id);
+  if (like) {
+    if (!api) return missing();
+    if (!["GET", "PUT", "DELETE"].includes(req.method))
+      return problem(405, "Method not allowed.");
+    const token = req.headers.get("X-GLHF-Reaction");
+    if ((!read || token) && !/^[0-9a-f]{32}$/.test(token))
+      return problem(400, "Missing reaction key.");
+    if (!read) {
+      const { success } = await env.PUBLISH_LIMIT.limit({
+        key: "heart:" + (req.headers.get("CF-Connecting-IP") || "local"),
+      });
+      if (!success) return problem(429, "Try again in a minute.");
+    }
+    const result = await post.reaction(
+      token,
+      read ? null : req.method === "PUT",
+    );
+    return result ? json(result) : missing();
+  }
   if (!api && read) return page(req, env, kind, post);
   if (api && req.method === "GET") {
     const value = await post.read();

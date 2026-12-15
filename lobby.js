@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  BrainCircuit,
   Bot,
   Box,
   ChevronLeft,
@@ -61,7 +62,7 @@ export function lobby(s, { linked, change, send, unlocked }) {
  <button class="banner" id="map"><img src="${thumbs[s.theme]}" alt=""><div><small>${s.layout}</small>${safe(stages[s.layout]?.title ?? selected?.title ?? "Custom delivery")}</div>${icon(ChevronRight)}</button></section>
  <section class="settings">
  <div class="row"><h3>${icon(Flag)}Eval</h3><button id="brief" class="textbtn">${icon(ClipboardList)}${s.brief ? "Edit brief" : "Add brief"}</button><select aria-label="Evaluation">${goals.map((v) => "<option " + (s.goal === v ? "selected" : "") + ">" + v + "</option>").join("")}</select></div>
- <div class="row"><h3>${icon(Users)}Picketers</h3><div class="counter"><button aria-label="Fewer picketers" id="minus" ${!s.count ? "disabled" : ""}>${icon(Minus)}</button><b>${s.count}</b><button aria-label="More picketers" id="plus" ${s.count >= s.spawns.length ? "disabled" : ""}>${icon(Plus)}</button></div></div>
+ <div class="row"><h3>${icon(Users)}Picketers</h3><button id="ai" type="button" aria-label="Live picketer AI" aria-pressed="${s.liveAI}" title="Toggle Cloudflare team orders and improvised dialogue. Both settings include directional memory.">${icon(BrainCircuit)}${s.liveAI ? "Live AI" : "Local"}</button><div class="counter"><button aria-label="Fewer picketers" id="minus" ${!s.count ? "disabled" : ""}>${icon(Minus)}</button><b>${s.count}</b><button aria-label="More picketers" id="plus" ${s.count >= s.spawns.length ? "disabled" : ""}>${icon(Plus)}</button></div></div>
  </section><button class="primary" id="go">Start eval ${icon(ArrowRight)}</button>`;
   for (const [id, d] of [
     ["#prev", -1],
@@ -105,6 +106,7 @@ export function lobby(s, { linked, change, send, unlocked }) {
         }),
     );
   };
+  $("#ai").onclick = () => change({ liveAI: !s.liveAI });
   $("#go").onclick = () => send("launch");
   document.querySelectorAll(".choice").forEach(
     (b) =>

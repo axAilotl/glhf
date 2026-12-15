@@ -1,10 +1,12 @@
+import { newCapture, appendCapture, capturedFrames } from "./capture.js";
 import { makeEvent, playEvent, restoreRun } from "./run.js";
 
-// A recording is the starting board and the commands the game accepted.
-// Never trust positions, final scores or additional fields from a file or link.
+export { newCapture, appendCapture };
+
+// v3 is a captured performance. Only old v2 command logs need the game engine.
 function* rebuild(tape) {
   if (
-    tape?.version !== 2 ||
+    ![2, 3].includes(tape?.version) ||
     typeof tape.id !== "string" ||
     !/^[a-z0-9-]{1,64}$/i.test(tape.id) ||
     !Array.isArray(tape.initial?.boxesAt) ||
@@ -12,6 +14,7 @@ function* rebuild(tape) {
     tape.events.length > 4096
   )
     throw Error("Unsupported replay.");
+  if (tape.version === 3) return yield* capturedFrames(tape);
   let state = restoreRun(tape.initial, tape.id);
   yield state;
   for (const raw of tape.events) {
@@ -34,12 +37,19 @@ export function frames(tape) {
   return Array.from(rebuild(tape));
 }
 
-// Only the player needs random access to every rendered state. During upload
-// and import, retain the canonical event log and discard each prior board.
+// Only the player needs random access. Imports and uploads discard each decoded
+// board after writing its approved render fields to the normalized tape.
 export function normalizeTape(tape) {
   const recording = rebuild(tape);
   const first = recording.next().value;
   const created = new Date(tape.created);
+  if (tape.version === 3) {
+    const result = newCapture(first);
+    if (Number.isFinite(created.valueOf()))
+      result.created = created.toISOString();
+    for (const state of recording) appendCapture(result, state);
+    return result;
+  }
   const result = {
     version: 2,
     id: first.runId,

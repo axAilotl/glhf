@@ -100,7 +100,7 @@ export function share(
  <form class="sharing" id="new-share">
  <label for="share-name">Title</label>
  <input id="share-name" required maxlength="60" autocomplete="off">
- <p>${film ? "Anyone with the link can watch and download this run, including robot dialogue." : "Anyone with the link can play or remix a copy of this map. Your loadout and brief stay private."}</p>
+ <p>${film ? "Anyone with the link can watch and download this run, including robot and picketer dialogue." : "Anyone with the link can play or remix a copy of this map. Your loadout and brief stay private."}</p>
  ${film && data.initial.brief ? '<label><input id="include-brief" type="checkbox"> Include the mission brief</label>' : ""}
  ${film && data.events.some((e) => e.note) ? '<label><input id="include-notes" type="checkbox" checked> Include action notes</label>' : ""}
  ${step > 0 ? `<label><input id="include-step" type="checkbox" checked> Start at action ${step}</label>` : ""}

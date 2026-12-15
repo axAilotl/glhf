@@ -101,6 +101,15 @@
   font-size: 17px;
   font-weight: 700;
 }
+.timeline [data-step] .director-order {
+  margin-top: 3px;
+  color: #64421a;
+}
+.timeline .picket-line {
+  color: #9d340f;
+  font-size: 16px;
+  font-weight: 700;
+}
 .timeline [data-step] em {
   font-style: normal;
   line-height: 1.25;

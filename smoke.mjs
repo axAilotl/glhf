@@ -32,6 +32,9 @@ try {
   });
   await p.goto(process.argv[2] || "http://localhost:8787");
   await p.waitForSelector("#go");
+  // Fixed Ghost route exercises the deterministic patrols. Live AI has its own smoke test.
+  await p.click('#ai[aria-pressed="true"]');
+  await p.waitForSelector('#ai[aria-pressed="false"]');
   await p.click("#brief");
   await p.fill("#prompt textarea", "Stay quiet. Deliver the parcel.");
   await p.click("#prompt button");

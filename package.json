@@ -5,7 +5,7 @@
   "scripts": {
     "test": "node --test",
     "build": "vite build",
-    "dev": "vite build && wrangler dev --ip 127.0.0.1",
+    "dev": "vite build && wrangler dev --local --ip 127.0.0.1",
     "deploy": "vite build && wrangler deploy",
     "smoke": "node smoke.mjs"
   },

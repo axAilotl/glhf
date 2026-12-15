@@ -332,3 +332,39 @@
     font-size: 13px;
   }
 }
+#ai {
+  padding: 5px 10px;
+  font-weight: 700;
+  font-size: 14px;
+  border: 1px solid var(--line);
+  gap: 5px;
+}
+#ai svg {
+  width: 16px;
+  height: 16px;
+}
+#ai[aria-pressed="true"] {
+  color: #5b269f;
+  background: #f1eaff;
+  border-color: #dac9f9;
+}
+.search-status {
+  color: #9b4006;
+}
+.last-order {
+  color: #6025ab;
+}
+#viewer.thinking:after {
+  content: "Picketers deciding…";
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #27222d;
+  color: white;
+  padding: 10px 15px;
+  border-radius: 7px;
+  font: var(--mono);
+  z-index: 6;
+  white-space: nowrap;
+}

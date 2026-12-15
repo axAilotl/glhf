@@ -1,3 +1,4 @@
+import { likeButton } from "./reaction.js";
 import { Check, Link2, Pencil, Save, Share2, Trash2, ArrowRight } from "lucide";
 import { MAP_FIELDS, HEIGHT, WIDTH } from "./board.js";
 import { openEditor, mapPreview } from "./editor.js";
@@ -191,7 +192,7 @@ export function openSharedMap({ title, data }, change) {
   show(
     "Shared map",
     `<section class="shared-map">
-   <div><strong>${safe(name)}</strong><small>${summary(board)} · ${WIDTH} × ${HEIGHT}</small></div>
+   <div class="row map-credit"><div><strong>${safe(name)}</strong><small>${summary(board)} · ${WIDTH}&nbsp;×&nbsp;${HEIGHT}</small></div></div>
    ${mapPreview(board)}
    <div class="map-key"><span>Robot</span><span>Parcel</span><span>Dock</span></div>
    <div class="row">
@@ -202,6 +203,7 @@ export function openSharedMap({ title, data }, change) {
    <button class="primary" id="play-map">Use map ${icon(ArrowRight)}</button>
  </section>`,
   );
+  $(".map-credit").append(likeButton());
   let copy;
   $("#play-map").onclick = () => applyMap(use, board, copy);
   $("#remix-map").onclick = () => editMap(board, use, null, name);

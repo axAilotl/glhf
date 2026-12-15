@@ -159,7 +159,7 @@ let frame,
   angle = 0,
   model,
   last,
-  captionTile;
+  activeCaption;
 const orbit = boardOrbit(canvas, {
   refresh: render,
   active: () => board,
@@ -179,7 +179,7 @@ function render() {
       last.pos[1] - midZ + pawn.position.z,
     );
     view(cam, w * ratio, h * ratio, size, at, from);
-    if (captionTile) placeCaption();
+    if (activeCaption) placeCaption();
   } else if (model) {
     model.rotation.y = angle;
     view(
@@ -361,6 +361,19 @@ function player(g, s) {
   if (!s.parcel) box(pawn, 0xffb000, -0.22, 0.86, 0, 0.34, 0.34, 0.34, 0.02);
 }
 
+function memoryLabel(unit) {
+  if (unit.stun) return "";
+  if (!unit.memory) return unit.mode === "search" ? " · Searching" : "";
+  const { visible, target, remaining } = unit.memory;
+  return (
+    (visible ? " · Tracking " : " · Searching ") +
+    target +
+    " · " +
+    remaining +
+    (remaining === 1 ? " round" : " rounds")
+  );
+}
+
 function buildBoard(s) {
   const terrain = new T.Group();
   const protectedTiles = [
@@ -498,7 +511,8 @@ function buildBoard(s) {
             " HP · " +
             (unit.stun
               ? "Distracted"
-              : (tier.cone ? "Cone " : "Sight ") + tier.range),
+              : (tier.cone ? "Cone " : "Sight ") + tier.range) +
+            memoryLabel(unit),
         );
         meters.push(bar);
         walkers.push({ person, sign, unit, pos });
@@ -553,11 +567,15 @@ export function draw(s) {
 let bubbleTimer;
 function placeCaption() {
   const node = el.querySelector(".bubble");
-  if (!node || !captionTile) return;
+  if (!node || !activeCaption) return;
+  const { bot, id, at } = activeCaption;
+  const walker = id == null ? null : walkers.find((w) => w.unit.id === id);
+  const [x, z] = bot ? last.pos : (walker?.pos ?? at);
+  const moving = bot ? pawn : walker?.person;
   const p = new T.Vector3(
-    captionTile[0] - midX,
+    x - midX + (moving?.position.x ?? 0),
     1.58,
-    captionTile[1] - midZ,
+    z - midZ + (moving?.position.z ?? 0),
   ).project(cam);
   node.style.left =
     Math.max(
@@ -576,22 +594,29 @@ function placeCaption() {
       ),
     ) + "px";
 }
-export function caption(text, at, bot) {
+export function clearCaption() {
+  clearTimeout(bubbleTimer);
+  activeCaption = null;
+  el.querySelector(".bubble")?.remove();
+}
+export function caption(line, hold = false) {
   let node = el.querySelector(".bubble");
   if (!node) {
     node = document.createElement("div");
     el.append(node);
   }
   clearTimeout(bubbleTimer);
-  captionTile = at;
-  node.className = bot ? "bubble radio" : "bubble";
-  node.textContent = text;
+  activeCaption = line;
+  node.className = line.bot
+    ? "bubble radio"
+    : line.clip == null
+      ? "bubble picketer"
+      : "bubble";
+  node.textContent = line.text;
   placeCaption();
-  bubbleTimer = setTimeout(
-    () => {
-      captionTile = null;
-      node.remove();
-    },
-    bot ? 5300 : 2200,
-  );
+  if (!hold)
+    bubbleTimer = setTimeout(
+      clearCaption,
+      line.clip == null ? Math.max(3500, line.text.length * 65) : 2200,
+    );
 }

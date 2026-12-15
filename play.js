@@ -23,6 +23,7 @@ import { rotate, zoom } from "./scene.js";
 import { dirs, distance } from "./game.js";
 import { has } from "./board.js";
 import { walkable } from "./interactions.js";
+import { orderLabels } from "./director.js";
 import { describe } from "./run.js";
 export function overlay(s, replaying = false) {
   $("#overlay").innerHTML =
@@ -70,6 +71,8 @@ function status(s, done) {
   return `<div class="stealth ${warn ? "danger" : ""}" aria-live="polite">
  <div class="row"><b>${label}</b><small>Alarms ${s.alarms}</small></div>
  <div class="row health"><small>Integrity ${s.integrity}/${s.maxHP}</small>${Array.from({ length: s.maxHP }, (_, i) => '<i class="' + (s.integrity > i ? "intact" : "") + '"></i>').join("")}</div>
+ ${s.patrol.some((unit) => unit.mode === "search") && !warn ? "<small class='search-status'>Following your last move</small>" : ""}
+ ${s.liveAI && s.lastOrder ? `<small class="last-order">${s.lastOrder.fallback ? "Local" : "Clef"} · R${s.lastOrder.round} · ${orderLabels[s.lastOrder.order]}</small>` : ""}
  ${warn ? "<p>Leave the red tile before the round ends or stop the picketer. A shove can dislodge the parcel.</p>" : ""}
  ${s.workerEvents?.length ? "<p>" + (s.workerEvents[0].lost ? "Worker lost" : "Worker under attack at " + s.workerEvents[0].at) + "</p>" : ""}</div>`;
 }

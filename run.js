@@ -6,6 +6,10 @@ export function startRun(config, runId = crypto.randomUUID()) {
 // Replaying a pre-buff game must keep both its original pickups and sight timing.
 export function restoreRun(initial, runId) {
   const s = startRun(initial, runId);
+  if (initial.patrolVersion !== 2) {
+    s.patrolVersion = s.initial.patrolVersion = 1;
+    s.liveAI = s.initial.liveAI = false;
+  }
   if (initial.boxSteps === BOX_STEPS) return s;
   const rules = { boxesAt: initial.boxesAt, boxSteps: 2, boxCapacity: 1 };
   const saved = { ...s.initial, ...rules };
@@ -42,7 +46,7 @@ export function makeEvent(state, name, args, actor) {
   }
   return event;
 }
-export function playEvent(state, event) {
+export function playEvent(state, event, onPatrol) {
   if (event.seq !== state.seq + 1 || event.round !== state.turn)
     throw Error("Run is out of order.");
   const next =
@@ -55,7 +59,13 @@ export function playEvent(state, event) {
           impact: null,
           bark: null,
         }
-      : step(state, event.action, event.target);
+      : step(
+          state,
+          event.action,
+          event.target,
+          event.director,
+          typeof onPatrol === "function" ? onPatrol : undefined,
+        );
   return { ...next, seq: event.seq, actor: event.actor, lastEvent: event };
 }
 export function describe(s) {

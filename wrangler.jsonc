@@ -6,8 +6,10 @@
   "preview_urls": false,
   "routes": [{ "pattern": "glhf.cgic.ai", "custom_domain": true }],
   "assets": { "directory": "dist", "binding": "ASSETS" },
+  "ai": { "binding": "AI" },
   "durable_objects": {
     "bindings": [
+      { "name": "DIRECTOR", "class_name": "PicketDirector" },
       { "name": "ROOM", "class_name": "Room" },
       { "name": "SHARES", "class_name": "Publication" },
     ],
@@ -15,8 +17,14 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Room"] },
     { "tag": "v2", "new_sqlite_classes": ["Publication"] },
+    { "tag": "v3", "new_sqlite_classes": ["PicketDirector"] },
   ],
   "ratelimits": [
+    {
+      "name": "DIRECTOR_LIMIT",
+      "namespace_id": "18504",
+      "simple": { "limit": 18, "period": 60 },
+    },
     {
       "name": "PUBLISH_LIMIT",
       "namespace_id": "18503",

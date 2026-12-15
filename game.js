@@ -21,7 +21,14 @@ import {
   has,
   terrain,
 } from "./board.js";
-import { seed, resolveShove, respond, chatter, refresh } from "./patrol.js";
+import {
+  seed,
+  resolveShove,
+  respond,
+  chatter,
+  refresh,
+  remember,
+} from "./patrol.js";
 import { interact, walkable, portalExits } from "./interactions.js";
 export { same, distance } from "./board.js";
 export const dirs = {
@@ -52,9 +59,11 @@ export const defaults = {
   count: 7,
   boxSteps: BOX_STEPS,
   boxCapacity: 2,
+  patrolVersion: 2,
+  liveAI: true,
 };
 export function setup(config = {}) {
-  const c = { ...defaults };
+  const c = { ...defaults, liveAI: config.liveAI !== false };
   for (const [k, values] of Object.entries({
     bot: bots,
     weapon: weapons,
@@ -181,7 +190,7 @@ function checkSight(s, loud) {
   }
   if (exposed) s.seenThisRound = true;
 }
-function finishRound(s, action) {
+function finishRound(s, action, director, onPatrol) {
   s.pendingThreat = null;
   const impact = resolveShove(s);
   if (impact && s.integrity > 0) collect(s, true);
@@ -200,7 +209,8 @@ function finishRound(s, action) {
   s.cooldown = s.cooldowns[s.gear];
   s.shield = Math.max(0, s.shield - 1);
   if (s.seenThisRound && !s.roundAlarm) s.alert = Math.max(s.alert, 2);
-  respond(s, !!s.roundAlarm);
+  onPatrol?.(s);
+  respond(s, !!s.roundAlarm, director);
   s.roundAlarm = s.seenThisRound = false;
   s.turn++;
   s.movesLeft = s.maxMoves + (s.pendingBoost || 0);
@@ -208,7 +218,7 @@ function finishRound(s, action) {
   return impact;
 }
 // The only way to advance either a solo run or a shared run is one legal input.
-export function step(state, action, target) {
+export function step(state, action, target, director, onPatrol) {
   if (state.phase !== "playing" || !actions.includes(action))
     throw Error("Invalid action.");
   if (
@@ -265,6 +275,7 @@ export function step(state, action, target) {
   if (s.pendingThreat && same(s.pendingThreat.tile, s.pos))
     s.threat = s.pendingThreat;
   checkSight(s, loud);
+  remember(s, state.pos);
   if (moving && s.cover) s.cover--;
   if (!moving && action !== "box") s.cover = 0;
   if (s.goal === "Ghost" && s.alarms) {
@@ -277,7 +288,7 @@ export function step(state, action, target) {
     s.phase = "won";
     msg = "Delivered. Capitalism survives.";
   } else if (!moving || !s.movesLeft) {
-    msg = finishRound(s, action) || msg;
+    msg = finishRound(s, action, director, onPatrol) || msg;
   } else {
     if (s.threat && !same(s.threat.tile, s.pos)) {
       s.pendingThreat = s.threat;
@@ -293,6 +304,29 @@ export function step(state, action, target) {
         : "Worker in trouble!");
   s.exits = portalExits(s);
   if (s.phase === "playing") chatter(s, state);
+  if (director && s.turn !== state.turn) {
+    s.lastOrder = {
+      round: state.turn,
+      order: director.order,
+      fallback: !!director.fallback,
+    };
+    if (director.line || director.voiceFallback) s.lastVoiceRound = state.turn;
+    const i = s.patrol.findIndex((unit) => unit.id === director.speaker);
+    if (director.line && i >= 0)
+      s.bark = {
+        text: director.line,
+        at: s.visitors[i],
+        tick: s.tick,
+        turn: s.turn,
+      };
+    else if (director.voiceFallback && !s.bark && s.visitors.length)
+      s.bark = {
+        clip: [0, 1, 9][state.turn % 3],
+        at: s.visitors[0],
+        tick: s.tick,
+        turn: s.turn,
+      };
+  }
   s.log = [msg, ...s.log].slice(0, 6);
   return s;
 }
