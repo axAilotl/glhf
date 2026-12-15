@@ -14,6 +14,7 @@ import {
   Settings2,
   Repeat,
   History,
+  Share2,
   NotebookPen,
 } from "lucide";
 import { $, icon, safe, show, modal, textPrompt } from "./ui.js";
@@ -76,7 +77,7 @@ function equipment(s) {
   return `<div class="loadout">${[s.weapon, s.utility].map((v, i) => `<button class="outline" aria-pressed="${s.gear === v}" data-slot="${v}" title="${kits[v]}">${s.gear === v ? "" : icon(Repeat)}<span>${v}<small>${s.cooldowns[v] ? "Recharge " + s.cooldowns[v] : i ? "Utility" : s.maxAmmo ? s.ammo + "/" + s.maxAmmo + " ammo" : "Melee"}</small></span></button>`).join("")}</div>
  <p class="gear-hint">${kits[s.gear]}</p>`;
 }
-export function play(s, { send, change, watch, note, setNote }) {
+export function play(s, { send, change, watch, publish, note, setNote }) {
   overlay(s);
   const done = s.phase !== "playing";
   const btn = (a, label, disabled = false) =>
@@ -128,10 +129,11 @@ export function play(s, { send, change, watch, note, setNote }) {
  <div class="feed" aria-live="polite"><small>${s.lastEvent ? s.actor + " · " + s.lastEvent.action + " · " + s.pos : "Mission feed"}</small>
  <p>${safe(describe(s))}</p>${s.lastEvent?.note ? "<p>" + safe(s.lastEvent.note) + "</p>" : ""}</div>
  ${done ? '<button class="primary" id="retry">Play again</button>' : ""}
- <div class="row footer-actions"><button class="textbtn" id="back">${icon(Settings2)}Setup</button>${done ? "" : `<button class="textbtn" id="note">${icon(NotebookPen)}${note ? "Edit note" : "Add note"}</button>`}<button class="textbtn" id="watch">${icon(History)}Replay</button></div>`;
+ <div class="row footer-actions"><button class="textbtn" id="back">${icon(Settings2)}Setup</button>${done ? `<button class="textbtn" id="share-result">${icon(Share2)}Share replay</button>` : `<button class="textbtn" id="note">${icon(NotebookPen)}${note ? "Edit note" : "Add note"}</button>`}<button class="textbtn" id="watch">${icon(History)}Replay</button></div>`;
   $("#back").onclick = () => change({});
   $("#watch").onclick = watch;
   if (done) {
+    $("#share-result").onclick = publish;
     $("#retry").onclick = async () => {
       if (await change({})) send("launch");
     };

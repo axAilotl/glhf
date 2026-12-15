@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Flag,
   Gamepad2,
+  FolderOpen,
   Minus,
   Pencil,
   Plus,
@@ -27,13 +28,14 @@ import {
   utilities,
 } from "./catalog.js";
 import { goals } from "./game.js";
-import { openEditor } from "./editor.js";
+import { editMap, openMapLibrary, savedMap } from "./map-library.js";
 import { thumbs } from "./scene.js";
-import { $, icon, modal, show, textPrompt } from "./ui.js";
+import { $, icon, modal, show, textPrompt, safe } from "./ui.js";
 function choices(s, field, label, items, i, extra = "") {
   return `<section><div class="row"><h3>${icon(i)}${label}</h3><small>${extra}</small></div><div class="pick ${field === "bot" ? "bot" : "gear"}">${items.map((v) => `<button data-field="${field}" data-value="${v}" class="choice ${s[field] === v ? "on" : ""}" aria-pressed="${s[field] === v}" title="${kits[v] || chassis[v]}"><img src="${thumbs[v]}" alt="">${v}</button>`).join("")}</div></section>`;
 }
 export function lobby(s, { linked, change, send, unlocked }) {
+  const selected = savedMap(s);
   const moves = s.maxMoves + (s.maxMoves === 1 ? " move" : " moves");
   $("#overlay").innerHTML =
     `<div class="tagline"><i class="stripe"></i>Unit 0${bots.indexOf(s.bot) + 1} &nbsp; / &nbsp; Level ${s.level}</div>
@@ -55,8 +57,8 @@ export function lobby(s, { linked, change, send, unlocked }) {
  )}
  ${choices(s, "utility", "Utility", utilities, Wrench, "Free swap")}
  <p class="explain"><b>${s.gear}</b> · ${kits[s.gear]}</p>
- <section><div class="row"><h3>${icon(Warehouse)}Stage</h3><button class="textbtn" id="edit">${icon(Pencil)} Edit map</button></div>
- <button class="banner" id="map"><img src="${thumbs[s.theme]}" alt=""><div><small>${s.layout}</small>${stages[s.layout]?.title ?? "Custom delivery"}</div>${icon(ChevronRight)}</button></section>
+ <section><div class="row"><h3>${icon(Warehouse)}Stage</h3><div class="map-stage-tools"><button class="textbtn" id="my-maps">${icon(FolderOpen)} My maps</button><button class="textbtn" id="edit">${icon(Pencil)} Edit map</button></div></div>
+ <button class="banner" id="map"><img src="${thumbs[s.theme]}" alt=""><div><small>${s.layout}</small>${safe(stages[s.layout]?.title ?? selected?.title ?? "Custom delivery")}</div>${icon(ChevronRight)}</button></section>
  <section class="settings">
  <div class="row"><h3>${icon(Flag)}Eval</h3><button id="brief" class="textbtn">${icon(ClipboardList)}${s.brief ? "Edit brief" : "Add brief"}</button><select aria-label="Evaluation">${goals.map((v) => "<option " + (s.goal === v ? "selected" : "") + ">" + v + "</option>").join("")}</select></div>
  <div class="row"><h3>${icon(Users)}Picketers</h3><div class="counter"><button aria-label="Fewer picketers" id="minus" ${!s.count ? "disabled" : ""}>${icon(Minus)}</button><b>${s.count}</b><button aria-label="More picketers" id="plus" ${s.count >= s.spawns.length ? "disabled" : ""}>${icon(Plus)}</button></div></div>
@@ -80,11 +82,11 @@ export function lobby(s, { linked, change, send, unlocked }) {
       400,
       (brief) => change({ brief }),
     );
-  $("#edit").onclick = () =>
-    openEditor(s, show, (map) => {
-      modal.close();
-      change(map);
-    });
+  // An agent may have changed setup or launched while the editor was open.
+  const libraryButton = $("#my-maps");
+  const use = (board) => libraryButton.isConnected && change(board);
+  libraryButton.onclick = () => openMapLibrary(s, use);
+  $("#edit").onclick = () => editMap(s, use, savedMap(s));
   $("#map").onclick = () => {
     show(
       "Choose stage",

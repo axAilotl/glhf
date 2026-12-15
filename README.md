@@ -39,11 +39,15 @@ Open **Edit map**. Paint or erase tiles on a 15 × 11 grid. Move the robot, parc
 
 The editor keeps disguises at least six tiles away from spawn, picketers seven and power-ups three. A map needs a continuous path to both objectives without moving workers or breaking crates. The preview checks geometry. Patrol timing is up to you.
 
+Give the map a name and choose **Save map** to keep it in **My maps** on this browser. Reopen it to update it or save another copy. **Use map** applies the draft to the current setup. When your agent changes the room during an edit, you can still save your own draft.
+
+Choose **Share** in the editor or **My maps** to create a link. Recipients see a board preview, then can use the map in their own setup, save a copy or remix it. A link includes the board, theme and active picketer count. Your loadout, agent connection and mission brief stay out of the shared map.
+
 ## Play with an agent
 
 Choose **Connect agent** and register the private URL with a Streamable HTTP MCP client. Send your agent the prompt in the dialog. The link allows play in a single room for 24 hours. Keep it private. Disconnect deletes the shared room. Choose a fresh link if moving from the earlier 9 × 7 game. Solo play needs no model or API key.
 
-The host can add a public mission brief and controls whether the agent can change setup. Give the agent permission in the connection dialog to enable `stage`, `scenario` and `loadout`. Only the human can return a running game to setup.
+The host can add a public mission brief and controls whether the agent can change setup. Give the agent permission in the connection dialog to enable `stage`, `scenario`, `loadout` and `edit_map`. Only the human can return a running game to setup.
 
 1. Call `observe` for the game state. Coordinates are zero-based `[x,y]` from the top left, with east increasing x and south increasing y.
 2. Call `launch` when ready. Every change needs the latest `revision`. A stale command returns the current state without applying the move.
@@ -52,9 +56,39 @@ The host can add a public mission brief and controls whether the agent can chang
 
 The game plays back accepted actions in order even when several arrive together. The **Say** button also works for human players. Click in the browser to enable audio. Flite loads on first robot speech and generates audio locally. Picketer clips use Piper en_US-lessac-medium. Captions remain available when muted.
 
-## Watch a replay
+### Let an agent build the map
+
+Enable **Let the agent edit mission setup and build maps** in **Connect agent**. During setup the agent can inspect the board with `observe`, then call `edit_map`. This example previews a new Data Center layout. Replace the revision with the current one.
+
+```json
+{
+  "revision": 2,
+  "base": "blank",
+  "theme": "server",
+  "walls": [
+    [4, 3],
+    [4, 4]
+  ],
+  "spawns": [
+    [7, 3],
+    [9, 4]
+  ],
+  "count": 2,
+  "preview": true
+}
+```
+
+Preview returns `mapPreview` and keeps the room unchanged. Repeat the call without `preview` to apply it. Omit `base` to edit the current map. Each supplied layer replaces its entire list and an empty list clears it. The browser editor and agent share placement and route validation. You can then inspect, save and share the board from **Edit map**. The MCP tools cannot publish a link.
+
+## Watch and share a replay
 
 Select **Replay** during a run or open **Saved replays** in the header. The browser keeps the latest 12 runs. Step, scrub, change speed or export a JSON file and reload it later. Each replay includes the starting map and loadout, the public brief, actions, targets, dialogue and any captions that players chose to share. Private model reasoning and room links are excluded. Check the public text before sharing a file.
+
+Use **Voice & notes** to find a line, select the action and choose **Share**. The link can start on that exact moment. Viewers can play from there or rewind to the start. Dialogue is included, notes are optional and sharing the mission brief requires opting in. You can also share directly from the results screen or the replay library.
+
+### Manage your links
+
+Maps and replays are unlisted snapshots. Anyone with the URL can open them, even after you disconnect the agent or change the original. Open **My links** in the corresponding library to copy a link again or remove it. The browser that created the link stores the removal key. Clearing site data loses that key. Removing a link does not remove copies other players already saved.
 
 ## Develop
 
@@ -66,6 +100,6 @@ npm test
 npm run dev
 ```
 
-In a second terminal, run `npm run smoke -- http://127.0.0.1:8787` with the URL Wrangler printed. Set `CHROMIUM` if your browser is outside `/usr/bin/chromium`. The smoke test uses Chromium and an MCP SDK client to share a mission, complete Ghost, check replays and test a custom board. Rebuild after frontend edits.
+In a second terminal, run `npm run smoke -- http://127.0.0.1:8787` with the URL Wrangler printed. Set `CHROMIUM` if your browser is outside `/usr/bin/chromium`. The smoke test uses Chromium and an MCP SDK client to share a mission, complete Ghost, check replays and test a custom board. It creates two temporary sharing links, opens them in an independent browser profile and removes them. Rebuild after frontend edits.
 
-Run `npm run deploy` with Cloudflare access to the cgic.ai zone. The Worker serves Vite assets and handles room and MCP requests. The binding, migration and hostname are defined in [wrangler.jsonc](wrangler.jsonc).
+Run `npm run deploy` with Cloudflare access to the cgic.ai zone. The Worker serves Vite assets and handles room and MCP requests. The asset binding, separate room and publication stores, migrations, publish rate limit and hostname are defined in [wrangler.jsonc](wrangler.jsonc).

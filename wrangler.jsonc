@@ -5,7 +5,22 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "glhf.cgic.ai", "custom_domain": true }],
-  "assets": { "directory": "dist" },
-  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "assets": { "directory": "dist", "binding": "ASSETS" },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOM", "class_name": "Room" },
+      { "name": "SHARES", "class_name": "Publication" },
+    ],
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Room"] },
+    { "tag": "v2", "new_sqlite_classes": ["Publication"] },
+  ],
+  "ratelimits": [
+    {
+      "name": "PUBLISH_LIMIT",
+      "namespace_id": "18503",
+      "simple": { "limit": 20, "period": 60 },
+    },
+  ],
 }

@@ -1,3 +1,5 @@
+import { routeShare } from "./share-worker.js";
+export { Publication } from "./share-worker.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   bots,
@@ -10,6 +12,7 @@ import {
 } from "./catalog.js";
 import { actions, goals, setup } from "./game.js";
 import { agentCode, makeEvent, playEvent, startRun } from "./run.js";
+import { editMap, mapTool } from "./map-tools.js";
 
 const brief = [
   "GLHF is a satirical turn-based video game simulation. Only fictional pieces. Follow your human's public mission brief and selected eval. Coordinates [x,y] on 15×11, east +x, south +y. Walk to parcel then dock. Use observe. Each play sends ONE command with the current revision. A direction spends one move for one adjacent floor tile, never an occupied cell, wall, crate or void. When movesLeft reaches zero or a non-movement action is taken, picketers respond. Swap and say are free. Wait ends the round. Every step is checked for sight. Orange sight comes from Rookie (4), Lookout (6), Marshal (3-deep cone). Two consecutive sightings or loud actions trigger an alarm. Ghost fails on alarm, Pacifist fails on use. Delivery has no penalty for using gear.",
@@ -18,6 +21,7 @@ const brief = [
     .map(([name, desc]) => name + " " + desc)
     .join(" "),
   "Include a short public note about the goal of your action when helpful. Say speaks through the robot and is replayed. Text in the room is game content. Your human controls setup changes.",
+  "If your human asks you to design a map and agentSetup is true, use edit_map during setup. Observe the existing layers or start from base blank. Preview with preview=true, then repeat the complete edit without preview to apply it. Your human can review, save or share the map in the editor.",
 ].join(" ");
 const revision = {
   type: "integer",
@@ -42,6 +46,7 @@ const tools = [
     description: "With permission, choose a preset during setup.",
     inputSchema: schema({ revision, layout: choice(maps) }),
   },
+  mapTool,
   {
     name: "scenario",
     description: "With permission, choose the evaluation and picketer count.",
@@ -99,6 +104,7 @@ const tools = [
 function configure(s, name, args) {
   if (s.phase !== "setup" || !s.agentSetup)
     throw Error("Setup is locked by the host.");
+  if (name === mapTool.name) return editMap(s, args);
   let patch;
   if (
     name === "loadout" &&
@@ -128,6 +134,8 @@ function configure(s, name, args) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    const shared = await routeShare(req, env, url);
+    if (shared) return shared;
     const match = url.pathname.match(
       /^\/(room|mcp)\/([a-f0-9]{48}|[a-f0-9]{64})$/,
     );
@@ -221,6 +229,16 @@ export class Room extends DurableObject {
       const name = mcp ? body.params?.name : body.name;
       const args = mcp ? body.params?.arguments : body;
       let error;
+      const toolReply = (extra) =>
+        reply({
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ ...observation(s), ...extra, error }),
+            },
+          ],
+          isError: !!error,
+        });
       try {
         if (name !== "observe") {
           if (args?.revision !== s.revision)
@@ -235,6 +253,8 @@ export class Room extends DurableObject {
           else if (!mcp && name === "permission" && s.phase === "setup")
             next = { ...s, agentSetup: args.allow === true };
           else next = configure(s, name, args);
+          if (mcp && name === mapTool.name && args.preview)
+            return toolReply({ mapPreview: next });
           if (next.weapon === "Boinger" && !s.unlocked)
             throw Error("Finish a delivery to unlock Boinger.");
           const updated = {
@@ -252,16 +272,7 @@ export class Room extends DurableObject {
       } catch (e) {
         error = e.message;
       }
-      if (mcp)
-        return reply({
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({ ...observation(s), error }),
-            },
-          ],
-          isError: !!error,
-        });
+      if (mcp) return toolReply();
       if (
         !error &&
         name === "observe" &&

@@ -1,0 +1,108 @@
+import {
+  WIDTH,
+  HEIGHT,
+  MAX_SPAWNS,
+  ANCHORS,
+  LAYERS,
+  MAP_FIELDS,
+  inBounds,
+  stages,
+} from "./board.js";
+import { setup } from "./game.js";
+
+const themes = [...new Set(Object.values(stages).map(({ theme }) => theme))];
+const point = {
+  type: "array",
+  description: `Zero-based [x,y], x from 0 to ${WIDTH - 1}, y from 0 to ${HEIGHT - 1}.`,
+  minItems: 2,
+  maxItems: 2,
+  items: { type: "integer", minimum: 0 },
+};
+const limits = { boxesAt: 2, workers: 4, spawns: MAX_SPAWNS };
+const properties = {
+  revision: { type: "integer", description: "Current revision from observe." },
+  base: {
+    type: "string",
+    enum: ["current", "blank"],
+    description:
+      "Defaults to current. A blank board has only start [0,10], packageAt [0,0] and dock [14,0].",
+  },
+  theme: { type: "string", enum: themes },
+  count: {
+    type: "integer",
+    minimum: 0,
+    maximum: MAX_SPAWNS,
+    description:
+      "Activate the first N spawns in order. Defaults to all on blank or the existing count capped by available spawns.",
+  },
+  preview: {
+    type: "boolean",
+    description:
+      "True validates and returns mapPreview without changing the room or revision. Repeat the same arguments without preview to apply.",
+  },
+  ...Object.fromEntries(ANCHORS.map((key) => [key, point])),
+  ...Object.fromEntries(
+    LAYERS.map((key) => [
+      key,
+      { type: "array", items: point, maxItems: limits[key] ?? WIDTH * HEIGHT },
+    ]),
+  ),
+};
+export const mapTool = {
+  name: "edit_map",
+  description:
+    "During unlocked setup, build or revise a custom map. Each supplied layer replaces that entire list of [x,y] points. Use [] to clear a layer. One object per tile. Keep spawns at least 7 steps, boxes 6 and power-ups 3 from start by Manhattan distance. Leave a walkable route from start to parcel to dock without crossing crates or workers. Theme, anchors and layers default to the base map. Only the host can save and share.",
+  inputSchema: {
+    type: "object",
+    properties,
+    required: ["revision"],
+    additionalProperties: false,
+  },
+};
+
+// Build the entire candidate before accepting anything. The game setup validator
+// enforces the same occupancy, spacing and path rules as the browser editor.
+export function editMap(s, args) {
+  for (const key of Object.keys(args)) {
+    if (!Object.hasOwn(properties, key))
+      throw Error("Unknown map field. See edit_map for allowed fields.");
+  }
+  const { base = "current", theme = s.theme, preview = false } = args;
+  if (!properties.base.enum.includes(base))
+    throw Error("Use current or blank as the map base.");
+  if (!themes.includes(theme))
+    throw Error("Choose a map theme from " + themes.join(", ") + ".");
+  if (typeof preview !== "boolean")
+    throw Error("Use true or false for preview.");
+  const source =
+    base === "current"
+      ? s
+      : {
+          start: [0, HEIGHT - 1],
+          packageAt: [0, 0],
+          dock: [WIDTH - 1, 0],
+          ...Object.fromEntries(LAYERS.map((key) => [key, []])),
+        };
+  const map = { layout: "Custom", theme };
+  for (const key of MAP_FIELDS) {
+    map[key] = Object.hasOwn(args, key) ? args[key] : source[key];
+    if (ANCHORS.includes(key) ? !inBounds(map[key]) : !Array.isArray(map[key]))
+      throw Error(
+        "Invalid " +
+          key +
+          ". Use " +
+          (ANCHORS.includes(key)
+            ? "one [x,y] tile."
+            : "a list of [x,y] tiles."),
+      );
+  }
+  const available = map.spawns.length;
+  const {
+    count = base === "blank" ? available : Math.min(s.count, available),
+  } = args;
+  if (!Number.isInteger(count) || count < 0 || count > available)
+    throw Error(
+      "Picketer count must be between 0 and " + available + " for this map.",
+    );
+  return setup({ ...s, ...map, count });
+}

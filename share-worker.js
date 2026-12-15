@@ -1,0 +1,147 @@
+import { DurableObject } from "cloudflare:workers";
+import { publication, overview } from "./publication.js";
+
+const headers = {
+  "Cache-Control": "no-store",
+  "X-Robots-Tag": "noindex, nofollow",
+  "Referrer-Policy": "no-referrer",
+};
+const json = (data, status = 200) => Response.json(data, { headers, status });
+const problem = (status, error) => json({ error }, status);
+const missing = () => problem(404, "This link is unavailable.");
+
+// Shared snapshots have their own lifetime. A room closing never deletes a link.
+export class Publication extends DurableObject {
+  async publish(record) {
+    const owner = crypto.randomUUID();
+    // Use small binary chunks so long replays don't depend on single-value sizes.
+    const bytes = new TextEncoder().encode(JSON.stringify(record));
+    const parts = {};
+    for (let offset = 0; offset < bytes.length; offset += 100000)
+      parts["part" + offset] = bytes.slice(offset, offset + 100000);
+    await this.ctx.storage.put({ owner, preview: overview(record), ...parts });
+    return owner;
+  }
+  preview() {
+    return this.ctx.storage.get("preview");
+  }
+  async read() {
+    const parts = await this.ctx.storage.list({ prefix: "part" });
+    if (!parts.size) return null;
+    const chunks = [...parts]
+      .sort(([a], [b]) => Number(a.slice(4)) - Number(b.slice(4)))
+      .map(([, v]) => v);
+    return new Blob(chunks, { type: "application/json" }).text();
+  }
+  async remove(owner) {
+    if (!owner || owner !== (await this.ctx.storage.get("owner"))) return false;
+    await this.ctx.storage.deleteAll();
+    return true;
+  }
+}
+
+const escapeHTML = (value) =>
+  value.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+async function page(req, env, kind, post) {
+  const [shell, preview] = await Promise.all([
+    env.ASSETS.fetch(new Request(new URL("/", req.url))),
+    post.preview(),
+  ]);
+  const title = preview
+    ? escapeHTML(preview.title) +
+      " · GLHF " +
+      (kind === "map" ? "map" : "replay")
+    : "Link unavailable · GLHF";
+  const description = escapeHTML(
+    preview?.description || "This link is no longer available.",
+  );
+  const html = (await shell.text()).replace(
+    /<title>.*?<\/title>/,
+    () => `<title>${title}</title>
+    <meta property="og:title" content="${title}">
+    <meta property="og:description" content="${description}">
+    <meta property="og:site_name" content="Good Luck, Have Fun">
+    <meta name="description" content="${description}">`,
+  );
+  return new Response(req.method === "HEAD" ? null : html, {
+    status: preview ? 200 : 404,
+    headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
+  });
+}
+
+async function readUpload(req) {
+  const limit = 3000000;
+  if (Number(req.headers.get("content-length")) > limit)
+    throw Error("Use a file under 3 MB.");
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of req.body) {
+    length += chunk.byteLength;
+    if (length > limit) throw Error("Use a file under 3 MB.");
+    chunks.push(chunk);
+  }
+  return JSON.parse(await new Blob(chunks).text());
+}
+
+export async function routeShare(req, env, url) {
+  const match = url.pathname.match(
+    /^\/(api\/share\/)?(map|replay)(?:\/([a-f0-9]{32}))?\/?$/,
+  );
+  if (!match) return null;
+  const [, api, kind, id] = match;
+  const read = req.method === "GET" || req.method === "HEAD";
+  if (!read && req.headers.get("Origin") !== url.origin)
+    return problem(403, "Use the share button in GLHF.");
+  if (api && !id && req.method === "POST") {
+    if (
+      !req.headers.get("Content-Type")?.startsWith("application/json") ||
+      !req.body
+    )
+      return problem(400, "Expected a JSON snapshot.");
+    const { success } = await env.PUBLISH_LIMIT.limit({
+      key: req.headers.get("CF-Connecting-IP") || "local",
+    });
+    if (!success)
+      return problem(429, "Too many new links. Try again in a minute.");
+    let record;
+    try {
+      record = publication(kind, await readUpload(req));
+    } catch (e) {
+      return problem(
+        400,
+        e instanceof SyntaxError || e instanceof TypeError
+          ? "Invalid snapshot."
+          : e.message,
+      );
+    }
+    const code = crypto.randomUUID().replaceAll("-", "");
+    const owner = await env.SHARES.getByName(kind + "/" + code).publish(record);
+    return json({ id: code, owner }, 201);
+  }
+  if (!id) return missing();
+  const post = env.SHARES.getByName(kind + "/" + id);
+  if (!api && read) return page(req, env, kind, post);
+  if (api && req.method === "GET") {
+    const value = await post.read();
+    return value === null
+      ? missing()
+      : new Response(value, {
+          headers: {
+            ...headers,
+            "Content-Type": "application/json; charset=utf-8",
+          },
+        });
+  }
+  if (api && req.method === "DELETE") {
+    return (await post.remove(req.headers.get("X-GLHF-Owner")))
+      ? json({ removed: true })
+      : missing();
+  }
+  return problem(405, "Method not allowed.");
+}

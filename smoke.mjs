@@ -1,3 +1,4 @@
+import { agentMap, shareMoment, visitShares } from "./share-smoke.mjs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { chromium } from "playwright";
@@ -44,7 +45,9 @@ try {
   );
   let client = new Client({ name: "glhf-test", version: "2" });
   await client.connect(new StreamableHTTPClientTransport(url));
-  assert.equal((await client.listTools()).tools.length, 7);
+  assert.ok(
+    (await client.listTools()).tools.some((t) => t.name === "edit_map"),
+  );
   let state;
   async function call(name, args = {}, rejected = false) {
     const previous = state;
@@ -56,12 +59,14 @@ try {
     assert.equal(!!result.isError, rejected, state.error || name);
     if (rejected && args.revision === undefined)
       assert.equal(previous.revision, state.revision);
+    return state;
   }
   await call("observe");
   assert.match(state.brief, /Stay quiet/);
   assert.equal(state.boxesAt.length, 2);
   assert.equal(state.boxSteps, 3);
   await call("scenario", { goal: "Rush", count: 0 }, true);
+  await call("edit_map", { base: "blank" }, true);
   assert.equal(state.goal, "Ghost");
   await p.check("#allow");
   await p.waitForResponse(
@@ -70,7 +75,9 @@ try {
   await p.click("#close");
   await call("observe");
   assert.equal(state.agentSetup, true);
+  const mapLink = await agentMap(p, call);
   await call("stage", { layout: "Overflow" });
+  await call("scenario", { goal: "Ghost", count: 7 });
   await call("loadout", { bot: "Dusty", weapon: "Slime", utility: "Portal" });
   await p.locator("#map").getByText("Overflow", { exact: true }).waitFor();
   await p.waitForSelector('[data-value="Slime"].on');
@@ -102,10 +109,14 @@ try {
   assert.equal(state.phase, "won");
   assert.equal(state.alarms, 0);
   await p.getByText("Delivered!", { exact: true }).waitFor({ timeout: 60000 });
+  await p.click("#share-result");
+  await p.waitForSelector("#share-name");
+  await p.click("#close");
   await p.click("#watch");
   assert.equal(await p.locator(".timeline button").count(), state.seq + 1);
   await p.getByText("Wait for the patrol", { exact: true }).first().waitFor();
   await p.click("#ff");
+  const replayLink = await shareMoment(p);
   await p.click("#pause");
   await p.getByText("Pause", { exact: true }).waitFor();
   await p.click("#pause");
@@ -126,6 +137,7 @@ try {
   await p.setInputFiles("#import", replayPath);
   await p.waitForSelector("#seek");
   await p.click("#exit");
+  await visitShares(browser, p, mapLink, replayLink);
   console.log(
     "MCP setup lock, speech, stale action, atomic moves, Ghost run, replay export/import and disconnect passed",
   );

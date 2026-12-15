@@ -17,7 +17,9 @@ import {
   Route,
   Check,
   TriangleAlert,
-  createElement,
+  Save,
+  CopyPlus,
+  Share2,
 } from "lucide";
 import {
   WIDTH,
@@ -33,6 +35,7 @@ import {
   path,
 } from "./board.js";
 import { tiers } from "./patrol.js";
+import { icon, show, modal } from "./ui.js";
 import "./editor.css";
 
 const palette = {
@@ -74,11 +77,38 @@ const palette = {
     "Place spawns in order, at least 7 tiles from the robot.",
   ],
 };
-const icon = (component) => createElement(component).outerHTML;
 const symbols = Object.fromEntries(
   Object.entries(palette).map(([key, [, component]]) => [key, icon(component)]),
 );
 const tileName = (type) => (type === "floor" ? "Floor" : palette[type][0]);
+
+function tileIndex(board) {
+  const tiles = new Map();
+  for (const key of MAP_FIELDS) {
+    const pts = ANCHORS.includes(key) ? [board[key]] : board[key];
+    pts.forEach((p, i) => tiles.set(String(p), { key, i }));
+  }
+  return tiles;
+}
+
+// Use the editor palette for both the full preview and saved-map thumbnails.
+export function mapPreview(board, compact = false) {
+  const tiles = tileIndex(board);
+  const cells = Array.from({ length: WIDTH * HEIGHT }, (_, n) => {
+    const { key, i } = tiles.get(
+      [n % WIDTH, Math.floor(n / WIDTH)].toString(),
+    ) ?? { key: "floor" };
+    const spawn = key === "spawns";
+    const tier = spawn
+      ? ' data-tier="' +
+        ((i % 3) + 1) +
+        '"' +
+        (i >= board.count ? ' class="inactive"' : "")
+      : "";
+    return `<span data-kind="${key}"${tier}>${compact || key === "floor" ? "" : symbols[key]}</span>`;
+  });
+  return `<span class="map-grid map-preview${compact ? " miniature" : ""}" role="img" aria-label="Map preview" data-theme="${board.theme}" style="--columns:${WIDTH}">${cells.join("")}</span>`;
+}
 
 function route(board) {
   const blocked = [
@@ -95,6 +125,7 @@ function route(board) {
 
 function toolbar() {
   return `
+ <div class="map-editor">
  <div class="map-options">
  ${maps.map((layout, i) => `<button data-layout="${layout}" id="${i === 1 ? "extra" : "preset" + i}">${layout}</button>`).join("")}
  <button id="clear" title="Remove terrain, items and characters">Clear</button>
@@ -125,9 +156,18 @@ function toolbar() {
  <p>Spawns activate in placement order up to the picketer count.</p>
  </section>
  </div>
- <div class="row map-footer"><div aria-live="polite" id="validation"></div><button class="primary" id="save">Use map</button></div>`;
+ <div class="map-footer">
+ <div aria-live="polite" id="validation"></div>
+ <div class="map-actions">
+ <input type="text" id="map-name" maxlength="60" aria-label="Map name" placeholder="Name your map">
+ <button id="save-map" class="outline"></button>
+ <button id="save-map-copy" class="outline" aria-label="Save as a new map" title="Save as a new map" hidden>${icon(CopyPlus)}</button>
+ <button id="share-map" class="outline">${icon(Share2)} Share</button>
+ <button class="primary" id="save">Use map</button>
+ </div>
+ </div></div>`;
 }
-export function openEditor(s, show, save) {
+export function openEditor(s, { title, record, store, share, use }) {
   let board = structuredClone(
     Object.fromEntries(
       [...MAP_FIELDS, "layout", "theme", "count"].map((key) => [key, s[key]]),
@@ -139,9 +179,11 @@ export function openEditor(s, show, save) {
   const undo = [],
     redo = [];
   show("Map editor", toolbar());
-  const modal = document.querySelector("dialog");
   const get = (query) => modal.querySelector(query);
   const all = (query) => modal.querySelectorAll(query);
+  const root = get(".map-editor");
+  const name = get("#map-name");
+  name.value = title || "";
   const grid = get(".map-grid");
   const cells = [];
   for (let y = 0; y < HEIGHT; y++)
@@ -159,13 +201,9 @@ export function openEditor(s, show, save) {
     );
     get(".map-guide").textContent = palette[tool][2];
   }
-  function draw(note) {
+  function draw(note, success = false) {
     const problem = validateMap(board);
-    const tiles = new Map();
-    for (const key of MAP_FIELDS) {
-      const pts = ANCHORS.includes(key) ? [board[key]] : board[key];
-      pts.forEach((p, i) => tiles.set(String(p), { key, i }));
-    }
+    const tiles = tileIndex(board);
     const tilesInRoute = preview && !problem ? route(board) : [];
     const trace = new Set(tilesInRoute.map(String));
     grid.dataset.theme = board.theme;
@@ -211,10 +249,16 @@ export function openEditor(s, show, save) {
         ),
       );
     population.value = String(board.count);
-    get("#save").disabled = !!problem;
+    get("#save-map").innerHTML =
+      icon(Save) + (record ? " Update map" : " Save map");
+    get("#save-map-copy").hidden = !record;
+    for (const button of all(".map-actions button"))
+      button.disabled = !!problem;
     const status = get("#validation");
-    status.classList.toggle("invalid", !!problem || !!note);
-    status.innerHTML = icon(problem || note ? TriangleAlert : Check);
+    status.classList.toggle("invalid", !!problem || (!!note && !success));
+    status.innerHTML = icon(
+      status.classList.contains("invalid") ? TriangleAlert : Check,
+    );
     status.append(
       problem ||
         note ||
@@ -327,19 +371,13 @@ export function openEditor(s, show, save) {
     cells[idx + step].tabIndex = 0;
     cells[idx + step].focus();
   };
-  get("article").onkeydown = (e) => {
+  root.onkeydown = (e) => {
+    if (e.target === name) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       get(e.shiftKey ? "#redo" : "#undo")?.click();
     }
   };
-  modal.addEventListener(
-    "close",
-    () => {
-      modal.querySelector("article").onkeydown = null;
-    },
-    { once: true },
-  );
   all("[data-tool]").forEach(
     (b) => (b.onclick = () => selectTool(b.dataset.tool)),
   );
@@ -376,8 +414,35 @@ export function openEditor(s, show, save) {
   };
   get("#undo").onclick = () => rewind(undo, redo);
   get("#redo").onclick = () => rewind(redo, undo);
-  get("#save").onclick = () => {
-    if (!validateMap(board)) save(board);
+  function persist(previous) {
+    try {
+      record = store(board, name.value, previous);
+      name.value = record.title;
+      draw("Saved to My maps on this browser.", true);
+    } catch (error) {
+      draw(error.message);
+    }
+  }
+  get("#save-map").onclick = () => persist(record);
+  get("#save-map-copy").onclick = () => persist(null);
+  get("#share-map").onclick = () => {
+    // Keep the draft, selected brush and undo stack while the link dialog is open.
+    const offset = modal.scrollTop;
+    share(board, name.value, () => {
+      show("Map editor", "");
+      get("article").append(root);
+      modal.scrollTop = offset;
+    });
+  };
+  get("#save").onclick = async () => {
+    if (validateMap(board)) return;
+    const applied = await use(
+      record ? { ...board, layout: "Custom" } : board,
+      record,
+    );
+    if (!root.isConnected) return;
+    if (applied) modal.close();
+    else draw("Setup changed. Save your work and reopen it from My maps.");
   };
   selectTool(tool);
   draw();

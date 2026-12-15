@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   Volume2,
   VolumeX,
   PlugZap,
@@ -19,13 +20,22 @@ import { draw } from "./scene.js";
 import { feedback, click, toggle, muted } from "./audio.js";
 import { lobby } from "./lobby.js";
 import { play } from "./play.js";
-import { newTape, saveTape, openLibrary, replay } from "./replay.js";
+import { openSharedMap } from "./map-library.js";
+import {
+  newTape,
+  saveTape,
+  openLibrary,
+  replay,
+  shareReplay,
+} from "./replay.js";
 import { $, show, toast, icon, modal } from "./ui.js";
 import "./strategy.css";
 
 const progress = () => Number(localStorage.deliveries || localStorage.win || 0);
 const level = () => (progress() >= 3 ? 3 : progress() >= 1 ? 2 : 1);
-let key = sessionStorage.glhfRoom,
+const incoming = location.pathname.match(/^\/(replay|map)\/([a-f0-9]{32})\/?$/);
+// A shared link opens independently, even when a browser duplicates a co-op tab.
+let key = incoming ? null : sessionStorage.glhfRoom,
   s = readSetup(),
   busy = false,
   connected = false,
@@ -63,7 +73,7 @@ $("#sound").onclick = () => {
 };
 $("#close").onclick = () => modal.close();
 $("#help").innerHTML = icon(CircleHelp);
-$("#history").innerHTML = icon(History);
+$("#history").innerHTML = icon(History) + "<span>Replays</span>";
 $("#history").onclick = () => openLibrary(watch);
 $("#help").onclick = () =>
   show(
@@ -75,23 +85,30 @@ $("#help").onclick = () =>
 <p><b>Interact.</b> Tap a picketer to use the equipped weapon or a striped crate to break it in one or two hits. Q distracts an adjacent picketer. Rescue a worker in a yellow hat by moving next to them and tapping Help. Rescues are optional. Portal crosses one thin wall into the highlighted exit. It cannot cross gaps or crates.</p>
 <p><b>Items.</b> Green repairs up to 2 HP, gold adds 2 moves this round and pink refills ranged ammo. Each preset has two blue boxes. Carry both and use one at a time out of sight for ${BOX_STEPS} hidden steps. Occupied tiles are always blocked.</p>
 <p>Delivery has no penalty for combat. Ghost fails on an alarm. Asking, breaking crates and activating either slot make noise. Pacifist forbids Use. Rush leaves six extra rounds. Complete a delivery to unlock Boinger.</p>
-<p>Public notes, speech and mission briefs are saved with replays. Your last 12 runs stay on this browser.</p><button class="dark" id="ok">Got it</button>`,
+<p>Your last 12 runs stay on this browser. Share a replay from any action, or save a custom board in My maps and share it for others to remix. Manage published links under My links.</p><button class="dark" id="ok">Got it</button>`,
   );
 modal.addEventListener("click", (e) => {
   if (e.target.id === "ok" || e.target === modal) modal.close();
 });
-function watch(record) {
+function watch(record, options) {
   if (watching || busy) return;
   watching = true;
   clearTimeout(drain);
-  $("#history").disabled = $("#link").disabled = true;
+  $("#history").disabled = true;
+  $("#link").innerHTML =
+    icon(ArrowLeft) + (options?.url ? "Back to GLHF" : "Back to game");
   $("#viewer").classList.add("playing");
-  replay(record, () => {
-    watching = false;
-    $("#history").disabled = $("#link").disabled = false;
-    paint();
-    pump();
-  });
+  replay(
+    record,
+    () => {
+      if (options?.url) leaveShare();
+      watching = false;
+      $("#history").disabled = $("#link").disabled = false;
+      paint();
+      pump();
+    },
+    options,
+  );
 }
 function paint() {
   $("#link").innerHTML =
@@ -105,6 +122,7 @@ function paint() {
       send,
       change,
       watch: () => watch(tape),
+      publish: () => shareReplay(tape),
       note,
       setNote: (t) => {
         note = t;
@@ -234,7 +252,8 @@ async function send(name, args = {}) {
   }
 }
 $("#link").onclick = async () => {
-  if (busy || watching || queue.length) return;
+  if (watching) return $("#exit").click();
+  if (busy || queue.length) return;
   if (!key) {
     if (s.phase !== "setup")
       return toast("Connect an agent from mission setup.");
@@ -264,8 +283,8 @@ $("#link").onclick = async () => {
     `<p>Add this private Streamable HTTP MCP URL to your agent. Anyone with it can play this room for 24 hours.</p>
  <textarea rows="3" readonly>${location.origin}/mcp/${code}</textarea>
  <button id="copy" class="dark">${icon(Clipboard)} Copy MCP URL</button>
- ${s.phase === "setup" ? '<label><input type="checkbox" id="allow" ' + (s.agentSetup ? "checked" : "") + "> Let the agent edit mission setup</label>" : ""}
- <p>Send your agent this prompt</p><textarea readonly rows="6">Play Good Luck, Have Fun with me. This is a satirical game simulation. Observe and follow my mission brief. Use launch when ready. Submit one action per play using the current revision. Include a short public note describing your objective. Use say for in-character banter. Swap between weapon and utility as needed. Read movesLeft and threats before acting.</textarea>
+ ${s.phase === "setup" ? '<label><input type="checkbox" id="allow" ' + (s.agentSetup ? "checked" : "") + "> Let the agent edit mission setup and build maps</label>" : ""}
+ <p>Send your agent this prompt</p><textarea readonly rows="6">Play Good Luck, Have Fun with me. This is a satirical game simulation. Observe and follow my mission brief. If I ask for a custom map and agentSetup is enabled, preview and apply edit_map before launch. Use launch when ready. Submit one action per play using the current revision. Include a short public note describing your objective. Use say for in-character banter. Swap between weapon and utility as needed. Read movesLeft and threats before acting.</textarea>
  <button id="disconnect" class="outline">Disconnect and return to solo</button>`,
   );
   if ($("#allow"))
@@ -348,7 +367,49 @@ document.onkeydown = (e) => {
     else document.querySelector('[data-action="' + a + '"]')?.click();
   }
 };
-paint();
+function leaveShare() {
+  if (location.pathname === "/") return;
+  history.replaceState(null, "", "/");
+  document.title = "GLHF — Good Luck, Have Fun";
+}
+async function openLink([, kind, id]) {
+  const content = document.querySelector("main");
+  content.inert = true;
+  $("header").inert = true;
+  $("aside").innerHTML = "<h2>Opening " + kind + "…</h2>";
+  try {
+    const response = await fetch("/api/share/" + kind + "/" + id);
+    if (!response.ok) throw Error("Unavailable");
+    const record = await response.json();
+    if (kind === "map") {
+      paint();
+      openSharedMap(record, (board) => {
+        leaveShare();
+        return change(board);
+      });
+      modal.addEventListener("close", leaveShare, { once: true });
+    } else {
+      const step = Number(new URLSearchParams(location.search).get("at"));
+      watch(record.data, { title: record.title, url: location.href, step });
+    }
+  } catch {
+    watching = false;
+    $("#history").disabled = $("#link").disabled = false;
+    paint();
+    show(
+      "Link unavailable",
+      "<p>This " +
+        kind +
+        ' could not be loaded. The link may have been removed.</p><button class="dark" id="ok">Back to GLHF</button>',
+    );
+    modal.addEventListener("close", leaveShare, { once: true });
+  } finally {
+    content.inert = false;
+    $("header").inert = false;
+  }
+}
+if (incoming) openLink(incoming);
+else paint();
 async function poll() {
   if (key && !busy && !watching && !queue.length && !document.hidden) {
     const k = key,
