@@ -119,6 +119,63 @@ export const themes = {
       cliff: [0x7c6a56, 0x8f7d67],
     },
   },
+  lab: {
+    label: "Laboratory",
+    venue: "robot testing lab",
+    floor: [0xa3b2b6, 0xb1bfc2],
+    // Upstairs is the clean room.
+    upperFloor: [0xa5a5ba, 0xb3b3c7],
+    sky: 0xd5e8e2,
+    preview: ["#d3dfdf", "#f3f5f1", "#8168b4"],
+    deck: {
+      ...steel,
+      base: 0x3c4a57,
+      rim: 0x7d68b4,
+      tape: 0xa5f0d6,
+      ground: 0x42515d,
+      slab: 0x7d68b4,
+      below: [0x52626c, 0x72868c, 0x5b6d78, 0x93a5aa],
+      matchBelow: [0x84979c, 0x62747e],
+    },
+  },
+  factory: {
+    label: "Factory",
+    venue: "robot factory",
+    floor: [0xa69f93, 0xb3aca0],
+    // Upstairs is a steel mezzanine over the poured concrete.
+    upperFloor: [0x93a09f, 0xa1adac],
+    sky: 0x5c6b68,
+    preview: ["#c2bbae", "#4c8f7e", "#2b544a"],
+    deck: {
+      ...steel,
+      base: 0x343b3a,
+      rim: 0x2f5f54,
+      tape: 0xffd27a,
+      ground: 0x3b4140,
+      slab: 0x2f5f54,
+      below: [0x45443f, 0x66625b, 0x3f5750, 0x5f7c73],
+      matchBelow: [0x7b766d, 0x4d655e],
+    },
+  },
+  airport: {
+    label: "Airport",
+    venue: "regional airport",
+    floor: [0x8e9296, 0x9b9fa2],
+    // Arrivals are on the apron. Departures get the carpet.
+    upperFloor: [0x769d9d, 0x84aaa8],
+    sky: 0xffcfaa,
+    preview: ["#adb1b3", "#f2f3ee", "#2f8a84"],
+    deck: {
+      ...steel,
+      base: 0x363f49,
+      rim: 0xc9cfcf,
+      tape: 0xffd077,
+      ground: 0x3c444d,
+      slab: 0xb7bfc0,
+      below: [0x3f464d, 0x5b6268, 0x4a5560, 0x7a868e],
+      matchBelow: [0x6f767c, 0x55616b],
+    },
+  },
 };
 
 export const themeIds = Object.keys(themes);

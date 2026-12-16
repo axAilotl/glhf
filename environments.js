@@ -4,6 +4,9 @@ import { themes } from "./themes.js";
 import * as cyberpunk from "./environments/cyberpunk.js";
 import * as space from "./environments/space.js";
 import * as forest from "./environments/forest.js";
+import * as lab from "./environments/lab.js";
+import * as factory from "./environments/factory.js";
+import * as airport from "./environments/airport.js";
 export { floorDetail } from "./environments/details.js";
 
 function burger(g, y) {
@@ -301,6 +304,9 @@ const art = {
   cyberpunk,
   space,
   forest,
+  lab,
+  factory,
+  airport,
 };
 
 export function prop(g, theme, x, y, deck = 0) {

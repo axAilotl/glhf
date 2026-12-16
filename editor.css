@@ -167,6 +167,15 @@ article:has(.map-shell),
 .map-grid[data-theme="forest"] {
   --wall: #3f6b3a;
 }
+.map-grid[data-theme="lab"] {
+  --wall: #6b8790;
+}
+.map-grid[data-theme="factory"] {
+  --wall: #37695d;
+}
+.map-grid[data-theme="airport"] {
+  --wall: #4b7f84;
+}
 .map-grid[data-floor="1"] {
   background: #48415e;
   border-color: #48415e;

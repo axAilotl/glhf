@@ -211,6 +211,15 @@ article:has(.foundry) {
 #fy-grid[data-theme="forest"] {
   --tile: #cbd6ab;
 }
+#fy-grid[data-theme="lab"] {
+  --tile: #dce6e4;
+}
+#fy-grid[data-theme="factory"] {
+  --tile: #d8d2c5;
+}
+#fy-grid[data-theme="airport"] {
+  --tile: #d3d9da;
+}
 #fy-grid:is([data-tool="paint"], [data-tool="lock"]) {
   touch-action: none;
 }

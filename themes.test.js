@@ -102,7 +102,11 @@ for (const id of themeIds)
           floorDetail(floor, id, [x, y, deckLevel]);
           if (floor.children.length) assert.ok(size(floor).max.y <= 0.0101);
         }
-      if (["cyberpunk", "space", "forest"].includes(id))
+      if (
+        ["cyberpunk", "space", "forest", "lab", "factory", "airport"].includes(
+          id,
+        )
+      )
         assert.ok(variants.size >= 3);
     }
     const world = new Group();
