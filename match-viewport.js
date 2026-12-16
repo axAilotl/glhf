@@ -109,7 +109,10 @@ export function createViewport(
     maxZoom: 5,
     refresh: render,
     active: () => true,
-    inspect: (event) => inspect(hit(event), event.pointerType),
+    inspect: (event) => {
+      const tiles = hit(event);
+      inspect(tiles, event.pointerType, tiles.some(opened));
+    },
   });
   orbit.reset();
   const decks = new Map();
@@ -444,6 +447,13 @@ export function createViewport(
     render();
   });
   resize.observe(element);
+  // An upper tile cleared away to show the unit in focus below it.
+  const opened = (p) =>
+    deck === BOTH &&
+    floorOf(p) === 1 &&
+    fade.seenAt(
+      new T.Vector3(p[0] - center[0], openClearance, p[1] - center[1]),
+    ) < 0.1;
   // The tiles under the pointer, upper floor first. A tile that is hidden from
   // view is left out, so nobody acts on one they cannot see.
   function hit(e) {

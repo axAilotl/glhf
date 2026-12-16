@@ -262,12 +262,13 @@ function createScreen(initial) {
         : contextual;
     $("#mp-hint").textContent = label;
   }
-  // Both floors have a move under one tap, so ask which.
+  // Both floors have a move under one tap, or the one upstairs has been cleared
+  // away to show a unit. Name the floor and ask.
   function offer(tiles, pointer) {
     preview(null);
     offered = true;
     const hint = $("#mp-hint");
-    hint.textContent = "Choose a floor";
+    hint.textContent = tiles.length > 1 ? "Choose a floor" : "Upper floor";
     for (const p of tiles) {
       const button = document.createElement("button");
       const r = !ping && !aim && routeAt(p);
@@ -294,9 +295,13 @@ function createScreen(initial) {
     button.onclick = () => move(route);
     hint.append(button);
   }
-  function inspect(tiles, pointer) {
+  function inspect(tiles, pointer, opened) {
     const [p, other] = meant(tiles);
     if (other) return offer([p, other], pointer);
+    // A touch on a route previews it first, which already names the floor.
+    const previews = !aim && !ping && pointer !== "mouse";
+    if (opened && p && floorOf(p) === 1 && acts(p) && !previews)
+      return offer([p], pointer);
     if (!p) return preview(null);
     if (ping) {
       const call = ping;
