@@ -122,6 +122,65 @@ const details = {
           over(g, n % 4 === 1 ? 0xfff3d6 : 0xf0c94f, x, z + 0.07, 0.07, 0.07);
       }
   },
+  // Drains and calibration crosses. Taped-off samples in the clean room.
+  lab(g, n, deck) {
+    if (n % 3 === 0) {
+      flat(g, 0x8b9ca1, 0, 0, 0.3, 0.3);
+      for (const i of [-1, 0, 1]) over(g, 0x6f8188, 0, i * 0.08, 0.22, 0.035);
+    } else if (deck)
+      for (const d of [-1, 1]) {
+        flat(g, 0x918fab, d * 0.3, 0, 0.04, 0.64);
+        flat(g, 0x918fab, 0, d * 0.3, 0.56, 0.04);
+      }
+    else {
+      flat(g, 0x84979c, 0, 0, 0.3, 0.045);
+      flat(g, 0x84979c, 0, 0.0875, 0.045, 0.13);
+      flat(g, 0x84979c, 0, -0.0875, 0.045, 0.13);
+    }
+  },
+  // Oil, dropped washers and bolted floor plates.
+  factory(g, n, deck) {
+    if (deck) {
+      for (const x of [-0.36, 0.36])
+        for (const z of [-0.36, 0.36]) flat(g, 0x75827f, x, z, 0.08, 0.08);
+      if (n % 2)
+        for (const [x, z] of [
+          [-0.15, -0.12],
+          [0.15, -0.12],
+          [0, 0.12],
+        ])
+          flat(g, 0x84918f, x, z, 0.17, 0.05);
+    } else if (n % 2) {
+      flat(g, 0x918a7f, -0.06, 0.04, 0.4, 0.26).rotation.y = 0.5;
+      over(g, 0x857e74, 0, 0.02, 0.2, 0.15).rotation.y = 0.2;
+    } else
+      for (const [x, z] of [
+        [-0.2, 0.1],
+        [0.16, -0.18],
+        [0.22, 0.2],
+      ]) {
+        flat(g, 0x7f7a72, x, z, 0.12, 0.12).rotation.y = x * 4;
+        over(g, 0xada69a, x, z, 0.05, 0.05).rotation.y = x * 4;
+      }
+  },
+  // Apron joints and tie-down points. Carpet chosen by committee upstairs.
+  airport(g, n, deck) {
+    if (deck)
+      for (const [x, z, a] of [
+        [-0.2, -0.16, 0],
+        [0.18, 0.04, 1],
+        [-0.1, 0.24, 0],
+      ]) {
+        flat(g, 0x6f8f8d, x, z, a ? 0.05 : 0.24, a ? 0.24 : 0.05);
+        over(g, 0xbfae83, x, z, 0.07, 0.07);
+      }
+    else if (n % 2) {
+      flat(g, 0xb4b7b5, 0, 0, 0.56, 0.07);
+    } else {
+      flat(g, 0x7c8186, 0, 0, 0.24, 0.24);
+      over(g, 0x676d73, 0, 0, 0.14, 0.05);
+    }
+  },
 };
 
 export function floorDetail(g, theme, [x, y, deck = 0]) {

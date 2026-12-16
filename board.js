@@ -238,6 +238,19 @@ export const stages = {
     ".##.r....#.##F~",
     "s...~~.#.....~~",
   ]),
+  "Clean Room": readStage("lab", "Peer-Reviewed Delivery", [
+    "r..#w.F..+..A..",
+    ".#.#.##.##.##.p",
+    ".#D..##a.#.b#..",
+    "H.b..#J..#..#..",
+    ".#+#.~~~...K...",
+    ".#...~~~.##.##.",
+    ".##+#.I..##E.t+",
+    "....C##.....##.",
+    ".##.#.##.#.##..",
+    "....t..L....Bd.",
+    "s.....a....G...",
+  ]),
   ...Object.fromEntries(
     Object.entries(upperStages).map(([name, args]) => [
       name,

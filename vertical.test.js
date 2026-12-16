@@ -381,6 +381,32 @@ const runs = [
     "EEEEN.NNNNN.N..CNWWN.NWEEBEE..E.SNWW.SSS.CEEES.SEEN.EESES.SSESE",
     3,
   ],
+  [
+    "Assembly Line",
+    14,
+    "Dusty",
+    "NNNN.NNE.EEEE.EEE.EEEE.SSSS.SNNW.WWWN.WWSS.SEE.WEEW.WWWW.NNWW.WWNN.SSCN.NNNEB..WNNN",
+  ],
+  [
+    "Assembly Line",
+    24,
+    "Biscuit",
+    "ENEEE.WWWWS.NNNEE.EENEE.EEESE.EENNN.SSSS.SNNNN.NWWWN.NWWWW.WSSWW.WWEWS.SSCNN.NNNNN",
+    3,
+  ],
+  [
+    "Terminal B",
+    14,
+    "Dusty",
+    "..EEN.EEEE.WWWN.NNEE.EENN.NWWN.CENE.EENE.WSSBSWSSE.ECSS.SEES",
+  ],
+  [
+    "Terminal B",
+    24,
+    "Biscuit",
+    "EEEN.NNCES.NWNNN.SSSCN.EEWWS.CNNNN.NNEEE.EEENE.WSWWN.WSWW.ESCEN.SSEEE.NNNEE.SSSS.SE.ESBE..SSWWS",
+    3,
+  ],
 ];
 for (const [layout, count, bot, route, level = 1] of runs)
   test(

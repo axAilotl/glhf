@@ -131,7 +131,7 @@ Off-turn, pass the last revision, hash and inbox with `waitMs: 10000` to wait fo
 
 **Convert board** turns the current map into another mode. Walls, gaps, lifts and the name stay put, while objectives, home pads and crew are placed again. A supply moves only if an objective needs its tile. The result passes the same route checks as a new layout, and Undo brings the old board back. If the terrain can't hold the new mode, the message says what to clear. Some recipes don't offer every mode, so after converting you may need to convert back before rolling a **New layout**. Solo maps need no conversion. Delivery, Ghost, Pacifist and Rush all play on any solo map.
 
-Themes are warehouse, data center, diner, desert, office, city, cyberpunk, space and forest. In multiplayer a theme changes the art and leaves the layout alone. In Solo, a two-floor forest map puts its upper floor on mountain ridges.
+Themes are warehouse, data center, diner, desert, office, city, cyberpunk, space, forest, laboratory, factory and airport. In multiplayer a theme changes the art and leaves the layout alone. In Solo, a two-floor forest map puts its upper floor on mountain ridges.
 
 **Lock room** protects both floors. Competitive layouts also protect the room on the opposite side. **Reroll unlocked** holds the existing objectives, connectors and supplies in place when any room is locked and rebuilds the surrounding terrain. A full **New layout** discards locks. Undo restores the previous board.
 
@@ -143,10 +143,10 @@ The [match replay library](https://glhf.cgic.ai/multiplayer?replays) keeps the l
 
 ## Get the parcel to the dock
 
-Choose a chassis, a weapon and a utility. Collect the yellow parcel and reach the green dock. You can also rescue workers in hard hats. Click the stage banner to choose one of twelve routes.
+Choose a chassis, a weapon and a utility. Collect the yellow parcel and reach the green dock. You can also rescue workers in hard hats. Click the stage banner to choose one of fifteen routes.
 
-- **Tier 1** includes Dock 01, Overflow, Data Center, Burger Borough, Dune Shift, Neon Alley and Airlock Nine. These single-floor stages support up to 12 picketers.
-- **Tier 2** adds Parcel Heights, Cubicle Farm, Skywalk, Dune Crossing and Timberline. Each has two 15 × 11 floors, wandering service bots and up to 24 picketers. You can play these maps with any chassis, including Dusty.
+- **Tier 1** includes Dock 01, Overflow, Data Center, Burger Borough, Dune Shift, Neon Alley, Airlock Nine and Clean Room. These single-floor stages support up to 12 picketers.
+- **Tier 2** adds Parcel Heights, Cubicle Farm, Skywalk, Dune Crossing, Timberline, Assembly Line and Terminal B. Each has two 15 × 11 floors, wandering service bots and up to 24 picketers. You can play these maps with any chassis, including Dusty.
 
 | Chassis                      | Base HP | Base moves | Deliveries to unlock | Special (F)                                               |
 | ---------------------------- | ------: | ---------: | -------------------: | --------------------------------------------------------- |
@@ -207,7 +207,7 @@ Open [Edit & roll](https://glhf.cgic.ai/?library=editor). Choose one or two leve
 
 Generated missions require an alternate walking route on each leg and a shortcut through crates. Two-floor missions put the parcel and dock on different floors with a shorter route across a ledge. The checks leave room for patrols to disrupt your plans.
 
-Paint a 15 × 11 grid and optionally add a second floor. Pick a warehouse, data center, diner, desert, office or city theme. Switch between **L0** and **L1** to place the robot, parcel, dock, items, workers and up to six wandering service bots. Set up to 12 picketer spawns on a single-floor map or 24 across two floors, in activation order. Connectors reserve both landing tiles. Include a ramp or elevator on a two-floor map. Use **Void** upstairs to create shafts and exposed ledges. Place **Wall** tiles to block flight, or put breakable crates across shortcuts. Portal only needs a free exit. **Route** previews a walkable path through both objectives. Undo and redo work per brush stroke.
+Paint a 15 × 11 grid and optionally add a second floor. Pick any of the twelve themes. Switch between **L0** and **L1** to place the robot, parcel, dock, items, workers and up to six wandering service bots. Set up to 12 picketer spawns on a single-floor map or 24 across two floors, in activation order. Connectors reserve both landing tiles. Include a ramp or elevator on a two-floor map. Use **Void** upstairs to create shafts and exposed ledges. Place **Wall** tiles to block flight, or put breakable crates across shortcuts. Portal only needs a free exit. **Route** previews a walkable path through both objectives. Undo and redo work per brush stroke.
 
 Place picketers at least seven tiles from spawn, disguises at least six and service bots or power-ups at least three. A map needs a continuous path that even Dusty can take to both objectives without moving workers or breaking crates. The preview checks geometry. Patrol timing is up to you.
 
