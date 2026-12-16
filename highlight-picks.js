@@ -125,7 +125,8 @@ function activeZones(s, before) {
   );
 }
 
-function moment(s, before, call, booth, losses) {
+// Also how the booth weighs a play: [score, category, title].
+export function moment(s, before, call, booth, losses = []) {
   const e = s.lastEvent;
   const player = s.seats.find((a) => a.id === e.seat);
   const old = before.seats.find((a) => a.id === player.id);

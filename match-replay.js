@@ -184,6 +184,9 @@ export function watchMatch(
     playing: !!clip,
     moments: clip ? [] : moments(frames),
     ...replayLog(tape, frames, clip),
+    get before() {
+      return frames[this.index - 1];
+    },
     seek(i, id) {
       if (clip && (i < start || i > this.total)) return full(i);
       this.playing = false;

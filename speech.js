@@ -5,9 +5,14 @@ import {
   PreopenDirectory,
   ConsoleStdout,
 } from "@bjorn3/browser_wasi_shim";
-// `pitch` is the average in Hz and `stretch` multiplies the length. Every
-// voice in the bank follows both, except rms, which keeps its own pitch.
-export async function synth(module, text, { voice = "kal", pitch, stretch }) {
+// `pitch` is the average in Hz, `swing` how far it moves around that, and
+// `stretch` multiplies the length. Every voice in the bank follows them, except
+// rms, which keeps its own pitch.
+export async function synth(
+  module,
+  text,
+  { voice = "kal", pitch, swing, stretch },
+) {
   const out = new File([]);
   const set = (name, value) =>
     value ? ["--setf", name + "=" + value.toFixed(3)] : [];
@@ -17,6 +22,7 @@ export async function synth(module, text, { voice = "kal", pitch, stretch }) {
       "-voice",
       voice,
       ...set("int_f0_target_mean", pitch),
+      ...set("int_f0_target_stddev", swing),
       ...set("duration_stretch", stretch),
       "-f",
       "line.txt",
