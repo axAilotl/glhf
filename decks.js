@@ -1,5 +1,6 @@
 import { floorOf, has, inBounds, offset, WIDTH, HEIGHT } from "./board.js";
 import { box, cyl, group } from "./models.js";
+import { teams } from "./livery.js";
 import { themes } from "./themes.js";
 
 const ink = 0x182239,
@@ -9,6 +10,8 @@ const colors = {
   ramps: 0x24dca3,
   stairs: 0x8653f2,
   ladders: 0xffb212,
+  rampA: teams.A,
+  rampB: teams.B,
 };
 export const linkLabels = {
   elevators: "Elevator",
@@ -171,7 +174,7 @@ export function connector(tile, kind, p, occupied, danger, watched) {
   } else {
     const ramp = group(tile, 0, 0.295, 0);
     ramp.rotation.x = 0.5;
-    box(ramp, 0x0b756c, 0, 0, 0, 0.771, 0.072, 0.853);
+    box(ramp, kind === "ramps" ? 0x0b756c : ink, 0, 0, 0, 0.771, 0.072, 0.853);
     for (const d of [-1, 1]) {
       box(ramp, c, d * 0.35, 0.068, 0, 0.077, 0.111, 0.89);
       for (const z of [-0.17, 0.14])

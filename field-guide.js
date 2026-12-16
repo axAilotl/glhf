@@ -1,13 +1,7 @@
 // These are distances and legal route prefixes, never an autopilot. The
 // server's current options remain authoritative after every accepted step.
-import {
-  CONNECTORS,
-  atFloor,
-  canRide,
-  connectorAt,
-  floorOf,
-  same,
-} from "./board.js";
+import { CONNECTORS, atFloor, canRide, floorOf, same } from "./board.js";
+import { BELT_RIDE, drive, linkAt } from "./ground.js";
 import { arenaGraph, flood, tileIndex, tilePoint } from "./board-size.js";
 import { occupied } from "./match-world.js";
 import { presence } from "./modes/zones.js";
@@ -177,6 +171,7 @@ function goals(s) {
       })),
   ];
 }
+const belts = { north: "^", east: ">", south: "v", west: "<" };
 const links = { elevators: "E", ramps: "R", stairs: "S", ladders: "L" };
 function diagrams(s, me, targets) {
   const { width, height, floors } = s.board;
@@ -187,6 +182,8 @@ function diagrams(s, me, targets) {
   };
   mark(s.board.voids, "~");
   mark(s.board.walls, "#");
+  mark(s.board.rubble ?? [], ":");
+  for (const { at, dir } of s.board.belts ?? []) mark([at], belts[dir]);
   mark(s.crates, "%");
   for (const z of targets) mark(z.tiles, "*");
   for (const k of CONNECTORS)
@@ -195,6 +192,9 @@ function diagrams(s, me, targets) {
         [p, atFloor(p, 1)],
         canRide(me.bot, k) ? links[k] : links[k].toLowerCase(),
       );
+  for (const [team, ramps] of Object.entries(s.board.teamRamps ?? {}))
+    for (const p of ramps)
+      mark([p, atFloor(p, 1)], team === me.team ? "T" : "t");
   mark(
     s.fires.map((f) => f.at),
     "!",
@@ -216,6 +216,28 @@ function diagrams(s, me, targets) {
     ]),
   );
 }
+
+// Facts for the ground on this board only. Other boards say nothing extra.
+function groundRules({ rubble, belts, teamRamps }, me) {
+  if (!rubble && !belts && !teamRamps) return;
+  const cost = drive(me.bot).rubble;
+  return {
+    ...(rubble && {
+      rubble: `Stepping onto rubble costs ${me.bot} ${cost} movement. It counts as one step of a path and never blocks sight. Walks and route costs include it.`,
+    }),
+    ...(belts && {
+      belts: `A courier standing on a belt when its turn starts is carried up to ${BELT_RIDE} tiles for free. Walls, crates and units stop it. A belt that ends at a ledge causes a normal fall. Walking on a belt costs 1.`,
+    }),
+    ...(teamRamps && {
+      teamRamps:
+        "A team ramp only climbs for its own team, up or down. Anyone can stand on either end.",
+    }),
+  };
+}
+const groundKey = ({ rubble, belts, teamRamps }) =>
+  (rubble ? " : rubble." : "") +
+  (belts ? " ^ > v < belt and its direction." : "") +
+  (teamRamps ? " T your team ramp, t rival team ramp." : "");
 
 function routeHint(r) {
   return { to: r.to, steps: r.steps, allowSprint: r.sprint, stop: r.stop };
@@ -271,13 +293,15 @@ function walking(s, me, routes) {
     occupied(s)
       .filter((a) => a !== me)
       .map((u) => u.pos),
+    me.team,
   );
+  const toward = (goals) => flood(graph, goals, undefined, true);
   const origin = tileIndex(b, me.pos);
   return ({ tiles }, compare = false) => {
     // Occupied destinations, including a worker or a flag carrier, can
     // only be approached. Don't trace a path through another unit.
     const goals = tiles.map((p) => tileIndex(b, p));
-    let search = flood(graph, goals),
+    let search = toward(goals),
       adjacent = false;
     if (search.dist[origin] < 0) {
       const next = [];
@@ -293,7 +317,7 @@ function walking(s, me, routes) {
         )
           next.push(i);
       }
-      const approach = flood(graph, next);
+      const approach = toward(next);
       if (approach.dist[origin] >= 0) {
         search = approach;
         adjacent = true;
@@ -327,7 +351,7 @@ function walking(s, me, routes) {
     );
     const link = crossing
       ? {
-          via: connectorAt(b, crossing),
+          via: linkAt(b, crossing),
           climbAt: atFloor(crossing, floorOf(me.pos)),
         }
       : {};
@@ -376,6 +400,7 @@ export function fieldGuide(
     revision,
     spawnIdle?.[me.id],
   );
+  const ground = groundRules(s.board, me);
   const { radio, heard } = radioCues(s, me, options, comms);
   if (radio && nudge)
     nudge.message +=
@@ -435,9 +460,16 @@ export function fieldGuide(
       "On a usable connector spend one step on climb. Walk estimates exclude gadgets and drops. null means no current walk.",
     targets: options.targets,
     utility: `${me.utility} can be used directly with use_utility when listed. Swap changes equipped gear for free.`,
-    usable: Object.fromEntries(
-      CONNECTORS.filter((k) => canRide(me.bot, k)).map((k) => [k, s.board[k]]),
-    ),
+    usable: {
+      ...Object.fromEntries(
+        CONNECTORS.filter((k) => canRide(me.bot, k)).map((k) => [
+          k,
+          s.board[k],
+        ]),
+      ),
+      ...(s.board.teamRamps && { teamRamps: s.board.teamRamps[me.team] }),
+    },
+    ...(ground && { ground }),
     gear: {
       [me.weapon]: kitStats[me.weapon],
       [me.utility]: kitStats[me.utility],
@@ -445,7 +477,8 @@ export function fieldGuide(
     key:
       "x east from 0, y south from 0. @ you + ally X rival o decoy " +
       (s.mode === "escort" ? "W worker P picketer C Chaser " : "") +
-      "* objective # wall ~ gap % crate ! fire E elevator R ramp S stairs L ladder. Lowercase connectors inaccessible.",
+      "* objective # wall ~ gap % crate ! fire E elevator R ramp S stairs L ladder. Lowercase connectors inaccessible." +
+      groundKey(s.board),
     ...diagrams(s, me, targets),
   };
 }

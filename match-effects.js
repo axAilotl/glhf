@@ -3,6 +3,7 @@
 // be stored. Effects are plain data in board coordinates. `wait` is in ms.
 import { airRoutes } from "./air-paths.js";
 import { atFloor, distance, floorOf, has, offset, same } from "./board.js";
+import { isRubble } from "./ground.js";
 import { adjacent } from "./escort.js";
 import { slimed } from "./slime-coat.js";
 import { landsAt } from "./effect-timing.js";
@@ -261,6 +262,9 @@ export function matchGear(before, after) {
       add("heal", { id: u.id, at: next.pos });
   }
   if (e.stop === "pickup") add("pickup", { at: e.to });
+  if (e.action === "ride" && floorOf(e.from) === floorOf(e.to))
+    add("ride", { from: e.from, to: e.to });
+  if (e.from && isRubble(before.board, e.to)) add("rubble", { at: e.to }, 160);
   return effects;
 }
 const trips = (effect) =>

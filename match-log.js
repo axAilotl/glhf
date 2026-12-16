@@ -37,6 +37,16 @@ function sourceLabels(c) {
 }
 export function decision(e) {
   if (!e) return;
+  if (e.action === "ride")
+    return {
+      seat: e.seat,
+      round: e.round,
+      seq: e.seq,
+      turnIndex: e.turnIndex,
+      channel: "Belt",
+      text: e.message,
+      action: e.action,
+    };
   const channel = e.timeout
     ? "Timeout"
     : e.note
@@ -69,7 +79,7 @@ export function replayLog(tape, frames = []) {
     const key = e.seat + "-" + e.turnIndex;
     if (!turns.has(key)) turns.set(key, []);
     const turn = turns.get(key);
-    turn.push(e);
+    if (e.action !== "ride") turn.push(e);
     const entry = decision(e);
     if (entry) {
       if (entry.channel === "Wait" && !e.idleAtSpawn)
@@ -95,7 +105,7 @@ export function replayLog(tape, frames = []) {
           turns.get(e.seat + "-" + e.turnIndex).length === 1,
       );
       return [
-        [rows.filter((e) => e.from).length, "Steps"],
+        [rows.filter((e) => e.from && e.action !== "ride").length, "Steps"],
         [rows.filter((e) => e.action === "climb").length, "Climbs"],
         [passes.length, "Wait only"],
         [rows.filter((e) => e.timeout).length, "Timeouts"],

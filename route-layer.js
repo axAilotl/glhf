@@ -113,6 +113,7 @@ export function drawPath(group, origin, route, deck) {
     add(circle, tail, p[0], p[1], 0.34, 0.34, 6);
   }
 }
+const count = (n, unit) => n + " " + unit + (n === 1 ? "" : "s");
 export function routeText(s, r) {
   const levels = [floorOf(s.pos)];
   for (const p of r.path)
@@ -127,7 +128,8 @@ export function routeText(s, r) {
   const cost = r.cost ?? r.steps.length;
   const detail = [
     (r.sprint ? "Sprint" : "Walk") + " · " + action,
-    cost + (cost === 1 ? " step" : " steps"),
+    count(r.steps.length, "step"),
+    cost === r.steps.length ? "" : count(cost, "move") + " over rubble",
     levels.length > 1 ? levels.map((z) => "L" + z).join(" → ") : "",
     r.movesLeft +
       (r.sprintLeft ? " + " + r.sprintLeft + " sprint" : "") +

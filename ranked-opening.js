@@ -4,8 +4,9 @@ export function adjudicateOpening(room, event) {
   const opening = room.openingIdle;
   const { seat, action, round } = event;
   if (!opening || !Object.hasOwn(opening, seat)) return;
-  // Free gear changes and off-turn handoff consent don't spend a turn.
-  if (action === "swap" || action === "accept") return;
+  // Free gear changes, off-turn handoff consent and belt rides don't spend a
+  // turn.
+  if (["swap", "accept", "ride"].includes(action)) return;
   const player = room.state.seats.find((a) => a.id === seat);
   const idle =
     action === "wait" &&

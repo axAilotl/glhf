@@ -485,7 +485,7 @@ export function createViewport(
       for (const leg of legsOf(step, id)) {
         const from = step.from + leg.from;
         unit.legs.push({ ...leg, from, to: step.from + leg.to });
-        if (onFoot(leg))
+        if (onFoot(leg) && !leg.slide)
           unit.turns.push({
             at: from,
             angle: Math.atan2(leg.b[0] - leg.a[0], leg.b[1] - leg.a[1]),
@@ -521,7 +521,7 @@ export function createViewport(
         unit.walking = t < 1;
       } else if (p) body.position.set(p[0], 0, p[1]);
       unit.walking ||= walk && t > 0 && t < 1;
-      if (model && walk) {
+      if (model && walk && !leg.slide) {
         const swing = Math.sin(t * Math.PI * 2);
         model.userData.stride?.(t);
         body.position.y = Math.abs(swing) * (a.team ? 0.07 : 0.11);

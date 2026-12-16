@@ -86,7 +86,7 @@ export function radioCues(s, me, options, log) {
   const first =
     event?.turnIndex !== s.turnIndex ||
     event.seat !== me.id ||
-    (["accept", "swap"].includes(event.action) && !event.note);
+    (["accept", "swap", "ride"].includes(event.action) && !event.note);
   const topic = incident(s, me);
   const radio = {};
   if (allies.length && lineAvailable(recent, s, me.id, "Team")) {

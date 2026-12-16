@@ -1,5 +1,6 @@
 import { Group } from "three";
 import { atFloor, connectorAt, floorOf, has, same } from "./board.js";
+import { beltAt, heading, isRubble, rampTeam } from "./ground.js";
 import { box, group, cyl, robot } from "./models.js";
 import { floorDetail, prop } from "./environments.js";
 import { floorColor, themes } from "./themes.js";
@@ -93,6 +94,56 @@ function landmark(tile, name) {
   }
 }
 
+// Loose blocks up to half the height of a crate. Keep the tallest at the edge
+// so a courier standing here stays in view.
+const blocks = [
+  [-0.29, -0.31, 0.34, 0.36, 0.4],
+  [0.27, -0.33, 0.4, 0.28, -0.3],
+  [0.35, 0.05, 0.26, 0.22, 0.7],
+  [-0.36, 0.1, 0.24, 0.26, -0.5],
+  [0.02, -0.06, 0.4, 0.12, 0.2],
+  [-0.2, 0.34, 0.36, 0.16, 0.9],
+  [0.24, 0.34, 0.3, 0.13, -0.2],
+];
+const stones = [0x8f8577, 0xb0a594, 0x6f675d];
+function rubblePile(tile, [x, y]) {
+  const pile = group(tile);
+  pile.rotation.y = ((x * 3 + y * 5) % 4) * (Math.PI / 2);
+  box(pile, 0x57514a, 0, 0.012, 0, 0.95, 0.024, 0.95);
+  for (const [i, [u, v, size, height, turn]] of blocks.entries())
+    box(
+      pile,
+      stones[(i + x + y) % 3],
+      u,
+      height / 2,
+      v,
+      size,
+      height,
+      size * 0.8,
+    ).rotation.y = turn;
+}
+// The chevrons point the way it runs. Rails follow its sides.
+function belt(tile, dir) {
+  const bed = group(tile),
+    [dx, dy] = heading(dir);
+  bed.rotation.y = Math.atan2(-dx, -dy);
+  box(bed, 0x232b36, 0, 0.02, 0, 0.86, 0.04, 1);
+  for (const d of [-1, 1]) {
+    box(bed, 0x8fa3b5, d * 0.455, 0.045, 0, 0.07, 0.09, 1);
+    for (const z of [-0.33, 0, 0.33])
+      box(bed, white, d * 0.13, 0.05, z, 0.34, 0.03, 0.1).rotation.y =
+        -d * 0.62;
+  }
+}
+// Its own color, plus one post for Team A and two for Team B.
+function teamRamp(tile, team, p) {
+  connector(tile, "ramp" + team, p, false, false, false);
+  for (const d of team === "A" ? [0] : [-0.13, 0.13]) {
+    box(tile, ink, 0.4, 0.42, -0.38 + d, 0.07, 0.84, 0.07);
+    box(tile, teams[team], 0.4, 0.86, -0.38 + d, 0.13, 0.16, 0.11);
+  }
+}
+
 export function terrainLayer(b, deck) {
   const g = new Group();
   const holes = stamp(b.voids),
@@ -129,7 +180,10 @@ export function terrainLayer(b, deck) {
           wall.scale.y = 0.72;
           prop(wall, b.theme, x, y, deck);
         }
-      } else floorDetail(tile, b.theme, p);
+      } else if (isRubble(b, p)) rubblePile(tile, p);
+      else if (beltAt(b, p)) belt(tile, beltAt(b, p));
+      else if (rampTeam(b, p)) teamRamp(tile, rampTeam(b, p), p);
+      else floorDetail(tile, b.theme, p);
       const link = connectorAt(b, p);
       if (link) connector(tile, link, p, false, false, false);
     }

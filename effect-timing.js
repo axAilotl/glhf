@@ -37,6 +37,8 @@ const clock = {
   pop: [340, 0],
   fizzle: [420, 0],
   pickup: [420, 0],
+  ride: [320, 0],
+  rubble: [400, 0],
   rescue: [480, 0],
   won: [950, 0],
 };

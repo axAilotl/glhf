@@ -118,7 +118,7 @@ export function highlights(tape, limit = 4) {
   let before;
   for (const s of matchFrames(tape)) {
     const e = s.lastEvent;
-    if (e && !e.timeout && !e.idleAtSpawn) {
+    if (e && !e.timeout && !e.idleAtSpawn && e.action !== "ride") {
       const recent = s.comms.filter(
         (c) =>
           c.seq > e.seq - 9 &&
@@ -151,7 +151,7 @@ export function highlights(tape, limit = 4) {
           (category !== "On comms" || teamwork) &&
           tape.events
             .slice(Math.max(0, start - 1), e.seq)
-            .some((a) => !["wait", "swap", "accept"].includes(a.action))
+            .some((a) => !["wait", "swap", "accept", "ride"].includes(a.action))
         )
           picks.push({
             category,

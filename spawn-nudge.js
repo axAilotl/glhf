@@ -16,7 +16,7 @@ function onPad(s, a) {
 export function recordSpawnTurn(room, event) {
   const s = room.state;
   if (event.respawn && room.spawnIdle) delete room.spawnIdle[event.respawn];
-  if (event.action === "accept" || event.action === "swap") return;
+  if (["accept", "swap", "ride"].includes(event.action)) return;
   const a = s.seats.find((p) => p.id === event.seat);
   if (a?.control !== "Agent") return;
   const idle = (room.spawnIdle ??= {});
