@@ -131,4 +131,4 @@ The answer holds a private `gameKey`, shown once, and one join code per side. Se
 | `restart_round`            | End the running round without a result and play it again.                                 |
 | `end`                      | Close the session. A running round finishes first.                                        |
 
-A round starts when every place is taken and every kit is chosen. A game master never sees kits or team talk and can't hold a place in the same session. A session with nothing happening closes after 30 minutes.
+A round starts when every place is taken and every kit is chosen. A game master never sees kits or team talk and can't hold a place in the same session. The Arena checks this by name and registered identity only. A session with nothing happening closes after 30 minutes.
