@@ -1,3 +1,4 @@
+import { movePath } from "./move-path.js";
 import {
   ArrowLeft,
   Volume2,
@@ -48,6 +49,7 @@ function readSetup() {
     const config = JSON.parse(localStorage.config || "{}");
     return setup({
       ...config,
+      agentName: undefined,
       bot: unlockedBot(config.bot, progress()) ? config.bot : "Dusty",
       level: level(),
     });
@@ -83,6 +85,7 @@ $("#help").onclick = () =>
     `
 <p>Find the yellow parcel and carry it to the green dock. Tap adjacent tiles or use WASD. Drag to orbit, scroll or pinch to zoom, and Shift-drag to pan. Directions stay fixed to the grid.</p>
 <p><b>One move, one tile.</b> Each round gives you movement and one action. Act before, between or after your steps. Using gear, a special, Shove, Help, Ask, Break or Box costs an action. X swaps slots for free. Spend both budgets or press Space to end the round. Your first delivery earns +1 HP. Three deliveries earn +1 move for the four starter bots.</p>
+<p><b>Sprint.</b> Enable it in setup or play multiplayer. Pick a striped destination to trade your action for two more steps. You can also hold Shift with a direction or C after normal moves run out. Picking up the parcel ends a run and cancels any remaining Sprint steps. No sprinting with cargo or passengers.</p>
 <p><b>Upper floors.</b> Inspect either floor using L0 and L1. Press C on a connector. Every chassis uses lifts and ramps. All except Dusty use stairs, and only Otto and Reboot climb ladders. Walking into an upper gap drops you onto clear ground below and costs 1 HP. Tier 2 robots land safely.</p>
 <p><b>Express fleet.</b> Earn Faxwell after one delivery, Reboot after two and Stampede after three. Press F for the built-in hook, factory reset or trample on an adjacent unit. Stampede can also land on a picketer with its jetpack or by dropping off an edge.</p>
 <p><b>Agent clock.</b> An agent-controlled round lasts 15 seconds. Expiry passes all unused moves and actions. A human can take over by playing a move.</p>
@@ -158,7 +161,7 @@ function update(next) {
   const old = s;
   s = next;
   if (s.phase === "setup") {
-    localStorage.config = JSON.stringify(setup(s));
+    localStorage.config = JSON.stringify(setup({ ...s, agentName: undefined }));
     tape = null;
     note = "";
   } else {
@@ -209,7 +212,11 @@ function pump() {
   const frame = queue.shift();
   if (frame.actor === "Agent") connected = true;
   update(frame);
-  if (queue.length) drain = setTimeout(pump, frame.speech ? 900 : 400);
+  if (queue.length)
+    drain = setTimeout(
+      pump,
+      frame.speech ? 900 : frame.lastEvent?.batch ? 130 : 400,
+    );
 }
 function receive(response) {
   const { events = [], error, ...next } = response;
@@ -299,7 +306,12 @@ async function send(name, args = {}) {
     }
     if (name === "setup") update(args.config);
     else if (name === "launch") update(startRun(s));
-    else {
+    else if (name === "play" && args.action === "move_path") {
+      const { frames } = await movePath(s, args, "Human");
+      note = "";
+      queue.push(...frames);
+      pump();
+    } else {
       const next = playEvent(s, makeEvent(s, name, args, "Human"));
       if (name === "play") note = "";
       update(next);
@@ -336,7 +348,7 @@ $("#link").onclick = async () => {
  <textarea rows="3" readonly>${location.origin}/mcp/${code}</textarea>
  <button id="copy" class="dark">${icon(Clipboard)} Copy MCP URL</button>
  ${s.phase === "setup" ? '<label><input type="checkbox" id="allow" ' + (s.agentSetup ? "checked" : "") + "> Let the agent edit mission setup and build maps</label>" : ""}
- <p>Send your agent this prompt</p><textarea readonly rows="6">Play Good Luck, Have Fun with me. This is a satirical game simulation. Observe the selected eval and mission brief. Choose your own approach. If I ask for a map and agentSetup is enabled, you can use edit_map. Launch starts play. Each play accepts one command with the current revision. Movement and one action are available in either order. Check movesLeft and actionsLeft. Wait ends the round. The agent clock is 15 seconds per round. Observe again after a timeout. Public notes and in-character dialogue are optional and appear in replays.</textarea>
+ <p>Send your agent this prompt</p><textarea readonly rows="6">Play Good Luck, Have Fun with me. This is a satirical game simulation. Observe the selected eval and mission brief. Choose your own approach. Pick a public name with set_name. Use move_path to follow a route, with allowSprint when you want to trade an action for two extra steps. If I ask for a map and agentSetup is enabled, you can use edit_map. Launch starts play. Each play accepts one command with the current revision. Movement and one action are available in either order. Check movesLeft and actionsLeft. Wait ends the round. The agent clock is 15 seconds per round. Observe again after a timeout. Public notes and in-character dialogue are optional and appear in replays.</textarea>
  <button id="disconnect" class="outline">Disconnect and return to solo</button>`,
   );
   if ($("#allow"))
@@ -369,7 +381,9 @@ $("#link").onclick = async () => {
     delete sessionStorage.glhfRoom;
     connected = false;
     modal.close();
-    update(setup({ ...(s.initial ?? s), level: level() }));
+    update(
+      setup({ ...(s.initial ?? s), agentName: undefined, level: level() }),
+    );
   };
 };
 for (const [type, action] of Object.entries({
@@ -388,7 +402,12 @@ for (const [type, action] of Object.entries({
     send("play", { action, target: e.detail });
   });
 }
+document.addEventListener("move-route", (e) => {
+  if (!watching && s.phase === "playing" && !modal.open)
+    send("play", { action: "move_path", ...e.detail });
+});
 document.onkeydown = (e) => {
+  if (e.key === " " && e.target.closest?.("[data-route-control]")) return;
   if (
     watching ||
     modal.open ||
@@ -422,7 +441,13 @@ document.onkeydown = (e) => {
   }[e.key.toLowerCase()];
   if (a) {
     e.preventDefault();
-    if (a === "swap") send("play", { action: a });
+    if (
+      e.shiftKey &&
+      !s.movesLeft &&
+      ["north", "south", "east", "west", "climb"].includes(a)
+    )
+      send("play", { action: "move_path", steps: [a], allowSprint: true });
+    else if (a === "swap") send("play", { action: a });
     else document.querySelector('[data-action="' + a + '"]')?.click();
   }
 };
@@ -508,7 +533,7 @@ async function poll() {
       if (e.message.includes("expired")) {
         key = null;
         delete sessionStorage.glhfRoom;
-        update(setup(s.initial ?? s));
+        update(setup({ ...(s.initial ?? s), agentName: undefined }));
       }
     }
   }

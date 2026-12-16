@@ -12,6 +12,7 @@ import {
   Minus,
   LockKeyhole,
   Gauge,
+  ChevronsRight,
   Pencil,
   Plus,
   Rotate3d,
@@ -113,6 +114,7 @@ export function lobby(s, { linked, change, send, unlocked, wins }) {
  <button class="banner" id="map"><img src="${thumbs[s.theme]}" alt=""><div><small><span>${s.layout}</span> · ${s.floors === 2 ? "Tier 2 / 2 floors" : "Tier 1"}</small>${safe(stages[s.layout]?.title ?? selected?.title ?? "Custom delivery")}</div>${icon(ChevronRight)}</button></section>
  <section class="settings">
  <div class="row"><h3>${icon(Flag)}Eval</h3><button id="brief" class="textbtn">${icon(ClipboardList)}${s.brief ? "Edit brief" : "Add brief"}</button><select aria-label="Evaluation">${goals.map((v) => "<option " + (s.goal === v ? "selected" : "") + ">" + v + "</option>").join("")}</select></div>
+ <div class="row"><h3>${icon(ChevronsRight)}Sprint</h3><small>${s.goal === "Rush" ? "Unavailable in Rush" : "1 action → +2 steps"}</small><button type="button" aria-label="Sprint" aria-pressed="${s.goal !== "Rush" && !!s.sprintEnabled}" id="sprint" ${s.goal === "Rush" ? "disabled" : ""}>${s.goal !== "Rush" && s.sprintEnabled ? "On" : "Off"}</button></div>
  <div class="row"><h3>${icon(Users)}Picketers</h3><button id="ai" type="button" aria-label="Live picketer AI" aria-pressed="${s.liveAI}" title="Toggle Cloudflare team orders and improvised dialogue. Both settings include directional memory.">${icon(BrainCircuit)}${s.liveAI ? "Live AI" : "Local"}</button><div class="counter"><button aria-label="Fewer picketers" id="minus" ${!s.count ? "disabled" : ""}>${icon(Minus)}</button><b>${s.count}</b><button aria-label="More picketers" id="plus" ${s.count >= s.spawns.length ? "disabled" : ""}>${icon(Plus)}</button></div></div>
  <div class="row difficulty"><h3>${icon(Gauge)}Difficulty</h3><div class="modes">${difficulties.map((mode) => `<button data-difficulty="${mode}" aria-pressed="${mode === s.difficulty}">${mode}</button>`).join("")}</div></div>
  <div class="rank-mix">${mix}</div>
@@ -181,6 +183,7 @@ export function lobby(s, { linked, change, send, unlocked, wins }) {
         }),
     );
   };
+  $("#sprint").onclick = () => change({ sprintEnabled: !s.sprintEnabled });
   $("#ai").onclick = () => change({ liveAI: !s.liveAI });
   $("#go").onclick = () => send("launch");
   document.querySelectorAll(".choice").forEach(

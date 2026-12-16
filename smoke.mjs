@@ -107,7 +107,7 @@ try {
   await p.click('[aria-label="Zoom in"]');
   await p.click('[aria-label="Reset view"]');
   await p.click("[data-action=north]");
-  await p.getByText("2 moves", { exact: true }).waitFor();
+  await p.getByText("3 moves", { exact: true }).waitFor();
   await call("play", { action: "north", revision: state.revision }, true);
   assert.equal(state.tick, 1);
   assert.deepEqual(state.pos, [0, 9]);
@@ -232,14 +232,14 @@ try {
   await call("play", { action: "break" });
   assert.equal(state.crates.length, 0);
   assert.equal(state.ammo, 4);
-  for (const action of ["east", "east", "swap", "north", "north"])
+  for (const action of ["east", "east", "swap", "wait", "north", "north"])
     await call("play", { action });
   assert.deepEqual(state.pos, [3, 8]);
   assert.equal(state.ammo, 6);
   assert.equal(state.ammoPacks.length, 0);
   assert.equal(state.gear, "Portal");
   await p.getByText(/Ammo pack · refilled/).waitFor();
-  assert.equal(state.movesLeft, 0);
+  assert.equal(state.movesLeft, 1);
   await call("play", { action: "wait" });
   await call("play", { action: "east" });
   await call("play", { action: "east" });

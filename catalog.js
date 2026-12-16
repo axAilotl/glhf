@@ -9,13 +9,13 @@ export const chassis = {
   Reboot: "Self-repairing returns clerk",
 };
 const starting = {
-  Dusty: [2, 3],
-  Biscuit: [3, 3],
-  Otto: [4, 2],
-  Tread: [5, 1],
-  Stampede: [9, 1],
-  Faxwell: [6, 2],
-  Reboot: [7, 2],
+  Dusty: [2, 4],
+  Biscuit: [3, 4],
+  Otto: [4, 3],
+  Tread: [5, 2],
+  Stampede: [9, 2],
+  Faxwell: [6, 3],
+  Reboot: [7, 3],
 };
 export const upgrades = {
   Faxwell: {
@@ -51,11 +51,14 @@ export function resistsPush(bot, tier) {
 export const unlockedBot = (bot, wins) =>
   (upgrades[bot]?.deliveries ?? 0) <= wins;
 export const difficulties = ["Easy", "Normal", "Hard"];
-export function stats(bot, level = 1) {
+export function stats(bot, level = 1, classic = false) {
   const [hp, moves] = starting[bot];
   return {
     maxHP: hp + Number(level >= 2),
-    maxMoves: moves + Number(level >= 3 && !upgrades[bot]),
+    maxMoves: Math.min(
+      5,
+      moves - Number(classic) + Number(level >= 3 && !upgrades[bot]),
+    ),
     maxActions: 1,
   };
 }

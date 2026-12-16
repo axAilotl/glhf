@@ -1,3 +1,9 @@
+import { agentName } from "./agent-name.js";
+import {
+  sprintReason,
+  spendStep,
+  movementAllowance,
+} from "./movement-budget.js";
 import {
   targets,
   flashes,
@@ -93,6 +99,8 @@ export function setup(config = {}) {
     level: [1, 2, 3],
   }))
     if (values.includes(config[k])) c[k] = config[k];
+  if (config.agentName != null) c.agentName = agentName(config.agentName);
+  c.sprintEnabled = config.sprintEnabled === true && c.goal !== "Rush";
   if (!config.weapon && weapons.includes(config.gear)) c.weapon = config.gear;
   if (!config.utility && utilities.includes(config.gear))
     c.utility = config.gear;
@@ -128,15 +136,16 @@ export function setup(config = {}) {
     turn: 0,
     tick: 0,
     log: [],
-    ...stats(c.bot, c.level),
+    ...stats(c.bot, c.level, c.goal === "Rush"),
   };
 }
-export function launch(config, legacy = false) {
+export function launch(config, legacy = false, restoredMoves) {
   // Earlier command logs used one combined turn and different movement stats.
   // Only restoreRun opts in. New games never accept rules from a loadout.
   const start = setup(
     legacy && config.start ? { ...config, layout: "Custom" } : config,
   );
+  if (restoredMoves) start.maxMoves = restoredMoves;
   if (legacy) {
     start.layout = config.layout;
     start.turnRules = 1;
@@ -160,6 +169,7 @@ export function launch(config, legacy = false) {
     parcel: s.packageAt,
     turn: 1,
     movesLeft: s.maxMoves,
+    sprintLeft: 0,
     actionsLeft: s.maxActions,
     stepsTaken: 0,
     spent: [],
@@ -204,7 +214,9 @@ function options(s) {
     s.specialExits = [];
     s.shoveTargets = [];
   }
-  if (!s.movesLeft) {
+  s.sprintReason = s.sprintLeft ? null : sprintReason(s);
+  s.canSprint = !s.sprintReason || s.sprintLeft > 0;
+  if (!movementAllowance(s, true)) {
     if (s.connector) s.connector.allowed = false;
     s.drops = [];
   }
@@ -219,6 +231,7 @@ function collect(s, end = false) {
   };
   if (s.parcel && same(s.pos, s.parcel)) {
     s.parcel = null;
+    s.sprintLeft = 0;
     return "Parcel secured. Head for the green dock.";
   }
   if (s.boxes < (s.boxCapacity ?? 1) && take("pickups")) {
@@ -298,6 +311,7 @@ function finishRound(s, action, director, onPatrol) {
 
   s.roundAlarm = s.seenThisRound = false;
   s.turn++;
+  s.sprintLeft = 0;
   if (split) {
     s.spent = [];
     s.actionsLeft = s.maxActions;
@@ -312,7 +326,14 @@ function finishRound(s, action, director, onPatrol) {
   return impact;
 }
 // The only way to advance either a solo run or a shared run is one legal input.
-export function step(state, action, target, director, onPatrol) {
+export function step(
+  state,
+  action,
+  target,
+  director,
+  onPatrol,
+  allowSprint = false,
+) {
   if (state.phase !== "playing" || !actions.includes(action))
     throw Error("Invalid action.");
   if (
@@ -361,9 +382,9 @@ export function step(state, action, target, director, onPatrol) {
   s.speech = null;
   let msg;
   if (moving) {
-    if (s.movesLeft < 1) throw Error("No moves left.");
+    if (!movementAllowance(s, allowSprint)) throw Error("No moves left.");
     const movement = walk(s, dirs[action]);
-    s.movesLeft--;
+    spendStep(s, allowSprint);
     if (split) s.stepsTaken++;
     const pickup = s.integrity > 0 && collect(s);
     msg =
@@ -409,7 +430,7 @@ export function step(state, action, target, director, onPatrol) {
     msg = "Delivered. Capitalism survives.";
   } else if (
     split
-      ? action === "wait" || (!s.movesLeft && !s.actionsLeft)
+      ? action === "wait" || (!s.movesLeft && !s.sprintLeft && !s.actionsLeft)
       : !moving || !s.movesLeft
   ) {
     const response = finishRound(s, action, director, onPatrol);

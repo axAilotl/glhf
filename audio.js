@@ -1,3 +1,4 @@
+import { namedBark } from "./agent-name.js";
 import { lines } from "./patrol.js";
 import { caption, clearCaption } from "./scene.js";
 import voiceURL from "@echogarden/flite-wasi/flite.wasm?url";
@@ -136,11 +137,21 @@ async function speak(line) {
 }
 
 export function dialogue(s) {
-  if (s.speech) return { text: s.speech.text, at: s.pos, bot: s.bot };
-  if (s.bark?.text && s.bark.tick === s.tick) {
-    const id = s.lastEvent?.director?.speaker;
+  if (s.speech)
+    return {
+      text: s.speech.text,
+      at: s.pos,
+      bot: s.bot,
+      name: s.actor === "Agent" ? s.agentName : undefined,
+    };
+  const text = namedBark(s);
+  if (text) {
+    const id = s.bark.text
+      ? s.lastEvent?.director?.speaker
+      : s.patrol[s.visitors.findIndex((p) => String(p) === String(s.bark.at))]
+          ?.id;
     const unit = s.patrol.find((u) => u.id === id);
-    return { text: s.bark.text, at: s.bark.at, id, tier: unit?.tier };
+    return { text, at: s.bark.at, id, tier: unit?.tier };
   }
 }
 export function feedback(old, s) {

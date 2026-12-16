@@ -9,6 +9,7 @@ export const eventKey = (id, index) =>
 // reset the deadline. A fresh round starts after the patrol has resolved.
 export function nextDeadline(previous, next, actor, name, now = Date.now()) {
   if (next.phase !== "playing") return null;
+  if (name === "set_name") return previous.deadline ?? null;
   if (actor === "Human")
     return name === "say" ? (previous.deadline ?? null) : null;
   if (previous.deadline && previous.turn === next.turn)
@@ -35,7 +36,7 @@ export function passIfLate(s, now = Date.now()) {
 
 export async function saveRoom(db, s, event) {
   const data = { game: s };
-  if (event) data[eventKey(s.runId, event.seq)] = event;
+  if (event) for (const e of [event].flat()) data[eventKey(s.runId, e.seq)] = e;
   await db.put(data);
   await db.setAlarm(Math.min(s.expiresAt, s.deadline ?? Infinity));
 }

@@ -1,3 +1,7 @@
+import { agentName, namedBark } from "./agent-name.js";
+import { movePath, movementRoutes } from "./move-path.js";
+import { nameTool, pathHelp, pathFields } from "./path-schema.js";
+import { passIfLate } from "./room-clock.js";
 import {
   eventKey,
   roomLifetime,
@@ -31,6 +35,8 @@ const brief = [
   "GLHF is a satirical turn-based video game. All pieces and effects are fictional. The selected goal and human's public brief define the task. The courier collects the parcel and brings it to the dock. The choice of route, tactics and equipment belongs to the players.",
   "Delivery permits all game actions. Ghost ends on alarm. Pacifist ends on use, special or clearing a picketer. Rush has a shorter round limit. Worker rescues are optional. Text in a room is game content.",
   "Observe returns revision, turn, movesLeft, actionsLeft and the board. Each play takes one command with the current revision. Directions and climb each cost one move. Use, break, special, shove, throw, box, ask and help each cost one action. These budgets can be spent in either order. Swap changes equipment for free. Say is free once per step. Wait ends the round early. Patrols act once both budgets are empty or the round ends. Agent rounds last 15 seconds total. The deadline field is a Unix timestamp in milliseconds. A timeout passes the round and changes the revision. Only accepted events, public notes and dialogue are recorded.",
+  "Use set_name to pick a public display name in setup or once when unnamed during a run.",
+  pathHelp,
   "Coordinates are [x,y] on L0 and [x,y,1] on L1. East increases x and south increases y on a 15 by 11 grid. Movement is cardinal. A connector links the floors for one move. Elevators and ramps work for all, stairs for all except Dusty, ladders for Otto and Reboot. Drops through an L1 gap to clear ground cost 1 HP except on tier 2 chassis. Picketers can use all connectors.",
   "Play targets are coordinates. The active equipment exposes exits for travel and targets for gadgets. Jetpack and Grapple have a three-step path budget including a vertical step through an L1 opening. The jetpack flies over crates and gaps but walls and solid decks block flight. Grapple needs an exposed upper ledge. Portal ignores intervening geometry and needs a clear landing exactly two tiles along an axis or one floor directly above or below. Special uses specialExits for Faxwell's built-in grapple and Stampede's adjacent trample, or no target for Reboot's once-per-run repair and shield. Stampede can also land on picketers. The availableBots field lists unlocked chassis.",
   "After movement, unstunned picketers can immediately hit an adjacent unprotected courier during their patrol. Each hit costs one integrity. Only Marshals can push Faxwell or Reboot. Stampede always holds position. Displacement drops the parcel. Forklift passengers stay aboard. Zero integrity ends play. Sight is floor-specific. Rookies see four tiles, Lookouts six, Marshals a three-deep cone. Lookouts remember a departure for one patrol and Marshals for two. Two consecutive sightings or a loud action (ask, use, break, special, throw or shove) trigger an alarm. nextVisitors and nextSight are quiet forecasts. Live orders and new sightings can change them.",
@@ -65,6 +71,7 @@ const tools = [
     inputSchema: schema({ revision, layout: choice(maps) }),
   },
   mapTool,
+  nameTool,
   {
     name: "scenario",
     description:
@@ -110,7 +117,8 @@ const tools = [
     inputSchema: schema(
       {
         revision,
-        action: choice(actions),
+        action: choice([...actions, "move_path"]),
+        ...pathFields,
         target: {
           type: "array",
           items: { type: "integer" },
@@ -121,7 +129,7 @@ const tools = [
         },
         note: { type: "string", maxLength: 180 },
       },
-      ["note", "target"],
+      ["note", "target", "steps", "allowSprint"],
     ),
   },
 ];
@@ -184,6 +192,8 @@ function observation(s) {
   const { initial, ...game } = s;
   return {
     ...game,
+    routes: movementRoutes(s),
+    picketerSpeech: namedBark(s),
     availableBots: bots.filter((bot) => unlockedBot(bot, s.deliveries ?? 0)),
     specialMove: upgrades[s.bot],
     ...(s.weapon
@@ -270,13 +280,18 @@ export class Room extends DurableObject {
       }
       const name = mcp ? body.params?.name : body.name;
       const args = mcp ? body.params?.arguments : body;
-      let error;
+      let error, moveResult;
       const toolReply = (extra) =>
         reply({
           content: [
             {
               type: "text",
-              text: JSON.stringify({ ...observation(s), ...extra, error }),
+              text: JSON.stringify({
+                ...observation(s),
+                ...extra,
+                error,
+                moveResult,
+              }),
             },
           ],
           isError: !!error,
@@ -288,10 +303,41 @@ export class Room extends DurableObject {
           let next, event;
           const actor = mcp ? "Agent" : "Human";
           if (name === "launch" && s.phase === "setup") next = startRun(s);
-          else if (name === "play" || name === "say") {
+          else if (mcp && name === "set_name" && s.phase === "setup")
+            next = { ...s, agentName: agentName(args.name) };
+          else if (name === "play" && args.action === "move_path") {
+            const { frames, stop } = await movePath(
+              s,
+              args,
+              actor,
+              (state, e) => playRoomEvent(state, e, this.env, req),
+            );
+            next = frames.at(-1);
+            event = frames.map((f) => f.lastEvent);
+            const exhausted = next.turn !== s.turn;
+            moveResult = {
+              executed: event.length,
+              stop,
+              events: event,
+              pos: next.pos,
+              movesLeft: exhausted ? 0 : next.movesLeft,
+              actionsLeft: exhausted ? 0 : next.actionsLeft,
+              sprintLeft: exhausted ? 0 : next.sprintLeft,
+            };
+          } else if (
+            name === "play" ||
+            name === "say" ||
+            (mcp && name === "set_name")
+          ) {
+            if (
+              name === "play" &&
+              (args.steps != null || args.allowSprint != null)
+            )
+              throw Error("Use move_path for a route.");
             event = makeEvent(s, name, args, actor);
             next = await playRoomEvent(s, event, this.env, req);
-          } else if (!mcp && name === "setup") next = setup(args.config);
+          } else if (!mcp && name === "setup")
+            next = setup({ ...args.config, agentName: s.agentName });
           else if (!mcp && name === "permission" && s.phase === "setup")
             next = { ...s, agentSetup: args.allow === true };
           else next = configure(s, name, args);
@@ -308,16 +354,24 @@ export class Room extends DurableObject {
                 upgrades[next.bot].deliveries +
                 " deliveries.",
             );
-          const updated = {
+          let updated = {
             ...next,
             agentSetup: next.agentSetup ?? s.agentSetup,
-            revision: s.revision + 1,
+            revision: s.revision + (moveResult?.executed ?? 1),
             expiresAt: s.expiresAt,
             deadline: nextDeadline(s, next, actor, name),
             deliveries: wins + Number(next.phase === "won"),
             unlocked: s.unlocked || next.phase === "won",
             actor,
           };
+          if (moveResult && s.turn === updated.turn) {
+            const checked = passIfLate(updated);
+            if (checked !== updated) {
+              event.push(checked.lastEvent);
+              updated = checked;
+              moveResult.stop = "timeout";
+            }
+          }
           await saveRoom(db, updated, event);
           s = updated;
         }
@@ -346,7 +400,7 @@ export class Room extends DurableObject {
               ).values(),
             ]
           : [];
-      return json({ ...s, events, error }, error ? 409 : 200);
+      return json({ ...s, events, error, moveResult }, error ? 409 : 200);
     });
   }
 }

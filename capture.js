@@ -1,3 +1,4 @@
+import { agentName } from "./agent-name.js";
 import {
   HEIGHT,
   WIDTH,
@@ -45,6 +46,7 @@ const tileLists = [
 const fields = [
   "throwTargets",
   "actionsLeft",
+  "sprintLeft",
   "impacts",
   "fires",
   "marks",
@@ -207,11 +209,18 @@ function cleanEvent(raw, seq, round) {
   );
   const { actor, action, target, note, director } = raw;
   const e = { seq, round, actor, action };
-  if (action === "say") {
+  if (action === "set_name") {
+    check(actor === "Agent");
+    e.agentName = agentName(raw.agentName);
+  } else if (action === "say") {
     check(text(raw.text, 160) && raw.text.trim());
     e.text = raw.text;
   } else {
     check(actions.includes(action));
+    if (Object.hasOwn(dirs, action) || action === "climb") {
+      if (raw.sprint === true) e.sprint = true;
+      if (raw.batch === true) e.batch = true;
+    }
     if (target != null) {
       check(
         ["ask", "use", "break", "help", "special", "shove", "throw"].includes(
@@ -329,6 +338,8 @@ function decode(frame, initial, event) {
     check(inBounds(pos) && number(remaining, 3));
     s.double = { pos, remaining };
   }
+  s.sprintLeft ??= 0;
+  check(number(s.sprintLeft, 1));
   s.jetCharges ??= 0;
   s.specialCooldown ??= 0;
   s.resetReady ??= false;
@@ -479,6 +490,7 @@ export function* capturedFrames(tape) {
       seq,
       lastEvent: e,
       actor: e?.actor,
+      agentName: e?.agentName ?? last?.agentName ?? initial.agentName,
     };
     yield last;
   }

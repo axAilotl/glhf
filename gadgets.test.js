@@ -104,6 +104,7 @@ test("hot sauce lasts through three phases, respects walls and burns a crossing 
   assert.equal(s.crateHP[0], 2);
   s = step(s, "west");
   assert.equal(s.integrity, s.maxHP - 1);
+  s = step(s, "wait");
   s = step(s, "east");
   assert.equal(s.integrity, s.maxHP - 2);
   assert.equal(s.crateHP[0], 1);

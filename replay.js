@@ -1,3 +1,4 @@
+import { recordedName, actorLabel, namedBark } from "./agent-name.js";
 import { likeButton } from "./reaction.js";
 import { describe } from "./run.js";
 import { frames, normalizeTape } from "./tape.js";
@@ -27,9 +28,15 @@ import "./replay.css";
 
 const libraryKey = "glhf-film-2";
 const titles = { won: "Delivered", lost: "Failed", playing: "Partial run" };
-const defaultTitle = ({ bot, layout }) =>
-  layout === "Custom" ? bot + " on a custom map" : bot + " at " + layout;
-const isMoment = (e) => !!(e?.text || e?.note || e?.director?.line);
+function defaultTitle(tape) {
+  const { bot, layout } = tape.initial;
+  return (
+    (recordedName(tape) || bot) +
+    (layout === "Custom" ? " on a custom map" : " at " + layout)
+  );
+}
+const isMoment = (s) =>
+  !!(s.lastEvent?.text || s.lastEvent?.note || namedBark(s));
 
 function library() {
   return JSON.parse(localStorage.getItem(libraryKey) || "[]");
@@ -72,7 +79,7 @@ function film(tape, i) {
   return `<div class="film-row">
     <button data-film="${i}">
       <img src="${poster}" alt="">
-      <span><b>${safe(defaultTitle(initial))}</b>
+      <span><b>${safe(defaultTitle(tape))}</b>
       <small>${safe(initial.goal)} · ${titles[phase]} · ${events.length} events</small>
       <span class="film-caption">${quote ? "“" + safe(quote) + "”" : safe(date)}</span></span>
     </button>
@@ -84,7 +91,7 @@ function film(tape, i) {
   </div>`;
 }
 export function shareReplay(tape, onBack) {
-  share("replay", tape, { title: defaultTitle(tape.initial), onBack });
+  share("replay", tape, { title: defaultTitle(tape), onBack });
 }
 export function openLibrary(watch) {
   const films = library();
@@ -111,7 +118,7 @@ export function openLibrary(watch) {
     $('[data-remove="' + i + '"]').onclick = () => {
       show(
         "Delete replay?",
-        `<p>Remove <b>${safe(defaultTitle(tape.initial))}</b> from this browser? Shared links will still work.</p>
+        `<p>Remove <b>${safe(defaultTitle(tape))}</b> from this browser? Shared links will still work.</p>
       <div class="row"><button class="outline" id="keep-film">Cancel</button><button class="dark" id="delete-film">Delete replay</button></div>`,
       );
       $("#keep-film").onclick = back;
@@ -146,27 +153,28 @@ export function openLibrary(watch) {
 function entry(s, i) {
   const e = s.lastEvent;
   const plan = e?.director;
-  const rank = plan?.line ? (tiers[dialogue(s)?.tier]?.name ?? "Picketer") : "";
-  return `<button data-step="${i}" class="${isMoment(e) ? "moment" : ""}">
-    <small>${i} · Round ${e?.round ?? 1} · <b>${e?.actor ?? "Setup"}</b> · ${e?.action ?? "Start"}${e?.target ? " → " + e.target : ""} · Tile ${s.pos}</small>
+  const line = namedBark(s);
+  const rank = line ? (tiers[dialogue(s)?.tier]?.name ?? "Picketer") : "";
+  return `<button data-step="${i}" class="${isMoment(s) ? "moment" : ""}">
+    <small>${i} · Round ${e?.round ?? 1} · <b>${safe(actorLabel(s) ?? "Setup")}</b> · ${e?.action ?? "Start"}${e?.sprint ? " · Sprint" : ""}${e?.target ? " → " + e.target : ""} · Tile ${s.pos}</small>
     <span class="${s.speech ? "line" : ""}">${safe(describe(s))}</span>
     ${s.carry && (s.phase !== "playing" || s.impact || e?.action === "use") ? `<small>On the forks · ${s.carry.kind}${s.carry.unit.memory ? " · Last sighting " + s.carry.unit.memory.target : ""}</small>` : ""}
     ${e?.note ? "<em>" + safe(e.note) + "</em>" : ""}
     ${plan ? `<small class="director-order">${plan.fallback ? "Local plan" : "Clef"} · ${orderLabels[plan.order]}</small>` : ""}
-    ${plan?.line ? `<span class="picket-line">${rank} “${safe(plan.line)}”</span>` : ""}
+    ${line ? `<span class="picket-line">${rank} “${safe(line)}”</span>` : ""}
   </button>`;
 }
 
 function screen(states, title, shared) {
   const initial = states[0];
   const last = states.length - 1;
-  const moments = states.filter((s) => isMoment(s.lastEvent)).length;
+  const moments = states.filter(isMoment).length;
   return `
   <section class="replay-info">
     <div class="row"><small>${icon(Film)} ${shared ? "Shared replay" : "Replay"} · ${titles[states[last].phase]}</small>
       <button class="dark" id="share-replay">${icon(Share2)} Share</button></div>
     <h2 id="replay-title">${safe(title)}</h2>
-    <small>${initial.bot} · Lv ${initial.level} · ${initial.goal} · ${initial.weapon} + ${initial.utility}</small>
+    <small>${states[last].agentName ? safe(states[last].agentName) + " · " : ""}${initial.bot} · Lv ${initial.level} · ${initial.goal} · ${initial.weapon} + ${initial.utility}</small>
     ${initial.brief ? `<p class="brief">${safe(initial.brief)}</p>` : ""}
   </section>
   <section class="transport">
@@ -195,7 +203,7 @@ export function replay(tape, exit, { title, url, step } = {}) {
   let index = 0,
     timer,
     cue = false;
-  title ||= defaultTitle(states[0]);
+  title ||= defaultTitle(tape);
   $("aside").innerHTML = screen(states, title, !!url);
   if (url) $("#share-replay").before(likeButton());
   const list = $(".timeline");

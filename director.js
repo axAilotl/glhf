@@ -54,6 +54,7 @@ export function situation(s, action) {
   };
   return {
     report,
+    agentName: s.agentName, // Used locally after inference, outside both model inputs.
     speaker: speaker?.id ?? active[0]?.id ?? s.patrol[0].id,
     talk: confused || !!s.impact || s.turn - (s.lastVoiceRound ?? -10) >= 6,
   };
@@ -113,7 +114,7 @@ const bits = [
   "fed-up forklift clerk",
   "dramatic sports commentator",
 ];
-export function voiceInput({ report, speaker }) {
+export function voiceInput({ report, speaker, agentName }) {
   const persona = bits[(report.round + speaker) % bits.length];
   return {
     messages: [
@@ -124,7 +125,7 @@ export function voiceInput({ report, speaker }) {
       },
       {
         role: "user",
-        content: `You are a ${persona} on strike at a ${venues[report.stage]}. ${report.robot} is the ${chassis[report.robot].toLowerCase()}. ${report.incident}. Improvise a joke about it.`,
+        content: `You are a ${persona} on strike at a ${venues[report.stage]}. ${agentName ? "Courier" : report.robot} is the ${chassis[report.robot].toLowerCase()}. ${report.incident}. Improvise a joke about it.${agentName ? " Address Courier by name." : ""}`,
       },
     ],
     max_completion_tokens: maxTokens,
@@ -165,7 +166,13 @@ export async function direct(moment, run) {
     ? { order: choice }
     : { ...localPlan };
   if (moment.talk) {
-    const line = spokenLine(voice.value);
+    let line = spokenLine(voice.value);
+    if (line && moment.agentName) {
+      line = /\bcourier\b/i.test(line)
+        ? line.replace(/\bcourier\b/gi, moment.agentName)
+        : moment.agentName + "! " + line;
+      if (line.length > 160) line = undefined;
+    }
     if (line) Object.assign(order, { line, speaker: moment.speaker });
     else order.voiceFallback = true;
   }

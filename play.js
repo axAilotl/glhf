@@ -18,17 +18,22 @@ import {
   NotebookPen,
   Timer,
   Layers,
+  Route,
+  Crosshair,
 } from "lucide";
 import { $, icon, safe, show, modal, textPrompt } from "./ui.js";
 import { kits, upgrades, kitStats } from "./catalog.js";
 import { rotate, zoom, setFloor, viewFloor } from "./scene.js";
 import { dirs, distance } from "./game.js";
 import { has, floorOf, canRide } from "./board.js";
-import { stride } from "./mobility.js";
+import { crossing, stride } from "./mobility.js";
 import { surface, unitAt } from "./units.js";
 import { linkLabels } from "./decks.js";
 import { orderLabels } from "./director.js";
 import { describe } from "./run.js";
+import { actorLabel } from "./agent-name.js";
+import { routeKey } from "./route-layer.js";
+
 function floors(s) {
   if (s.floors !== 2) return "";
   return `<div class="deck-bar"><div class="deck-buttons">${[0, 1].map((z) => `<button data-floor-view="${z}" aria-pressed="${viewFloor() === z}" aria-label="View floor ${z}">${icon(Layers)} L${z}${floorOf(s.pos) === z ? " · You" : ""}${floorOf(s.parcel ?? s.dock) === z ? (s.parcel ? " · Parcel" : " · Dock") : ""}</button>`).join("")}</div>
@@ -70,7 +75,7 @@ export function overlay(s, replaying = false) {
      ([i, t]) => `<button title="${t}" aria-label="${t}">${icon(i)}</button>`,
    )
    .join("")}</div></div>
- <div class="space"></div>${floors(s)}<div class="hint">Round ${s.turn}/${s.limit} · ${s.floors === 2 ? "L" + floorOf(s.pos) + " · " : ""}Tile ${s.pos.slice(0, 2)} · ${s.actor || "Ready"}</div>`;
+ <div class="space"></div>${!replaying && s.phase === "playing" ? '<div id="route-preview" aria-live="polite"></div>' : ""}${floors(s)}<div class="hint">Round ${s.turn}/${s.limit} · ${s.floors === 2 ? "L" + floorOf(s.pos) + " · " : ""}Tile ${s.pos.slice(0, 2)} · ${safe(actorLabel(s) || "Ready")}</div>`;
   document
     .querySelectorAll("[data-floor-view]")
     .forEach((b) => (b.onclick = () => setFloor(Number(b.dataset.floorView))));
@@ -144,7 +149,8 @@ function effects(s) {
     : "";
 }
 function tactical(s, btn) {
-  const { kind, allowed } = s.connector ?? {};
+  const { kind } = s.connector ?? {};
+  const allowed = kind && crossing(s).allowed;
   const skill = upgrades[s.bot];
   const shove = s.shoveTargets?.length ? btn("shove", "Shove [V]") : "";
   const toss =
@@ -157,12 +163,10 @@ function tactical(s, btn) {
         linkLabels[kind] +
           (allowed
             ? " → L" + (1 - floorOf(s.pos)) + " [C]"
-            : !s.movesLeft
-              ? " · no moves"
-              : canRide(s.bot, kind)
-                ? " blocked"
-                : " unavailable"),
-        !allowed,
+            : canRide(s.bot, kind)
+              ? " blocked"
+              : " unavailable"),
+        !allowed || (!s.movesLeft && !s.sprintLeft),
       )
     : "";
   const spent = s.bot === "Reboot" ? !s.resetReady : !s.specialExits?.length;
@@ -205,7 +209,7 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
       ? "Collect the parcel"
       : "Reach the green dock";
   $("aside").innerHTML =
-    `<div class="row"><span class="tagline">${s.bot} / Lv ${s.level}</span>
+    `<div class="row"><span class="tagline courier-id">${s.agentName ? safe(s.agentName) + " · " : ""}${s.bot} / Lv ${s.level}</span>
  <span class="pill">${icon(HardHat)} ${s.rescued}/${s.initial.workers.length} saved</span></div>
  <div class="row"><h2>${goal}</h2>${!done && s.deadline ? `<small id="turn-clock">${icon(Timer)}<span></span></small>` : ""}</div>
  <div class="row round"><b>Round ${s.turn} / ${s.limit}</b>${done ? `<b>${s.cleared} cleared</b>` : `<b class="${s.movesLeft ? "can-move" : "used-up"}">${s.movesLeft}${s.movesLeft === 1 ? " move" : " moves"}</b>${s.turnRules === 2 ? `<b class="${outOfActions ? "used-up" : "can-act"}">${s.actionsLeft} ${s.actionsLeft === 1 ? "action" : "actions"}</b>` : ""}`}</div>
@@ -214,6 +218,12 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
    done
      ? `<p>${s.phase === "won" ? (unlocked ? unlocked + (wins === 1 ? " and Boinger" : "") + " unlocked · " : "") + s.used + " gear uses · " + s.workersLost + " workers lost." + (s.carry ? " Still carrying a " + s.carry.kind + "." : "") : s.log[0]}</p>`
      : `
+ <div class="route-tools">
+   ${routeKey(s)}
+   <button id="route-focus" aria-label="Preview route destinations">${icon(Route)}Routes</button>
+   <button id="aim" aria-pressed="false" hidden>${icon(Crosshair)}Aim</button>
+   ${!s.movesLeft && s.sprintEnabled && !s.sprintReason && !s.sprintLeft ? '<button id="sprint-mod" aria-pressed="false" title="Enable Sprint for the next direction or climb">Sprint +2</button>' : ""}
+ </div>
  ${equipment(s)}
  ${tactical(s, btn)}
  <div class="turn-controls"><div class="pad">${[
@@ -230,14 +240,14 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
        icon([ArrowUp, ArrowLeft, ArrowDown, ArrowRight][i]) +
          ["W", "A", "S", "D"][i] +
          drop,
-       !move || !s.movesLeft,
+       !move || (!s.movesLeft && !s.sprintLeft),
      );
    })
    .join("")}</div>
  <div class="act">${btn("use", s.gear === "Forklift" ? (s.carry ? "Drop [E]" : "Lift [E]") : "Use [E]", spent)}${btn("ask", "Ask [Q]", !s.visitors.some(near))}${btn("box", "Box ×" + s.boxes, !s.boxes || s.cover || s.threat || s.suspicion || has(s.sight, s.pos))}${btn("break", "Break", !s.crates.some(near) || !kitStats[s.gear].breakage || spent)}</div></div>
  <div class="row controls">${btn("help", icon(HardHat) + "Help", !s.workers.some(near) && s.carry?.kind !== "worker")}<button id="say" class="outline">${icon(MessageCircle)}Say</button>${btn("wait", icon(StepForward) + "End round")}</div>`
  }
- <div class="feed" aria-live="polite"><small>${s.lastEvent ? s.actor + " · " + s.lastEvent.action + " · " + s.pos : "Mission feed"}</small>
+ <div class="feed" aria-live="polite"><small>${s.lastEvent ? safe(actorLabel(s)) + " · " + s.lastEvent.action + " · " + s.pos : "Mission feed"}</small>
  <p>${safe(describe(s))}</p>${s.lastEvent?.note ? "<p>" + safe(s.lastEvent.note) + "</p>" : ""}</div>
  ${done ? '<button class="primary" id="retry">Play again</button>' : ""}
  <div class="row footer-actions"><button class="textbtn" id="back">${icon(Settings2)}Setup</button>${done ? `<button class="textbtn" id="share-result">${icon(Share2)}Share replay</button>` : `<button class="textbtn" id="note">${icon(NotebookPen)}${note ? "Edit note" : "Add note"}</button>`}<button class="textbtn" id="watch">${icon(History)}Replay</button></div>`;
@@ -255,6 +265,22 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
       if (await change({})) send("launch");
     };
     return;
+  }
+  const modifier = $("#sprint-mod");
+  if (modifier) {
+    modifier.onclick = () => {
+      const enabled = modifier.getAttribute("aria-pressed") !== "true";
+      modifier.setAttribute("aria-pressed", String(enabled));
+      modifier.textContent = enabled ? "Sprint · choose a step" : "Sprint +2";
+      for (const b of document.querySelectorAll(
+        ".pad button,[data-action=climb]",
+      )) {
+        const action = b.dataset.action;
+        b.disabled =
+          !enabled ||
+          !(action === "climb" ? crossing(s).allowed : stride(s, dirs[action]));
+      }
+    };
   }
   $("#note").onclick = () =>
     textPrompt(
@@ -284,6 +310,16 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
     (b) =>
       (b.onclick = () => {
         const action = b.dataset.action;
+        if (
+          !s.movesLeft &&
+          (action in dirs || action === "climb") &&
+          (s.sprintLeft || modifier?.getAttribute("aria-pressed") === "true")
+        )
+          return send("play", {
+            action: "move_path",
+            steps: [action],
+            allowSprint: true,
+          });
         const targets =
           action === "throw"
             ? s.throwTargets

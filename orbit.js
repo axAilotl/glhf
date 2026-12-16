@@ -10,7 +10,18 @@ const clamp = (x, bound) => Math.max(-bound, Math.min(bound, x));
 
 // Fit the projected board rather than its longest diagonal. Centre the visible
 // area on the courier as you zoom in, with a separate offset for manual pans.
-export function boardOrbit(canvas, { refresh, inspect, active, spinPreview }) {
+export function boardOrbit(
+  canvas,
+  {
+    refresh,
+    inspect,
+    active,
+    spinPreview,
+    width: cols = WIDTH,
+    height: rows = HEIGHT,
+    maxZoom = 3.25,
+  },
+) {
   let yaw = initial,
     scale = 1,
     panX = 0,
@@ -22,8 +33,8 @@ export function boardOrbit(canvas, { refresh, inspect, active, spinPreview }) {
   function frame(width, height, playerX, playerZ, deck = 0) {
     const s = Math.sin(yaw),
       c = Math.cos(yaw);
-    const span = WIDTH * Math.abs(c) + HEIGHT * Math.abs(s) + 0.65;
-    const depth = WIDTH * Math.abs(s) + HEIGHT * Math.abs(c);
+    const span = cols * Math.abs(c) + rows * Math.abs(s) + 0.65;
+    const depth = cols * Math.abs(s) + rows * Math.abs(c);
     // Headroom for the health bars and the underside of perimeter tiles.
     const extra = deck ? clearance - 0.24 : 0;
     const center = 0.74 - extra * 0.5;
@@ -63,8 +74,13 @@ export function boardOrbit(canvas, { refresh, inspect, active, spinPreview }) {
     refresh();
   }
   function zoom(factor) {
-    scale = factor ? Math.min(3.25, Math.max(1, scale * factor)) : 1;
+    scale = factor ? Math.min(maxZoom, Math.max(1, scale * factor)) : 1;
     if (scale === 1) panX = panY = 0;
+    refresh();
+  }
+  function focus(factor = 2) {
+    scale = Math.max(scale, factor);
+    panX = panY = 0;
     refresh();
   }
   function pan(dx, dy) {
@@ -126,5 +142,5 @@ export function boardOrbit(canvas, { refresh, inspect, active, spinPreview }) {
   };
   canvas.onlostpointercapture = canvas.onpointercancel = (e) =>
     fingers.delete(e.pointerId);
-  return { frame, rotate, zoom, reset };
+  return { frame, rotate, zoom, reset, focus };
 }

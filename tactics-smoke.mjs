@@ -125,7 +125,7 @@ try {
       utility: "Double",
     });
     await call("launch");
-    assert.equal(state.maxMoves, 1);
+    assert.equal(state.maxMoves, 2);
     assert.equal(state.actionsLeft, 1);
     assert.equal(state.floors, 2);
     assert.equal(state.visitors.length, 24);

@@ -160,10 +160,12 @@ try {
   assert.ok(state.deadline);
   await play("east");
   assert.equal(state.parcel, null);
+  await play("west");
   assert.equal(state.movesLeft, 0);
   assert.equal(state.actionsLeft, 1);
   await call("play", { action: "east" }, true);
   await play("wait");
+  await play("east");
   await play("east");
 
   async function finish(wins) {
@@ -250,7 +252,7 @@ try {
 
   await call("edit_map", { spawns: [[7, 10]], count: 1 });
   await call("launch");
-  assert.equal(state.maxMoves, 1);
+  assert.equal(state.maxMoves, 2);
   for (let n = 0; n < 10 && !state.specialExits.length; n++)
     await play(state.movesLeft ? "east" : "wait");
   assert.equal(state.integrity, state.maxHP - 1);
@@ -322,8 +324,10 @@ try {
     voids: [[8, 10, 1]],
   });
   await call("launch");
+  // End the second turn on the step after shoving so the human has an action.
+  const approach = 6 - state.maxMoves;
   for (let n = 0; n < 5; n++) {
-    if (!state.movesLeft) await play("wait");
+    if (n === approach) await play("wait");
     await play("east");
   }
   await play("shove", [6, 10, 1]);

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { launch, step, dirs, distance } from "./game.js";
-import { weapons, kitStats } from "./catalog.js";
+import { weapons, kitStats, stats } from "./catalog.js";
 import { makeEvent, playEvent, startRun, restoreRun } from "./run.js";
 import { seed } from "./patrol.js";
 import { maps } from "./board.js";
@@ -27,14 +27,20 @@ const testMap = (options) => ({
 const game = (options) => launch(testMap(options));
 test("every move is a single adjacent floor tile and follows the chassis budget", () => {
   for (const [bot, hp, moves] of [
-    ["Dusty", 2, 3],
-    ["Biscuit", 3, 3],
-    ["Otto", 4, 2],
-    ["Tread", 5, 1],
-    ["Faxwell", 6, 2],
-    ["Reboot", 7, 2],
-    ["Stampede", 9, 1],
+    ["Dusty", 2, 4],
+    ["Biscuit", 3, 4],
+    ["Otto", 4, 3],
+    ["Tread", 5, 2],
+    ["Faxwell", 6, 3],
+    ["Reboot", 7, 3],
+    ["Stampede", 9, 2],
   ]) {
+    assert.equal(stats(bot, 1, true).maxMoves, moves - 1);
+    assert.equal(stats(bot, 3, true).maxMoves, moves - 1 + Number(hp <= 5));
+    for (const level of [1, 2, 3]) {
+      const speed = stats(bot, level).maxMoves;
+      assert.ok(speed >= 2 && speed <= 5);
+    }
     let s = game({ bot });
     assert.equal(s.integrity, hp);
     for (let i = 0; i < moves; i++) {
@@ -79,7 +85,7 @@ test("end-of-round forecast doesn't touch live patrols or advance for a free swa
     );
     const single = step(next, move);
     assert.deepEqual(single.visitors, s.visitors);
-    assert.equal(single.movesLeft, 2);
+    assert.equal(single.movesLeft, 3);
     assert.deepEqual(step(single, "wait").visitors, s.nextVisitors);
   }
 });
@@ -195,6 +201,7 @@ test("ranged ammo is finite, saved across swaps and refills once, melee needs no
   assert.equal(melee.ammo, null);
   assert.equal(melee.crates.length, 0);
   assert.equal(melee.ammoPacks.length, 0);
+  s = step(s, "wait");
   assert.throws(() => step({ ...s, ammo: 0 }, "use"), /ammo/);
 });
 test("gear scales by damage, does not erase a full-strength Marshal, and walls occlude ranged tools", () => {
@@ -230,13 +237,14 @@ test("boost grants two extra moves exactly once, repairs cap at max, help evacua
   let s = game({ boosts: [[0, 7]], repairs: [[0, 6]], workers: [[1, 6]] });
   s.integrity = 1;
   for (let i = 0; i < 3; i++) s = step(s, "north");
-  assert.equal(s.movesLeft, 2);
+  assert.equal(s.movesLeft, 3);
   s = step(s, "north");
   assert.equal(s.integrity, 2);
   s = step(s, "help");
   assert.equal(s.workers.length, 0);
   assert.equal(s.rescued, 1);
-  assert.equal(s.movesLeft, 1);
+  assert.equal(s.movesLeft, 2);
+  s = step(s, "south");
   s = step(s, "south");
   assert.equal(s.movesLeft, s.maxMoves);
 });
@@ -286,7 +294,7 @@ test("a Portal landing collects items and cannot chain a second free jump", () =
   const result = step(step(step(s, "east"), "east"), "use", [4, 10]);
   assert.deepEqual(result.pos, [4, 10]);
   assert.equal(result.boosts.length, 0);
-  assert.equal(result.movesLeft, 3);
+  assert.equal(result.movesLeft, 4);
   assert.throws(() => step(result, "use"), /No actions/);
   assert.throws(() => step(step(result, "wait"), "use"), /recharging/);
 });

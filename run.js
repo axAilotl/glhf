@@ -1,3 +1,4 @@
+import { agentName } from "./agent-name.js";
 import { flashes } from "./gadgets.js";
 import { validateMap, BOX_STEPS } from "./board.js";
 import { launch, step } from "./game.js";
@@ -7,7 +8,7 @@ export function startRun(config, runId = crypto.randomUUID()) {
 // Replaying a pre-buff game must keep both its original pickups and sight timing.
 export function restoreRun(initial, runId) {
   const legacy = initial.turnRules !== 2 || !initial.boxSteps;
-  const s = { ...launch(initial, legacy), runId, seq: 0 };
+  const s = { ...launch(initial, legacy, initial.maxMoves), runId, seq: 0 };
   if (initial.patrolVersion !== 2) {
     s.patrolVersion = s.initial.patrolVersion = 1;
     s.liveAI = s.initial.liveAI = false;
@@ -27,6 +28,8 @@ export function makeEvent(state, name, args, actor) {
     seq: state.seq + 1,
     action: name === "say" ? "say" : args.action,
   };
+  if (name === "set_name" && actor === "Agent" && !state.agentName)
+    return { ...event, action: name, agentName: agentName(args.name) };
   if (name === "say") {
     if (
       typeof args.text !== "string" ||
@@ -38,6 +41,8 @@ export function makeEvent(state, name, args, actor) {
       throw Error("Take a step before speaking again.");
     event.text = args.text.trim();
   } else {
+    if (event.action === "set_name" || name === "set_name")
+      throw Error("Agent already named or unavailable.");
     if (event.action === "say") throw Error("Use say for dialogue.");
     if (args.target != null) event.target = args.target;
     else if (event.action === "throw" && state.throwTargets?.length === 1)
@@ -54,28 +59,40 @@ export function playEvent(state, event, onPatrol) {
   if (event.seq !== state.seq + 1 || event.round !== state.turn)
     throw Error("Run is out of order.");
   const next =
-    event.action === "say"
+    event.action === "set_name"
       ? {
           ...state,
           ...flashes(),
-          lastSpoke: state.tick,
-          speech: { id: event.seq, text: event.text },
+          agentName: agentName(event.agentName),
+          bark: null,
+          speech: null,
           jump: null,
           impact: null,
-          bark: null,
         }
-      : step(
-          state,
-          event.action,
-          event.target,
-          event.director,
-          typeof onPatrol === "function" ? onPatrol : undefined,
-        );
+      : event.action === "say"
+        ? {
+            ...state,
+            ...flashes(),
+            lastSpoke: state.tick,
+            speech: { id: event.seq, text: event.text },
+            jump: null,
+            impact: null,
+            bark: null,
+          }
+        : step(
+            state,
+            event.action,
+            event.target,
+            event.director,
+            typeof onPatrol === "function" ? onPatrol : undefined,
+            event.sprint === true,
+          );
   return { ...next, seq: event.seq, actor: event.actor, lastEvent: event };
 }
 export function describe(s) {
   const e = s.lastEvent;
   if (!e) return "Mission started";
+  if (e.action === "set_name") return e.agentName + " joined";
   if (e.action === "say") return "“" + e.text + "”";
   if (e.action === "swap") return "Equipped " + s.gear;
   return s.log[0];

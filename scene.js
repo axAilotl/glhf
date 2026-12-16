@@ -27,6 +27,14 @@ import {
   picketer,
   healthBar,
 } from "./pieces.js";
+import { batchTerrain } from "./terrain-batch.js";
+import { movementRoutes } from "./move-path.js";
+import {
+  drawPath,
+  markTile,
+  routeText,
+  keyboardRoutes,
+} from "./route-layer.js";
 import { animateTurn } from "./motion.js";
 import { loosePositions } from "./units.js";
 import {
@@ -277,34 +285,6 @@ function cutaway(yaw) {
     }
   }
 }
-function batchTerrain(terrain) {
-  terrain.updateMatrixWorld();
-  const groups = new Map();
-  terrain.traverse((obj) => {
-    if (!obj.isMesh) return;
-    const key = obj.geometry.id + ":" + obj.material.id;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(obj);
-  });
-  for (const items of groups.values()) {
-    const batch = new T.InstancedMesh(
-      items[0].geometry,
-      items[0].material,
-      items.length,
-    );
-    for (const [i, mesh] of items.entries()) {
-      batch.setMatrixAt(i, mesh.matrixWorld);
-      mesh.parent.userData.wall?.instances.push({
-        batch,
-        index: i,
-        matrix: mesh.matrixWorld,
-      });
-    }
-    batch.castShadow = batch.receiveShadow = true;
-    batches.push(batch);
-    world.add(batch);
-  }
-}
 
 function mark(object, name, tile, label) {
   object.userData.target = { name, tile, label };
@@ -417,9 +397,81 @@ function inspect(e) {
               : null;
   return { tile, label };
 }
+let routes = [],
+  previewed,
+  pending;
+const pathLayer = new T.Group();
+pathLayer.position.set(-midX, 0, -midZ);
+const routeAt = (tile) => routes.find((r) => same(r.to, tile));
+
+function highlight(route) {
+  if (route === previewed) return;
+  previewed = route;
+  drawPath(pathLayer, last.pos, route, selectedFloor);
+  render();
+}
+function preview(route) {
+  const panel = document.querySelector("#route-preview");
+  if (!panel) return;
+  pending = route;
+  highlight(route);
+  panel.replaceChildren();
+  if (!route) return;
+  panel.textContent = route.to.slice(0, 2) + " · " + routeText(last, route);
+  const commit = document.createElement("button");
+  commit.textContent = (route.sprint ? "Sprint" : "Walk") + " here";
+  commit.onpointerdown = (event) => event.preventDefault();
+  commit.onclick = () => submitRoute(route);
+  panel.append(commit);
+}
+function submitRoute(route) {
+  if (!routes.includes(route)) return;
+  document.dispatchEvent(
+    new CustomEvent("move-route", {
+      detail: { steps: route.steps, allowSprint: route.sprint },
+    }),
+  );
+}
+function prepareRoutes(s) {
+  routes = [];
+  pending = previewed = null;
+  pathLayer.clear();
+  const button = document.querySelector("#route-focus");
+  if (
+    !button ||
+    s.phase !== "playing" ||
+    !document.querySelector("#route-preview")
+  )
+    return;
+  document.querySelector("#route-preview").replaceChildren();
+  const candidates = movementRoutes(s).filter(
+    (r) => floorOf(r.to) === selectedFloor,
+  );
+  // On a shared target the marked move wins. Aim restores direct equipment taps.
+  const aim = document.querySelector("#aim");
+  aim.hidden = !candidates.some((r) => landingAt(s, r.to));
+  if (aim.hidden) aim.setAttribute("aria-pressed", "false");
+  aim.onclick = () => {
+    aim.setAttribute(
+      "aria-pressed",
+      String(aim.getAttribute("aria-pressed") !== "true"),
+    );
+    draw(s);
+  };
+  if (aim.getAttribute("aria-pressed") !== "true") routes = candidates;
+  keyboardRoutes(button, routes, preview, submitRoute);
+  world.add(pathLayer);
+}
+
 function tap(e) {
   if (last.phase !== "playing" || document.querySelector("#seek")) return;
   const { tile, name } = inspect(e);
+  const route = routeAt(tile);
+  if (route) {
+    if (e.pointerType !== "mouse" && pending !== route) return preview(route);
+    return submitRoute(route);
+  }
+  if (pending) preview(null);
   if (name === "climb")
     return document.querySelector('[data-action="climb"]')?.click();
   if (
@@ -441,6 +493,10 @@ function tap(e) {
 
 const tooltip = document.createElement("span");
 tooltip.setAttribute("role", "tooltip");
+tooltip.className = "route-tip";
+canvas.addEventListener("pointerleave", () => {
+  if (board && !pending) highlight(null);
+});
 Object.assign(tooltip.style, {
   position: "absolute",
   zIndex: 3,
@@ -460,7 +516,15 @@ canvas.addEventListener("pointermove", (e) => {
   const hit = inspect(e);
   const { tile } = hit;
   const effect = effectLabel(last, tile);
-  const label = [hit.label, effect].filter(Boolean).join(" · ");
+  const route = routeAt(tile);
+  highlight(route);
+  const label = [
+    route ? routeText(last, route) : null,
+    route && landingAt(last, tile) ? "Aim for " + hit.label : hit.label,
+    effect,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   canvas.style.cursor = hit.name ? "pointer" : "";
   tooltip.hidden = !label;
   if (!label) return;
@@ -518,6 +582,7 @@ function buildBoard(s) {
   const loose = loosePositions(s);
   const workers = [];
   const protectedTiles = [
+    ...routes.map((r) => r.to),
     ...loose,
     ...(s.fires ?? []).map((f) => f.at),
     ...(s.marks ?? []).map((m) => m.at),
@@ -618,6 +683,15 @@ function buildBoard(s) {
           destination.kind,
           link || item || idx !== -1 || at(s.parcel) || at(s.dock),
         );
+      const route = routeAt(point);
+      if (route)
+        markTile(
+          tile,
+          route.sprint ? "sprint" : "walk",
+          0,
+          0,
+          link ? 0.12 : 0.034,
+        );
       const boxIndex = s.crates.findIndex(at);
       if (boxIndex !== -1) {
         const g = group(world, x - midX, 0, y - midZ);
@@ -683,7 +757,7 @@ function buildBoard(s) {
     mark,
     meters,
   );
-  batchTerrain(terrain);
+  batchTerrain(terrain, world, batches);
   return [...actors, ...workers];
 }
 
@@ -718,6 +792,7 @@ export function draw(s) {
       0;
   last = s;
   canvas.style.cursor = "";
+  prepareRoutes(s);
   let actors;
   if (!board) model = robot(world, s.bot, s.gear);
   else actors = buildBoard(s);

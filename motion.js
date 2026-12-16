@@ -130,7 +130,8 @@ export function animateTurn(
 
   return (now) => {
     const elapsed = now - start;
-    const t = bound((elapsed - (s.impact ? 95 : 0)) / 265);
+    const run = s.lastEvent?.batch && !s.impact && s.phase === "playing";
+    const t = bound((elapsed - (s.impact ? 95 : 0)) / (run ? 124 : 265));
     const punch = Math.sin(bound(elapsed / 240) * Math.PI);
     const m = bound((elapsed - 135) / 286);
     if (s.impact) pawn.rotation.z = Math.sin(t * Math.PI * 2) * 0.46 * (1 - t);
@@ -163,17 +164,17 @@ export function animateTurn(
     }
     if (!s.cover && moving) model.userData.stride(t);
     pawn.position.set(
-      dx * (1 - t) ** 2,
+      dx * (1 - t) ** (run ? 1 : 2),
       Math.abs(Math.sin(t * 2 * Math.PI)) *
         (["Biscuit", "Otto", "Reboot", "Stampede"].includes(s.bot)
           ? 0.065
           : 0.015),
-      dz * (1 - t) ** 2,
+      dz * (1 - t) ** (run ? 1 : 2),
     );
     if (s.lastEvent?.action === "special")
       model?.userData.special?.(bound(elapsed / 415));
     extras(bound(elapsed / 415));
-    if (crossing) crossing(bound(elapsed / 415));
+    if (crossing) crossing(bound(elapsed / (run ? 124 : 415)));
     if (portal) {
       const progress = bound(elapsed / 420);
       const at = progress < 0.5 ? s.jump.from : s.jump.to;

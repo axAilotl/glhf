@@ -324,7 +324,7 @@ const runs = [
     "Cubicle Farm",
     14,
     "Dusty",
-    "NNN.EEE.EEN.NNN.NE.ENS.NE.ESS.SW.SSE.S.WWS.SSE.EEN.NE.ESC.WWNBNE",
+    "NNN.EEE.EEN.NNN.NE.ENS.NE.ESS.SW.SSE.S.WWS.SSE.EEN.NE.ESC.WWNB.NE",
   ],
   [
     "Dune Crossing",
@@ -336,7 +336,7 @@ const runs = [
     "Skywalk",
     14,
     "Dusty",
-    "EE.NNS.EE.WWN.CEE.ESS.EEE.ENE.ENN.NN.N.WW.WSS.EWN.NEE.ENN.WN.NSBE.NE.CWW.WWS.SWW.WNN.WWW.WS.SSS.E",
+    "EE.NNS.EE.WWN.CEE.ESS.EEE.ENE.ENN.NN.N.WW.WSS.EWN.NEE.ENN.WN.NSBE..NE.CWW.WWS.SWW.WNN.WWW.WS.SSS.E",
   ],
   [
     "Parcel Heights",
