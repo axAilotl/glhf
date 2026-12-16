@@ -1,3 +1,4 @@
+import { inside as onBoard, tileIndex } from "./board-size.js";
 import { resistsPush } from "./catalog.js";
 import { loosePositions, fall, surface, openTile } from "./units.js";
 import {
@@ -32,10 +33,12 @@ const facing = (from, to) =>
 
 // Visit every cell touched by a centre-to-centre ray. Exact corner crossings
 // touch both side cells. A target itself can be solid (e.g. a breakable crate).
-export function clearLine(a, b, obstacles = []) {
-  if (!inside(a) || !inside(b) || floorOf(a) !== floorOf(b)) return false;
+export function clearLine(a, b, obstacles = [], board) {
+  const valid = board ? (p) => onBoard(board, p) : inside;
+  const id = board ? (p) => tileIndex(board, p) : key;
+  if (!valid(a) || !valid(b) || floorOf(a) !== floorOf(b)) return false;
   const solid =
-    obstacles instanceof Set ? obstacles : new Set(obstacles.map(key));
+    obstacles instanceof Set ? obstacles : new Set(obstacles.map(id));
   let [x, y] = a;
   const dx = Math.abs(b[0] - x),
     dy = Math.abs(b[1] - y);
@@ -47,8 +50,8 @@ export function clearLine(a, b, obstacles = []) {
     const order = (2 * ix + 1) * dy - (2 * iy + 1) * dx;
     if (
       order === 0 &&
-      (solid.has(key(atFloor([x + sx, y], floorOf(a)))) ||
-        solid.has(key(atFloor([x, y + sy], floorOf(a)))))
+      (solid.has(id(atFloor([x + sx, y], floorOf(a)))) ||
+        solid.has(id(atFloor([x, y + sy], floorOf(a)))))
     )
       return false;
     if (order <= 0) {
@@ -59,7 +62,7 @@ export function clearLine(a, b, obstacles = []) {
       y += sy;
       iy++;
     }
-    if ((ix < dx || iy < dy) && solid.has(key(atFloor([x, y], floorOf(a)))))
+    if ((ix < dx || iy < dy) && solid.has(id(atFloor([x, y], floorOf(a)))))
       return false;
   }
   return true;

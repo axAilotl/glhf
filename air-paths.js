@@ -1,4 +1,5 @@
-import { atFloor, floorOf, inBounds, offset, tileId } from "./board.js";
+import { atFloor, floorOf, offset } from "./board.js";
+import { inside, tileIndex } from "./board-size.js";
 import { cardinal } from "./units.js";
 import { kitStats } from "./catalog.js";
 
@@ -10,6 +11,7 @@ export function airRoutes(s, gear) {
   if (hook && s.floors !== 2) return [];
   const range = kitStats[gear].range;
   const start = floorOf(s.pos);
+  const tileId = (p) => tileIndex(s, p);
   const walls = new Set(s.walls.map(tileId));
   const holes = new Set(s.voids.map(tileId));
   const seen = new Set([tileId(s.pos)]);
@@ -22,7 +24,7 @@ export function airRoutes(s, gear) {
     if (s.floors === 2 && holes.has(tileId(atFloor(from, 1))))
       next.push(atFloor(from, 1 - z));
     for (const to of next) {
-      if (!inBounds(to)) continue;
+      if (!inside(s, to)) continue;
       const id = tileId(to);
       if (seen.has(id) || walls.has(id)) continue;
       if (hook && z && floorOf(to)) {
