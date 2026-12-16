@@ -6,12 +6,14 @@ import {
   canRide,
   connectorAt,
   floorOf,
+  has,
   same,
 } from "./board.js";
 import { arenaGraph, flood, tileIndex, tilePoint } from "./board-size.js";
 import { occupied } from "./match-world.js";
 import { presence } from "./modes/zones.js";
 import { kitStats } from "./match-kit.js";
+import { blastTiles, incoming } from "./blast.js";
 import { line } from "./escort.js";
 import { returnRound } from "./modes/ctf.js";
 import {
@@ -198,6 +200,17 @@ function diagrams(s, me, targets) {
   mark(
     s.fires.map((f) => f.at),
     "!",
+  );
+  // A crate still blocks the way, so it keeps its own symbol.
+  const due = s.marks.map((m) =>
+    blastTiles(s.board, m)
+      .map((t) => t.at)
+      .filter((p) => !has(s.crates, p)),
+  );
+  mark(due.flat(), "m");
+  mark(
+    s.marks.map((m) => m.at).filter((p) => !has(s.crates, p)),
+    "M",
   );
   for (const u of occupied(s)) {
     let symbol = "o";
@@ -434,6 +447,10 @@ export function fieldGuide(
     climb:
       "On a usable connector spend one step on climb. Walk estimates exclude gadgets and drops. null means no current walk.",
     targets: options.targets,
+    ...(options.area && { area: options.area }),
+    ...(s.marks.length && {
+      incoming: incoming(s.board, s.marks, s.round),
+    }),
     utility: `${me.utility} can be used directly with use_utility when listed. Swap changes equipped gear for free.`,
     usable: Object.fromEntries(
       CONNECTORS.filter((k) => canRide(me.bot, k)).map((k) => [k, s.board[k]]),
@@ -445,7 +462,7 @@ export function fieldGuide(
     key:
       "x east from 0, y south from 0. @ you + ally X rival o decoy " +
       (s.mode === "escort" ? "W worker P picketer C Chaser " : "") +
-      "* objective # wall ~ gap % crate ! fire E elevator R ramp S stairs L ladder. Lowercase connectors inaccessible.",
+      "* objective # wall ~ gap % crate ! fire M Mortar mark m the rest of its blast E elevator R ramp S stairs L ladder. Lowercase connectors inaccessible.",
     ...diagrams(s, me, targets),
   };
 }

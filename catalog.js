@@ -66,6 +66,8 @@ export function stats(bot, level = 1, classic = false) {
     maxActions: 1,
   };
 }
+// The Mortar hits its marked tile, then each tile around it.
+const mortar = { damage: 4, splash: 2 };
 export const kitStats = {
   Glock: {
     ammo: 8,
@@ -119,11 +121,10 @@ export const kitStats = {
   },
   Mortar: {
     ammo: 4,
-    damage: 4,
+    ...mortar,
     range: 5,
     breakage: 0,
-    description:
-      "Mark a tile on this floor. Impact after your next turn, before patrols move.",
+    description: `Mark a tile on this floor. Lands at the end of the next round, before patrols move. ${mortar.damage} damage on the marked tile and ${mortar.splash} on each of the eight around it. Hits everyone there, including allies and you. Crates take the same damage.`,
   },
   Arc: {
     ammo: 6,

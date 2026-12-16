@@ -294,13 +294,14 @@ try {
   await play("wait");
   await play("use", pad);
   await play("wait");
-  assert.deepEqual(state.marks, [{ at: pad, remaining: 1 }]);
+  assert.deepEqual(state.marks, [{ at: pad, remaining: 1, splash: 2 }]);
   await play("swap");
   await play("use", pad);
   assert.equal(state.carry, null);
   await play("wait");
   assert.deepEqual(state.drones, []);
-  assert.deepEqual(state.blasts, [pad]);
+  assert.deepEqual(state.blasts[0], pad);
+  assert.equal(state.integrity, state.maxHP - 2);
   await page
     .getByText(/Impact at 3,10/)
     .first()

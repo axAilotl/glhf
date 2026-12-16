@@ -15,6 +15,7 @@ import { $, icon, safe, modal } from "./ui.js";
 import { floorOf, same, connectorAt, has } from "./board.js";
 import { inside } from "./board-size.js";
 import { linkLabels } from "./decks.js";
+import { areaText, blastNotes, blastTiles, shell } from "./blast.js";
 import { keyboardRoutes, routeKey, routeText } from "./route-layer.js";
 import { createViewport } from "./match-viewport.js";
 import {
@@ -176,11 +177,7 @@ function createScreen(initial) {
     const marker = pins.find(
       (pin) => same(pin.at, p) || has(pin.tiles ?? [], p),
     );
-    const effect = state.fires.some((f) => same(f.at, p))
-      ? "Hot sauce"
-      : state.marks.some((m) => same(m.at, p))
-        ? "Incoming impact"
-        : "";
+    const effect = state.fires.some((f) => same(f.at, p)) ? "Hot sauce" : "";
     return [
       marker?.label ?? b.landmarks.find((l) => same(l.at, p))?.name,
       unit
@@ -201,14 +198,22 @@ function createScreen(initial) {
               ? "Ammo"
               : "",
       effect,
+      ...blastNotes(b, state.marks, p),
     ]
       .filter(Boolean)
       .join(" · ");
   }
+  // A Mortar hits more than the tile it is aimed at, so show that first.
+  const shellAt = (p) =>
+    aim === "use" && me.gear === "Mortar" && p && has(targets(), p)
+      ? shell(p)
+      : null;
   function hover(p) {
     if (selected) return;
     const r = routeAt(p);
-    viewport.highlight(r);
+    const mark = shellAt(p);
+    if (mark) viewport.aim(blastTiles(state.board, mark));
+    else viewport.highlight(r);
     const contextual = ping
       ? ping + " · choose a tile"
       : aim
@@ -216,7 +221,9 @@ function createScreen(initial) {
         : "";
     const label =
       p && inside(state.board, p)
-        ? [tileName(p), r ? cost(r) : "", tip(p)].filter(Boolean).join(" · ")
+        ? [tileName(p), r ? cost(r) : "", mark ? areaText(mark) : "", tip(p)]
+            .filter(Boolean)
+            .join(" · ")
         : contextual;
     $("#mp-hint").textContent = label;
   }
@@ -226,12 +233,22 @@ function createScreen(initial) {
     const hint = $("#mp-hint");
     if (!route) return hover(null);
     hint.textContent = tileName(route.to) + " · " + cost(route);
+    commit((route.sprint ? "Sprint" : "Walk") + " here", () => move(route));
+  }
+  function commit(label, act) {
     const button = document.createElement("button");
     button.id = "mp-go";
-    button.textContent = (route.sprint ? "Sprint" : "Walk") + " here";
+    button.textContent = label;
     button.onpointerdown = (e) => e.preventDefault();
-    button.onclick = () => move(route);
-    hint.append(button);
+    button.onclick = act;
+    $("#mp-hint").append(button);
+  }
+  function previewShell(p) {
+    const mark = shell(p);
+    selected = p;
+    viewport.aim(blastTiles(state.board, mark));
+    $("#mp-hint").textContent = tileName(p) + " · " + areaText(mark);
+    commit("Fire here", () => submit({ action: "use", target: p }));
   }
   function inspect(p, pointer) {
     if (!inside(state.board, p)) return preview(null);
@@ -241,7 +258,11 @@ function createScreen(initial) {
       paint();
       return api.say({ channel: "Team", ping: call, at: p });
     }
-    if (aim && has(targets(), p)) return submit({ action: aim, target: p });
+    if (aim && has(targets(), p)) {
+      if (shellAt(p) && pointer !== "mouse" && !same(selected, p))
+        return previewShell(p);
+      return submit({ action: aim, target: p });
+    }
     const r = routeAt(p);
     if (r) {
       if (pointer !== "mouse" && selected !== r) return preview(r);
@@ -354,7 +375,10 @@ function createScreen(initial) {
     if ($("#mp-target"))
       $("#mp-target").onchange = (e) => {
         const i = e.target.value;
-        if (i !== "") submit({ action: aim, target: targets()[Number(i)] });
+        if (i === "") return preview(null);
+        const target = targets()[Number(i)];
+        if (shellAt(target)) previewShell(target);
+        else submit({ action: aim, target });
       };
     viewport.update(state, {
       floor,

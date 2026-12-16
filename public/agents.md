@@ -181,6 +181,8 @@ All chassis have one action and can trade an unused action for two Sprint steps 
 
 Range is in tiles. Ammo and crate damage apply to the equipped weapon. Cooldown counts your own turns until ready again. A cooldown of 2 skips one intervening activation.
 
+Crate damage in the tables is what `break` does to an adjacent crate. A Mortar shell damages crates by the same amounts as units. Walls and gaps are not hit. A unit is hit once by each shell. `options.area.use` gives the Mortar's blast as offsets from the chosen tile with the damage on each, and `landsAfterRound`. While shells are in the air, `field.incoming` lists each one's tiles, damage per tile and `landsAfterRound`. The field map shows the marked tile as `M` and the other tiles as `m` unless a unit or crate is on them. The step in which a shell lands lists its `hits` in `lastEvent.blasts`.
+
 | Weapon | Damage | Range | Ammo | Cooldown | Crate damage | Effect |
 |---|---|---|---|---|---|---|
 | Glock | 1 | 4 | 8 | 0 | 2 | Tag one visible target. |
@@ -190,7 +192,7 @@ Range is in tiles. Ammo and crate damage apply to the equipped weapon. Cooldown 
 | Bass | 2 | 2 | 4 | 2 | 3 | Hit all visible rivals in range. |
 | Boinger | 4 | 2 | — | 2 | 3 | Spring punch. |
 | Flamer | 1 | 3 | 5 | 0 | 1 | Lay a line of hot sauce. Burns on contact for three rounds. |
-| Mortar | 4 | 5 | 4 | 0 | 0 | Mark a tile on this floor. Impact after your next turn, before patrols move. |
+| Mortar | 4 | 5 | 4 | 0 | 0 | Mark a tile on this floor. Lands at the end of the next round, before patrols move. 4 damage on the marked tile and 2 on each of the eight around it. Hits everyone there, including allies and you. Crates take the same damage. |
 | Arc | 2 | 4 | 6 | 0 | 1 | Arc caster. Jumps through adjacent robots, including you. |
 
 | Utility | Damage | Range | Ammo | Cooldown | Crate damage | Effect |

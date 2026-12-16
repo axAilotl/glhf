@@ -34,7 +34,7 @@ test("a delayed impact hits the occupant placed there by a forklift on the follo
   s = step(s, "swap");
   s = step(s, "wait");
   s = step(s, "use", [4, 5]);
-  assert.deepEqual(s.marks, [{ at: [4, 5], remaining: 2 }]);
+  assert.deepEqual(s.marks, [{ at: [4, 5], remaining: 2, splash: 2 }]);
   s = step(s, "wait");
   assert.equal(s.marks[0].remaining, 1);
   assert.equal(s.cleared, 0);
@@ -43,7 +43,9 @@ test("a delayed impact hits the occupant placed there by a forklift on the follo
   s = step(s, "use", [4, 5]);
   assert.equal(s.visitors.length, 1);
   s = step(s, "wait");
-  assert.deepEqual(s.blasts, [[4, 5]]);
+  assert.deepEqual(s.blasts[0], [4, 5]);
+  assert.equal(s.blasts.length, 9);
+  assert.equal(s.integrity, s.maxHP - 2);
   assert.equal(s.marks.length, 0);
   assert.equal(s.cleared, 1);
   assert.equal(s.carry, null);
@@ -54,8 +56,9 @@ test("marks are attached to tiles and do not follow moving service bots", () => 
   s = step(step(s, "use", [6, 5]), "wait");
   assert.ok(!same(s.drones[0].pos, [6, 5]));
   s = step(s, "wait");
-  assert.deepEqual(s.blasts, [[6, 5]]);
-  assert.equal(s.drones[0].hp, 3);
+  assert.deepEqual(s.blasts[0], [6, 5]);
+  // It wandered off the marked tile but not out of the area.
+  assert.equal(s.drones[0].hp, 1);
   const crate = arena({ crates: [[5, 5]] });
   assert.equal(
     step(step(step(crate, "use", [5, 5]), "wait"), "wait").crates.length,
@@ -76,7 +79,7 @@ test("Transpose directly deals zero damage, but the destination and pending haza
   s = step(s, "use", [5, 5]);
   s = step(s, "wait");
   assert.deepEqual(s.pos, [5, 5]);
-  assert.equal(s.integrity, s.maxHP);
+  assert.equal(s.integrity, s.maxHP - 2);
   assert.equal(s.workersLost, 1);
   assert.equal(s.workers.length, 0);
   assert.equal(s.cooldown, 2);
@@ -222,7 +225,8 @@ test("shared replays retain the exact marked tiles, passenger and impact", () =>
   assert.equal(shots[1].carry.kind, "worker");
   assert.deepEqual(shots[4].marks[0].at, [4, 5]);
   assert.equal(shots[4].carry.unit.hp, 4);
-  assert.deepEqual(shots[8].blasts, [[4, 5]]);
+  assert.deepEqual(shots[8].blasts[0], [4, 5]);
+  assert.equal(shots[8].blasts.length, 9);
   assert.equal(shots[8].workersLost, 1);
   assert.deepEqual(shots[8].drones, s.drones);
 });

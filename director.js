@@ -1,5 +1,6 @@
 import { chassis } from "./catalog.js";
 import { themes } from "./themes.js";
+import { incoming } from "./blast.js";
 
 // Build a signal from the pieces' own observations, before any of them move.
 // Neither model receives player text, credentials or the robot's hidden position.
@@ -50,7 +51,7 @@ export function situation(s, action) {
       s.alert || s.roundAlarm || s.seenThisRound ? s.lastSeen : undefined,
     squad: active,
     hazards: s.fires?.map((f) => f.at),
-    countdown: s.marks?.map((m) => m.at),
+    countdown: s.marks && incoming(s, s.marks, s.turn),
     previous: s.lastOrder?.order,
   };
   return {

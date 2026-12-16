@@ -6,6 +6,7 @@ import { cardinal } from "./units.js";
 import { airRoutes } from "./air-paths.js";
 import { clearLine } from "./patrol.js";
 import { kitStats } from "./match-kit.js";
+import { shell } from "./blast.js";
 import {
   hitAt,
   damage,
@@ -234,7 +235,7 @@ export function interact(s, a, action, p, available) {
       fresh: s.round,
     });
     contact(s, s.doubles.at(-1));
-  } else if (gear === "Mortar") s.marks.push({ at: p, remaining: 2 });
+  } else if (gear === "Mortar") s.marks.push(shell(p));
   else if (gear === "Flamer") {
     const d = [Math.sign(p[0] - a.pos[0]), Math.sign(p[1] - a.pos[1])];
     for (let at = a.pos; !same(at, p);) {

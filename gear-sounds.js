@@ -161,7 +161,8 @@ export const recipes = {
     play("noise", 900, 2400, 0.18, 0.14);
     notes(play, [659, 988], { t: hit - 0.04, volume: 0.13 });
   },
-  impact(play) {
+  impact(play, { tiles }) {
+    if (tiles) play("noise", 420, 60, 0.6, 0.4, 0.08);
     for (const d of [0, 0.06]) play("square", 1180, 1180, 0.05, 0.045, d);
     play("noise", 1400, 90, 0.42, 0.58, 0.04);
     play("sine", 180, 42, 0.4, 0.45, 0.04);

@@ -35,6 +35,7 @@ import {
   kits,
   kitStats,
 } from "./catalog.js";
+import { incoming, targetArea } from "./blast.js";
 import { actions, goals, setup } from "./game.js";
 import { agentCode, makeEvent, startRun } from "./run.js";
 import { editMap, mapTool } from "./map-tools.js";
@@ -49,7 +50,7 @@ const brief = [
   "Coordinates are [x,y] on L0 and [x,y,1] on L1. East increases x and south increases y on a 15 by 11 grid. Movement is cardinal. A connector links the floors for one move. Elevators and ramps work for all, stairs for all except Dusty, ladders for Otto and Reboot. Drops through an L1 gap to clear ground cost 1 HP except on tier 2 chassis. Picketers can use all connectors.",
   "Play targets are coordinates. The active equipment exposes exits for travel and targets for gadgets. Jetpack and Grapple have a three-step path budget including a vertical step through an L1 opening. The jetpack flies over crates and gaps but walls and solid decks block flight. Grapple needs an exposed upper ledge. Portal ignores intervening geometry and needs a clear landing exactly two tiles along an axis or one floor directly above or below. Special uses specialExits for Faxwell's built-in grapple and Stampede's adjacent trample, or no target for Reboot's once-per-run repair and shield. Stampede can also land on picketers. The availableBots field lists unlocked chassis.",
   "After movement, unstunned picketers can immediately hit an adjacent unprotected courier during their patrol. Each hit costs one integrity. Only Marshals can push Faxwell or Reboot. Stampede always holds position. Displacement drops the parcel. Forklift passengers stay aboard. Zero integrity ends play. Sight is floor-specific. Rookies see four tiles, Lookouts six, Marshals a three-deep cone. Lookouts remember a departure for one patrol and Marshals for two. Two consecutive sightings or a loud action (ask, use, break, special, throw or shove) trigger an alarm. nextVisitors and nextSight are quiet forecasts. Live orders and new sightings can change them.",
-  "Ask distracts an adjacent picketer for two patrols. Help evacuates an adjacent or carried worker. Shove uses shoveTargets and pushes a line of units if there is room. With a loaded Forklift, use drops a passenger next to you. Throw takes a coordinate from throwTargets up to three tiles straight. The first unit hit is shoved. Units can fall off ledges. Break damages an adjacent crate with compatible gear. Use activates the selected slot. Weapon and utility cooldowns are independent. State includes marks, fires, double, carry and wandering service bots in drones.",
+  "Ask distracts an adjacent picketer for two patrols. Help evacuates an adjacent or carried worker. Shove uses shoveTargets and pushes a line of units if there is room. With a loaded Forklift, use drops a passenger next to you. Throw takes a coordinate from throwTargets up to three tiles straight. The first unit hit is shoved. Units can fall off ledges. Break damages an adjacent crate with compatible gear. Use activates the selected slot. Weapon and utility cooldowns are independent. State includes marks, fires, double, carry and wandering service bots in drones. While Mortar shells are in the air, incoming lists each one's tiles with the damage per tile and landsAfterRound. With Mortar targets, targetArea lists the offsets from the chosen tile with their damage.",
   "Boxes are pickups. One box provides three covered steps when activated out of sight with no suspicion or active cover. Occupied squares cannot be walked through. Repair kits restore up to two HP, boosts add two moves and ammo packs refill the equipped ranged weapon.",
   Object.entries(kits)
     .map(([name, desc]) => name + " " + desc)
@@ -225,6 +226,9 @@ function observation(s) {
     picketerSpeech: namedBark(s),
     availableBots: bots.filter((bot) => unlockedBot(bot, s.deliveries ?? 0)),
     specialMove: upgrades[s.bot],
+    ...(s.marks?.length && { incoming: incoming(s, s.marks, s.turn) }),
+    ...(s.gear === "Mortar" &&
+      s.targets?.length && { targetArea: targetArea(s.turn) }),
     ...(s.weapon
       ? { weaponStats: kitStats[s.weapon], utilityStats: kitStats[s.utility] }
       : {}),

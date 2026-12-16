@@ -13,7 +13,7 @@ import {
   breakable,
   healthBar,
 } from "./pieces.js";
-import { alarmTile, carriedPiece, hologram, sauce } from "./gadget-layers.js";
+import { blastLayer, carriedPiece, hologram, sauce } from "./gadget-layers.js";
 import { bubbleShell, buildOf, slimeCoat } from "./gadget-models.js";
 import { slimed } from "./slime-coat.js";
 import { cliff, connector, clearance, directions } from "./decks.js";
@@ -202,8 +202,8 @@ export function piecesLayer(s, deck, pins) {
     );
   for (const { at, remaining } of s.fires)
     if (visible(at)) sauce(tileGroup(g, at), busy(at), remaining);
-  for (const { at } of s.marks)
-    if (visible(at)) alarmTile(tileGroup(g, at), busy(at));
+  const due = s.marks.filter((m) => visible(m.at));
+  blastLayer(s.board, due, (p) => tileGroup(g, p), busy);
   return g;
 }
 // Workers and decoys stay out of the terrain batch, so they can be carried,

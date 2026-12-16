@@ -2,6 +2,7 @@ import { same } from "./board.js";
 import { turnOrder } from "./roster.js";
 import { inside } from "./board-size.js";
 import { kitStats } from "./match-kit.js";
+import { targetArea } from "./blast.js";
 import { bots, stats, weapons, utilities } from "./catalog.js";
 import { checkPath, sprintReason } from "./movement-budget.js";
 import { dispatchWarning } from "./objective-status.js";
@@ -218,6 +219,8 @@ export function matchOptions(s, id = s.activeSeat) {
     sprintReason: reason,
     canSprint: active && (!reason || a.sprintLeft > 0),
   };
+  if (targets.use && a.gear === "Mortar")
+    result.area = { use: targetArea(s.round) };
   if (active && s.mode === "escort") {
     const convoy = line(s, a);
     result.tail = convoy.map((w) => w.pos);

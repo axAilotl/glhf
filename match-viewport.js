@@ -23,7 +23,9 @@ import { teams } from "./livery.js";
 import { clearance } from "./decks.js";
 import { arc, clamp, ease } from "./effect-primitives.js";
 import { batchTerrain } from "./terrain-batch.js";
-import { drawPath, markTile } from "./route-layer.js";
+import { drawBlast, drawPath } from "./route-layer.js";
+import { markTile } from "./tile-paint.js";
+import { roundsText } from "./blast.js";
 import { actor, badge, patrolLabel, seat } from "./match-hud.js";
 import { safe } from "./ui.js";
 
@@ -372,6 +374,8 @@ export function createViewport(
           (a.stun ? " mp-stunned" : ""),
         body,
       );
+    for (const m of state.marks)
+      tag(m.at, 1.2, "Mortar · " + roundsText(m.remaining), "mp-shell");
     for (const p of pings)
       tag(p.at, 1.68, p.seat + " · " + safe(p.ping), "mp-ping-label");
     for (const pin of pins)
@@ -772,6 +776,12 @@ export function createViewport(
     drawPath(path, seat(state, state.selfSeat)?.pos, route, deck);
     render();
   }
+  function aim(tiles) {
+    if (same(preview?.[0]?.at, tiles[0].at)) return;
+    preview = tiles;
+    drawBlast(path, tiles, deck);
+    render();
+  }
   function lookAt(p, id) {
     focus = p;
     follow = id;
@@ -801,6 +811,7 @@ export function createViewport(
     update,
     updateMessages,
     highlight,
+    aim,
     destroy,
     lookAt,
     rotate: orbit.rotate,

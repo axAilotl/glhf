@@ -272,6 +272,10 @@ main.match-screen {
   background: #00644d;
   border: 1px solid #7ef9d8;
 }
+.mp-shell {
+  background: #a8122f;
+  border: 1px solid #ffd27a;
+}
 .mp-camera,
 #mp-floors {
   position: absolute;

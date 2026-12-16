@@ -1,8 +1,9 @@
 // Derive what a multiplayer step looked like from two recorded frames. Live
-// play, spectators and replays all come through here, so nothing extra has to
-// be stored. Effects are plain data in board coordinates. `wait` is in ms.
+// play, spectators and replays all come through here. Only a Mortar landing
+// records its hits, since units move before and after it. Effects are plain data in board coordinates. `wait` is in ms.
 import { airRoutes } from "./air-paths.js";
 import { atFloor, distance, floorOf, has, offset, same } from "./board.js";
+import { blastTiles } from "./blast.js";
 import { adjacent } from "./escort.js";
 import { slimed } from "./slime-coat.js";
 import { landsAt } from "./effect-timing.js";
@@ -172,10 +173,11 @@ export function matchGear(before, after) {
   const hit = primary ? landsAt(primary.kind) : 0;
   const late = hit + (primary ? 110 : 40);
 
-  // Two clocks may share a tile, so compare how many are still ticking.
+  // Recordings from before the 3 × 3 blast name no hits, only marks that went
+  // away. Two may share a tile, so compare how many are still ticking.
   const ticking = (s, p) => s.marks.filter((m) => same(m.at, p)).length;
   const blasts = [];
-  for (const { at } of before.marks) {
+  for (const { at } of e.blasts ? [] : before.marks) {
     const placed =
       primary?.kind === "Mortar" &&
       e.action !== "break" &&
@@ -197,6 +199,17 @@ export function matchGear(before, after) {
     [...lost.values()].filter((u) => stood(u).some((p) => has(tiles, p)));
   for (const at of blasts)
     add("impact", { at, hits: claim(standing([at])) }, late);
+  for (const [i, { hits, ...mark }] of (e.blasts ?? []).entries()) {
+    const tiles = blastTiles(before.board, mark).map((t) => t.at);
+    blasts.push(...tiles);
+    // Only the last shell to reach a unit can be the one that disabled it.
+    const later = e.blasts.slice(i + 1).flatMap((b) => b.hits);
+    const struck = hits.map(({ id, at }) => {
+      lost.delete(id);
+      return { id, at, out: out(id) && !later.some((h) => h.id === id) };
+    });
+    add("impact", { at: mark.at, tiles, hits: struck }, late);
+  }
 
   for (const [i, at] of before.crates.entries()) {
     const j = after.crates.findIndex((q) => same(q, at));

@@ -1286,6 +1286,32 @@ export const choreography = {
   impact(kit, e) {
     if (!kit.shown(e.at)) return;
     const at = kit.point(e.at, 0.14);
+    // Every tile it reached goes up, a beat after the middle.
+    const spread = (e.tiles ?? []).slice(1).map((p) => {
+      const spot = kit.point(p, 0.12);
+      const scorch = kit.add("disc", 0xff7a2e, [0, 0, 0], spot.toArray(), 0.8);
+      const debris = burst(kit, spot, {
+        colors: [0xe52f43, 0xffda76, 0x8d8790],
+        n: 4,
+        speed: 0.32,
+        height: 0.62,
+        size: 0.17,
+      });
+      return during(
+        (t) => {
+          debris(t);
+          scorch.visible = t > 0 && t < 1;
+          const d = 0.94 * springy(clamp(t * 1.8));
+          scorch.scale.set(d || 0.001, 0.03, d || 0.001);
+          scorch.material.opacity = 0.8 * (1 - t);
+        },
+        0.1,
+        0.85,
+      );
+    });
+    const wave = e.tiles
+      ? { from: 0.3, to: 1.5, exact: true }
+      : { from: 0.3, to: 1.5 };
     const flash = kit.add(
       "ball",
       0xffe14a,
@@ -1317,7 +1343,8 @@ export const choreography = {
       },
       bits,
       during(puffs, 0.05, 1),
-      during(ring(kit, at, 0xe52f43, { from: 0.3, to: 1.5 }), 0, 0.7),
+      during(ring(kit, at, 0xe52f43, wave), 0, 0.7),
+      ...spread,
       strike(kit, e.hits, [0xe52f43, 0xffda76], 0.05),
     );
   },

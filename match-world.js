@@ -3,6 +3,7 @@ import { inside } from "./board-size.js";
 import { cardinal } from "./units.js";
 import { upgrades, resistsPush } from "./catalog.js";
 import { cargoAt, dropCargo } from "./modes/ctf.js";
+import { blastTiles } from "./blast.js";
 import { boardBus, disconnect, line, park } from "./escort.js";
 
 export const occupied = (s) =>
@@ -169,6 +170,27 @@ export function push(s, moves) {
     if (u.hp) contact(s, u);
   }
 }
+// Settle who is in the area before anyone falls. A passenger dropped by one
+// victim lands after the blast. The event keeps the hits for every replay.
+function land(s, { at: center, splash }) {
+  const struck = blastTiles(s.board, { at: center, splash }).map((tile) => ({
+    ...tile,
+    unit: unitAt(s, tile.at),
+    crate: has(s.crates, tile.at),
+  }));
+  s.lastEvent.blasts ??= [];
+  s.lastEvent.blasts.push({
+    at: center,
+    ...(splash && { splash }),
+    hits: struck
+      .filter(({ unit }) => unit?.hp)
+      .map(({ at, damage, unit }) => ({ id: unit.id, at, damage })),
+  });
+  for (const { at, damage: n, unit, crate } of struck) {
+    if (unit) damage(s, unit, n);
+    else if (crate) hitAt(s, at, n);
+  }
+}
 export function worldEffects(s) {
   for (const echo of s.doubles) {
     if (!echo.pos || echo.fresh === s.round) continue;
@@ -180,7 +202,7 @@ export function worldEffects(s) {
     if (open(s, to) && (d !== "climb" || connectorAt(s.board, echo.pos)))
       echo.pos = to;
   }
-  for (const mark of s.marks) if (--mark.remaining === 0) hitAt(s, mark.at, 4);
+  for (const mark of s.marks) if (--mark.remaining === 0) land(s, mark);
   s.marks = s.marks.filter((m) => m.remaining > 0);
   for (const u of occupied(s)) burn(s, u);
   for (const f of s.fires)
