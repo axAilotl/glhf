@@ -348,7 +348,7 @@ export function normalizeMatchTape(raw) {
         );
       if (event.slides != null)
         check(
-          array(event.slides, ids.length) &&
+          array(event.slides) &&
             event.slides.every(
               (g) =>
                 ids.includes(g?.id) &&

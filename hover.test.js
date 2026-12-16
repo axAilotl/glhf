@@ -169,6 +169,79 @@ test("belts never carry a hover courier, resting or sliding", () => {
   assert.deepEqual(otto.at(-1).seats[1].pos, [10, 10]);
 });
 
+test("a thrown load slides the hover courier it lands on", () => {
+  const s = match({}, { B1: [11, 9] });
+  Object.assign(s.seats[0], {
+    gear: "Forklift",
+    carry: { kind: "picketer", id: "P0", tier: 1 },
+  });
+  s.patrol = [
+    { id: "P0", kind: "picketer", name: "Intern", tier: 1, pos: null, hp: 1 },
+  ];
+  assert.ok(has(matchOptions(s).targets.throw, [11, 9]));
+  const { seats, patrol, lastEvent } = playMatch(s, {
+    action: "throw",
+    target: [11, 9],
+  }).at(-1);
+  assert.deepEqual(seats[1].pos, [13, 9]);
+  assert.deepEqual(patrol[0].pos, [11, 9]);
+  assert.match(lastEvent.message, /Air freight. B1 slid 2 tiles./);
+});
+
+test("every picketer bump in one patrol phase can slide a hover courier", () => {
+  const escort = makeArena({ mode: "escort", seed: 1 });
+  const room = lobbyState({ hostSeat: null, board: escort, opener: "A" });
+  seatRequest(room, "A2", false, "loadout", {
+    revision: room.revision,
+    bot: "Overhead",
+    weapon: "Glock",
+    utility: "Forklift",
+  });
+  for (const { id } of room.state.seats)
+    seatRequest(room, id, false, "ready", { revision: room.revision });
+  const { initial } = seatRequest(room, "host", false, "launch", {
+    revision: room.revision,
+  });
+  // Clear a lane on the authored board, then put a picketer behind each slide.
+  const board = { ...room.state.board };
+  for (const k of LAYERS) if (k !== "workers" && k !== "spawns") board[k] = [];
+  const { width } = board;
+  const lane = Array.from({ length: width }, (_, x) => [x, 8]);
+  assert.ok(width > 12);
+  for (const s of [room.state, initial]) {
+    s.board = board;
+    s.crates = [];
+    s.crateHP = [];
+    s.seats[0].pos = [0, 0];
+    s.seats[1].pos = lane[3];
+    for (const w of s.workers) w.pos = null;
+    for (const [i, u] of s.patrol.entries())
+      Object.assign(u, {
+        pos:
+          [
+            [2, 8],
+            [5, 7],
+          ][i] ?? null,
+        chaser: false,
+        stun: 0,
+      });
+  }
+  const deltas = [];
+  while (!deltas.at(-1)?.lastEvent?.slides && deltas.length < 2)
+    deltas.push(
+      playMatch(deltas.at(-1) ?? room.state, { action: "wait" }).at(-1),
+    );
+  const [before, after] = deltas;
+  const { slides } = after.lastEvent;
+  assert.ok(slides.length > 1, JSON.stringify(slides));
+  const legs = legsOf(matchStep(before, after), "A2");
+  assert.deepEqual(
+    legs.map((l) => l.b),
+    slides.flatMap((s) => s.path),
+  );
+  assert.deepEqual(legs.at(-1).b, after.seats[1].pos);
+});
+
 test("a hover courier pays 1 for rubble, rides its own ramp and needs no stairs", () => {
   const routes = (layers) => {
     const s = match(layers, { A1: [9, 9] }, { A1: "Overhead" });
@@ -241,6 +314,10 @@ test("live play and a replay both show the slide tile by tile", () => {
       [[8, 5], true, true],
     ],
   );
+  // A patrol phase can bump the same courier more than once.
+  const twice = structuredClone(tape);
+  twice.events[0].slides.push(...twice.events[0].slides);
+  assert.equal(normalizeMatchTape(twice).events[0].slides.length, 2);
   for (const path of [
     null,
     [[7, 5]],
@@ -283,7 +360,7 @@ test("solo keeps its own couriers, tools and speeds", () => {
   assert.ok(soloBots.includes(run.bot) && soloUtilities.includes(run.utility));
 });
 
-test("the stored clock holds for every courier at its live speed", () => {
+test("the stored clock of a generated board holds for every courier at its live speed", () => {
   const boards = [
     ["hill", "dom", "ctf"].flatMap((mode) =>
       ["large", "grand"].flatMap((size) =>

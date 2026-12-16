@@ -60,6 +60,7 @@ async function speak(line) {
         Stampede: 0.72,
         Reboot: 0.9,
         Faxwell: 1.16,
+        Overhead: 1.1,
       }[bot];
       source.connect(filter).connect(gain);
       const echo = audio.createDelay();
