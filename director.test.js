@@ -94,6 +94,9 @@ test("only complete dialogue reaches the game", () => {
     undefined,
   );
   assert.equal(spokenLine({ response: "<b>bad</b>" }), undefined);
+  for (const line of ['"Sole control" of a rug?', "“Sole control” of a rug?"])
+    assert.equal(spokenLine({ response: line }), line);
+  assert.equal(spokenLine({ response: '"Too late."' }), "Too late.");
   assert.equal(
     spokenLine({ response: "“Package deal? Hard pass.”" }),
     "Package deal? Hard pass.",

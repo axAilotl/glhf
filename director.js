@@ -142,7 +142,7 @@ export function spokenLine(result) {
   if (typeof raw !== "string") return;
   const line = raw
     .trim()
-    .replace(/^["“]|["”]$/g, "")
+    .replace(/^(?:"([^"]*)"|“([^“”]*)”)$/u, "$1$2")
     .trim();
   if (
     !line ||

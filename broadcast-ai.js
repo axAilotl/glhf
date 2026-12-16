@@ -23,12 +23,12 @@ export function cueCard(s, beat, previous) {
 function script(role, card, call) {
   const anchor = role === "anchor";
   const { event, show, robots, previous } = card;
-  const last = previous ? `Pip just said “${previous.Pip}”\n` : "";
+  const last = previous ? `Previous joke: “${previous.Pip}”\n` : "";
   const persona = anchor
     ? "You are Hal Hertz, a veteran robot sports anchor. Give one crisp, serious play-by-play call for this absurd office sport. Keep the given facts and player codes. Only the spoken line, about ten words."
-    : "You are Pip Sparks, a tiny robot and extreme sports commentator. Shoot back one dry joke about a specific detail in Hal’s call. No recap or invented scores. Only the punchline, about ten words.";
+    : "You are Pip Sparks, a tiny robot and extreme sports commentator. Answer Hal with one short dry joke about the play he just called. No recap or invented scores. Only the punchline, about ten words.";
   const setup = anchor
-    ? `${show}. ${last}Call this play: ${event}`
+    ? `${show}. ${last}Announce this now: ${event}`
     : `${show}. Robot cast: ${JSON.stringify(robots)}.\n${last}Hal just said “${call}”\nReply to Hal.`;
   return {
     messages: [
@@ -36,7 +36,9 @@ function script(role, card, call) {
       { role: "user", content: setup },
     ],
     max_completion_tokens: anchor ? maxTokens : colorTokens,
-    reasoning_effort: "none",
+    // Inkling can use the entire allowance before speaking on "none".
+    // Request a small explicit reasoning budget for its short anchor cues.
+    reasoning_effort: anchor ? "minimal" : "none",
     temperature: anchor ? 0.8 : 0.95,
   };
 }
