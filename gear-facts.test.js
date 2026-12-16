@@ -155,7 +155,8 @@ function facing(name, kind, pos, map) {
   const mode = coop ? "escort" : kind === "cargo" ? "ctf" : "hill";
   const s = stage(holder(name), { mode, map });
   if (kind === "rival") courier(s, "B1").pos = pos;
-  if (kind === "ally") courier(s, "A2").pos = pos;
+  // Damaged, so an item that only helps a hurt ally has its target.
+  if (kind === "ally") Object.assign(courier(s, "A2"), { pos, hp: 1 });
   if (kind === "worker") s.workers[0].pos = pos;
   if (kind === "picketer") s.patrol.push(picketer(pos));
   if (kind === "decoy") s.doubles.push(decoy(pos));
