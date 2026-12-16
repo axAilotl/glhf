@@ -57,7 +57,7 @@ test("songs differ in tempo and key, and every note fits its scale or chord", ()
 test("voices run from small and high to large and low, with room between twins", () => {
   const heard = (v) => v.pitch * v.rate;
   const order =
-    "Dusty Overhead Biscuit Faxwell Reboot Otto Tread Stampede".split(" ");
+    "Dusty Biscuit Overhead Faxwell Reboot Otto Tread Stampede".split(" ");
   assert.deepEqual([...order].sort(), [...bots].sort());
   const pitches = order.map((bot) => heard(courierVoice(bot)));
   for (let i = 1; i < order.length; i++)
