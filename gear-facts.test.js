@@ -226,6 +226,7 @@ test("each item's legal targets, modes and floors are the ones stated", () => {
       const s = stage(holder(name), { mode, map: { voids: [east(1, 1)] } });
       if (mode !== "escort") courier(s, "B1").pos = east(1);
       else s.workers[0].pos = east(1);
+      Object.assign(courier(s, "A2"), { pos: [me[0], me[1] - 1], hp: 1 });
       if (mode === "ctf") s.flags.B.at = south(2);
       if (mode === "escort") {
         s.patrol.push(picketer([me[0] - 1, me[1]]));
@@ -352,9 +353,12 @@ test("ready again counts the owner's turns", () => {
       stage(holder(name), {
         mode,
         map: { voids: [east(1, 1)] },
-        place: gearFacts[name].target.includes("rival")
-          ? { B1: { pos: east(1), hp: 99, maxHP: 99 } }
-          : {},
+        place: {
+          ...(mode !== "escort" && {
+            B1: { pos: east(1), hp: 99, maxHP: 99 },
+          }),
+          A2: { pos: south(1), hp: 1, maxHP: 99 },
+        },
       }),
     );
     s = play(s, verb(name), { target: aims(s, name)[0] });
@@ -431,13 +435,18 @@ test("a crate has the stated HP, breaks as stated and leaves an open tile", () =
 
 test("each chassis walks, rides, climbs, falls and gets pushed as stated", () => {
   for (const bot of bots) {
-    const row = guideTables
+    const [head, , ...rows] = guideTables
       .chassis()
       .split("\n")
-      .find((line) => line.startsWith(`| ${bot} |`));
-    const [, tier, hull, walk, drive, rubble, belts, links, fall, pushed] = row
-      .slice(2, -2)
-      .split(" | ");
+      .map((line) => line.slice(2, -2).split(" | "));
+    const row = rows.find(([name]) => name === bot);
+    const stated = Object.fromEntries(head.map((key, i) => [key, row[i]]));
+    const { Tier: tier, HP: hull, Walk: walk, Drive: drive } = stated;
+    const rubble = stated["Rubble cost"],
+      belts = stated["Belts carry it"],
+      links = stated.Connectors,
+      fall = stated["Fall damage"],
+      pushed = stated["Pushed by"];
     assert.equal(+tier, chassisTier(bot));
     assert.equal(drive, driveOf[bot]);
     const a = courier(stage({ bot }));

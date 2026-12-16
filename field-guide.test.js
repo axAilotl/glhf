@@ -113,10 +113,11 @@ test("next Hill budgets use partial turns, spent actions, stuns and seat order",
   const next = (s, id) =>
     guide(s, id).objectives.find((g) => g.kind === "next");
   const me = s.activeSeat;
-  assert.equal(next(s).movesBeforeStart, 4);
-  assert.equal(next(s).withSprint, 6);
+  const { maxMoves } = s.seats.find((a) => a.id === me);
+  assert.equal(next(s).movesBeforeStart, maxMoves);
+  assert.equal(next(s).withSprint, maxMoves + 2);
   s.seats.find((a) => a.id === me).actionsLeft = 0;
-  assert.equal(next(s).withSprint, 4);
+  assert.equal(next(s).withSprint, maxMoves);
   s = play(s, "wait");
   assert.equal(next(s, me).withSprint, 0);
   s.seats.find((a) => a.id === s.activeSeat).stun = 1;
@@ -176,6 +177,7 @@ test("CTF teammates show handoff consent and a dropped flag shows its return rou
 
 test("route and sprintRoute state their own price and never trade the action unasked", () => {
   const s = start("hill");
+  s.seats[0].movesLeft = 2;
   const far = guide(s).objectives.find((g) => g.sprintRoute);
   assert.equal(far.route.allowSprint, false);
   assert.equal(far.route.spends, undefined);
