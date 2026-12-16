@@ -343,6 +343,7 @@ async function mixed() {
     v = check(
       await client("loadout", {
         revision: v.revision,
+        // The host sits beside A2 and gets a free chassis from the form.
         bot: "Dusty",
         weapon: "Mortar",
         utility: "Forklift",
@@ -466,9 +467,9 @@ async function mixed() {
       }),
     );
   const { path, frames } = await replay(call, "hill");
-  // Dusty, Biscuit and Dusty sprint 8, 6 and 8 tiles, then one step runs out.
-  assert.equal(frames[7].lastEvent.sprint, true);
-  assert.equal(frames[24].lastEvent.timeout, true);
+  // Biscuit, Biscuit and Dusty sprint 6, 6 and 8 tiles, then one step runs out.
+  assert.equal(frames[5].lastEvent.sprint, true);
+  assert.equal(frames[22].lastEvent.timeout, true);
   await Promise.all([
     resultPanel(host, v.winner, "A"),
     resultPanel(blue, v.winner, "B"),
@@ -488,9 +489,9 @@ async function mixed() {
   assert.equal(v.opener, "B");
   assert.equal(v.selfSeat, "B1");
   assert.equal((await agents.A2("observe")).selfSeat, "B2");
-  await blue.goto(base + path + "?at=24");
+  await blue.goto(base + path + "?at=22");
   await blue.locator("#mp-seek").waitFor();
-  assert.equal(await blue.inputValue("#mp-seek"), "24");
+  assert.equal(await blue.inputValue("#mp-seek"), "22");
   await blue.click("#show-log");
   await blue
     .locator("#match-log [data-frame]")
@@ -498,11 +499,11 @@ async function mixed() {
     .click();
   assert.equal(await blue.inputValue("#mp-seek"), "0");
   await blue.click("#show-log");
-  await blue.locator('#match-log [data-frame="24"]').first().click();
+  await blue.locator('#match-log [data-frame="22"]').first().click();
   await screenshot(blue, "replay");
   await blue.click("#mp-toggle");
   await blue.waitForFunction(
-    () => Number(document.querySelector("#mp-seek").value) > 24,
+    () => Number(document.querySelector("#mp-seek").value) > 22,
   );
   await blue.click("#mp-toggle");
   await blue.goto(base + "/community?kind=replay");
@@ -791,7 +792,10 @@ async function automated(board, commands = []) {
       ? await agent(base + "/mcp/arena/" + info.id + "/" + info.invites[id])
       : actor(info, id));
     const kit = {
-      bot: commands.length ? "Tread" : "Dusty",
+      // The recorded commands need two couriers who walk 2 a turn.
+      bot: (commands.length ? ["Tread", "Stampede"] : ["Dusty", "Biscuit"])[
+        id[1] - 1
+      ],
       weapon: "Chainsword",
       utility: "Bubble",
     };

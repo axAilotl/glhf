@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { anyKit, anyWalk } from "./any-kit.js";
+import { anyKit, anyWalk, seatKit } from "./any-kit.js";
 
 export const run = crypto.randomUUID().slice(0, 6);
 export const pause = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -75,7 +75,13 @@ export class Courier {
     }
     return row;
   }
-  choose(choice = kit()) {
+  // Without a choice, take the one for this place or whatever the side has left.
+  async choose(choice) {
+    if (!choice) {
+      const { selfSeat, freeChassis } = await this.status();
+      const wish = [seatKit(selfSeat).bot, "Tread", "Overhead"];
+      choice = kit(wish.find((bot) => freeChassis.includes(bot)));
+    }
     return this.call("choose_kit", { ticket: this.ticket, ...choice });
   }
   say(text, channel = "All") {

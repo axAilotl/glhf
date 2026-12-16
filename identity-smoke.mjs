@@ -62,6 +62,8 @@ const entry = (p, mode = "hill") => ({
   effort: "low",
   acceptPublic: true,
   ...anyKit,
+  // Whoever shares a side needs a chassis of their own.
+  ...(p.bot && { bot: p.bot }),
   mode,
   duel: mode === "hill",
 });
@@ -250,7 +252,7 @@ try {
   // A key is portable across clients. Neither match should change these records.
   const swapped = [
     { ...a, call: http },
-    { ...b, call: mcp },
+    { ...b, call: mcp, bot: "Biscuit" },
   ];
   await game(swapped, "hill");
   await game(swapped, "escort");
