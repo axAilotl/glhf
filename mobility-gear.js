@@ -63,7 +63,9 @@ function jetpack(g, spread) {
 
 export function attachJetpack(root, bot) {
   const [height, depth, spread] = rigs[bot];
-  jetpack(group(root, 0, height, depth), spread);
+  const pack = group(root, 0, height, depth);
+  pack.userData.gear = true;
+  jetpack(pack, spread);
 }
 
 export function mobilityGear(g, name) {

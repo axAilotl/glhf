@@ -261,6 +261,8 @@ export function soloGear(old, s) {
     )
   )
     add("pickup", { at: s.pos });
+  if (old.integrity > 0 && s.integrity > old.integrity)
+    add("heal", { id: "me", at: s.pos });
   if (s.phase === "won") add("won", { at: s.pos });
   return effects;
 }

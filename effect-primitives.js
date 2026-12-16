@@ -27,6 +27,10 @@ export function burst(
   { colors, n = 8, speed = 0.55, height = 0.75, size = 0.15, shape = "box" },
 ) {
   const g = kit.group(kit.scene, at.toArray());
+  n = Math.round(n * 1.3);
+  speed *= kit.grow;
+  height *= kit.grow;
+  size *= kit.grow;
   const bits = Array.from({ length: n }, (_, i) => {
     const turn = i * 2.399,
       reach = speed * (1 + (i % 4) * 0.27);
@@ -60,8 +64,10 @@ export function ring(
   kit,
   at,
   color,
-  { from = 0.2, to = 1, opacity = 0.85 } = {},
+  { from = 0.2, to = 1, opacity = 0.85, exact } = {},
 ) {
+  // A ring that marks a weapon's reach must not promise more tiles.
+  if (!exact) to *= kit.grow;
   const mesh = kit.add("ring", color, [1, 1, 1], at.toArray(), 0.99);
   return (t) => {
     mesh.visible = t > 0 && t < 1;
@@ -72,6 +78,7 @@ export function ring(
 }
 // Droplets thrown out over a puddle that spreads and soaks away.
 export function splat(kit, at, colors, { size = 0.9, n = 9 } = {}) {
+  size *= kit.grow;
   const puddle = kit.add(
     "disc",
     colors[0],
@@ -108,6 +115,7 @@ export function stream(
   colors,
   { n = 9, size = 0.22, height = 0.3 } = {},
 ) {
+  size *= kit.grow;
   const blobs = Array.from({ length: n }, (_, i) => ({
     mesh: kit.add("ball", colors[i % colors.length], [size, size, size]),
     lag: (i / n) * 0.55,

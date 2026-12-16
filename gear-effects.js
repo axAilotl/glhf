@@ -8,6 +8,7 @@ import { floorOf } from "./board.js";
 import { clearance } from "./decks.js";
 import { alarm, slimeCoat, slimeColors } from "./gadget-models.js";
 import { lightning, passengerModel } from "./gadget-layers.js";
+import { glowing, teams } from "./livery.js";
 import { breakable } from "./pieces.js";
 import { box, cyl, cyan, gold, ink, orange, white } from "./primitives.js";
 import { landsAt, lengthOf } from "./effect-timing.js";
@@ -34,7 +35,7 @@ const party = [0xff5319, 0xffc11a, 0x8844ea, 0x27ddc2],
   glass = [0x47ffff, 0xb9f6ff, 0x15ccff],
   violet = 0x9111ff,
   pink = 0xfd457c;
-const flags = { A: 0x0082dc, B: 0xe84627, parcel: 0xffbc00 };
+const flags = { ...teams, parcel: 0xffbc00 };
 
 const moment = (kind) => landsAt(kind) / lengthOf(kind);
 const all =
@@ -85,36 +86,39 @@ function aim(kit, { from, to }, y = 0.62) {
   if (step.lengthSq()) a.add(step.normalize().multiplyScalar(0.42));
   return [a, b];
 }
-// A hook's line hangs off the upper lip and pays out through the opening.
-function cable(kit, points, descending) {
-  const anchors = points.map((p) => p.clone().setY(p.y + 0.28));
-  const rim = descending ? 0 : anchors.length - 1;
-  anchors[rim].lerp(anchors[descending ? 1 : rim - 1], 0.38);
-  const harness = new Vector3();
-  const spans = anchors.slice(1).map(() => {
+// A taut rope along the air route, between any two distances down it.
+function rope(kit, points) {
+  const anchors = points.map((p) => p.clone().setY(p.y + 0.5));
+  const spot = (u, to) => {
+    const leg = Math.min(Math.floor(u), anchors.length - 2);
+    return to.lerpVectors(anchors[leg], anchors[leg + 1], u - leg);
+  };
+  const cords = anchors.slice(1).map(() => {
     const cord = kit.group();
-    box(cord, 0x1a2531, 0, 0, 0, 0.069, 1, 0.069);
-    box(cord, 0xffec68, 0, 0, 0, 0.081, 0.151, 0.081);
+    box(cord, 0x1a2531, 0, 0, 0, 0.075, 1, 0.075);
+    for (let i = -2; i <= 2; i++)
+      box(cord, 0xffd23a, 0, i * 0.2, 0, 0.09, 0.08, 0.09);
+    cord.scale.set(kit.grow, 1, kit.grow);
     return cord;
   });
-  return (leg, position, t) => {
-    harness.copy(position).setY(position.y + 0.46);
-    spans.forEach((cord, i) => {
-      cord.visible = t > 0 && t < 1 && (descending ? i <= leg : i >= leg);
-      if (!cord.visible) return;
-      beam(
-        cord,
-        !descending && i === leg ? harness : anchors[i],
-        descending && i === leg ? harness : anchors[i + 1],
-      );
-    });
+  const a = new Vector3(),
+    b = new Vector3();
+  return {
+    spot,
+    draw(from, to) {
+      cords.forEach((cord, i) => {
+        const lo = Math.max(from, i),
+          hi = Math.min(to, i + 1);
+        cord.visible = hi - lo > 0.01;
+        if (cord.visible) beam(cord, spot(lo, a), spot(hi, b));
+      });
+    },
   };
 }
 // Follow the actual air route. A straight line between its ends could cut
 // through a wall the simulated flight went around. A shove straight after the
 // landing plays last, even if it changes floors again.
-function flight(kit, e) {
-  const jet = e.kind === "Jetpack";
+function route(kit, e) {
   const points = [e.from, ...(e.path ?? [e.to])].map((p) => kit.point(p));
   const last = points.length - 1;
   const recoil = [e.to, ...(e.recoil ?? [])].map((p) => kit.point(p));
@@ -122,81 +126,183 @@ function flight(kit, e) {
   const actor = kit.shown(end) ? kit.drive(e.id, end) : null;
   // Watching the deck being left: the courier climbs or sinks out of view.
   const ghost = !actor && kit.shown(e.from) ? kit.ghost(e.id) : null;
-  const at = new Vector3();
-  const jets = jet ? kit.group() : null;
-  const puffs = [];
-  if (jet) {
-    for (const d of [-1, 1]) {
-      kit.add(
-        "cone",
-        0xff8020,
-        [0.2, 0.44, 0.2],
-        [d * 0.2, -0.16, 0],
-        1,
-        jets,
-      ).rotation.x = Math.PI;
-      kit.add(
-        "cone",
-        cyan,
-        [0.11, 0.26, 0.11],
-        [d * 0.2, -0.1, 0],
-        1,
-        jets,
-      ).rotation.x = Math.PI;
-    }
-    for (let i = 0; i < 6; i++)
-      puffs.push(kit.add("ball", i % 2 ? white : 0xd9dde2, [0, 0, 0]));
-  }
-  const line = jet ? null : cable(kit, points, floorOf(e.from) === 1);
   const landed = burst(kit, kit.point(e.to, 0.1), {
     colors: dust,
-    n: 7,
+    n: 9,
     size: 0.15,
     height: 0.22,
   });
-  const trail = (t) => {
-    const u = ease(t) * last;
-    const leg = Math.min(Math.floor(u), last - 1);
-    at.lerpVectors(points[leg], points[leg + 1], u - leg);
-    // Stay low approaching a shaft. Only rise once inside the opening.
-    const height = !jet
-      ? 0.23
-      : floorOf(e.from) === floorOf(e.to)
-        ? 1.1
-        : 0.12 + 0.43 * Math.max(0, at.y / clearance + kit.deck);
-    at.y += height * arc(t);
-    return leg;
+  return {
+    points,
+    last,
+    bumped: recoil.length > 1,
+    along(u, to) {
+      const leg = Math.min(Math.floor(u), last - 1);
+      return to.lerpVectors(points[leg], points[leg + 1], u - leg);
+    },
+    // `t` is the flight, `after` a shove straight after the landing.
+    show(at, t, after) {
+      if (kit.shown(e.to)) landed(after > 0 ? 1 : span(t, 0.86, 1));
+      if (t === 1 && recoil.length > 1) {
+        const u = after * (recoil.length - 1);
+        const i = Math.min(Math.floor(u), recoil.length - 2);
+        at.lerpVectors(recoil[i], recoil[i + 1], u - i);
+      }
+      actor?.place(at.x, at.y, at.z);
+      if (ghost) {
+        ghost.position.copy(at);
+        ghost.visible = t < 0.96;
+      }
+      return actor;
+    },
   };
+}
+// Split off the tail of the clock when somebody is waiting at the landing.
+const legs = ({ bumped }, t) =>
+  bumped ? [clamp(t / 0.78), span(t, 0.78, 1)] : [t, 0];
+
+function jetpack(kit, e) {
+  const path = route(kit, e);
+  const at = new Vector3(),
+    back = new Vector3();
+  const flat = floorOf(e.from) === floorOf(e.to);
+  const fly = (t, to) => {
+    path.along(ease(t) * path.last, to);
+    // Stay low approaching a shaft. Only rise once inside the opening.
+    const height = flat
+      ? 1.25
+      : 0.12 + 0.43 * Math.max(0, to.y / clearance + kit.deck);
+    to.y += height * arc(t);
+    return to;
+  };
+  // Two nozzles, each a wide flame around a hot core.
+  const jets = kit.prop();
+  const flames = [-1, 1].flatMap((d) =>
+    [
+      [0xff5a14, 0.28, 1.1],
+      [0xffc22e, 0.19, 0.74],
+      [0xbdf6ff, 0.1, 0.4],
+    ].map(([color, w, h]) => {
+      const flame = kit.add(
+        "cone",
+        color,
+        [w, h, w],
+        [d * 0.17, -h / 2, 0],
+        1,
+        jets,
+      );
+      flame.rotation.x = Math.PI;
+      return flame;
+    }),
+  );
+  const embers = burst(kit, kit.point(e.from, 0.2), {
+    colors: [0xff5a14, 0xffc22e, white],
+    n: 12,
+    speed: 0.6,
+    height: 0.35,
+    size: 0.13,
+  });
+  const blast = ring(kit, kit.point(e.from, 0.1), 0xffb347, {
+    from: 0.15,
+    to: 0.85,
+  });
+  // Smoke hangs where it was made, spreads, and thins out.
+  const greys = [0xf4f4f0, 0xb4b9be, 0x7f868d];
+  const trail = Array.from({ length: 18 }, (_, i) => ({
+    born: (i / 18) * 0.62,
+    drift: Math.sin(i * 2.4) * 0.16,
+    puff: kit.add("ball", greys[i % 3], [0, 0, 0], [0, 0, 0], 0.8),
+  }));
   return (elapsed) => {
-    const bumped = recoil.length > 1;
-    const t = bumped ? clamp(elapsed / 0.68) : elapsed;
-    puffs.forEach((puff, i) => {
-      const born = 0.05 + i * 0.13,
-        u = span(t, born, born + 0.4);
+    const [t, after] = legs(path, elapsed);
+    embers(span(elapsed, 0, 0.42));
+    blast(span(elapsed, 0, 0.38));
+    for (const { puff, born, drift } of trail) {
+      const u = span(elapsed, born, born + 0.38);
       puff.visible = u > 0 && u < 1;
-      if (!puff.visible) return;
-      trail(born);
-      puff.position.copy(at).y -= 0.12 + u * 0.12;
-      puff.scale.setScalar(0.14 + 0.24 * arc(u));
+      if (!puff.visible) continue;
+      fly(legs(path, born)[0], back);
+      puff.position.set(
+        back.x + drift * (0.4 + u),
+        Math.max(0.1 - (flat ? 0 : clearance), back.y - 0.05 - u * 0.2),
+        back.z - drift * u,
+      );
+      puff.scale.setScalar((0.26 + 0.5 * u) * kit.grow);
+      puff.material.opacity = 0.92 * (1 - u) ** 0.6;
+    }
+    fly(t, at);
+    jets.visible = t > 0 && t < 1;
+    jets.position.set(at.x, at.y + 0.22, at.z);
+    flames.forEach((_, i) => {
+      flames[i].scale.y =
+        [1.1, 0.74, 0.4][i % 3] *
+        kit.grow *
+        (0.75 + 0.35 * Math.sin(elapsed * 190 + i * 2.1));
     });
-    const leg = trail(t);
-    if (jets) {
-      jets.visible = t > 0 && t < 1;
-      jets.position.copy(at);
-      jets.scale.y = 0.35 + arc(t) * (0.84 + Math.sin(t * 50) * 0.2);
+    path.show(at, t, after);
+  };
+}
+
+const ahead = new Vector3(0, 0, 1);
+// Shoot the hook out, let it bite, then get yanked after it.
+function grapple(kit, e) {
+  const path = route(kit, e);
+  const line = rope(kit, path.points);
+  const hook = kit.prop();
+  kit.add("box", 0xdfe6ee, [0.12, 0.12, 0.34], [0, 0, -0.1], 1, hook);
+  for (let i = 0; i < 3; i++) {
+    const claw = kit.group(hook);
+    claw.rotation.z = (i * Math.PI * 2) / 3;
+    const tine = kit.add(
+      "box",
+      gold,
+      [0.08, 0.3, 0.1],
+      [0, 0.14, 0.06],
+      1,
+      claw,
+    );
+    tine.rotation.x = -0.75;
+  }
+  const bite = path.points.at(-1).clone();
+  bite.y += 0.5;
+  const sparks = burst(kit, bite, { colors: [gold, white, 0xffec68], n: 10 });
+  const clang = ring(kit, bite, 0xffec68, { from: 0.05, to: 0.5 });
+  const crack = burst(kit, kit.point(e.from, 0.1), {
+    colors: dust,
+    n: 8,
+    height: 0.25,
+  });
+  const tip = new Vector3(),
+    at = new Vector3();
+  const shot = 0.36,
+    tug = 0.46;
+  return (elapsed) => {
+    const [t, after] = legs(path, elapsed);
+    const out = span(t, 0.02, shot) ** 0.8 * path.last;
+    // Slack for a beat, then all at once.
+    const pulled = span(t, tug, 0.94) ** 1.8 * path.last;
+    const flying = t > 0.02 && t < 0.94;
+    if (flying) line.draw(pulled, out);
+    else line.draw(0, 0);
+    hook.visible = flying;
+    if (flying) {
+      line.spot(out, hook.position);
+      line.spot(Math.max(0, out - 0.05), tip);
+      tip.subVectors(hook.position, tip).normalize();
+      if (tip.lengthSq()) hook.quaternion.setFromUnitVectors(ahead, tip);
     }
-    line?.(leg, at, t);
-    if (kit.shown(e.to)) landed(span(t, 0.86, 1));
-    if (t === 1 && bumped) {
-      const u = clamp((elapsed - 0.68) / 0.32) * (recoil.length - 1);
-      const i = Math.min(Math.floor(u), recoil.length - 2);
-      at.lerpVectors(recoil[i], recoil[i + 1], u - i);
-    }
-    actor?.place(at.x, at.y, at.z);
-    if (ghost) {
-      ghost.position.copy(at);
-      ghost.visible = elapsed < 0.96;
-    }
+    sparks(span(t, shot, shot + 0.28));
+    clang(span(t, shot, shot + 0.22));
+    crack(span(t, tug, tug + 0.3));
+    path.along(pulled, at);
+    at.y += 0.3 * arc(pulled / path.last);
+    const actor = path.show(at, t, after);
+    // Braced against the rope, stretched by the pull, squashed by the stop.
+    const brace = arc(span(t, shot, tug)),
+      stretch = arc(span(t, tug, 0.94)),
+      stop = arc(span(t, 0.94, 1));
+    const tall = 1 - brace * 0.14 + stretch * 0.22 - stop * 0.2;
+    actor?.size(2 - tall, tall);
     if (e.special) actor?.model?.userData.special?.(elapsed);
   };
 }
@@ -276,12 +382,58 @@ function inflate(kit, e) {
     bubble?.scale.setScalar(Math.max(0.001, springy(span(t, 0, 0.75))));
 }
 
+// Warm up green, shed a few repair crosses, and cool off again.
+function heal(kit, e) {
+  if (!kit.shown(e.at)) return;
+  const c = kit.point(e.at);
+  const actor = kit.actor(e.id);
+  const light = actor && glowing(actor.model ?? actor.node, 0x1dff7a);
+  const column = kit.add(
+    "disc",
+    0x37ff8e,
+    [0.62, 1.15, 0.62],
+    [c.x, c.y + 0.7, c.z],
+    0.3,
+  );
+  const halo = [0, 0.3].map((lag) =>
+    during(
+      ring(kit, kit.point(e.at, 0.1), 0x2bf587, { from: 0.2, to: 0.62 }),
+      lag,
+      lag + 0.5,
+    ),
+  );
+  const crosses = Array.from({ length: 7 }, (_, i) => {
+    const g = kit.prop();
+    kit.add("box", 0x17d374, [0.22, 0.075, 0.075], [0, 0, 0], 1, g);
+    kit.add("box", 0x17d374, [0.075, 0.22, 0.075], [0, 0, 0], 1, g);
+    return { g, turn: i * 2.399, lag: 0.04 + i * 0.07 };
+  });
+  return all(...halo, (t) => {
+    // Two soft pulses rather than one flash.
+    light?.(t < 1 ? arc(t) * (0.7 + 0.3 * Math.cos(t * Math.PI * 4)) : 0);
+    column.visible = t > 0 && t < 1;
+    column.material.opacity = 0.3 * arc(t);
+    for (const { g, turn, lag } of crosses) {
+      const u = span(t, lag, lag + 0.48);
+      g.visible = u > 0 && u < 1;
+      if (!g.visible) continue;
+      kit.facing?.(g);
+      g.position.set(
+        c.x + Math.cos(turn) * 0.5,
+        c.y + 0.3 + u * 1.5,
+        c.z + Math.sin(turn) * 0.5,
+      );
+      g.scale.setScalar(arc(u) ** 0.5 || 0.001);
+    }
+  });
+}
+
 export const choreography = {
   Glock(kit, e) {
     if (!kit.shown(e.to)) return;
     const hit = moment("Glock"),
       [a, b] = aim(kit, e);
-    const dart = kit.group();
+    const dart = kit.prop();
     dart.rotation.y = heading(e.from, e.to);
     kit.add("box", orange, [0.14, 0.14, 0.13], [0, 0, 0.17], 1, dart);
     kit.add("box", white, [0.1, 0.1, 0.28], [0, 0, 0], 1, dart);
@@ -312,7 +464,7 @@ export const choreography = {
   },
   Chainsword(kit, e) {
     if (!kit.shown(e.from)) return;
-    const pivot = kit.group(kit.scene, kit.point(e.from, 0.58).toArray());
+    const pivot = kit.prop(kit.point(e.from, 0.58).toArray());
     const blade = kit.group(pivot, [0, 0, 0.62]);
     box(blade, ink, 0, 0, 0, 0.17, 0.13, 0.76, 0.05);
     box(blade, gold, 0, 0.02, 0, 0.1, 0.15, 0.66);
@@ -345,7 +497,7 @@ export const choreography = {
     if (!kit.shown(e.to)) return;
     const hit = moment("Boomer"),
       [a, b] = aim(kit, e);
-    const disc = kit.group();
+    const disc = kit.prop();
     cyl(disc, 0xf52b66, 0, 0, 0, 0.27, 0.08, "y", 16);
     cyl(disc, white, 0, 0.02, 0, 0.19, 0.08, "y", 16);
     cyl(disc, 0xf52b66, 0, 0.04, 0, 0.1, 0.08, "y", 12);
@@ -398,7 +550,7 @@ export const choreography = {
     if (!kit.shown(e.to)) return;
     const hit = moment("Slime"),
       [a, b] = aim(kit, e, 0.68);
-    const blob = kit.group();
+    const blob = kit.prop();
     kit.add("ball", slimeColors[0], [0.46, 0.46, 0.46], [0, 0, 0], 1, blob);
     kit.add(
       "ball",
@@ -462,20 +614,24 @@ export const choreography = {
   Bass(kit, e) {
     if (!kit.shown(e.from)) return;
     const at = kit.point(e.from, 0.32);
-    const speaker = kit.group(kit.scene, kit.point(e.from, 1.35).toArray());
+    const speaker = kit.prop(kit.point(e.from, 1.35).toArray());
     speaker.rotation.y = heading(e.from, e.to);
     box(speaker, 0x5726ae, 0, 0, 0, 0.44, 0.5, 0.26, 0.06);
     cyl(speaker, ink, 0, 0, 0.13, 0.17, 0.04, "z", 14);
     cyl(speaker, cyan, 0, 0, 0.15, 0.09, 0.05, "z", 12);
     const waves = [0, 0.18, 0.36].map((lag, i) =>
       during(
-        ring(kit, at, [0x8a4dff, cyan, pink][i], { from: 0.35, to: 2.35 }),
+        ring(kit, at, [0x8a4dff, cyan, pink][i], {
+          from: 0.35,
+          to: 2.35,
+          exact: true,
+        }),
         lag,
         lag + 0.62,
       ),
     );
     const notes = [-1, 1, 0].map((d, i) => {
-      const g = kit.group();
+      const g = kit.prop();
       const color = [pink, 0x8a4dff, gold][i];
       kit.add("ball", color, [0.17, 0.14, 0.17], [0, 0, 0], 1, g);
       kit.add("box", color, [0.05, 0.3, 0.05], [0.07, 0.15, 0], 1, g);
@@ -507,7 +663,7 @@ export const choreography = {
     if (!kit.shown(e.to)) return;
     const hit = moment("Boinger"),
       [a, b] = aim(kit, e);
-    const glove = kit.group();
+    const glove = kit.prop();
     glove.rotation.y = heading(e.from, e.to);
     kit.add("box", 0xf0232f, [0.44, 0.4, 0.4], [0, 0, 0], 1, glove);
     kit.add(
@@ -577,7 +733,7 @@ export const choreography = {
     const hit = moment("Mortar"),
       [a] = aim(kit, e, 0.75);
     const b = kit.point(e.to, 0.34);
-    const clock = kit.group();
+    const clock = kit.prop();
     alarm(kit.group(clock));
     clock.children[0].scale.setScalar(0.62);
     const fly = projectile(clock, a, b, 1.25 + a.distanceTo(b) * 0.2);
@@ -766,7 +922,7 @@ export const choreography = {
     const hit = moment("Magnet");
     const a = kit.point(e.to, 0.45),
       b = kit.point(e.from, 0.7);
-    const cargo = kit.group();
+    const cargo = kit.prop();
     kit.add(
       "box",
       flags[e.cargo] ?? flags.parcel,
@@ -777,7 +933,7 @@ export const choreography = {
     );
     kit.add("box", white, [0.13, 0.54, 0.54], [0, 0, 0], 1, cargo);
     // Red horseshoe with pale tips, pointed at the parcel.
-    const shoe = kit.group(kit.scene, kit.point(e.from, 1.42).toArray());
+    const shoe = kit.prop(kit.point(e.from, 1.42).toArray());
     shoe.rotation.y = heading(e.from, e.to);
     box(shoe, 0xe8301e, 0, 0, -0.1, 0.52, 0.16, 0.17, 0.05);
     for (const d of [-1, 1]) {
@@ -815,7 +971,7 @@ export const choreography = {
     ghost?.position.copy(kit.point(e.from));
     const gates = [e.from, e.to].flatMap((p, i) => {
       if (!kit.shown(p)) return [];
-      const g = kit.group(kit.scene, kit.point(p, 0.09).toArray());
+      const g = kit.prop(kit.point(p, 0.09).toArray());
       for (let j = 0; j < 12; j++) {
         const spoke = kit.group(g);
         spoke.rotation.y = (j * Math.PI) / 6;
@@ -852,8 +1008,9 @@ export const choreography = {
       actor.size(kit.shown(at) ? k || 0.001 : 0.001);
     };
   },
-  Jetpack: (kit, e) => all(flight(kit, e), strike(kit, e.hits, stars, 0.85)),
-  Grapple: flight,
+  Jetpack: (kit, e) => all(jetpack(kit, e), strike(kit, e.hits, stars, 0.85)),
+  Grapple: grapple,
+  heal,
   Bubble(kit, e) {
     if (!kit.shown(e.from)) return;
     const suds = Array.from({ length: 6 }, (_, i) => ({
@@ -871,7 +1028,7 @@ export const choreography = {
           c.y + 0.35 + u * 0.95,
           c.z + Math.sin(turn) * (0.4 + u * 0.35),
         );
-        mesh.scale.setScalar(0.2 * arc(u) || 0.001);
+        mesh.scale.setScalar(0.2 * kit.grow * arc(u) || 0.001);
       }
     });
   },
@@ -881,7 +1038,7 @@ export const choreography = {
     const me = kit.actor(e.id),
       c = kit.point(e.from);
     const crosses = Array.from({ length: 5 }, (_, i) => {
-      const g = kit.group();
+      const g = kit.prop();
       kit.add("box", 0x17d374, [0.24, 0.08, 0.08], [0, 0, 0], 1, g);
       kit.add("box", 0x17d374, [0.08, 0.24, 0.08], [0, 0, 0], 1, g);
       kit.facing?.(g);
@@ -925,8 +1082,24 @@ export const choreography = {
         );
         actor?.model?.userData.special?.(t);
       },
+      ...[0xff7a1f, 0xffe9c0].map((color, i) =>
+        during(
+          ring(kit, kit.point(e.to, 0.1), color, {
+            from: 0.3,
+            to: 1 + i * 0.5,
+          }),
+          hit + i * 0.08,
+          1,
+        ),
+      ),
       during(
-        ring(kit, kit.point(e.to, 0.1), 0xffe9c0, { from: 0.3, to: 1.1 }),
+        burst(kit, kit.point(e.to, 0.2), {
+          colors: [0x8d8790, 0x55525c],
+          n: 9,
+          speed: 0.6,
+          height: 0.9,
+          size: 0.22,
+        }),
         hit,
         1,
       ),
@@ -950,7 +1123,7 @@ export const choreography = {
     const me = kit.actor(e.id);
     const dx = Math.sign(e.to[0] - e.from[0]),
       dz = Math.sign(e.to[1] - e.from[1]);
-    const palm = kit.group();
+    const palm = kit.prop();
     palm.rotation.y = heading(e.from, e.to);
     kit.add("box", 0xffc083, [0.36, 0.34, 0.12], [0, 0, 0], 1, palm);
     for (let i = -1; i <= 1; i++)
@@ -1003,7 +1176,7 @@ export const choreography = {
   ask(kit, e) {
     if (!kit.shown(e.to)) return;
     const at = kit.point(e.to);
-    const bubble = kit.group(kit.scene, [at.x, at.y + 2.75, at.z]);
+    const bubble = kit.prop([at.x, at.y + 2.75, at.z]);
     kit.add("box", white, [0.78, 0.66, 0.12], [0, 0, 0], 1, bubble);
     kit.add(
       "cone",
@@ -1077,7 +1250,7 @@ export const choreography = {
     if (!kit.shown(e.to)) return;
     const hit = moment("handoff"),
       color = flags[e.cargo] ?? gold;
-    const flag = kit.group();
+    const flag = kit.prop();
     kit.add("box", color, [0.42, 0.42, 0.42], [0, 0, 0], 1, flag);
     kit.add("box", white, [0.1, 0.44, 0.44], [0, 0, 0], 1, flag);
     kit.add("box", ink, [0.05, 0.5, 0.05], [0, 0.42, 0], 1, flag);
@@ -1139,7 +1312,7 @@ export const choreography = {
       (t) => {
         const u = span(t, 0, 0.3);
         flash.visible = t > 0 && u < 1;
-        flash.scale.setScalar(0.4 + u * 1.2);
+        flash.scale.setScalar((0.4 + u * 1.2) * kit.grow);
         flash.material.opacity = 0.9 * (1 - u);
       },
       bits,

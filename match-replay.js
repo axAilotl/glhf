@@ -1,7 +1,7 @@
 import { replayLog } from "./match-log.js";
 import { spokenLine } from "./match-radio.js";
 import { music } from "./mixer.js";
-import { matchEffects } from "./match-sound.js";
+import { matchStep } from "./match-pace.js";
 import { coatFrames, coatMatch } from "./slime-coat.js";
 import { History, Download, Trash2, Play, Link2 } from "lucide";
 import { show, icon, toast, safe, modal, $ } from "./ui.js";
@@ -118,9 +118,12 @@ function moments(frames) {
     return label ? [{ index, label }] : [];
   });
 }
-function frameMs({ lastEvent: e }) {
+// Show the whole play, then leave a beat after anything but a footstep.
+function frameMs(before, frame) {
+  const e = frame.lastEvent;
+  const { length } = before ? matchStep(before, frame) : { length: 0 };
   return Math.max(
-    e?.from ? 330 : 750,
+    e?.from ? length : Math.max(750, length + 180),
     e?.note ? Math.min(2900, 900 + e.note.length * 28) : 0,
   );
 }
@@ -180,7 +183,6 @@ export function watchMatch(tape, exit, { url, step = 0 } = {}) {
       Math.min(replay.total, Number.isInteger(i) ? i : 0),
     );
     const frame = frames[replay.index];
-    if (advance) matchEffects(frames[replay.index - 1], frame);
     replay.finished =
       advance && replay.playing && replay.index === replay.total;
     if (replay.index === replay.total) replay.playing = false;
@@ -193,11 +195,14 @@ export function watchMatch(tape, exit, { url, step = 0 } = {}) {
     let hold = replay.boothMs;
     for (let j = replay.index + 1; hold > 1200 && j < replay.total; j++) {
       if (voiceFrames.has(j)) break;
-      hold = Math.max(1200, hold - frameMs(frames[j]));
+      hold = Math.max(1200, hold - frameMs(frames[j - 1], frames[j]));
     }
     timer = setTimeout(
       () => draw(replay.index + 1, true),
-      Math.max(frameMs(frame), replay.radioMs + hold) / replay.speed,
+      Math.max(
+        frameMs(frames[replay.index - 1], frame),
+        replay.radioMs + hold,
+      ) / replay.speed,
     );
   }
   closeMatch();
