@@ -1,5 +1,6 @@
 import { same } from "../board.js";
 import { adjacent } from "../escort.js";
+import { arenaGraph, flood, tileIndex } from "../board-size.js";
 
 export const other = (t) => (t === "A" ? "B" : "A");
 
@@ -103,6 +104,34 @@ export function handoff(s, a, target) {
   a.flag = null;
   return "Handoff to " + next.name + ". Eligible next round.";
 }
+// Compare only live, carried flags. Using the remaining walk instead of a
+// straight line respects walls, broken crates, decks and chassis permissions.
+function remainingWalk(s, carrier) {
+  const board = { ...s.board, crates: s.crates };
+  const graph = arenaGraph(board, carrier.bot);
+  const { dist } = flood(graph, [tileIndex(board, carrier.pos)]);
+  const steps = dist[tileIndex(board, board.chutes[carrier.team])];
+  return steps < 0 ? Infinity : steps;
+}
+function atCap(s) {
+  const a = s.seats.find((p) => p.hp && p.flag === "B");
+  const b = s.seats.find((p) => p.hp && p.flag === "A");
+  if (!!a !== !!b)
+    return [
+      a ? "A" : "B",
+      "Equal captures. Only one team carrying the rival flag.",
+    ];
+  if (a && b) {
+    const left = remainingWalk(s, a),
+      right = remainingWalk(s, b);
+    if (left !== right)
+      return [
+        left < right ? "A" : "B",
+        "Equal captures. Shorter flag route to the chute.",
+      ];
+  }
+  return ["draw", "Equal captures and flag progress."];
+}
 export function ctfClose(s) {
   for (const t of ["A", "B"]) {
     const drop = s.flags[t].dropRound;
@@ -110,7 +139,7 @@ export function ctfClose(s) {
   }
   if (s.score.A !== s.score.B)
     return [s.score.A > s.score.B ? "A" : "B", "Unanswered capture."];
-  if (s.round >= s.roundCap) return ["draw", "Equal captures."];
+  if (s.round >= s.roundCap) return atCap(s);
   if (s.score.A > s.tiedCaptures) {
     s.tiedCaptures = s.score.A;
     for (const t of ["A", "B"]) resetFlag(s, t);

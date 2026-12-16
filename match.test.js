@@ -583,3 +583,71 @@ test("Packing Slip duels alternate fixed seats, score once per pair and finish b
     assert.equal(command(first, "wait").score[opener], 1);
   }
 });
+
+test("agent lineup metadata follows the seat and private legacy games need none", () => {
+  const game = fixture();
+  const model = {
+    family: "Qwen",
+    version: "32B",
+    tier: "standard",
+    key: "qwen|32b",
+  };
+  const seats = game.seats.map((seat, i) =>
+    i === 1 ? { ...seat, model, rating: 1234 } : seat,
+  );
+  const current = pass(createMatch(game.board, seats), 1);
+  assert.deepEqual(current.seats[1].model, model);
+  assert.equal(current.seats[1].rating, 1234);
+  assert.ok(!Object.hasOwn(current.seats[0], "model"));
+  assert.ok(!Object.hasOwn(current.seats[0], "rating"));
+});
+
+test("a tied zone score at the cap goes to final control, with contests counting for neither side", () => {
+  const hill = fixture("hill", { roundCap: 1 });
+  hill.score.B = 1;
+  hill.seats[0].pos = [8, 1];
+  const meeting = pass(hill, 4);
+  assert.deepEqual(meeting.score, { A: 1, B: 1 });
+  assert.equal(meeting.winner, "A");
+  assert.match(meeting.reason, /meeting/i);
+  hill.score.B = 2;
+  assert.equal(pass(hill, 4).winner, "B");
+  hill.score.B = 0;
+  hill.seats[1].pos = [8, 2];
+  assert.equal(pass(hill, 4).winner, "draw");
+  const dom = fixture("dom", { roundCap: 1 });
+  dom.owners = ["A", "B", "B"];
+  dom.seats[0].pos = [8, 1];
+  dom.seats[1].pos = [8, 2];
+  dom.score.A = 2;
+  const branches = pass(dom, 4);
+  assert.deepEqual(branches.score, { A: 2, B: 2 });
+  assert.equal(branches.winner, "B");
+  assert.match(branches.reason, /branches/i);
+});
+
+test("CTF at equal captures rewards active carriers, then the shorter legal route, with exact ties drawn", () => {
+  const options = {
+    roundCap: 1,
+    flags: { A: [27, 1], B: [2, 1] },
+    chutes: { A: [4, 1], B: [24, 1] },
+  };
+  const game = fixture("ctf", options);
+  assert.equal(pass(game, 4).winner, "draw");
+  const one = command(game, "east");
+  assert.equal(pass(one, 4).winner, "A");
+  const both = command(pass(one, 1), "west");
+  const outcome = pass(both, 3);
+  assert.equal(outcome.winner, "A");
+  assert.match(outcome.reason, /chute/i);
+  assert.deepEqual(outcome.score, { A: 0, B: 0 });
+  const symmetric = fixture("ctf", {
+    ...options,
+    chutes: { A: [4, 1], B: [25, 1] },
+  });
+  const tie = command(pass(command(symmetric, "east"), 1), "west");
+  assert.equal(pass(tie, 3).winner, "draw");
+  const wall = fixture("ctf", { ...options, walls: [[3, 1]] });
+  const longer = command(pass(command(wall, "east"), 1), "west");
+  assert.equal(pass(longer, 3).winner, "B");
+});

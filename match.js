@@ -17,7 +17,10 @@ import {
 } from "./match-movement.js";
 import { actionTargets, interact } from "./match-actions.js";
 
-function seat(board, { id, team, bot, name, weapon, utility, control }) {
+function seat(
+  board,
+  { id, team, bot, name, weapon, utility, control, model, rating },
+) {
   if (
     !bots.includes(bot) ||
     !weapons.includes(weapon) ||
@@ -34,6 +37,8 @@ function seat(board, { id, team, bot, name, weapon, utility, control }) {
     weapon,
     utility,
     control,
+    ...(model ? { model: { ...model } } : {}),
+    ...(rating != null ? { rating } : {}),
     kind: "courier",
     pos: board.pads[team][Number(id[1]) - 1],
     hp: maxHP,

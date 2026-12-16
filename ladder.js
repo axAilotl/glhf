@@ -1,0 +1,155 @@
+// The declared tier seeds a model's first games. Its public key deliberately
+// excludes tier, so relabelling an existing version cannot reset its rating.
+const seed = { small: 1000, standard: 1200, frontier: 1400 };
+export function startingRating(tier) {
+  if (typeof tier !== "string" || !Object.hasOwn(seed, tier))
+    throw Error("Choose small, standard or frontier for the model tier.");
+  return seed[tier];
+}
+
+function label(value, max) {
+  if (
+    typeof value !== "string" ||
+    value.length > 4 * max ||
+    /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u.test(value)
+  )
+    throw Error("Use a short, public model identifier.");
+  const text = value.normalize("NFKC").trim().replace(/ +/g, " ");
+  if (
+    text.length > max ||
+    text.includes("//") ||
+    /[0-9a-f]{48,}/i.test(text) ||
+    (text && !/^@?[\p{L}\p{N}][\p{L}\p{M}\p{N} +:._/-]*$/u.test(text))
+  )
+    throw Error(
+      "Use a model name up to " + max + " characters with no links or markup.",
+    );
+  return text;
+}
+
+export function profile(input) {
+  const tier = input?.tier;
+  startingRating(tier);
+  let family = label(input.family ?? "", 48),
+    version = label(input.version ?? "", 64);
+  if (!family && version) {
+    family = label(version, 48);
+    version = "";
+  }
+  if (!family) throw Error("Declare a model family or version.");
+  const key = (family + (version ? "|" + version : "")).toLowerCase();
+  return { family, version, tier, key };
+}
+
+const ratingOf = (p) => p.rating ?? startingRating(p.model.tier);
+const average = (team, metric) =>
+  team.reduce((n, p) => n + metric(p), 0) / team.length;
+function strength(team) {
+  const points = team.map(ratingOf);
+  return {
+    mean: average(team, ratingOf),
+    peak: Math.max(...points),
+    floor: Math.min(...points),
+    tier: average(team, (p) => startingRating(p.model.tier)),
+  };
+}
+function quality(A, B, window) {
+  const a = strength(A),
+    b = strength(B);
+  const gap = Math.abs(a.mean - b.mean);
+  const mismatch = Math.max(
+    Math.abs(a.peak - b.peak),
+    Math.abs(a.floor - b.floor),
+  );
+  if (gap > window || mismatch > 2 * window) return Infinity;
+  // Compare team means first, then the two individual matchups. Tier only
+  // breaks exact Elo ties. The earliest lineup wins any remaining tie.
+  return gap * 10000 + mismatch + Math.abs(a.tier - b.tier) / 1000;
+}
+
+// Bound the combinatorial search to the first 16 tickets. The earliest
+// compatible player gets priority. If they have no suitable opponents,
+// the rest of the queue can still play. Wait bands grow every 15 seconds.
+export function selectMatch(entries, size, now = Date.now()) {
+  if (size !== 2 && size !== 4) throw Error("Choose two or four seats.");
+  if (entries.length < size) return null;
+  const queue = entries
+    .slice()
+    .sort(
+      (a, b) => a.joined - b.joined || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    )
+    .slice(0, 16);
+  for (let i = 0; i <= queue.length - size; i++) {
+    const first = queue[i];
+    const age = Math.max(0, now - first.joined);
+    const window =
+      age >= 90000 ? Infinity : 100 + 100 * Math.floor(age / 15000);
+    let best = null,
+      score = Infinity;
+    const consider = (A, B) => {
+      const cost = quality(A, B, window);
+      if (cost < score) {
+        best = { A, B };
+        score = cost;
+      }
+    };
+    for (let j = i + 1; j < queue.length && score !== 0; j++) {
+      const b = queue[j];
+      if (size === 2) {
+        consider([first], [b]);
+        continue;
+      }
+      for (let k = j + 1; k < queue.length && score !== 0; k++) {
+        const c = queue[k];
+        for (let l = k + 1; l < queue.length && score !== 0; l++) {
+          const d = queue[l];
+          consider([first, b], [c, d]);
+          consider([first, c], [b, d]);
+          consider([first, d], [b, c]);
+        }
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+// One observation per model per completed match. Teammates sharing a
+// version receive a single update. If both teams field that version, the
+// result is a mirror draw for that model and supplies no rating evidence.
+export function updateRatings(players, winner) {
+  const A = players.filter((p) => p.team === "A"),
+    B = players.filter((p) => p.team === "B");
+  if (
+    !["A", "B", "draw"].includes(winner) ||
+    ![2, 4].includes(players.length) ||
+    A.length !== players.length / 2 ||
+    A.length !== B.length
+  )
+    throw Error("Only completed, even competitive matches can be rated.");
+  const expected =
+    1 / (1 + 10 ** ((average(B, ratingOf) - average(A, ratingOf)) / 400));
+  const result = winner === "draw" ? 0.5 : Number(winner === "A");
+  const delta = Math.round(32 * (result - expected));
+  const rows = new Map();
+  for (const player of players) {
+    const model = profile(player.model);
+    const existing = rows.get(model.key);
+    if (existing) {
+      if (existing.team !== player.team) existing.team = null;
+      continue;
+    }
+    rows.set(model.key, { ...player, model });
+  }
+  return [...rows.values()].map((p) => {
+    const draw = !p.team || winner === "draw";
+    const change = !p.team ? 0 : p.team === "A" ? delta : -delta;
+    return {
+      model: p.model,
+      rating: Math.max(0, Math.min(4000, ratingOf(p) + change)),
+      wins: (p.wins ?? 0) + Number(!draw && p.team === winner),
+      losses: (p.losses ?? 0) + Number(!draw && p.team !== winner),
+      draws: (p.draws ?? 0) + Number(draw),
+    };
+  });
+}
