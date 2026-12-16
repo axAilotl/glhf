@@ -5,7 +5,6 @@
 // shows only what was already standing there, such as a victim or a crate.
 import { Vector3 } from "three";
 import { floorOf } from "./board.js";
-import { clearance } from "./decks.js";
 import { alarm, slimeCoat, slimeColors } from "./gadget-models.js";
 import { lightning, passengerModel } from "./gadget-layers.js";
 import { glowing, teams } from "./livery.js";
@@ -171,7 +170,7 @@ function jetpack(kit, e) {
     // Stay low approaching a shaft. Only rise once inside the opening.
     const height = flat
       ? 1.25
-      : 0.12 + 0.43 * Math.max(0, to.y / clearance + kit.deck);
+      : 0.12 + 0.43 * Math.max(0, to.y / kit.gap + kit.deck);
     to.y += height * arc(t);
     return to;
   };
@@ -224,7 +223,7 @@ function jetpack(kit, e) {
       fly(legs(path, born)[0], back);
       puff.position.set(
         back.x + drift * (0.4 + u),
-        Math.max(0.1 - (flat ? 0 : clearance), back.y - 0.05 - u * 0.2),
+        Math.max(0.1 - (flat ? 0 : kit.gap), back.y - 0.05 - u * 0.2),
         back.z - drift * u,
       );
       puff.scale.setScalar((0.26 + 0.5 * u) * kit.grow);
@@ -333,7 +332,7 @@ function toss(kit, e, height, spins) {
       a.y +
         1.204 * (1 - u) +
         arc(u) * height -
-        clearance * drop * drop +
+        kit.gap * drop * drop +
         0.48 * size * (1 - bounce),
       a.z + (b.z - a.z) * u,
     );
@@ -1375,7 +1374,7 @@ export const choreography = {
         size: 0.18,
       });
     const land = kit.shown(e.to) ? kit.drive(e.id, e.to) : null;
-    const pivot = kit.shown(e.from) && e.id ? kit.group() : null;
+    const pivot = !land && kit.shown(e.from) && e.id ? kit.group() : null;
     const body = pivot ? kit.ghost(e.id, pivot) : null;
     body?.position.set(0, -0.48, 0);
     const a = kit.point(e.from),
@@ -1386,7 +1385,7 @@ export const choreography = {
         const u = clamp(t / hit);
         land.place(
           b.x + (a.x - b.x) * (1 - clamp(u * 2)),
-          clearance * (1 - u * u),
+          b.y + kit.gap * (1 - u * u),
           b.z + (a.z - b.z) * (1 - clamp(u * 2)),
         );
         land.size(1, 1 - arc(span(t, hit, 1)) * 0.22);
@@ -1396,7 +1395,7 @@ export const choreography = {
         drop = span(t, 0.36, 0.97);
       pivot.position.set(
         a.x + (b.x - a.x) * slide,
-        a.y + 0.48 + 0.24 * arc(slide) - clearance * drop * drop,
+        a.y + 0.48 + 0.24 * arc(slide) - kit.gap * drop * drop,
         a.z + (b.z - a.z) * slide,
       );
       const tilt = t * t * Math.PI * 1.88;

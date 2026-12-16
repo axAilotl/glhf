@@ -93,7 +93,9 @@ function landmark(tile, name) {
   }
 }
 
-export function terrainLayer(b, deck) {
+// One floor. The upper one brings a relief of the ground below it, unless the
+// ground is drawn too and `drop` says how far down that is.
+export function terrainLayer(b, deck, drop = 0) {
   const g = new Group();
   const holes = stamp(b.voids),
     walls = stamp(b.walls);
@@ -104,7 +106,7 @@ export function terrainLayer(b, deck) {
     for (let y = 0; y < b.height; y++) {
       const p = atFloor([x, y], deck),
         key = String(p);
-      if (deck && !holes.has(String([x, y]))) {
+      if (deck && !drop && !holes.has(String([x, y]))) {
         box(g, below, x, -clearance, y, 0.977, 0.08, 0.977);
         if (walls.has(String([x, y])))
           box(g, belowWall, x, -clearance + 0.2, y, 0.84, 0.36, 0.84);
@@ -131,7 +133,8 @@ export function terrainLayer(b, deck) {
         }
       } else floorDetail(tile, b.theme, p);
       const link = connectorAt(b, p);
-      if (link) connector(tile, link, p, false, false, false);
+      if (link)
+        connector(tile, link, p, false, false, false, drop || clearance);
     }
   for (const [team, pads] of Object.entries(b.pads))
     for (const p of pads)
@@ -176,6 +179,12 @@ function cargo(g, team) {
     box(g, teams[team], 0.04, 1.08, 0, 0.45, 0.24, 0.04);
   }
 }
+// Crates are cover, so they fade with the terrain rather than the pieces.
+export function cratesLayer(s, deck) {
+  const g = new Group();
+  for (const p of s.crates) if (floorOf(p) === deck) breakable(tileGroup(g, p));
+  return g;
+}
 export function piecesLayer(s, deck, pins) {
   const g = new Group();
   const visible = (p) => p && floorOf(p) === deck;
@@ -185,7 +194,6 @@ export function piecesLayer(s, deck, pins) {
         cargo(tileGroup(g, pin.at), pin.team);
     } else zone(g, pin);
   }
-  for (const p of s.crates.filter(visible)) breakable(tileGroup(g, p));
   for (const [key, kind] of [
     ["repairs", "repair"],
     ["boosts", "boost"],

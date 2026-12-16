@@ -178,7 +178,7 @@ function render() {
       h,
       last.pos[0] - midX + (pawn?.position.x ?? 0),
       last.pos[1] - midZ + (pawn?.position.z ?? 0),
-      selectedFloor,
+      { deck: selectedFloor },
     );
     view(cam, w * ratio, h * ratio, size, at, from);
     if (activeCaption) placeCaption();
@@ -360,7 +360,7 @@ const routeAt = (tile) => routes.find((r) => same(r.to, tile));
 function highlight(route) {
   if (route === previewed) return;
   previewed = route;
-  drawPath(pathLayer, last.pos, route, selectedFloor);
+  drawPath(pathLayer, last.pos, route, (p) => floorOf(p) === selectedFloor);
   render();
 }
 function preview(route) {
