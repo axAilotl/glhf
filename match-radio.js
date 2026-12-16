@@ -1,62 +1,99 @@
 import { audio, audible, bus, onSilence, duck } from "./mixer.js";
 import { voiceData } from "./voice-data.js";
 
-// Only feed the radio messages visible to this seat. Preserve bursts in
-// arrival order, including several seats speaking on the opening frame.
-export function matchRadio(caption) {
-  let source,
-    active,
+// These are different voices in the bundled Flite bank. Pan each toward its
+// portrait. Player and picket voices keep their own positions in the mix.
+const hosts = {
+  anchor: { voice: "rms", rate: 1.02, pan: -0.4 },
+  color: { voice: "awb", rate: 1.12, pan: 0.4 },
+};
+export const spokenLine = (c) =>
+  c.text && ["Team", "All", "Picket", "Booth"].includes(c.channel);
+const booth = (line) => line.channel === "Booth";
+function duration(line) {
+  const n = line.text.length;
+  return booth(line)
+    ? Math.min(8400, 400 + n * (line.host === "anchor" ? 69 : 58))
+    : Math.min(5000, 900 + n * 54);
+}
+
+// The same play can include a player call, a reply and an exchange in the
+// booth. One voice plays at a time. Only visible messages enter this radio.
+export function matchRadio(caption, onBooth) {
+  let active,
     queue = [],
     seen,
-    still,
-    wasPlaying = false,
+    still = [],
+    lines = [],
+    fade,
+    speed = 1,
+    paused = false,
     lastIndex;
+
+  function show(seq, talking = null, hold = 0) {
+    clearTimeout(fade);
+    const pair = lines.filter((c) => booth(c) && c.seq === seq);
+    // Leave Hal's setup in view during Pip's reply.
+    onBooth(talking === "anchor" ? pair.slice(0, 1) : pair, talking);
+    if (hold && pair.length) fade = setTimeout(() => onBooth([], null), hold);
+  }
   function stop() {
     queue = [];
+    const prior = active;
     active = null;
-    source?.stop();
-    source = null;
+    prior?.source?.stop();
     duck(false);
     caption(null);
+    show();
   }
   const unsubscribe = onSilence(() => {
+    const call = active && booth(active.line) ? active.line : still.find(booth);
     stop();
-    caption(still);
+    caption(still.findLast((c) => !booth(c)));
+    if (call) show(call.seq, null, paused ? 0 : 5500);
   });
   async function next() {
     if (active || !queue.length) return;
     if (!audible("voices")) return stop();
-    const line = (active = queue.shift());
+    // A seek can resume the exact same line before decoding finishes.
+    const job = (active = { line: queue.shift() });
+    const { line } = job;
+    const host = hosts[line.host];
     const finish = () => {
-      if (active !== line) return;
-      source = active = null;
-      caption(null);
+      if (active !== job) return;
+      active = null;
+      if (
+        line.host === "anchor" &&
+        queue.some((c) => booth(c) && c.seq === line.seq)
+      ) {
+        onBooth([line], null);
+        fade = setTimeout(() => onBooth([], null), 5500);
+      } else if (host) show(line.seq, null, 5500);
+      else caption(null);
       duck(false);
       next();
     };
     try {
-      const data = await voiceData(line.text);
-      if (active !== line) return;
+      const data = await voiceData(line.text, host?.voice);
+      if (active !== job) return;
       const buffer = await audio.decodeAudioData(data);
-      if (active !== line) return;
-      source = audio.createBufferSource();
+      if (active !== job) return;
+      const source = (job.source = audio.createBufferSource());
       source.buffer = buffer;
-      source.playbackRate.value =
-        line.channel === "Picket"
+      const rate =
+        host?.rate ??
+        (line.channel === "Picket"
           ? 0.86
-          : ({ A1: 1.09, A2: 1.19, B1: 0.92, B2: 1.01, Booth: 1.04 }[
-              line.seat
-            ] ?? 1);
+          : ({ A1: 1.09, A2: 1.19, B1: 0.92, B2: 1.01 }[line.seat] ?? 1));
+      source.playbackRate.value = rate * Math.min(1.2, Math.max(1, speed));
       const pan = audio.createStereoPanner();
       pan.pan.value =
-        line.channel === "Booth" || line.channel === "Picket"
-          ? 0
-          : line.seat[0] === "A"
-            ? -0.24
-            : 0.24;
+        host?.pan ??
+        (line.channel === "Picket" ? 0 : line.seat[0] === "A" ? -0.24 : 0.24);
       source.connect(pan).connect(bus.voices);
       source.onended = finish;
-      caption(line);
+      if (host) show(line.seq, line.host);
+      else caption(line);
       duck(true);
       source.start();
     } catch {
@@ -64,47 +101,58 @@ export function matchRadio(caption) {
     }
   }
   function update(messages, replay, muted, seq) {
-    const lines = messages.filter(
-      (c) => c.text && ["Team", "All", "Picket", "Booth"].includes(c.channel),
-    );
     const allowed = (c) => !muted.has(c.channel);
-    still = lines.findLast((c) => c.seq === seq && allowed(c));
-    let fresh = [];
-    if (
-      replay &&
-      ((!replay.playing && !replay.finished) || (replay.playing && !wasPlaying))
-    )
-      stop();
-    if (replay?.playing && !wasPlaying)
-      fresh = lines.filter((c) => c.seq === replay.index);
-    else if (
-      seen != null &&
-      lines.length > seen &&
-      (!replay ||
-        ((replay.playing || replay.finished) && lastIndex !== replay.index))
-    )
-      fresh = lines.slice(seen);
-    seen = lines.length;
-    wasPlaying = !!replay?.playing;
-    lastIndex = replay?.index;
-    const waiting = queue.filter(allowed);
-    if (active && !allowed(active)) stop();
-    if (!audible("voices") || (replay && !replay.playing && !replay.finished)) {
-      caption(still);
+    const resume = replay?.playing && (paused || seq < lastIndex);
+    paused = !!replay && !replay.playing && !replay.finished;
+    speed = replay?.speed ?? 1;
+    const fresh = [],
+      keys = new Set(),
+      spoken = new Set();
+    lines = [];
+    still = [];
+    // A late live exchange sorts *before* newer player chat. A list length
+    // cursor would miss the hosts and repeat the tail of the player feed.
+    for (const c of messages) {
+      if (!spokenLine(c)) continue;
+      const key = c.seq + "/" + (c.host ?? c.seat) + "/" + c.text;
+      keys.add(key);
+      // A script can send the same line to Team and All. Speak it once.
+      if (!allowed(c) || spoken.has(key)) continue;
+      spoken.add(key);
+      lines.push(c);
+      if (c.seq === seq) still.push(c);
+      if (!replay && seen && !seen.has(key)) fresh.push(c);
+    }
+    if (replay) {
+      replay.radioMs = replay.boothMs = 0;
+      for (const c of still) {
+        if (booth(c)) replay.boothMs += duration(c);
+        else replay.radioMs += duration(c);
+      }
+      if (paused || resume) stop();
+      if (resume || lastIndex !== seq) fresh.push(...still);
+    } else if (!seen) fresh.push(...still.filter(booth));
+    seen = keys;
+    lastIndex = seq;
+    if (muted.has("Booth")) show();
+    if (paused || !audible("voices")) {
+      caption(still.findLast((c) => !booth(c)));
+      const call = fresh.findLast(booth);
+      if (paused) show(seq);
+      else if (call)
+        show(call.seq, null, Math.max(5500, replay?.boothMs ?? 8000) / speed);
       return;
     }
+    const waiting = queue.filter(allowed);
+    if (active && !allowed(active.line)) stop();
     if (!active) caption(null);
-    // A runner can send the same line to All and Team in one move.
-    // Keep both records visible, but only speak it once.
-    const spoken = new Set();
-    const incoming = fresh.filter((c) => {
-      if (!allowed(c)) return false;
-      const key = c.seq + "/" + c.seat + "/" + c.text;
-      if (spoken.has(key)) return false;
-      spoken.add(key);
-      return true;
-    });
-    queue = waiting.concat(incoming).slice(-8);
+    // Player speech takes priority. During fast-forward keep only the newest
+    // queued exchange, never a string of calls for plays already long past.
+    const pending = waiting.concat(fresh);
+    const latest = pending.findLast(booth);
+    queue = pending.filter((c) => !booth(c)).slice(-8);
+    if (latest)
+      queue.push(...pending.filter((c) => booth(c) && c.seq === latest.seq));
     next();
   }
   return {

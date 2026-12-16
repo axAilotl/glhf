@@ -1,4 +1,5 @@
 import { replayLog } from "./match-log.js";
+import { spokenLine } from "./match-radio.js";
 import { music } from "./mixer.js";
 import { matchEffects } from "./match-sound.js";
 import { History, Download, Trash2, Play, Link2 } from "lucide";
@@ -116,6 +117,13 @@ function moments(frames) {
     return label ? [{ index, label }] : [];
   });
 }
+function frameMs({ lastEvent: e }) {
+  return Math.max(
+    e?.from ? 330 : 750,
+    e?.note ? Math.min(2900, 900 + e.note.length * 28) : 0,
+  );
+}
+
 export function watchMatch(tape, exit, { url, step = 0 } = {}) {
   const frames = Array.from(matchFrames(tape));
   let timer;
@@ -123,6 +131,8 @@ export function watchMatch(tape, exit, { url, step = 0 } = {}) {
     index: 0,
     total: frames.length - 1,
     speed: 1,
+    radioMs: 0,
+    boothMs: 0,
     playing: false,
     moments: moments(frames),
     ...replayLog(tape, frames),
@@ -141,6 +151,7 @@ export function watchMatch(tape, exit, { url, step = 0 } = {}) {
       draw(this.index);
     },
   };
+  const voiceFrames = new Set(replay.log.filter(spokenLine).map((c) => c.seq));
   const controls = {
     replay,
     download: () => saveMatch(tape),
@@ -167,27 +178,18 @@ export function watchMatch(tape, exit, { url, step = 0 } = {}) {
     if (replay.index === replay.total) replay.playing = false;
     music(replay.playing);
     renderMatch(frame, controls);
-    if (replay.playing)
-      timer = setTimeout(
-        () => draw(replay.index + 1, true),
-        Math.max(
-          frame.lastEvent?.from ? 330 : 750,
-          frame.lastEvent?.note
-            ? Math.min(2900, 900 + frame.lastEvent.note.length * 28)
-            : 0,
-          replay.log.some(
-            (c) => c.seq === replay.index && c.channel === "Booth",
-          )
-            ? 2400
-            : 0,
-          frame.comms
-            .filter((c) => c.seq === replay.index && c.text)
-            .reduce(
-              (ms, c) => ms + Math.min(5000, 900 + c.text.length * 54),
-              0,
-            ),
-        ) / replay.speed,
-      );
+    if (!replay.playing) return;
+    // Let the action run under commentary. Hold only the time the hosts
+    // still need before the next voice cue. Paused frames show both lines.
+    let hold = replay.boothMs;
+    for (let j = replay.index + 1; hold > 1200 && j < replay.total; j++) {
+      if (voiceFrames.has(j)) break;
+      hold = Math.max(1200, hold - frameMs(frames[j]));
+    }
+    timer = setTimeout(
+      () => draw(replay.index + 1, true),
+      Math.max(frameMs(frame), replay.radioMs + hold) / replay.speed,
+    );
   }
   closeMatch();
   draw(step);

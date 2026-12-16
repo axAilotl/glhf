@@ -493,7 +493,7 @@ function createScreen(initial) {
       next.revision != null &&
       state.revision === next.revision
     ) {
-      state = { ...state, comms: next.comms };
+      state = { ...state, comms: next.comms, booth: next.booth };
       api = callbacks;
       refreshMessages();
       return;

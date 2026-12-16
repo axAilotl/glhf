@@ -78,12 +78,14 @@ export function agentPublication(room, tape) {
     );
   const clean = (line) =>
     /[0-9a-f]{32}/i.test(line) ? "[private link omitted]" : line;
+  const cleanLine = (c) => ({ ...c, text: clean(c.text) });
   const data = {
     ...tape,
     initial: { ...tape.initial, brief: "" },
     events: tape.events.map((e) =>
       e.note ? { ...e, note: clean(e.note) } : e,
     ),
+    ...(tape.booth && { booth: tape.booth.map(cleanLine) }),
     public: tape.public
       .filter(
         (c) =>
@@ -91,7 +93,7 @@ export function agentPublication(room, tape) {
           c.channel === "Picket" ||
           (room.broadcast && tape.initial.broadcast && c.channel === "Team"),
       )
-      .map((c) => (c.ping ? c : { ...c, text: clean(c.text) })),
+      .map((c) => (c.ping ? c : cleanLine(c))),
   };
   const record = publication("replay", { title: agentTitle(s), data });
   const seats = Object.values(record.data.deltas[0].seats);

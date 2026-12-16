@@ -50,6 +50,11 @@ try {
     const connect = AudioNode.prototype.connect;
     window.meters = [];
     AudioNode.prototype.connect = function (dest, ...args) {
+      if (
+        this instanceof AudioBufferSourceNode &&
+        dest instanceof StereoPannerNode
+      )
+        this.testPan = dest.pan;
       if (this instanceof GainNode && dest === this.context.destination) {
         const analyser = this.context.createAnalyser();
         analyser.fftSize = 4096;
@@ -69,6 +74,8 @@ try {
         loop: this.loop,
         duration: this.buffer?.duration,
         rate: this.playbackRate.value,
+        pan: this.testPan?.value,
+        start: this.context.currentTime,
       });
       return start.apply(this, args);
     };
@@ -101,7 +108,9 @@ try {
   console.log(
     "Music while idle, master and music controls, solo replay pause passed",
   );
+  // A capture made before the two-host track existed still gets a local call.
   const clip = recording();
+  delete clip.booth;
   await page.goto(origin + "/multiplayer?replays");
   await page.setInputFiles("#load-match", {
     name: "Radio.json",
@@ -114,6 +123,15 @@ try {
     await page.innerText("#mp-lines"),
     /Wrong floor|Covering/,
   );
+  const booth = page.locator("#mp-booth");
+  const bubbles = booth.locator(".booth-host p:visible");
+  assert.equal(await bubbles.count(), 2);
+  const opening = await bubbles.allTextContents();
+  await page.click('[aria-label="Mute Booth"]');
+  assert.ok(await booth.isHidden());
+  assert.equal(await page.locator("#mp-lines .line-Booth").count(), 0);
+  await page.click('[aria-label="Mute Booth"]');
+  assert.deepEqual(await bubbles.allTextContents(), opening);
   await page.click("#mp-lines [data-at]");
   await page.click('[aria-label="Next frame"]');
   await page.click('[aria-label="Next frame"]');
@@ -122,6 +140,7 @@ try {
   await page.click("#mp-lines .line-Note [data-jump]");
   assert.equal(await page.inputValue("#mp-seek"), "1");
   assert.match(await page.innerText("#mp-caption"), /Wrong floor/);
+  assert.equal(await bubbles.count(), 0);
   await page.click('[aria-label="Mute All"]');
   assert.doesNotMatch(await page.innerText("#mp-lines"), /Wrong floor/);
   assert.match(await page.innerText("#mp-lines"), /Closing the lift/);
@@ -136,6 +155,13 @@ try {
     .locator("#mp-caption")
     .getByText(/Closing the lift/)
     .waitFor();
+  await booth.locator(".anchor.speaking").waitFor();
+  assert.deepEqual(await bubbles.allTextContents(), opening.slice(0, 1));
+  await volume(2, true);
+  await booth.locator(".color.speaking").waitFor();
+  assert.deepEqual(await bubbles.allTextContents(), opening);
+  assert.ok(await page.locator("#mp-caption").isHidden());
+  await volume(2, true);
   await page
     .locator("#mp-caption")
     .getByText(/Wrong floor/)
@@ -146,7 +172,16 @@ try {
   const sources = await page.evaluate(() => window.sounds);
   assert.ok(sources.some((s) => s.loop && s.duration > 120));
   assert.ok(sources.filter((s) => s.rate !== 1).length >= 3);
+  const [hal, pip] = sources.filter((s) => Math.abs(s.pan) > 0.3);
+  assert.ok(hal.pan < 0 && pip.pan > 0);
+  assert.notEqual(hal.rate, pip.rate);
+  assert.ok(pip.start >= hal.start + hal.duration / hal.rate - 0.02);
   await page.click("#show-log");
+  await page.selectOption('[aria-label="Filter by channel"]', "Booth");
+  const credits = await page.locator(".log-entries").innerText();
+  assert.match(credits, /Hal Hertz · Local/);
+  assert.match(credits, /Pip Sparks · Local/);
+  await page.selectOption('[aria-label="Filter by channel"]', "");
   await page.selectOption('[aria-label="Filter by player"]', "A1");
   assert.equal(
     await page.locator(".log-counts strong").first().textContent(),
@@ -181,7 +216,7 @@ try {
   await volume(0, false);
   assert.deepEqual(errors, []);
   console.log(
-    "Real soundtrack, spoken team calls, in-order opening lines, pause, jump to note, resume and final quip passed",
+    "Real soundtrack, team calls, stereo booth handoff, captions, mute, credits, pause, jump to note, resume and final quip passed",
   );
 } finally {
   await browser.close();

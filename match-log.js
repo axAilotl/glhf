@@ -2,7 +2,7 @@ import { same } from "./board.js";
 import { $, safe, show, modal } from "./ui.js";
 import { badge, tileName, seat } from "./match-hud.js";
 import { modelLabel } from "./arena-public.js";
-import { boothLine } from "./match-booth.js";
+import { hostNames, localBooth } from "./broadcast.js";
 
 // Keep spectator commentary and the picket line distinct from player speech.
 export function radioBadge(c) {
@@ -12,7 +12,7 @@ export function radioBadge(c) {
   return badge(c.seat);
 }
 export function speaker(s, c) {
-  if (c.channel === "Booth") return "Arena commentary";
+  if (c.channel === "Booth") return hostNames[c.host] + " · " + c.source;
   if (c.channel === "Picket") {
     const u = s.patrol.find((u) => u.id === c.seat);
     return [u?.chaser ? "Chaser" : (u?.name ?? "Picketer"), c.source, c.order]
@@ -43,7 +43,7 @@ export function decision(e) {
   };
 }
 export function replayLog(tape, frames = []) {
-  const log = [...tape.public],
+  const log = [...tape.public, ...(tape.booth ?? localBooth(frames))],
     turns = new Map();
   for (const e of tape.events) {
     const key = e.seat + "-" + e.turnIndex;
@@ -62,10 +62,6 @@ export function replayLog(tape, frames = []) {
               (turn.length === 2 ? "" : "s");
       log.push(entry);
     }
-  }
-  for (const [i, frame] of frames.entries()) {
-    const line = boothLine(frame, frames[i - 1]);
-    if (line) log.push(line);
   }
   return {
     log: log.sort((a, b) => a.seq - b.seq),
@@ -98,14 +94,13 @@ export function replayLog(tape, frames = []) {
 // lines earlier than a shared moment and tactical calls on the same step.
 export function openLog(s, replay, liveNotes) {
   if (replay?.playing) replay.toggle();
-  const items =
-    replay?.log ?? [...s.comms, ...liveNotes].sort((a, b) => a.seq - b.seq);
+  const items = replay?.log ?? liveLog(s, liveNotes);
   show(
     "Match transcript",
     `<div id="match-log">
  <div class="row"><select aria-label="Filter by player"><option value="">Everyone</option>${s.seats.map((a) => `<option value="${a.id}">${a.id} · ${safe(a.name)}</option>`).join("")}</select>
  <select aria-label="Filter by channel"><option value="">Every channel</option>${[...new Set(items.map(channelName))].map((k) => `<option>${safe(k)}</option>`).join("")}</select></div>
- <p>${s.broadcast ? "Team and All chat." : "This match captured All chat only."} ${replay ? "Select a line to jump to that frame." : "Live snapshot · notes since joining"}${items.some((c) => c.channel === "Booth") ? " Booth is game commentary." : ""}</p>
+ <p>${s.broadcast ? "Team and All chat." : "This match captured All chat only."} ${replay ? "Select a line to jump to that frame." : "Live snapshot · notes since joining"}${items.some((c) => c.channel === "Booth") ? " Booth credits name each host and source." : ""}</p>
  <div class="log-counts"></div>
  <div class="log-entries"></div></div>`,
   );
@@ -145,35 +140,36 @@ export function openLog(s, replay, liveNotes) {
     };
 }
 
+// Commentary can arrive between moves, behind a newer chat message.
+// Merge the current spectator track even when no board frame changed.
+function liveLog(s, notes) {
+  return [...s.comms, ...notes, ...(s.booth ?? [])].sort(
+    (a, b) => a.seq - b.seq,
+  );
+}
+
 // Replay data includes future turns. The running feed and voice queue only
 // get rows up to the cursor. A movement note belongs to the whole command,
 // even when a multi-step sprint arrives in a single live update.
 export function spectatorFeed() {
   const notes = [];
-  let prior;
+  let lastSeq = -1;
   return {
     liveNotes: notes,
     entries(s, replay, frames) {
       if (replay) return replay.log.filter((c) => c.seq <= replay.index);
       for (const frame of [...frames, s]) {
-        if (prior && prior.seq >= frame.seq) continue;
+        if (lastSeq >= frame.seq) continue;
         const note = decision(frame.lastEvent);
         if (note) notes.push(note);
-        const line = boothLine(
-          frame === s
-            ? s
-            : { ...frame, comms: s.comms.filter((c) => c.seq <= frame.seq) },
-          prior,
-        );
-        if (line) notes.push(line);
-        prior = frame;
+        lastSeq = frame.seq;
       }
-      return [...s.comms, ...notes].sort((a, b) => a.seq - b.seq);
+      return liveLog(s, notes);
     },
   };
 }
 export function feedRow(s, c, replay) {
-  const channel = c.channel === "Booth" ? "Commentary" : channelName(c);
+  const channel = c.channel === "Booth" ? speaker(s, c) : channelName(c);
   const who =
     c.channel === "Booth"
       ? ""

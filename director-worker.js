@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { clef, direct, localPlan, situation } from "./director.js";
-import { metered } from "./allowance.js";
+import { announce } from "./broadcast-ai.js";
+import { cost, metered } from "./allowance.js";
 import { playEvent } from "./run.js";
 
 // Only this object can call the models. All rooms share its persistent meter.
@@ -14,19 +15,32 @@ export class PicketDirector extends DurableObject {
     if (!this.env.AI) return localPlan;
     return direct(moment, (model, body) => this.#run(model, body));
   }
+  async booth(card) {
+    if (!this.env.AI) return null;
+    let estimate = 0;
+    const pair = await announce(card, async (model, input) => {
+      const result = await this.#run(model, input);
+      if (result) estimate += cost(model, result.usage);
+      return result;
+    });
+    // Only aggregate usage, never the prompt, player data or model response.
+    if (estimate)
+      console.info("Booth returned calls, estimated USD", estimate / 1e9);
+    return pair;
+  }
   async escort(input) {
     return this.env.AI ? this.#run(clef, input) : null;
   }
 }
 
-export async function requestDirector(env, req, invoke) {
+export async function requestDirector(env, req, invoke, prefix = "") {
   try {
     const allowed = await env.DIRECTOR_LIMIT.limit({
-      key: req.headers.get("CF-Connecting-IP") || "local",
+      key: prefix + (req.headers.get("CF-Connecting-IP") || "local"),
     });
     if (allowed.success) return await invoke(env.DIRECTOR.getByName("glhf"));
   } catch (e) {
-    console.warn("Picketer director unavailable", e.name);
+    console.warn("Game director unavailable", e.name);
   }
   return null;
 }

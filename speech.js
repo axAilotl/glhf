@@ -5,10 +5,10 @@ import {
   PreopenDirectory,
   ConsoleStdout,
 } from "@bjorn3/browser_wasi_shim";
-export async function synth(module, text) {
+export async function synth(module, text, voice = "kal") {
   const out = new File([]);
   const wasi = new WASI(
-    ["flite", "-f", "line.txt", "-o", "voice.wav"],
+    ["flite", "-voice", voice, "-f", "line.txt", "-o", "voice.wav"],
     [],
     [
       new OpenFile(new File([])),

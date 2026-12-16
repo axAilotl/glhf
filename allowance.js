@@ -1,18 +1,25 @@
 import { clef, inkling, maxTokens } from "./director.js";
+import { colorTokens, deepseek } from "./broadcast-ai.js";
 
 // Integer billionths of a US dollar. One shared lifetime pool, never a per-room
 // or per-deploy reset. Prices from the Workers AI model cards, Dec 2026.
 export const budget = 10_000_000_000;
 const prices = {
   [clef]: { input: 38, output: 0, ceiling: 24576 * 38 },
-  // Only a fixed short game template is sent. Allow generous token overhead.
+  // The broadcast only sends compact server-authored game facts and the
+  // last short exchange. Count all input at the uncached rate.
+  [deepseek]: {
+    input: 300,
+    output: 1200,
+    ceiling: 4096 * 300 + colorTokens * 1200,
+  },
   [inkling]: {
     input: 300,
     output: 1000,
     ceiling: 4096 * 300 + maxTokens * 1000,
   },
 };
-function cost(model, usage) {
+export function cost(model, usage) {
   const rate = prices[model];
   const input = usage?.input_tokens ?? usage?.prompt_tokens;
   const output =
@@ -48,7 +55,7 @@ export async function metered(kv, model, input, infer, timeout = 4000) {
     return result;
   } catch (e) {
     console.warn(
-      "Picketer model unavailable",
+      "Game model unavailable",
       model,
       e.name,
       e.code ??

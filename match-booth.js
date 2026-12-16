@@ -1,8 +1,8 @@
 import { floorOf, has } from "./board.js";
 import { presence } from "./modes/zones.js";
 
-// Spectator-only play-by-play. Compare the actual frames. Never infer a
-// player's intent, attach lines to their seat, or change the captured tape.
+// Describe a change in the public board. Never quote a player's text, infer
+// intent, or attribute the booth's opinion to a seat.
 export function boothLine(s, before) {
   const e = s.lastEvent;
   if (
@@ -15,51 +15,70 @@ export function boothLine(s, before) {
   )
     return;
   const actor = s.seats.find((a) => a.id === e.seat);
-  if (!actor) return;
+  const previous = before.seats.find((a) => a.id === e.seat);
+  if (!actor || !previous) return;
   const name = actor.name;
-  const line = (text) => ({
+  const line = (text, ...answers) => ({
     channel: "Booth",
     seat: "Booth",
     text,
     round: e.round,
     seq: e.seq,
+    reply: answers[(e.round + e.seq) % answers.length],
   });
-  const previous = before.seats.find((a) => a.id === e.seat);
-  if (!previous) return;
-  if (s.phase === "ended") return s.reason ? line(s.reason) : undefined;
   if (s.aboard > before.aboard)
     return line(
       s.aboard === 2
         ? "Two aboard. That's the worker quota."
         : "Seat claimed. " + s.aboard + " aboard.",
+      "I hope the driver knows this counts as a sport.",
+      "Nobody make eye contact. They'll ask us to move down.",
     );
   if (s.dispatched && !before.dispatched)
     return line(
       "Dispatch locked. The bus leaves after round " + s.departure + ".",
+      "Give it a minute, Hal. Someone's going back for a charger.",
     );
-  if (s.score.A !== before.score.A || s.score.B !== before.score.B) {
-    if (s.mode === "ctf")
+  if (
+    s.mode === "ctf" &&
+    (s.score.A !== before.score.A || s.score.B !== before.score.B)
+  )
+    return line(
+      "Flag banked. The score is " + s.score.A + " to " + s.score.B + ".",
+      "They'll take anything that isn't bolted down.",
+      "Do they get a receipt for that, Hal?",
+    );
+  if (s.mode === "dom") {
+    const change = s.owners.findIndex(
+      (owner, i) => owner && owner !== before.owners[i],
+    );
+    if (change >= 0)
       return line(
-        "Flag banked. The score is " + s.score.A + " to " + s.score.B + ".",
+        "Team " +
+          s.owners[change] +
+          " takes " +
+          s.board.zones[change].name +
+          ".",
+        "They're already changing the Wi-Fi password.",
+        "First order of business, put a lock on the good stapler.",
       );
-    if (s.mode === "dom") {
-      const change = s.owners.findIndex(
-        (owner, i) => owner && owner !== before.owners[i],
-      );
-      if (change >= 0)
-        return line(
-          "Team " +
-            s.owners[change] +
-            " takes " +
-            s.board.zones[change].name +
-            ". That branch keeps paying until contested.",
-        );
-    }
   }
+  if (e.action === "handoff")
+    return line(
+      name + " hands off the flag.",
+      "A successful handoff. I should try that with your microphone.",
+    );
   if (actor.flag && !previous.flag)
-    return line(name + " has the flag. No sprinting with that paperwork.");
+    return line(
+      name + " has the flag. No sprinting with that paperwork.",
+      "Good thing nobody here reads the fine print.",
+      "Strange to see a package steal a delivery truck, Hal.",
+    );
   if (actor.parcel && !previous.parcel)
-    return line(name + " has the parcel. Next stop, dispatch.");
+    return line(
+      name + " has the parcel. Next stop, dispatch.",
+      "And my tracking page still says label created.",
+    );
   for (const [i, a] of s.seats.entries()) {
     const old = before.seats[i];
     if (old.hp && !a.hp)
@@ -71,14 +90,25 @@ export function boothLine(s, before) {
               ? " No restarts left."
               : " A teammate can restart them."
             : " Next turn is movement only."),
+        "Listen closely, Hal. You can hear the warranty expiring.",
+        "That's the longest I've seen anyone hold the floor.",
+        "Give it a second. I think it's installing an update.",
       );
     if (old.flag && !a.flag && s.flags[old.flag]?.dropRound === e.round)
-      return line(a.name + " dropped the flag. It's back in play.");
+      return line(
+        a.name + " dropped the flag. It's back in play.",
+        "That flag is seeing other people now.",
+      );
     if (old.parcel && !a.parcel && s.parcel)
-      return line(a.name + " dropped the parcel. Someone's signing for that.");
+      return line(
+        a.name + " dropped the parcel.",
+        "I knew that fragile sticker was a dare.",
+      );
     if (a.stun && !old.stun)
       return line(
-        "Slime caught " + a.name + ". Wheels locked, action still available.",
+        "Slime caught " + a.name + ". Movement locked, action still available.",
+        "Hal, you're describing my first marriage.",
+        "Finally, a use for the cafeteria pudding.",
       );
   }
   if (s.mode === "hill" || s.mode === "dom") {
@@ -89,7 +119,10 @@ export function boothLine(s, before) {
       if (start === now) continue;
       if (now === "contested")
         return line(
-          zone.name + " is contested. Nobody gets paid while both teams stay.",
+          zone.name + " is contested. Neither team scores there.",
+          "Two robots, one parking spot. I like our odds of a scene.",
+          "Just like my parents at a four-way stop.",
+          "That's a committee, Hal. Nothing gets done now.",
         );
       if (now && start === "contested" && e.action === "shove")
         return line(
@@ -99,6 +132,8 @@ export function boothLine(s, before) {
             ". Team " +
             now +
             " has it alone.",
+          "Nice to see someone enforce the occupancy limit.",
+          "An exit interview, conducted at speed.",
         );
       if (now && has(zone.tiles, actor.pos))
         return line(
@@ -108,6 +143,9 @@ export function boothLine(s, before) {
             ". Team " +
             now +
             " is alone on the point.",
+          "They've got the whole place. Watch them pick the wobbly chair.",
+          "Home field advantage, available by the square foot.",
+          "And no line for the bathroom, Hal.",
         );
     }
     if (s.mode === "hill" && s.zoneIndex !== before.zoneIndex) {
@@ -118,32 +156,30 @@ export function boothLine(s, before) {
           " on level " +
           floorOf(zone.tiles[0]) +
           ".",
+        "Of course it moved. I just got the projector working.",
+        "Could've been an email, Hal.",
       );
     }
   }
   if (e.stop === "fall" && actor.hp < previous.hp)
     return line(
-      name + " took the express elevator. One HP off for the landing.",
+      name + " falls a floor and loses one HP.",
+      "That's the express elevator. No button to go back up.",
     );
   if (e.action === "climb" && e.to)
     return line(
       name + " switches to level " + floorOf(e.to) + " via the connector.",
+      "And somehow I'm the one out of breath.",
+      "That's one way to get promoted around here.",
     );
-  if (e.turnIndex === 1 && before.turnIndex !== s.turnIndex) {
-    if (s.mode === "hill")
-      return line(
-        "First meeting at " +
-          s.board.zones[s.zoneIndex].name +
-          ". Only uncontested rounds score.",
-      );
-    if (s.mode === "dom")
-      return line(
-        "Three branches on the clock. A contested branch pays nobody.",
-      );
-    if (s.mode === "ctf")
-      return line(
-        "Bring their flag to your chute. They get a chance to answer.",
-      );
-    return line("Two workers and one parcel. Just another commute.");
-  }
+  if (e.action === "throw")
+    return line(
+      name + " launches a forklift passenger.",
+      "I take it back. The bus is the safer option.",
+    );
+  if (e.action === "box" && actor.cover)
+    return line(
+      name + " disappears under cardboard.",
+      "At last, a box with a little privacy.",
+    );
 }

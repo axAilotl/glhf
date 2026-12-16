@@ -176,6 +176,7 @@ async function finish(
     }
     const since = state.seq;
     state = await seats[id]("play", { revision: state.revision, ...cmd });
+    assert.equal(state.booth, undefined);
     if (cmd.teamCall) {
       const opponent = await seats.A1("observe", { since });
       const ally = await seats.B2("observe", { since });
@@ -199,6 +200,9 @@ async function recording(q, winner) {
   assert.equal(final.winner, winner);
   assert.deepEqual(final.score, q.score);
   assert.equal(final.reason, q.reason);
+  assert.ok(replay.booth.length >= 2);
+  assert.deepEqual(final.booth, replay.booth);
+  assert.ok(replay.booth.every((c) => c.source === "Local"));
   const game = (await request("arena")).recent.find(
     (g) => g.replayUrl && q.replayUrl.endsWith(g.replayUrl),
   );

@@ -23,6 +23,7 @@ import {
   feedRow,
 } from "./match-log.js";
 import { matchRadio } from "./match-radio.js";
+import { boothOverlay } from "./booth-overlay.js";
 import { kitDetails } from "./match-kit.js";
 import { seat, shipPreview } from "./match-hud.js";
 
@@ -128,6 +129,7 @@ export function createChat({ send, ping, mute, focus }) {
   let current, playback;
   const feed = spectatorFeed();
   const box = document.querySelector("#mp-caption");
+  const booth = boothOverlay();
   const radio = matchRadio((c) => {
     box.hidden = !c;
     if (c)
@@ -135,16 +137,14 @@ export function createChat({ send, ping, mute, focus }) {
         radioBadge(c) +
         "<span><b>" +
         safe(
-          c.channel === "Booth"
-            ? "Arena commentary"
-            : (seat(current, c.seat)?.name ?? speaker(current, c)) +
-                " · " +
-                channelName(c),
+          (seat(current, c.seat)?.name ?? speaker(current, c)) +
+            " · " +
+            channelName(c),
         ) +
         "</b>" +
         safe(c.text) +
         "</span>";
-  });
+  }, booth.caption);
   let channel = "Team",
     chosen,
     scrollKey;
@@ -223,6 +223,7 @@ export function createChat({ send, ping, mute, focus }) {
           canReadTeam &&
           (watching || c.seat[0] === s.selfSeat[0])),
     );
+    booth.show(watching && !muted.has("Booth"));
     radio.update(recent, replay, muted, s.seq);
     const any = (ping) =>
       recent.some(

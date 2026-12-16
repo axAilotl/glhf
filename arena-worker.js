@@ -9,6 +9,7 @@ import {
   seatView,
   expireTurn,
 } from "./match-room.js";
+import { BroadcastDesk } from "./broadcast-desk.js";
 import { requestDirector } from "./director-worker.js";
 import { visibleEvent } from "./match-view.js";
 import { rememberRejection } from "./escort-issues.js";
@@ -97,7 +98,7 @@ async function settle(db, r, env) {
   }
   await save(db, r);
 }
-async function load(db, waiters, alarm = false) {
+async function load(db, waiters, desk, alarm = false) {
   const r = await db.get("room");
   if (!r) return;
   if (r.expiresAt <= Date.now()) {
@@ -105,14 +106,16 @@ async function load(db, waiters, alarm = false) {
     return;
   }
   const deltas = expireTurn(r);
-  if (deltas.length) {
+  const updated = desk.drain(r);
+  if (deltas.length || updated) {
     await save(db, r, { deltas });
-    waiters.wakeAll();
+    if (deltas.length) waiters.wakeAll();
   } else if (alarm) await schedule(db, r);
   return r;
 }
 export class MatchRoom extends DurableObject {
   #waiters = new ChangeWaiters();
+  #desk = new BroadcastDesk();
 
   startPublic(setup) {
     return this.ctx.blockConcurrencyWhile(async () => {
@@ -144,7 +147,7 @@ export class MatchRoom extends DurableObject {
 
   alarm() {
     return this.ctx.blockConcurrencyWhile(async () => {
-      const r = await load(this.ctx.storage, this.#waiters, true);
+      const r = await load(this.ctx.storage, this.#waiters, this.#desk, true);
       if (r) await settle(this.ctx.storage, r, this.env);
     });
   }
@@ -160,7 +163,7 @@ export class MatchRoom extends DurableObject {
     }
     const serve = async (canWait) => {
       const db = this.ctx.storage;
-      let r = await load(db, this.#waiters);
+      let r = await load(db, this.#waiters, this.#desk);
       if (!path && !r) {
         try {
           r = lobbyState(body);
@@ -221,10 +224,26 @@ export class MatchRoom extends DurableObject {
         if (name === "observe" && mcp && canWait)
           waitMs = waitDuration(args.waitMs);
         if (name !== "observe") {
+          const before = r.state;
           result = await seatRequest(r, who, mcp, name, args, (input) =>
             requestDirector(this.env, req, (d) => d.escort(input)),
           );
           if (!result.preview) {
+            if (name === "play") {
+              await this.#desk.play(
+                r,
+                before,
+                result.deltas,
+                (card) =>
+                  requestDirector(
+                    this.env,
+                    req,
+                    (d) => d.booth(card),
+                    "booth:",
+                  ),
+                (job) => this.ctx.waitUntil(job),
+              );
+            }
             await save(db, r, result);
             const line = name === "say" && r.comms.at(-1);
             if (line?.channel === "Team") this.#waiters.wake(line.seat[0]);

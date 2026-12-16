@@ -148,6 +148,7 @@ export function seatView(r, who, args = {}) {
     s.seats.find((a) => a.id === selfSeat && a.control === "Agent");
   const header = {
     broadcast: !!r.broadcast,
+    ...(!selfSeat && r.booth && { booth: r.booth }),
     ...(r.noContest ? { noContest: true } : {}),
     ...(agent
       ? {
@@ -313,6 +314,9 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
     r.seq = 0;
     r.comms = [];
     r.runId = null;
+    delete r.booth;
+    delete r.previousCall;
+    delete r.pendingCall;
     refresh(r);
     return {};
   }
@@ -365,6 +369,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
         throw Error("Every seat must be ready.");
       r.state = createMatch(s.board, s.seats, r.opener);
       r.runId = randomKey();
+      r.booth = [];
       r.created = new Date().toISOString();
       r.agentGraceMs = agentGraceMs;
       r.deadline = Date.now() + turnBudget(r.state, r.agentGraceMs);

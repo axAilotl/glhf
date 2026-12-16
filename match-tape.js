@@ -1,6 +1,7 @@
 import { agentName } from "./agent-name.js";
 import { normalizeArena } from "./arenas.js";
 import { inside } from "./board-size.js";
+import { maxBoothPairs } from "./broadcast.js";
 import { bots, weapons, utilities } from "./catalog.js";
 import { lineText } from "./match-view.js";
 import { recordedProfile } from "./ladder.js";
@@ -64,6 +65,7 @@ function publicModel(seat) {
 export function matchTape(room, entries) {
   const { state: s, runId: id, created, brief, opener } = room;
   const deltas = entries.map((f) => f.delta);
+  const events = entries.slice(1).map((f) => f.event);
   if (room.publicMatch === true) {
     const seats = Object.fromEntries(
       Object.entries(deltas[0].seats).map(([key, seat]) => {
@@ -87,7 +89,8 @@ export function matchTape(room, entries) {
       ...(room.broadcast ? { broadcast: true } : {}),
     },
     deltas,
-    events: entries.slice(1).map((f) => f.event),
+    events,
+    ...(room.booth && { booth: boothTrack(room.booth, events) }),
     public: room.comms.filter(
       (c) =>
         c.channel === "All" ||
@@ -98,6 +101,7 @@ export function matchTape(room, entries) {
 }
 export function* matchFrames(tape) {
   const { board, brief, opener } = tape.initial;
+  const booth = tape.booth ?? [];
   const size = Object.keys(tape.deltas[0].seats).length;
   let frame = {
     board,
@@ -113,12 +117,16 @@ export function* matchFrames(tape) {
     canHost: false,
     options: { routes: [], targets: {} },
     comms: [],
+    ...(tape.booth && { booth: [] }),
   };
-  let msg = 0;
+  let msg = 0,
+    call = 0;
   for (const [i, delta] of tape.deltas.entries()) {
     frame = applyFrame(frame, delta, tape.events[i - 1] ?? null);
     while (msg < tape.public.length && tape.public[msg].seq <= i)
       frame.comms = frame.comms.concat(tape.public[msg++]);
+    while (call < booth.length && booth[call].seq <= i)
+      frame.booth = frame.booth.concat(booth[call++]);
     yield frame;
   }
 }
@@ -127,6 +135,30 @@ function check(ok) {
 }
 const num = (n, max = 4096) => Number.isInteger(n) && n >= 0 && n <= max;
 const array = (x, max = 128) => Array.isArray(x) && x.length <= max;
+// The spectator track has its own timeline. Each exchange belongs to a
+// single play (or the opening frame), even if the reply arrived later.
+function boothTrack(lines, events) {
+  check(array(lines, 2 * maxBoothPairs) && lines.length % 2 === 0);
+  return Array.from(lines, (c, i) => {
+    const anchor = i % 2 === 0;
+    check(
+      c?.channel === "Booth" &&
+        c.seat === "Booth" &&
+        c.host === (anchor ? "anchor" : "color") &&
+        (c.source === "Local" ||
+          c.source === (anchor ? "Inkling" : "DeepSeek")) &&
+        num(c.seq, events.length) &&
+        c.round > 0 &&
+        c.round === (c.seq ? events[c.seq - 1].round : 1) &&
+        (!i ||
+          (anchor ? c.seq > lines[i - 1].seq : c.seq === lines[i - 1].seq)),
+    );
+    const text = lineText(c.text, 160);
+    check(text);
+    const { channel, seat, host, source, round, seq } = c;
+    return { channel, seat, host, source, round, seq, text };
+  });
+}
 const nested = new Set(
   (
     "A B at queue memory expires fresh burned trample carrier dropRound returnRound handoffRound id team leader pos kind name hp maxHP order parked group boarded aboard tier chaser pursuit stun turn owner remaining trail index path from to moves steps route age heat source duration target active cooldowns special " +
@@ -287,6 +319,8 @@ export function normalizeMatchTape(raw) {
       return delta;
     }),
   };
+  // Missing means a pre-broadcast tape. An empty track is intentional.
+  if (raw.booth !== undefined) tape.booth = boothTrack(raw.booth, tape.events);
   let last;
   for (const s of matchFrames(tape)) {
     if (last) check(num(s.lastEvent.remaining, turnBudget(last)));

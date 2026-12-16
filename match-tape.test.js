@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { lobbyState, seatRequest, expireTurn } from "./match-room.js";
 import { matchFrames, matchTape, normalizeMatchTape } from "./match-tape.js";
 import { agentPublication, publication } from "./publication.js";
+import { exchange } from "./broadcast.js";
 for (const mode of ["hill", "ctf", "dom", "escort"])
   test(
     mode +
@@ -88,10 +89,20 @@ test("a 4,096-event capture fits the upload limit and cannot carry private data 
       comms: [{ text: "omit" }],
     }),
   );
+  clip.booth = clip.events.slice(0, 12).flatMap((e) => pair(e.seq, e.round));
+  for (const call of clip.booth) call.text = "速".repeat(160);
   const clean = normalizeMatchTape(clip);
   assert.equal(clean.events.length, 4096);
+  assert.equal(clean.booth.length, 24);
   assert.ok(!JSON.stringify(clean).includes("omit"));
   assert.ok(new TextEncoder().encode(JSON.stringify(clean)).length < 3000000);
+  const extra = clip.events[12];
+  assert.throws(() =>
+    normalizeMatchTape({
+      ...clip,
+      booth: [...clip.booth, ...pair(extra.seq, extra.round)],
+    }),
+  );
   clip.deltas[0].owners = ["Unexpected owner"];
   assert.throws(() => normalizeMatchTape(clip));
 });
@@ -128,6 +139,78 @@ function publicDuel() {
   while (room.deadline) entries.push(...expireTurn(room, room.deadline));
   return { room, entries, tape: matchTape(room, entries) };
 }
+
+function pair(seq, round) {
+  return exchange(
+    { seats: [], board: { zones: [] } },
+    { seq, round },
+    {
+      anchor: "Both teams have arrived.",
+      color: "Only one remembered to clock in.",
+    },
+  );
+}
+
+test("manual and automatic replays preserve both voices at the play, outside player chat", () => {
+  const { room, entries } = publicDuel();
+  const opening = pair(0, 1);
+  const { seq, round } = entries.at(-1).event;
+  const closing = exchange(
+    room.state,
+    { seq, round, anchor: "The horn has sounded." },
+    { color: "First sign of life in ten minutes." },
+  );
+  const booth = [...opening, ...closing];
+  room.booth = booth.map((c) => ({ ...c, prompt: "never store a prompt" }));
+  const tape = matchTape(room, entries);
+  assert.deepEqual(tape.booth, booth);
+  for (const { data } of [
+    publication("replay", { title: "Standings", data: tape }),
+    agentPublication(room, tape),
+  ]) {
+    const restored = normalizeMatchTape(JSON.parse(JSON.stringify(data)));
+    const frames = Array.from(matchFrames(restored));
+    assert.deepEqual(restored.booth, booth);
+    assert.deepEqual(frames[0].booth, opening);
+    assert.deepEqual(frames.at(-2).booth, opening);
+    assert.deepEqual(frames.at(-1).booth, booth);
+    assert.ok(!restored.public.some((c) => c.channel === "Booth"));
+    assert.deepEqual(frames.at(-1).comms, restored.public);
+  }
+  room.booth = [];
+  assert.deepEqual(normalizeMatchTape(matchTape(room, entries)).booth, []);
+  delete room.booth;
+  const legacy = normalizeMatchTape(matchTape(room, entries));
+  assert.ok(!("booth" in legacy));
+  assert.ok(!("booth" in matchFrames(legacy).next().value));
+});
+
+test("imported broadcasts must contain ordered pairs at valid frames with known speakers", () => {
+  const { tape } = publicDuel();
+  const [anchor, color] = pair(0, 1);
+  const later = pair(1, tape.events[0].round);
+  const read = (booth) => normalizeMatchTape({ ...tape, booth });
+  assert.deepEqual(read([{ ...anchor, private: "omit" }, color]).booth, [
+    anchor,
+    color,
+  ]);
+  for (const bad of [
+    null,
+    [anchor],
+    [color, anchor],
+    [anchor, later[1]],
+    [...later, anchor, color],
+    [anchor, color, anchor, color],
+    pair(0, 2),
+    pair(tape.events.length + 1, 1),
+    [{ ...anchor, seat: "A1" }, color],
+    [{ ...anchor, source: "DeepSeek" }, color],
+    [anchor, { ...color, channel: "Team" }],
+    [anchor, { ...color, text: "\n" }],
+    [anchor, { ...color, text: "x".repeat(161) }],
+  ])
+    assert.throws(() => read(bad));
+});
 
 test("public agent captures retain declared profiles and pregame Elo and both channels, never credentials", () => {
   const { room, tape } = publicDuel();
@@ -196,6 +279,7 @@ test("bounded public model names produce a valid title and only canonical profil
 test("private links and opaque lobby tickets never reach automatic recordings or prevent their publication", () => {
   const { room, tape } = publicDuel();
   const title = "Test";
+  tape.booth = pair(0, 1);
   for (const text of [
     "https://glhf.cgic.ai/mcp/arena/" + "e".repeat(32) + "/" + "f".repeat(32),
     "/multiplayer#" + "e".repeat(32) + "/" + "f".repeat(32),
@@ -204,8 +288,10 @@ test("private links and opaque lobby tickets never reach automatic recordings or
   ]) {
     tape.events[0].note = text;
     tape.public[0].text = text;
+    tape.booth[1].text = text;
     const record = agentPublication(room, tape);
     assert.ok(!JSON.stringify(record).includes(text));
+    assert.equal(record.data.booth[1].text, "[private link omitted]");
     assert.throws(
       () => publication("replay", { title, data: tape }),
       /private/i,
