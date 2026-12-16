@@ -8,6 +8,7 @@ import { lobbyState, seatRequest, expireTurn } from "./match-room.js";
 import { matchFrames, matchTape } from "./match-tape.js";
 import { publication } from "./publication.js";
 import { atFloor, floorOf } from "./board.js";
+import { readySeat } from "./test-kits.js";
 
 const seeds = Array.from({ length: 12 }, (_, i) => i + 1);
 const ground = (b) => new Set([...b.walls, ...b.crates].map(String));
@@ -126,8 +127,7 @@ test("a match on a grand board replays from its tape", () => {
     seed: 4,
   });
   const room = lobbyState({ hostSeat: null, board, opener: "A" });
-  for (const seat of room.state.seats)
-    seatRequest(room, seat.id, false, "ready", { revision: room.revision });
+  for (const seat of room.state.seats) readySeat(room, seat.id, false);
   const { initial } = seatRequest(room, "host", false, "launch", {
     revision: room.revision,
   });

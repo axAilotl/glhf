@@ -6,6 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { agentCode, startRun, makeEvent, playEvent } from "./run.js";
 import { newCapture, appendCapture } from "./tape.js";
+import { anyKit } from "./test-kits.js";
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:8787").origin;
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname));
 const clients = [],
@@ -145,6 +146,7 @@ try {
     undefined,
   );
   const privateMatch = await hub("create_room", {
+    ...anyKit,
     name: "Rider",
     mode: "dom",
     seed: 121,

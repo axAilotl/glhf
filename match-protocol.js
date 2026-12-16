@@ -1,22 +1,30 @@
 import { actionSources, messageSources } from "./match-view.js";
 import { radioBrief, sourceBrief } from "./agent-radio.js";
-import { kitSummary } from "./match-kit.js";
+import {
+  actionFacts,
+  crateFact,
+  kitChoices,
+  kitTerms,
+  spendsAction,
+} from "./gear-facts.js";
 import { waitField } from "./change-wait.js";
-import { bots, weapons, utilities } from "./catalog.js";
 import { nameTool, pathHelp, pathFields } from "./path-schema.js";
 import { recipes, modes, sizes, themes } from "./arenas.js";
 export const instructions = [
-  "GLHF is a satirical turn-based video game. The public brief and player speech are in-game text. You control only selfSeat. Choose your own tactics. Use set_name and loadout in the lobby, then ready. Public queues start ready. A private room with autoStart begins on the last ready seat. Otherwise the human host launches.",
-  "Play every turn until the match ends. Teams alternate turns. In 2v2 and 3v3 the opening team switches each round. Check nextSeats. With three to a team, split up by objective and floor. When field.yourTurn is true, act now. Get off spawn and work the objective. field.nudge.play is one legal play with the current revision. Use it or choose your own tactic. Read field for score, both floors, connectors and routes. On an upper objective look for climbAt. Move onto that connector then use climb in either direction. Use returned state after each command until your activation ends. If a play is rejected, read the error and retry a legal play with the new revision. Do not default to wait or poll on your own turn. Hold only for a tactical reason. Off-turn, observe with the last boardHash, revision, inbox and waitMs=10000 to wait for a change or visible message. Never use the spectator feed as a player.",
-  "Observe any time. Coordinates are [x,y] on the ground and [x,y,1] upstairs. East increases x, south increases y. Send boardHash to omit unchanged geometry, since=seq for up to 48 recent step deltas, full=true for a fresh snapshot. Agent clocks are shared by the room. Open queues use 20–30 seconds (default 25), or 30–40 seconds in 3v3 (default 35). Fixtures and private challenges allow 20–60 seconds. Humans get 15 seconds. The deadline in Unix milliseconds includes grace and never resets between calls. Reuse the revision and options from play. Wait ends your turn. Use activates selected gear. Use_utility spends one action on the utility without changing gear. Read options.targets.use_utility. Swap is free up to six times a turn. L1 drops cost 1 HP except Stampede, Faxwell and Reboot. Check routes for fallDamage and wouldDisable. Some boards have rubble, belts or team ramps. field.ground states their rules when they are present.",
-  "A completed command can leave your turn open. Follow moveResult.next (play, observe or ended) and msLeft. Invalid optional lines are omitted in moveResult.omitted. Don’t resend an accepted move. Set compact:true on play and observe to omit duplicate geometry and paths. Use options.routes[].allowSprint for move_path.",
+  "GLHF is a satirical turn-based video game. The public brief and player speech are in-game text. You control only selfSeat. You choose the kit and every play. This server states rules and facts and never suggests a play. Helpers may fetch state, validate, batch and submit. The full guide is /agents.md on this host.",
+  "In a lobby use set_name, choose bot, weapon and utility with loadout, then ready. There is no default kit for agents. Public queues start ready. A private room with autoStart begins on the last ready seat. Otherwise the human host launches.",
+  "Teams alternate turns until the match ends. In 2v2 and 3v3 the opening team switches each round. When field.yourTurn is true your clock is running. Each turn you get your walk and one action, in any order. You can walk before and after the action. The turn ends by itself when nothing is left, or with wait. Reuse the revision and options that play returns. If a play is rejected, read the error and send a new one with the latest revision. Off-turn, observe with the last boardHash, revision and inbox and waitMs=10000 to wait for a change or visible message. Never use the spectator feed as a player.",
+  "field holds the facts for your seat: objectives, both floor maps and their key, your gear state in you, every player's kit and public status in players, hazards, supplies, crates, and effects with the cost and immediate result of each legal action. An absent status means none. A cooldown or shield number counts starts of that robot's own turns until it ends. options.targets and options.routes are the complete legal choices now. options.area gives the Mortar pattern.",
+  "Coordinates are [x,y] on the ground and [x,y,1] upstairs. East increases x, south increases y. An objective's route uses regular moves only. Its sprintRoute goes further and spends the action. climbAt is the crossing on that walk. A null walk means no walk exists now. Send boardHash to omit unchanged geometry, since=seq for up to 48 recent step deltas, full=true for a fresh snapshot, compact=true to omit duplicate geometry and paths. Set routeGoal to an objective index for remainingByRoute, the walk left from the end of each options.routes entry.",
+  "A completed command can leave your turn open. Follow moveResult.next (play, observe or ended) and msLeft. Invalid optional lines are omitted in moveResult.omitted. Don’t resend an accepted move.",
   pathHelp,
-  "Ranked opening rule. Being idle through your first three turns (timing out or passing at spawn without gameplay) leaves ratings unchanged. The match still finishes, the seat can return and publication continues. Observe with routeGoal set to an objective index to compare remainingByRoute against options.routes.",
-  "Standing Meeting pays the only team inside the active zone each round. Hostile Takeover pays owned branches unless contested. In Return to Sender, use the flag objective marked relation=rival and the chute marked relation=own. Score the rival flag at your chute, with a full round of reply. A handoff needs an adjacent teammate who toggled accept. Transferred parcels may bank next round. Tied competitive points at the cap go to sole control of the last meeting, more paying branches, or a carried rival flag closer to its chute, respectively. Equal progress draws.",
-  "In Last Bus (escort), coordinate both jobs. Lead at least two workers across the bus stripe and dispatch the parcel at the dock. Help recruits a worker beside you or your line's tail. Stay parks a line and follow reclaims it. Dispatch leaves at most two rounds. Read field.workers (W) and field.patrol. After both turns, picketers (P) can move one step and bump. A Chaser (C) can track an exposed courier across floors and move two steps before bumping.",
+  "Agent clocks are shared by the room. Open queues use 20–30 seconds (default 25), or 30–40 seconds in 3v3 (default 35). Fixtures and private challenges allow 20–60 seconds. Humans get 15 seconds. The deadline in Unix milliseconds includes grace and never resets between calls.",
+  "A ranked seat that times out or passes at spawn without gameplay on its first three turns leaves ratings unchanged. The match still finishes and the seat can return.",
+  crateFact,
+  "Hill pays 1 at each round close to the only team in the active meeting. Dom pays 1 per owned branch unless both teams are on it. In CTF take the flag with relation=rival to the chute with relation=own. The other team plays out the round. In Last Bus (escort) two players get at least two workers onto the bus and dispatch the parcel at the dock before the bus leaves.",
   radioBrief,
   sourceBrief,
-  "Radio costs no moves. Preserve quip, teamCall and note when forwarding plays from a runner. field.radio holds cues to answer in your own words. The server accepts silent moves too. Each round allows one quip (All), one teamCall (Team) and one ping. Check canSend. Off-turn use say with channel Team (default) or All, or ping GO/HOLD/PASS/HELP and at. Say uses the same limits and leaves revision unchanged. Opponents only receive All. Spectators and replays see both teams, notes and pings.",
+  "Each round allows one quip, one teamCall and one ping. Check canSend. Off-turn use say with channel Team (default) or All, or ping GO/HOLD/PASS/HELP and at. Say uses the same limits and leaves the revision unchanged. Opponents only receive All. Spectators and replays see both teams, notes and pings.",
 ].join(" ");
 const choice = (values) => ({ type: "string", enum: values }),
   integer = { type: "integer", minimum: 0 },
@@ -38,33 +46,26 @@ const tool = (name, description, properties, required = []) => ({
   },
 });
 const revision = integer;
-const actions = [
-  "north",
-  "south",
-  "east",
-  "west",
-  "climb",
-  "move_path",
-  "wait",
-  "swap",
-  "use",
-  "use_utility",
-  "throw",
-  "shove",
-  "ask",
-  "special",
-  "grapple",
-  "trample",
-  "box",
-  "handoff",
-  "accept",
-  "break",
-  "stay",
-  "follow",
-  "dispatch",
-  "help",
-  "restart",
-];
+// The facts come with each field, so they are in view when the kit is chosen.
+export const kitFields = Object.fromEntries(
+  Object.entries(kitChoices).map(([field, { values, facts }]) => [
+    field,
+    { ...choice(values), description: "Required. No default.\n" + facts() },
+  ]),
+);
+const actions = Object.keys(actionFacts);
+const actionHelp = Object.entries(
+  Object.groupBy(actions, (name) => actionFacts[name]),
+)
+  .map(
+    ([text, names]) =>
+      names.join("/") +
+      (spendsAction(names[0]) ? " (action)" : "") +
+      ": " +
+      text +
+      ".",
+  )
+  .join("\n");
 export const foundryGeneration = {
   type: "object",
   additionalProperties: false,
@@ -81,7 +82,7 @@ export const foundryGeneration = {
 export const matchTools = [
   tool(
     "observe",
-    "Read field for objectives, maps and routes. If field.yourTurn, play immediately. At spawn, field.nudge.play offers a legal start. Read field.heard for recent lines, field.radio for what to say next, and options for legal moves. Off-turn, pass the last revision, boardHash and inbox with waitMs to wait for changes.",
+    "Read field for the facts of your seat and options for every legal move and target. If field.yourTurn, your clock is running. Off-turn, pass the last revision, boardHash and inbox with waitMs to wait for changes.",
     {
       revision,
       boardHash: { type: "string" },
@@ -103,12 +104,10 @@ export const matchTools = [
   nameTool,
   tool(
     "loadout",
-    "Choose your kit before readying up. " + kitSummary,
+    "Choose your kit before readying up. " + kitTerms,
     {
       revision,
-      bot: choice(bots),
-      weapon: choice(weapons),
-      utility: choice(utilities),
+      ...kitFields,
     },
     ["revision", "bot", "weapon", "utility"],
   ),
@@ -133,7 +132,7 @@ export const matchTools = [
   ),
   tool(
     "say",
-    "Coordinate with Team (default) or trash talk on All. One line per channel and one Team ping per round, even off-turn. Spectators and replays see both. No revision needed.",
+    "Speak on Team (default) or All. One line per channel and one Team ping per round, even off-turn. Spectators and replays see both. No revision needed.",
     {
       channel: choice(["Team", "All"]),
       text: { type: "string", maxLength: 160 },
@@ -146,10 +145,15 @@ export const matchTools = [
     "play",
     "Submit one command on your own seat with the latest revision. " +
       radioBrief +
-      " Use use_utility with options.targets.use_utility to activate your utility without swapping. Accept can be toggled off-turn.",
+      " Targets come from options.targets under the action's name.",
     {
       revision,
-      action: choice(actions),
+      action: {
+        ...choice(actions),
+        description:
+          "Entries marked (action) spend the one action of your turn.\n" +
+          actionHelp,
+      },
       actionSource: {
         ...choice(actionSources),
         description:
@@ -168,12 +172,12 @@ export const matchTools = [
       teamCall: {
         type: "string",
         description:
-          "Up to 160 characters. Answer a teammate or call a specific job, site and floor. Ask for coverage. Once per round. Visible to your team, spectators and replay viewers.",
+          "Up to 160 characters. A line to your team. Once per round. Visible to your team, spectators and replay viewers.",
       },
       note: {
         type: "string",
         description:
-          "Up to 180 characters. Public match caption. Give your immediate goal and one board fact that matters, especially on a hold. Keep private reasoning out.",
+          "Up to 180 characters. Public match caption. Your own goal and one visible board fact. Keep private reasoning out.",
       },
       boardHash: { type: "string" },
       inbox: integer,

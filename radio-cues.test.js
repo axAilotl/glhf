@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { privateLobby } from "./agent-games.js";
 import { seatRequest, seatView } from "./match-room.js";
+import { anyKit, anyWalk, readySeat } from "./test-kits.js";
 
 function start(mode, duel = false) {
-  const room = privateLobby({ name: "Juno", mode, duel, seed: 1 });
+  const room = privateLobby({ ...anyKit, name: "Juno", mode, duel, seed: 1 });
   const request = (seat, tool, args = {}) =>
     seatRequest(room, seat, true, tool, { revision: room.revision, ...args });
-  for (const seat of room.state.seats.slice(1)) request(seat.id, "ready");
+  for (const seat of room.state.seats.slice(1)) readySeat(room, seat.id, true);
   const play = (action, extra = {}) =>
     request(room.state.activeSeat, "play", { action, ...extra });
   return {
@@ -20,26 +21,18 @@ function start(mode, duel = false) {
 }
 
 test("opening radio cues cover each mode and stay separate from a playable spawn route", () => {
-  for (const [mode, subject] of [
-    ["hill", /Hill/],
-    ["dom", /branch/],
-    ["ctf", /flag/],
-    ["escort", /parcel.*workers/],
-  ]) {
+  for (const mode of ["hill", "dom", "ctf", "escort"]) {
     const { room, view, play } = start(mode);
     const snapshot = structuredClone(room);
-    const { radio, nudge } = view().field;
+    const { field } = view();
+    const { radio } = field;
     assert.match(radio.quip, mode === "escort" ? /picket/ : /rival/);
-    assert.match(radio.teamCall, subject);
+    assert.equal(radio.teamCall, "Tell your team your own plan.");
     assert.match(radio.note, /visible reason/);
-    for (const name of ["teamCall", "quip", "note"]) {
-      assert.ok(nudge.message.includes(name));
-      assert.equal(nudge.play[name], undefined);
-    }
     assert.equal(view("A2").field.radio, undefined);
     assert.equal(view("watch").field, undefined);
     assert.deepEqual(room, snapshot);
-    const { deltas } = play(nudge.play.action, nudge.play);
+    const { deltas } = play("move_path", anyWalk(field).play);
     assert.ok(deltas.length);
     assert.ok(deltas.every(({ event }) => !event.note));
     assert.deepEqual(room.comms, []);
@@ -100,7 +93,6 @@ test("reply cues survive a read cursor, identify visible senders and respect per
   assert.ok(view().field.radio.quip);
   say("A1", { channel: "All", text: "You wish." });
   assert.deepEqual(Object.keys(view().field.radio), ["note"]);
-  assert.doesNotMatch(view().field.nudge.message, /teamCall|quip/);
 });
 
 test("a duel skips team prompts, gives the mic a break and picks up conversation after silence", () => {
@@ -128,7 +120,7 @@ test("a real shove reopens banter and teamwork after both channels were used las
   assert.deepEqual(Object.keys(view().field.radio), ["note"]);
   play("shove", { target: [5, 5] });
   assert.match(view().field.radio.quip, /shove/);
-  assert.match(view().field.radio.teamCall, /Hill/);
+  assert.match(view().field.radio.teamCall, /shove/);
 });
 
 test("an attached response records once and a partial path doesn't ask for more captions", () => {
@@ -186,6 +178,7 @@ test("a real Escort patrol invites a comeback without quoting its heckle as inst
 
 test("three-player teams answer whichever teammate called last", () => {
   const room = privateLobby({
+    ...anyKit,
     name: "Juno",
     mode: "ctf",
     seed: 1,
@@ -193,7 +186,7 @@ test("three-player teams answer whichever teammate called last", () => {
   });
   const request = (seat, tool, args = {}) =>
     seatRequest(room, seat, true, tool, { revision: room.revision, ...args });
-  for (const seat of room.state.seats.slice(1)) request(seat.id, "ready");
+  for (const seat of room.state.seats.slice(1)) readySeat(room, seat.id, true);
   const me = room.state.activeSeat;
   const [first, second] = room.state.seats
     .filter((a) => a.team === me[0] && a.id !== me)

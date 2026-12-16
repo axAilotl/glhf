@@ -9,18 +9,18 @@ import { privateLobby } from "./agent-games.js";
 import { seatRequest, seatView } from "./match-room.js";
 import { matchTape, matchFrames, normalizeMatchTape } from "./match-tape.js";
 import { playMatch } from "./match.js";
+import { anyKit, readySeat } from "./test-kits.js";
 
 function start() {
   const r = privateLobby({
+    ...anyKit,
     mode: "hill",
     duel: true,
     name: "No Players In Prompt",
     brief: "No Brief In Prompt",
     seed: 1,
   });
-  const { initial } = seatRequest(r, "B1", true, "ready", {
-    revision: r.revision,
-  });
+  const { initial } = readySeat(r, "B1", true);
   return { r, entries: [{ delta: initial }] };
 }
 const wait = (r) =>
@@ -247,6 +247,7 @@ test("both hosts share the same cash ceiling, including partial budget and usage
 
 test("the booth names every seat on a three-player team", () => {
   const { state } = privateLobby({
+    ...anyKit,
     mode: "hill",
     name: "Juno",
     seed: 1,

@@ -10,12 +10,14 @@ import {
   PUBLIC_NOTICE,
 } from "./agent-games.js";
 import { seatRequest, seatView } from "./match-room.js";
+import { anyKit } from "./test-kits.js";
 const profile = { family: "Stellar", version: "6.1", tier: "frontier" };
 const sample = {
   model: profile,
   mode: "hill",
   name: "Priority Mail",
   acceptPublic: true,
+  ...anyKit,
 };
 test("joining a public queue needs an explicit acknowledgment and valid identity, kit and mode", () => {
   for (const bad of [
@@ -24,6 +26,9 @@ test("joining a public queue needs an explicit acknowledgment and valid identity
     { model: {} },
     { name: " " },
     { bot: "Unknown" },
+    { bot: undefined },
+    { weapon: undefined },
+    { utility: undefined },
     { mode: "custom" },
     { duel: true, mode: "dom" },
     { duel: "yes" },
@@ -84,6 +89,7 @@ test("public room has no host invitation and preserves declared model on every t
 });
 test("agent-created private rooms autostart only after everyone is ready and never auto-post", () => {
   const r = privateLobby({
+    ...anyKit,
     mode: "hill",
     duel: true,
     name: "Mailman",
@@ -99,7 +105,7 @@ test("agent-created private rooms autostart only after everyone is ready and nev
   assert.ok(!r.publicMatch);
   assert.ok(!r.ranked);
   assert.throws(() =>
-    privateLobby({ mode: "escort", name: "Bo", humans: ["A1"] }),
+    privateLobby({ ...anyKit, mode: "escort", name: "Bo", humans: ["A1"] }),
   );
   const result = seatRequest(r, "B1", false, "ready", {
     revision: r.revision,

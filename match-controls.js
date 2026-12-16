@@ -24,7 +24,7 @@ import {
 } from "./match-log.js";
 import { matchRadio } from "./match-radio.js";
 import { boothOverlay } from "./booth-overlay.js";
-import { kitDetails } from "./match-kit.js";
+import { kitDetails } from "./gear-facts.js";
 import { seat, shipPreview } from "./match-hud.js";
 
 export const movement = ["north", "east", "south", "west", "climb"];

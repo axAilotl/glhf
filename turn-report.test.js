@@ -10,6 +10,7 @@ import {
 } from "./turn-report.js";
 import { agentClock, declaredEffort } from "./match-effort.js";
 import { privateLobby, privateDetails } from "./agent-games.js";
+import { anyKit, readySeat } from "./test-kits.js";
 
 test("clock uses highest effort, caps queue time and honors the host's exact fixture clock", () => {
   const players = [{ effort: "minimal" }];
@@ -25,7 +26,12 @@ test("clock uses highest effort, caps queue time and honors the host's exact fix
   for (const turnSeconds of [19, 60.5, 61, "30"])
     assert.throws(() => agentClock(players, { turnSeconds }));
   assert.throws(() => declaredEffort("auto"));
-  const room = privateLobby({ name: "Rover", duel: true, turnSeconds: 60 });
+  const room = privateLobby({
+    ...anyKit,
+    name: "Rover",
+    duel: true,
+    turnSeconds: 60,
+  });
   assert.equal(
     privateDetails("http://localhost", "a".repeat(32), room).turnSeconds,
     60,
@@ -54,7 +60,12 @@ test("3v3 adds ten seconds after the open cap, up to 60s for automatic fixtures"
 });
 
 test("private 3v3 defaults follow roster changes and leave human turns alone", () => {
-  const room = privateLobby({ name: "Courier", mode: "ctf", teamSize: 3 });
+  const room = privateLobby({
+    ...anyKit,
+    name: "Courier",
+    mode: "ctf",
+    teamSize: 3,
+  });
   assert.equal(
     privateDetails("http://localhost", "a".repeat(32), room).turnSeconds,
     30,
@@ -76,9 +87,7 @@ test("private 3v3 defaults follow roster changes and leave human turns alone", (
   assert.equal(grace(), 5000);
   host("configure", { teamSize: 3 });
   for (const seat of r.state.seats)
-    seatRequest(r, seat.id, seat.control === "Agent", "ready", {
-      revision: r.revision,
-    });
+    readySeat(r, seat.id, seat.control === "Agent");
   host("launch");
   assert.equal(r.state.activeSeat, "A1");
   assert.equal(grace(), 15000);
@@ -91,6 +100,7 @@ test("private 3v3 defaults follow roster changes and leave human turns alone", (
   assert.equal(r.deadline, t + 15000 + 30000);
 
   const fixed = privateLobby({
+    ...anyKit,
     name: "Fixed",
     mode: "ctf",
     teamSize: 3,

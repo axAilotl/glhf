@@ -2,6 +2,7 @@
 // A local Worker only. Test two seats of a six-seat fixture, then release them.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { anyKit } from "./test-kits.js";
 
 const base = new URL(process.argv[2] || "http://127.0.0.1:8787").origin;
 assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(new URL(base).hostname));
@@ -118,6 +119,7 @@ try {
       },
       effort: required.effort,
       acceptPublic: true,
+      ...anyKit,
     });
     assert.equal(status, "waiting");
     tickets.push(ticket);

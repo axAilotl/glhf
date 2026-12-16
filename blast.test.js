@@ -6,10 +6,10 @@ import { blastTiles, shell } from "./blast.js";
 import { LAYERS, has, same } from "./board.js";
 import { situation } from "./director.js";
 import { fieldGuide } from "./field-guide.js";
+import { kitDetails } from "./gear-facts.js";
 import { step } from "./game.js";
 import { matchOptions, playMatch } from "./match.js";
 import { matchGear } from "./match-effects.js";
-import { kitStats } from "./match-kit.js";
 import { lobbyState, seatRequest } from "./match-room.js";
 import {
   frameDelta,
@@ -22,6 +22,7 @@ import { seed } from "./patrol.js";
 import { makeEvent, playEvent, startRun } from "./run.js";
 import { soloGear } from "./solo-effects.js";
 import { appendCapture, frames, newCapture, normalizeTape } from "./tape.js";
+import { readySeat } from "./test-kits.js";
 
 const json = (x) => JSON.parse(JSON.stringify(x));
 const impacts = (list) => list.filter((e) => e.kind === "impact");
@@ -35,7 +36,7 @@ function room(mode, stage) {
       weapon: "Mortar",
       utility: "Bubble",
     });
-    seatRequest(r, id, false, "ready", { revision: r.revision });
+    readySeat(r, id, false);
   }
   seatRequest(r, "host", false, "launch", { revision: r.revision });
   const s = r.state;
@@ -200,9 +201,11 @@ test("seats read the area, the damage and the landing round as facts", () => {
       deadline: 0,
       revision: 1,
     });
-    const [due] = field.incoming;
+    const [due] = field.hazards;
     assert.equal(due.landsAfterRound, 2);
-    assert.equal(due.tiles.length, 8);
+    assert.deepEqual([due.damage, due.around.damage], [4, 2]);
+    assert.deepEqual(due.tiles, [[8, 6]]);
+    assert.equal(due.around.tiles.length, 7);
     const rows = field.L0.split("\n").map((row) => row.slice(7, 10));
     // B1 stands in the middle, the crate and the wall keep their symbols.
     assert.equal(rows[5], "mmm");
@@ -211,7 +214,7 @@ test("seats read the area, the damage and the landing round as facts", () => {
   }
   s = land(s);
   assert.equal(s.round, 3);
-  assert.match(kitStats.Mortar.description, /4 damage.*2 on each of the eight/);
+  assert.match(kitDetails("Mortar"), /4 damage.*2 on each of the eight/);
 });
 
 test("the picture shows exactly the units a shell hit, live and in a recording", () => {

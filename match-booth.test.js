@@ -4,10 +4,17 @@ import { boothLine } from "./match-booth.js";
 import { privateLobby } from "./agent-games.js";
 import { seatRequest } from "./match-room.js";
 import { playMatch } from "./match.js";
+import { anyKit, readySeat } from "./test-kits.js";
 
 function hill() {
-  const r = privateLobby({ mode: "hill", duel: true, seed: 1, name: "Carbon" });
-  seatRequest(r, "B1", true, "ready", { revision: r.revision });
+  const r = privateLobby({
+    ...anyKit,
+    mode: "hill",
+    duel: true,
+    seed: 1,
+    name: "Carbon",
+  });
+  readySeat(r, "B1", true);
   const state = r.state;
   state.seats[0].pos = [12, 4];
   state.seats[1].pos = [11, 4];

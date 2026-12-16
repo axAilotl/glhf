@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { lobbyState, seatRequest, expireTurn, seatView } from "./match-room.js";
+import { equip, readySeat } from "./test-kits.js";
 const start = () => {
   const r = lobbyState({
     hostSeat: "A1",
@@ -22,6 +23,8 @@ test("ready, isolated authority, expiry once and rotated rematch", () => {
   assert.throws(() => call("B1", "launch"));
   assert.throws(() => call("host", "launch"));
   call("A2", "set_name", { name: "Pallet Jack" });
+  assert.throws(() => call("A2", "ready"), /Choose bot, weapon and utility/);
+  for (const id of ["A2", "B2"]) equip(r, id);
   for (const id of ["host", "B1", "A2", "B2"])
     call(id, "ready", { ready: true });
   call("host", "launch");
@@ -58,8 +61,7 @@ test("compact duels price two seats, alternate, and reopen as a two-seat recordi
   const r = lobbyState({ duel: true });
   assert.equal(r.state.seats.length, 2);
   assert.throws(() => lobbyState({ duel: true, generate: { mode: "ctf" } }));
-  for (const who of ["host", "B1"])
-    seatRequest(r, who, false, "ready", { revision: r.revision });
+  for (const who of ["host", "B1"]) readySeat(r, who, false);
   const frames = [
     {
       delta: seatRequest(r, "host", false, "launch", { revision: r.revision })
@@ -121,8 +123,7 @@ test("rejected gameplay cannot publish chat and accepted lines share limits and 
     opener: "A",
     controls: { A1: "Agent", A2: "Agent", B1: "Agent", B2: "Agent" },
   });
-  for (const { id } of r.state.seats)
-    seatRequest(r, id, true, "ready", { revision: r.revision });
+  for (const { id } of r.state.seats) readySeat(r, id, true);
   seatRequest(r, "host", false, "launch", { revision: r.revision });
   const me = seatView(r, "A1");
   const route = me.options.routes.find((o) => o.steps.length === 2);
@@ -175,8 +176,7 @@ test("an agent can follow objective routes upstairs across turns without an exte
     controls: { A1: "Agent", A2: "Agent" },
     opener: "A",
   });
-  for (const { id } of r.state.seats)
-    seatRequest(r, id, true, "ready", { revision: r.revision });
+  for (const { id } of r.state.seats) readySeat(r, id, true);
   seatRequest(r, "host", false, "launch", { revision: r.revision });
   const first = seatView(r, "A1");
   assert.equal(first.field.objectives[0].tiles[0][2], 1);
@@ -214,6 +214,7 @@ test("a pasted agent key cannot enter the lobby, chat, or match record", () => {
   const text = "Oops, GLHF_" + "aB".repeat(32);
   assert.throws(() => lobbyState({ brief: text }), /agent key/i);
   const { r, call } = start();
+  for (const id of ["A2", "B2"]) equip(r, id);
   for (const id of ["host", "A2", "B1", "B2"]) call(id, "ready");
   call("host", "launch");
   const before = structuredClone(r);

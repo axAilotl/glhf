@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { lobbyState, seatRequest, seatView } from "./match-room.js";
 import { turnMs } from "./turn-clock.js";
+import { readySeat } from "./test-kits.js";
 
 function game(mode = "dom", grace) {
   const r = lobbyState({
@@ -12,8 +13,7 @@ function game(mode = "dom", grace) {
   });
   if (grace !== undefined) r.configuredAgentGraceMs = grace;
   const lobby = seatView(r, "A1");
-  for (const { id } of r.state.seats)
-    seatRequest(r, id, true, "ready", { revision: r.revision });
+  for (const { id } of r.state.seats) readySeat(r, id, true);
   seatRequest(r, "host", false, "launch", { revision: r.revision });
   const play = (args, id = "A1") =>
     seatRequest(r, id, true, "play", { revision: r.revision, ...args });

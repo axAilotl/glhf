@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { matchFrames, normalizeMatchTape } from "./match-tape.js";
 import { arenaPath } from "./board-size.js";
 import { same } from "./board.js";
+import { anyKit } from "./test-kits.js";
 
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:8787").origin;
 const production = base === "https://glhf.cgic.ai";
@@ -26,7 +27,7 @@ const room = await call("create_room", {
   mode: "hill",
   duel: true,
   name: "Dust Bunny",
-  bot: "Dusty",
+  ...anyKit,
   seed: 1,
 });
 assert.equal(room.publicMatch, false);
@@ -37,9 +38,13 @@ const watchPath = "/arena/" + new URL(room.watchUrl).hash.slice(1);
 const watch = (name = "observe", args = {}) =>
   post(watchPath, { name, ...args });
 const lobby = await seat("B1");
-const rival = await seat("B1", "set_name", {
+const named = await seat("B1", "set_name", {
   revision: lobby.revision,
   displayName: "Unpaid Intern",
+});
+const rival = await seat("B1", "loadout", {
+  ...anyKit,
+  revision: named.revision,
 });
 let v = await seat("B1", "ready", { revision: rival.revision });
 const actorView = () => seat(v.activeSeat);

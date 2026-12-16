@@ -4,12 +4,16 @@ import { privateLobby } from "./agent-games.js";
 import { rememberRejection } from "./escort-issues.js";
 import { expireTurn, seatRequest, seatView } from "./match-room.js";
 import { matchTape } from "./match-tape.js";
+import { anyKit, readySeat } from "./test-kits.js";
 
 function start(mode = "escort") {
-  const room = privateLobby({ name: "Bell", mode, duel: mode === "hill" });
-  const { initial } = seatRequest(room, room.state.seats[1].id, true, "ready", {
-    revision: room.revision,
+  const room = privateLobby({
+    ...anyKit,
+    name: "Bell",
+    mode,
+    duel: mode === "hill",
   });
+  const { initial } = readySeat(room, room.state.seats[1].id, true);
   const frames = [{ delta: initial }];
   function play(action = "wait", target) {
     const { deltas } = seatRequest(room, room.state.activeSeat, true, "play", {

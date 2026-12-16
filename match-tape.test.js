@@ -4,14 +4,14 @@ import { lobbyState, seatRequest, expireTurn } from "./match-room.js";
 import { matchFrames, matchTape, normalizeMatchTape } from "./match-tape.js";
 import { agentPublication, publication } from "./publication.js";
 import { exchange } from "./broadcast.js";
+import { readySeat } from "./test-kits.js";
 for (const mode of ["hill", "ctf", "dom", "escort"])
   test(
     mode +
       " records both channels at their original frame and includes the final timeout",
     () => {
       const r = lobbyState({ hostSeat: null, generate: { mode }, opener: "A" });
-      for (const seat of r.state.seats)
-        seatRequest(r, seat.id, false, "ready", { revision: r.revision });
+      for (const seat of r.state.seats) readySeat(r, seat.id, false);
       const initial = seatRequest(r, "host", false, "launch", {
         revision: r.revision,
       });
@@ -59,8 +59,7 @@ for (const mode of ["hill", "ctf", "dom", "escort"])
   );
 test("a 4,096-event capture fits the upload limit and cannot carry private data or navigation", () => {
   const r = lobbyState({ duel: true });
-  for (const id of ["host", "B1"])
-    seatRequest(r, id, false, "ready", { revision: r.revision });
+  for (const id of ["host", "B1"]) readySeat(r, id, false);
   const { initial } = seatRequest(r, "host", false, "launch", {
     revision: r.revision,
   });
@@ -115,8 +114,7 @@ function publicDuel() {
     brief: "never include this private brief",
   });
   room.publicMatch = true;
-  for (const seat of room.state.seats)
-    seatRequest(room, seat.id, true, "ready", { revision: room.revision });
+  for (const seat of room.state.seats) readySeat(room, seat.id, true);
   const launch = seatRequest(room, "host", false, "launch", {
     revision: room.revision,
   });
@@ -310,7 +308,7 @@ test("the active seat owns one deadline through swaps and off-turn handoffs, inc
   });
   const call = (id, name, args) =>
     seatRequest(r, id, id === "A1", name, { revision: r.revision, ...args });
-  for (const seat of r.state.seats) call(seat.id, "ready");
+  for (const seat of r.state.seats) readySeat(r, seat.id, seat.id === "A1");
   const { initial } = call("host", "launch");
   const entries = [{ delta: initial }];
   const first = r.deadline;
@@ -354,8 +352,7 @@ test("legacy runs retain their original clock across alarms, export and playback
     duel: true,
     controls: { A1: "Agent", B1: "Agent" },
   });
-  for (const seat of room.state.seats)
-    seatRequest(room, seat.id, true, "ready", { revision: room.revision });
+  for (const seat of room.state.seats) readySeat(room, seat.id, true);
   const { initial } = seatRequest(room, "host", false, "launch", {
     revision: room.revision,
   });

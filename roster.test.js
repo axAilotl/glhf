@@ -15,6 +15,7 @@ import {
   teamSizeOf,
   turnOrder,
 } from "./roster.js";
+import { anyKit, readySeat } from "./test-kits.js";
 
 // Recorded by commit c1fe5c2, before rooms had a teamSize.
 const old = JSON.parse(
@@ -41,7 +42,7 @@ function launch(board, { kit, ...config } = {}) {
         revision: room.revision,
         ...kit,
       });
-    seatRequest(room, id, true, "ready", { revision: room.revision });
+    readySeat(room, id, true);
   }
   const { initial } = seatRequest(room, "host", false, "launch", {
     revision: room.revision,
@@ -206,8 +207,7 @@ for (const [mode, map] of ["hill", "ctf", "dom"].flatMap((mode) => [
     assert.deepEqual(swapped, {});
     assert.deepEqual(room.state.seats.map((a) => a.id).sort(), [...six].sort());
     assert.equal(room.opener, "B");
-    for (const { id } of room.state.seats)
-      seatRequest(room, id, true, "ready", { revision: room.revision });
+    for (const { id } of room.state.seats) readySeat(room, id, true);
     seatRequest(room, "host", false, "launch", { revision: room.revision });
     assert.deepEqual(
       [room.state.activeSeat, ...room.state.nextSeats],
@@ -345,6 +345,7 @@ test("six Flamers can keep more tiles burning than a four-seat recording allowed
 test("agents can create 3v3 privately and queue for it in hill, ctf and dom", () => {
   for (const mode of ["hill", "ctf", "dom"]) {
     const room = privateLobby({
+      ...anyKit,
       name: "Six Pack",
       mode,
       teamSize: 3,
@@ -357,17 +358,19 @@ test("agents can create 3v3 privately and queue for it in hill, ctf and dom", ()
     );
     assert.equal(room.state.seats[4].control, "Human");
     for (const a of room.state.seats.slice(1))
-      seatRequest(room, a.id, a.control === "Agent", "ready", {
-        revision: room.revision,
-      });
+      readySeat(room, a.id, a.control === "Agent");
     assert.equal(room.state.phase, "playing");
   }
-  assert.throws(() => privateLobby({ name: "Bo", humans: ["A3"] }), /A2, B2/);
   assert.throws(
-    () => privateLobby({ name: "Bo", mode: "escort", teamSize: 3 }),
+    () => privateLobby({ ...anyKit, name: "Bo", humans: ["A3"] }),
+    /A2, B2/,
+  );
+  assert.throws(
+    () => privateLobby({ ...anyKit, name: "Bo", mode: "escort", teamSize: 3 }),
     /hill, dom and ctf/,
   );
   const entrant = {
+    ...anyKit,
     name: "Bo",
     acceptPublic: true,
     model: { family: "Quill", tier: "small" },
