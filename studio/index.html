@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>GLHF host studio</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="./studio.css" />
+  </head>
+  <body>
+    <main><canvas id="set"></canvas></main>
+    <aside>
+      <h1>Host studio</h1>
+      <label
+        >On set
+        <select id="who">
+          <option value="both">Hal and Pip</option>
+          <option value="anchor">Hal Hertz</option>
+          <option value="color">Pip Sparks</option>
+        </select></label
+      >
+      <label
+        >Shot
+        <select id="shot">
+          <option value="desk">Desk</option>
+          <option value="full">Whole set</option>
+          <option value="corner">Close up</option>
+        </select></label
+      >
+      <label
+        >Size
+        <select id="size">
+          <option>1920x1080</option>
+          <option>1080x1080</option>
+          <option>1080x1920</option>
+          <option>3840x2160</option>
+          <option>640x640</option>
+        </select></label
+      >
+      <div id="moves"></div>
+      <h2>Exchange</h2>
+      <form id="exchange">
+        <textarea name="anchor" rows="3" aria-label="Hal says"></textarea>
+        <textarea name="color" rows="3" aria-label="Pip says"></textarea>
+        <button>Say it</button>
+      </form>
+      <h2>Export</h2>
+      <p>
+        PNG takes the moment on screen. WebM records the last reaction or
+        exchange again from the start. All three are transparent.
+      </p>
+      <button data-save="png">PNG</button>
+      <button data-save="webm">WebM</button>
+      <button data-save="glb">GLB</button>
+      <p role="status"></p>
+    </aside>
+    <script type="module" src="./studio.js"></script>
+  </body>
+</html>

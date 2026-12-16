@@ -244,6 +244,15 @@
 .post-art[data-theme="forest"] {
   --tint: #cfe0a8;
 }
+.post-art[data-theme="lab"] {
+  --tint: #cfe3df;
+}
+.post-art[data-theme="factory"] {
+  --tint: #d8cdb8;
+}
+.post-art[data-theme="airport"] {
+  --tint: #f3d5bd;
+}
 .post-art canvas {
   position: absolute;
   height: 91%;

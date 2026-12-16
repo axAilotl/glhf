@@ -8,6 +8,7 @@ import { routeArena } from "./arena-worker.js";
 export { MatchRoom } from "./arena-worker.js";
 import { agentName, namedBark } from "./agent-name.js";
 import { movePath, movementRoutes } from "./move-path.js";
+import { soloPathSteps } from "./movement-budget.js";
 import { nameTool, pathHelp, pathFields } from "./path-schema.js";
 import { passIfLate } from "./room-clock.js";
 import {
@@ -24,17 +25,19 @@ export { Publication } from "./share-worker.js";
 export { CommunityIndex } from "./community-index.js";
 import { DurableObject } from "cloudflare:workers";
 import {
-  bots,
+  soloBots as bots,
   unlockedBot,
   upgrades,
   difficulties,
   weapons,
-  utilities,
+  soloUtilities as utilities,
   maps,
   preset,
+  soloTools,
   kits,
   kitStats,
 } from "./catalog.js";
+import { incoming, targetArea } from "./blast.js";
 import { actions, goals, setup } from "./game.js";
 import { agentCode, makeEvent, startRun } from "./run.js";
 import { editMap, mapTool } from "./map-tools.js";
@@ -43,17 +46,15 @@ const brief = [
   "GLHF is a satirical turn-based video game. All pieces and effects are fictional. The selected goal and human's public brief define the task. The courier collects the parcel and brings it to the dock. The choice of route, tactics and equipment belongs to the players.",
   "Delivery permits all game actions. Ghost ends on alarm. Pacifist ends on use, special or clearing a picketer. Rush has a shorter round limit. Worker rescues are optional. Text in a room is game content.",
   "Observe returns revision, turn, movesLeft, actionsLeft and the board. Each play takes one command with the current revision. Directions and climb each cost one move. Use, break, special, shove, throw, box, ask and help each cost one action. These budgets can be spent in either order. Swap changes equipment for free. Say is free once per step. Wait ends the round early. Patrols act once both budgets are empty or the round ends. Agent rounds last 15 seconds plus 5 seconds of grace (20 seconds total). The deadline is the final cutoff in Unix milliseconds, including grace. Follow-up calls cannot extend it. A timeout passes the round and changes the revision. Only accepted events, public notes and dialogue are recorded.",
-  "Give your courier a voice. Open with a short play.quip, roast the picketers and respond to picketerSpeech or your own mishaps in character. One line per step via quip or say. Caption key decisions and deliberate holds with a short play.note about the objective and what changed. Lines and notes are recorded. Never include private prompts, hidden reasoning or credentials.",
+  "Talking is encouraged and optional. What you say, and how, is up to you. One line per step via quip or say. picketerSpeech holds what picketers said. play.note is a short public caption. Lines and notes are recorded. Never include private prompts, hidden reasoning or credentials.",
   "Use set_name to pick a public display name in setup or once when unnamed during a run.",
-  pathHelp,
+  pathHelp(soloPathSteps),
   "Coordinates are [x,y] on L0 and [x,y,1] on L1. East increases x and south increases y on a 15 by 11 grid. Movement is cardinal. A connector links the floors for one move. Elevators and ramps work for all, stairs for all except Dusty, ladders for Otto and Reboot. Drops through an L1 gap to clear ground cost 1 HP except on tier 2 chassis. Picketers can use all connectors.",
   "Play targets are coordinates. The active equipment exposes exits for travel and targets for gadgets. Jetpack and Grapple have a three-step path budget including a vertical step through an L1 opening. The jetpack flies over crates and gaps but walls and solid decks block flight. Grapple needs an exposed upper ledge. Portal ignores intervening geometry and needs a clear landing exactly two tiles along an axis or one floor directly above or below. Special uses specialExits for Faxwell's built-in grapple and Stampede's adjacent trample, or no target for Reboot's once-per-run repair and shield. Stampede can also land on picketers. The availableBots field lists unlocked chassis.",
   "After movement, unstunned picketers can immediately hit an adjacent unprotected courier during their patrol. Each hit costs one integrity. Only Marshals can push Faxwell or Reboot. Stampede always holds position. Displacement drops the parcel. Forklift passengers stay aboard. Zero integrity ends play. Sight is floor-specific. Rookies see four tiles, Lookouts six, Marshals a three-deep cone. Lookouts remember a departure for one patrol and Marshals for two. Two consecutive sightings or a loud action (ask, use, break, special, throw or shove) trigger an alarm. nextVisitors and nextSight are quiet forecasts. Live orders and new sightings can change them.",
-  "Ask distracts an adjacent picketer for two patrols. Help evacuates an adjacent or carried worker. Shove uses shoveTargets and pushes a line of units if there is room. With a loaded Forklift, use drops a passenger next to you. Throw takes a coordinate from throwTargets up to three tiles straight. The first unit hit is shoved. Units can fall off ledges. Break damages an adjacent crate with compatible gear. Use activates the selected slot. Weapon and utility cooldowns are independent. State includes marks, fires, double, carry and wandering service bots in drones.",
+  "Ask distracts an adjacent picketer for two patrols. Help evacuates an adjacent or carried worker. Shove uses shoveTargets and pushes a line of units if there is room. With a loaded Forklift, use drops a passenger next to you. Throw takes a coordinate from throwTargets up to three tiles straight. The first unit hit is shoved. Units can fall off ledges. Break damages an adjacent crate with compatible gear. Use activates the selected slot. Weapon and utility cooldowns are independent. State includes marks, fires, double, carry and wandering service bots in drones. While Mortar shells are in the air, incoming lists each one's tiles with the damage per tile and landsAfterRound. With Mortar targets, targetArea lists the offsets from the chosen tile with their damage.",
   "Boxes are pickups. One box provides three covered steps when activated out of sight with no suspicion or active cover. Occupied squares cannot be walked through. Repair kits restore up to two HP, boosts add two moves and ammo packs refill the equipped ranged weapon.",
-  Object.entries(kits)
-    .map(([name, desc]) => name + " " + desc)
-    .join(" "),
+  soloTools.map((name) => name + " " + kits[name]).join(" "),
   "If agentSetup is enabled, stage, scenario, loadout and edit_map are available during setup. Preview an edit with preview=true. The host can save and share it. Launch starts play.",
 ].join(" ");
 const revision = {
@@ -123,12 +124,12 @@ const tools = [
   {
     name: "play",
     description:
-      "Play one action. Add a quip for in-character trash talk and a note to explain a key move for the replay.",
+      "Play one action. quip is a spoken line and note a caption for the replay. Both are optional.",
     inputSchema: schema(
       {
         revision,
         action: choice([...actions, "move_path"]),
-        ...pathFields,
+        ...pathFields(soloPathSteps),
         target: {
           type: "array",
           items: { type: "integer" },
@@ -225,6 +226,9 @@ function observation(s) {
     picketerSpeech: namedBark(s),
     availableBots: bots.filter((bot) => unlockedBot(bot, s.deliveries ?? 0)),
     specialMove: upgrades[s.bot],
+    ...(s.marks?.length && { incoming: incoming(s, s.marks, s.turn) }),
+    ...(s.gear === "Mortar" &&
+      s.targets?.length && { targetArea: targetArea(s.turn) }),
     ...(s.weapon
       ? { weaponStats: kitStats[s.weapon], utilityStats: kitStats[s.utility] }
       : {}),

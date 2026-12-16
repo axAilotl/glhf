@@ -3,6 +3,7 @@ import { lines } from "./patrol.js";
 import { caption, clearCaption } from "./scene.js";
 import { audio, bus, sound, audible, onSilence, duck } from "./mixer.js";
 import { voiceData } from "./voice-data.js";
+import { courierVoice } from "./voices.js";
 import { footstep } from "./match-sound.js";
 import { effectSounds } from "./gear-sounds.js";
 import { soloGear } from "./solo-effects.js";
@@ -28,6 +29,7 @@ async function speak(line) {
   caption(line);
   if (!audible("voices")) return;
   active = line;
+  const voice = bot ? courierVoice(bot) : undefined;
   const finish = () => {
     if (active !== line) return;
     const next = pending;
@@ -38,7 +40,7 @@ async function speak(line) {
   try {
     let raw;
     if (clip == null) {
-      raw = await voiceData(text);
+      raw = await voiceData(text, voice);
     } else raw = await (await fetch("/voices/" + clip + ".mp3")).arrayBuffer();
     const buffer = await audio.decodeAudioData(raw);
     if (active !== line) return;
@@ -47,20 +49,13 @@ async function speak(line) {
     source.buffer = buffer;
     source.onended = finish;
     const gain = audio.createGain();
-    gain.gain.value = bot ? 0.9 : 0.65;
+    gain.gain.value = bot ? 0.9 * voice.gain : 0.65;
     if (bot) {
       const filter = audio.createBiquadFilter();
       filter.type = "highpass";
-      filter.frequency.value = 340;
-      source.playbackRate.value = {
-        Dusty: 1.21,
-        Biscuit: 0.94,
-        Otto: 1.06,
-        Tread: 0.8,
-        Stampede: 0.72,
-        Reboot: 0.9,
-        Faxwell: 1.16,
-      }[bot];
+      // A radio has little bass. Leave enough to tell a big chassis by.
+      filter.frequency.value = 160;
+      source.playbackRate.value = voice.rate;
       source.connect(filter).connect(gain);
       const echo = audio.createDelay();
       echo.delayTime.value = 0.025;

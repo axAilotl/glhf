@@ -3,56 +3,24 @@
 import * as T from "three";
 import { ChevronsRight, Footprints } from "lucide";
 import { floorOf, same } from "./board.js";
+import { markTile, plane } from "./tile-paint.js";
 import { icon, safe } from "./ui.js";
 import "./routes.css";
 
-const plane = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-const paints = new Map();
-function paint(kind) {
-  if (paints.has(kind)) return paints.get(kind);
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 96;
-  const ctx = canvas.getContext("2d");
-  const sprint = kind === "sprint";
-  const target = kind === "target";
-  const color = target ? "#e42a10" : sprint ? "#7313bd" : "#006d91";
-  ctx.fillStyle = color;
-  ctx.globalAlpha = 0.28;
-  ctx.fillRect(3, 3, 90, 90);
-  if (sprint) {
-    ctx.globalAlpha = 0.65;
-    for (let i = -96; i < 96; i += 24) {
-      ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i + 11, 0);
-      ctx.lineTo(i + 107, 96);
-      ctx.lineTo(i + 96, 96);
-      ctx.fill();
-    }
-  }
-  ctx.globalAlpha = 1;
-  ctx.lineWidth = 9;
-  ctx.strokeStyle = color;
-  ctx.strokeRect(6, 6, 84, 84);
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = "white";
-  ctx.strokeRect(12, 12, 72, 72);
-  const map = new T.CanvasTexture(canvas);
-  map.colorSpace = T.SRGBColorSpace;
-  const material = new T.MeshBasicMaterial({
-    map,
-    transparent: true,
-    depthWrite: false,
-  });
-  paints.set(kind, material);
-  return material;
-}
-
-// Shared geometry/materials are instanced with the rest of the board.
-export function markTile(parent, kind, x = 0, z = 0, height = 0.045) {
-  const tile = new T.Mesh(plane, paint(kind));
-  tile.position.set(x, height, z);
-  parent.add(tile);
+// What a shell aimed here would hit, with the damage on every tile.
+// `shown` and `level` are the same as for a path below.
+export function drawBlast(group, tiles, shown, level = () => 0) {
+  group.clear();
+  for (const [i, { at, damage }] of tiles.entries())
+    if (shown(at))
+      markTile(
+        group,
+        (i ? "damage " : "core ") + damage,
+        at[0],
+        at[1],
+        level(at) + 0.17,
+      );
+  for (const tile of group.children) tile.renderOrder = 20;
 }
 const pen = (color) =>
   new T.MeshBasicMaterial({
@@ -66,23 +34,26 @@ const dark = pen(0x161c30),
   tail = pen(0xffcf2e);
 const circle = new T.CircleGeometry(0.5, 24).rotateX(-Math.PI / 2);
 
-export function drawPath(group, origin, route, deck) {
+// `shown` says whether a tile's floor is in view and `level` how high it sits.
+export function drawPath(group, origin, route, shown, level = () => 0) {
   group.clear();
   if (!route) return;
+  let height = 0;
   function add(shape, ink, x, y, w, h, order) {
     const marker = new T.Mesh(shape, ink);
-    marker.position.set(x, 0.16, y);
+    marker.position.set(x, height + 0.16, y);
     marker.scale.set(w, 1, h);
     marker.renderOrder = 20 + order;
     group.add(marker);
   }
   let prev = origin;
   for (const p of route.path) {
-    if (floorOf(p) === deck) {
+    if (shown(p)) {
+      height = level(p);
       const [x, y] = p,
         dx = Math.abs(x - prev[0]),
         dy = Math.abs(y - prev[1]);
-      if (floorOf(prev) === deck && dx + dy === 1) {
+      if (floorOf(prev) === floorOf(p) && dx + dy === 1) {
         for (const [i, width] of [0.22, 0.1].entries())
           add(
             plane,
@@ -104,15 +75,18 @@ export function drawPath(group, origin, route, deck) {
   // Small gold dots trace the final worker around corners and across decks.
   for (const row of route.tailPath ?? []) {
     const p = row.at(-1);
-    if (!p || floorOf(p) !== deck) continue;
+    if (!p || !shown(p)) continue;
+    height = level(p);
     add(circle, tail, p[0], p[1], 0.16, 0.16, 5);
   }
   for (const p of route.tail ?? []) {
-    if (floorOf(p) !== deck) continue;
+    if (!shown(p)) continue;
+    height = level(p);
     add(circle, dark, p[0], p[1], 0.5, 0.5, 5);
     add(circle, tail, p[0], p[1], 0.34, 0.34, 6);
   }
 }
+const count = (n, unit) => n + " " + unit + (n === 1 ? "" : "s");
 export function routeText(s, r) {
   const levels = [floorOf(s.pos)];
   for (const p of r.path)
@@ -127,7 +101,8 @@ export function routeText(s, r) {
   const cost = r.cost ?? r.steps.length;
   const detail = [
     (r.sprint ? "Sprint" : "Walk") + " · " + action,
-    cost + (cost === 1 ? " step" : " steps"),
+    count(r.steps.length, "step"),
+    cost === r.steps.length ? "" : count(cost, "move") + " over rubble",
     levels.length > 1 ? levels.map((z) => "L" + z).join(" → ") : "",
     r.movesLeft +
       (r.sprintLeft ? " + " + r.sprintLeft + " sprint" : "") +

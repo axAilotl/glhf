@@ -54,7 +54,7 @@ dialog.fixture {
 }
 .fixture .fx-config {
   display: grid;
-  grid-template-columns: 1.4fr 0.85fr 1fr 1fr;
+  grid-template-columns: 1.4fr 1fr 1fr;
   margin: 15px 0;
   gap: 8px;
 }
@@ -65,45 +65,52 @@ dialog.fixture {
   margin-top: 4px;
 }
 .fx-row,
-.fx-row label,
-.fx-name,
-.fx-invite,
-.fx-ready,
-.fx-watch {
+.fx-side,
+.fx-bulk,
+.fx-add,
+.fx-rounds li,
+.fx-rounds label,
+.fx-seat label {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 .fixture .fx-row {
   border-top: 2px solid;
   justify-content: space-between;
   padding: 10px 0 6px;
+  margin-top: 16px;
 }
-.fixture .fx-row select {
-  width: auto;
+.fixture .fx-add {
+  font-size: 15px;
+  padding: 6px 10px;
 }
-.fixture .fx-clock {
-  margin-top: 6px;
-  color: #9f340f;
+.fx-rounds {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
 }
-.fixture section section,
-.fixture form section {
-  margin-top: 15px;
+.fx-rounds li {
+  padding: 5px 0;
 }
-.fixture .fx-name {
-  padding-bottom: 2px;
+.fx-rounds b {
+  font: var(--display);
+  min-width: 20px;
 }
-.fixture .fx-name input:not([type="checkbox"]) {
-  border: none;
-  border-bottom: 1px solid var(--line);
-  background: transparent;
-  border-radius: 0;
-  font-weight: 700;
-  padding-left: 0;
-  height: 32px;
+.fx-rounds select {
+  flex: 1.5;
 }
-.fixture .fx-name input::placeholder {
-  color: var(--ink);
+.fx-rounds input[type="number"] {
+  flex: 1;
+}
+.fx-rounds li > button {
+  padding: 6px;
+}
+.fx-side {
+  margin-bottom: 8px;
+}
+.fx-side > :is(input, select) {
+  flex: 1;
 }
 .fx-badge {
   font: var(--display);
@@ -123,7 +130,7 @@ dialog.fixture {
 }
 .fx-seat {
   display: grid;
-  grid-template-columns: 29px 1fr 1fr 117px 1.2fr;
+  grid-template-columns: 29px 1fr 1fr 117px 1.1fr auto;
   align-items: center;
   gap: 8px;
   border: 0;
@@ -131,15 +138,27 @@ dialog.fixture {
   padding: 0;
   min-width: 0;
 }
+.fixture .fx-bulk select {
+  width: auto;
+}
 .fixture details {
   margin: 14px 0;
 }
+.fixture details > label:has(textarea) {
+  display: block;
+  margin-top: 14px;
+}
 .fixture summary {
   cursor: pointer;
+  font-weight: 700;
 }
 .fixture details p,
 .fixture textarea {
   margin: 8px 0;
+}
+.fixture textarea {
+  width: 100%;
+  font-weight: 500;
 }
 .fx-consent {
   display: flex;
@@ -149,7 +168,7 @@ dialog.fixture {
   border-top: 1px solid var(--line);
   padding-top: 14px;
 }
-.fx-consent input {
+.fixture input[type="checkbox"] {
   margin: 0;
   width: 18px;
   height: 18px;
@@ -159,53 +178,38 @@ dialog.fixture {
   color: #a5300c;
   margin: 10px 0;
 }
-.fixture [type="submit"],
-.fx-new,
-.fx-watch {
+.fixture [type="submit"] {
   width: 100%;
   justify-content: center;
-}
-.fixture .fx-help {
-  margin: 12px 0;
-}
-.fx-invite {
-  border-top: 1px solid var(--line);
-  padding: 8px 0;
-}
-.fx-invite > div {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.fixture .fx-ready {
-  color: #137457;
-  gap: 4px;
-}
-.fixture .fx-watch,
-.fixture .fx-new {
-  margin-top: 12px;
 }
 @media (max-width: 620px) {
   .fixture .fx-config {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .fx-config label:first-child {
+    grid-column: 1 / -1;
+  }
   .fx-seat {
     grid-template-columns: 29px 1fr 1fr;
     gap: 5px;
-    margin-top: 12px;
+    margin-top: 14px;
   }
-  .fx-seat select {
+  .fx-seat :is(select, label) {
     grid-column: 2;
   }
-  .fixture .fx-row label {
-    gap: 5px;
-    text-align: right;
+  .fx-seat input[name$="agentId"] {
+    grid-column: 3;
+    grid-row: 2;
   }
-  .fixture .fx-invite button {
-    font-size: 14px;
-    gap: 5px;
+  .fx-rounds li {
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--line);
+    padding: 10px 0;
   }
-  .fixture .fx-invite button svg {
-    display: none;
+  .fx-rounds select {
+    flex: 1 1 calc(100% - 30px);
+  }
+  .fx-rounds input[type="number"] {
+    flex: 1 1 90px;
   }
 }

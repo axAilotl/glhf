@@ -5,6 +5,7 @@
   "scripts": {
     "test": "node --test",
     "build": "vite build && node card-assets.mjs",
+    "guide": "node guide.mjs",
     "dev": "npm run build && wrangler dev --local --ip 127.0.0.1 --infer-origin-from-routes false",
     "deploy": "npm run build && wrangler deploy",
     "smoke": "node smoke.mjs"

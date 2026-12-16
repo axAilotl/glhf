@@ -1,4 +1,7 @@
 import { chassis, stats } from "./catalog.js";
+import { courierStats } from "./match-kit.js";
+import { CONNECTORS, canRide } from "./board.js";
+import { drive, stepCost } from "./ground.js";
 import { arenaGraph, flood, tileIndex, tilePoint } from "./board-size.js";
 import { movementAllowance, spendStep } from "./movement-budget.js";
 import { proveAccess, problem } from "./foundry/validate.js";
@@ -44,14 +47,16 @@ export function clockFor(mode, legs) {
 function fresh(speed) {
   return { movesLeft: speed, actionsLeft: 1, sprintLeft: 0, flag: false };
 }
+// A walk is a step count or the price of each step along it.
+const prices = (walk) => (Array.isArray(walk) ? walk : Array(walk).fill(1));
 // Static routes have no optional actions. Taking the longest legal sprint
 // before pickup maximizes ordinary steps remaining on the pickup turn.
 export function captureTurns(speed, out, back) {
   let state = fresh(speed),
     round = 1;
-  const walk = (n) => {
-    for (let i = 0; i < n; i++) {
-      if (!movementAllowance(state, true)) {
+  const walk = (steps) => {
+    for (const cost of prices(steps)) {
+      if (movementAllowance(state, true) < cost) {
         round++;
         Object.assign(state, {
           movesLeft: speed,
@@ -59,7 +64,7 @@ export function captureTurns(speed, out, back) {
           sprintLeft: 0,
         });
       }
-      spendStep(state, true);
+      spendStep(state, true, cost);
     }
   };
   walk(out);
@@ -79,7 +84,8 @@ function trips(b, graph) {
     const goals = ids(ends),
       ban = ids(avoid);
     const key = goals.join(",") + "/" + ban.join(",");
-    if (!fields.has(key)) fields.set(key, flood(graph, goals, new Set(ban)));
+    if (!fields.has(key))
+      fields.set(key, flood(graph, goals, new Set(ban), true));
     const { prev, dist } = fields.get(key);
     let best = -1;
     for (const s of ids(start))
@@ -91,34 +97,41 @@ function trips(b, graph) {
   };
 }
 
-function checkFair(a, c, label) {
-  if (Math.abs(a.length - c.length) > 1)
-    problem(
-      label + " differs by more than one step between sides",
-      a.length > c.length ? a[0] : c[0],
-    );
-}
-const steps = (path) => path.length - 1;
-function geometry(b, graph) {
-  const route = trips(b, graph);
+// Without a kind, judge the routes by what every chassis can take.
+export function geometry(b, kind, graphs) {
+  const A = trips(b, graphs.A);
+  const route = { A, B: graphs.B === graphs.A ? A : trips(b, graphs.B) };
+  const walk = (path) => path.slice(1).map((p) => stepCost(b, p, kind));
+  const length = (path) => walk(path).reduce((sum, n) => sum + n, 0);
+  const checkFair = (a, c, label, slack = 1) => {
+    const [left, right] = [length(a), length(c)];
+    if (Math.abs(left - right) > slack)
+      problem(
+        label +
+          " differs by more than " +
+          (slack > 1 ? "two steps" : "one step") +
+          " between sides",
+        left > right ? a[0] : c[0],
+      );
+  };
   if (b.mode === "ctf") {
     const sides = ["A", "B"].map((team, i) => {
       const flag = b.flags[i ? "A" : "B"];
-      const outbound = b.pads[team].map((p) => route([p], [flag]));
-      const back = route([flag], [b.chutes[team]]);
-      const alt = route(
+      const outbound = b.pads[team].map((p) => route[team]([p], [flag]));
+      const back = route[team]([flag], [b.chutes[team]]);
+      const alt = route[team](
         [flag],
         [b.chutes[team]],
         [back[Math.floor(back.length / 2)]],
       );
-      if (steps(alt) > steps(back) + 5)
+      if (length(alt) > length(back) + 5)
         problem("Open a second return within five extra steps", flag);
       return { outbound, back, alt };
     });
     for (let i = 0; i < 3; i++)
       checkFair(sides[0].outbound[i], sides[1].outbound[i], "Flag approach");
     checkFair(sides[0].back, sides[1].back, "Loaded return");
-    return sides;
+    return { sides, walk, length };
   }
   const dom = b.mode === "dom";
   const [a, m, c] = b.zones.map((z) => z.tiles);
@@ -126,83 +139,131 @@ function geometry(b, graph) {
   for (let i = 0; i < 3; i++) {
     const left = [b.pads.A[i]],
       right = [b.pads.B[i]];
-    const one = route(left, dom ? m : a),
-      two = route(right, dom ? m : a);
+    const one = route.A(left, dom ? m : a),
+      two = route.B(right, dom ? m : a);
     checkFair(one, two, "Opening");
     openings.push(one, two);
-    if (dom) checkFair(route(left, a), route(right, c), "Home branch");
+    if (dom) checkFair(route.A(left, a), route.B(right, c), "Home branch");
   }
-  const rotations = [route(a, m), route(m, c)];
-  if (dom) rotations.push(route(a, c));
-  const bypass = dom ? route(a, c, m) : [];
-  return { openings, rotations, bypass };
+  const transfers = (go) => ({
+    rotations: [go(a, m), go(m, c), ...(dom ? [go(a, c)] : [])],
+    bypass: dom ? go(a, c, m) : [],
+  });
+  const home = transfers(route.A);
+  if (!b.teamRamps) return { openings, ...home, walk, length };
+  // Team ramps can leave one side with the longer rotation. Branches mirror, so
+  // each team starts from its own. Meetings move both teams together, and a 3×3
+  // meeting sits half a tile off the middle of the map at either end.
+  const away = transfers(route.B);
+  const mirror = dom
+    ? [route.B(c, m), route.B(m, a), route.B(c, a)]
+    : away.rotations;
+  for (const [i, path] of home.rotations.entries())
+    checkFair(path, mirror[i], "Rotation", dom ? 1 : 2);
+  return { openings, ...home, away, walk, length };
 }
 
-// Couriers that can use the same connectors share one route graph.
+// Couriers that use the same connectors and pay the same for rubble share one
+// route graph.
+const travels = (bot) =>
+  CONNECTORS.filter((k) => canRide(bot, k)).join() + drive(bot).rubble;
 export const kindOf = (bot) =>
-  bot === "Dusty"
-    ? "Dusty"
-    : ["Otto", "Reboot"].includes(bot)
-      ? "Otto"
-      : "Tread";
-export const roundsFor = (bot, steps) =>
-  Math.ceil(steps / movementAllowance(fresh(stats(bot).maxMoves), true));
+  Object.keys(chassis).find((other) => travels(other) === travels(bot));
+// A board stores its clock and the times behind it, and its hash covers both.
+// These couriers at their original speeds set every published clock, so a
+// faster Dusty or a new chassis leaves old boards and recordings alone. Every
+// other courier still has to walk the same fair routes, and the live times are
+// in `byBot` beside the clock.
+export const clockBots = [
+  "Dusty",
+  "Biscuit",
+  "Otto",
+  "Tread",
+  "Stampede",
+  "Faxwell",
+  "Reboot",
+];
+export const clockSpeed = (bot) => stats(bot).maxMoves;
+export function roundsFor(speed, steps) {
+  const full = movementAllowance(fresh(speed), true);
+  let rounds = 0,
+    left = 0;
+  for (const cost of prices(steps)) {
+    if (left < cost) {
+      rounds++;
+      left = full;
+    }
+    left -= cost;
+  }
+  return rounds;
+}
 
 export function priceArena(b) {
-  const all = proveAccess(b);
+  const proof = proveAccess(b);
   if (b.mode === "escort") {
-    const { legs, witnesses } = escortProof(b, all);
+    const { legs, witnesses } = escortProof(b, proof.A);
     const clock = clockFor(b.mode, legs);
     replayProof(b, clock.roundCap, witnesses);
     return {
       ...clock,
       price: { legs, byBot: { all: legs } },
+      byBot: { all: legs },
       witnesses,
       routes: { all: witnesses[2].paths },
     };
   }
   const byBot = {},
+    paced = {},
     routes = {},
+    away = {}, // Team B's own transfers, on boards with team ramps.
     groups = new Map();
   const legs = [];
   for (const bot of Object.keys(chassis)) {
     const kind = kindOf(bot);
-    if (!groups.has(kind))
-      groups.set(
-        kind,
-        geometry(b, kind === "Dusty" ? all : arenaGraph(b, kind)),
-      );
+    if (!groups.has(kind)) {
+      const graph = (team) => arenaGraph(b, kind, [], team);
+      const A = kind === "Dusty" ? proof.A : graph("A");
+      const B = kind === "Dusty" ? proof.B : b.teamRamps ? graph("B") : A;
+      groups.set(kind, geometry(b, kind, { A, B }));
+    }
     const g = groups.get(kind);
-    const speed = stats(bot).maxMoves;
-    const turns = (path) => roundsFor(bot, steps(path));
-    if (b.mode === "ctf") {
-      const totals = g.map(({ outbound, back }) =>
-        captureTurns(speed, Math.max(...outbound.map(steps)), steps(back)),
+    const timed = (speed) => {
+      const turns = (path) => roundsFor(speed, g.walk(path));
+      if (b.mode === "ctf")
+        return g.sides.map(({ outbound, back }) =>
+          captureTurns(speed, g.walk(longest(outbound)), g.walk(back)),
+        );
+      const start = Math.max(...g.openings.map(turns));
+      const rotation = g.rotations.map((path, i) =>
+        Math.max(turns(path), turns(g.away?.rotations[i] ?? path)),
       );
-      byBot[bot] = totals;
-      legs[0] = Math.max(legs[0] || 0, ...totals.map(([o, r]) => o + r));
-      routes[bot] = g.flatMap(({ outbound, back, alt }) => [
+      return b.mode === "dom"
+        ? [start, Math.max(...rotation)]
+        : [start, ...rotation];
+    };
+    const longest = (paths) =>
+      paths.reduce((a, c) => (g.length(c) > g.length(a) ? c : a));
+    byBot[bot] = timed(courierStats(bot).maxMoves);
+    if (clockBots.includes(bot)) {
+      const times = (paced[bot] = timed(clockSpeed(bot)));
+      const spent =
+        b.mode === "ctf" ? [Math.max(...times.map(([o, r]) => o + r))] : times;
+      spent.forEach((v, i) => (legs[i] = Math.max(legs[i] || 0, v)));
+    }
+    if (b.mode === "ctf") {
+      routes[bot] = g.sides.flatMap(({ outbound, back, alt }) => [
         outbound[0],
         back,
         alt,
       ]);
     } else {
-      const start = Math.max(...g.openings.map(turns));
-      const rotation = g.rotations.map(turns);
-      const timing =
-        b.mode === "dom"
-          ? [start, Math.max(...rotation)]
-          : [start, ...rotation];
-      byBot[bot] = timing;
-      timing.forEach((v, i) => (legs[i] = Math.max(legs[i] || 0, v)));
-      routes[bot] = [
-        ...g.openings.slice(0, 2),
-        ...g.rotations,
-        g.bypass,
-      ].filter((p) => p.length);
+      const drawn = ({ rotations, bypass }) =>
+        [...rotations, bypass].filter((p) => p.length);
+      routes[bot] = [...g.openings.slice(0, 2), ...drawn(g)];
+      if (g.away) away[bot] = drawn(g.away);
     }
   }
   const clock = clockFor(b.mode, legs);
   clock.schedule.forEach((s, i) => (s.name = b.zones[i].name));
-  return { ...clock, price: { legs, byBot }, routes };
+  return { ...clock, price: { legs, byBot: paced }, byBot, routes, away };
 }

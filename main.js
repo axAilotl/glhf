@@ -21,6 +21,7 @@ import { newCapture, appendCapture } from "./tape.js";
 import { openSharedMap } from "./map-library.js";
 import { saveTape, openLibrary, replay, shareReplay } from "./replay.js";
 import { $, show, toast, icon, modal } from "./ui.js";
+import { areaText, shell } from "./blast.js";
 import "./strategy.css";
 import "./floors.css";
 
@@ -73,7 +74,7 @@ $("#help").onclick = () =>
 <p><b>Patrols.</b> Rookies have 2 HP and see 4 tiles. Lookouts have 3 HP and see 6. Marshals have 5 HP and watch a cone 3 tiles deep. Two consecutive steps in orange or making noise triggers an alarm. Picketers can move, change floors and hit on the same patrol. Each hit costs 1 HP. A shove drops the parcel but keeps a Forklift passenger aboard. Stampede holds its ground. Only Marshals push Faxwell and Reboot. Shields, disguises and distraction block hits.</p>
 <p><b>Picketer AI.</b> Rookies forget quickly. Lookouts follow your last visible exit for one patrol phase and Marshals for two. Ask still confuses them. Live AI chooses team orders and improvises lines using game facts. Local patrols take over whenever the models are unavailable. Replays use the recorded actions and voices.</p>
 <p><b>Interact.</b> Tap a picketer to use the equipped weapon or a striped crate to break it in one or two hits. Q distracts an adjacent picketer. Rescue a worker in a yellow hat by moving next to them and tapping Help. Rescues are optional. Portal skips two squares straight or shifts one floor vertically, ignoring everything except the landing. Jetpack flies over crates and gaps but needs a continuous route through open air. Grapple needs an exposed upper ledge. Both need an opening to change floors. Range is three steps including the vertical step. Jetpack has three charges per run.</p>
-<p><b>Shift hazards.</b> V pushes a line of adjacent units one tile if there’s space. A picketer that goes over a ledge loses 1 HP on landing. Red sauce burns on contact, and a clock marks the tile due for impact after your next turn. Arc jumps between neighboring robots, including you. Teal service bots wander on their own.</p>
+<p><b>Shift hazards.</b> V pushes a line of adjacent units one tile if there’s space. A picketer that goes over a ledge loses 1 HP on landing. Red sauce burns on contact, and the Mortar’s red frame marks every tile its shell will hit. It lands at the end of the next round for ${areaText(shell())}, on everyone there including you. Crates take the same damage. Arc jumps between neighboring robots, including you. Teal service bots wander on their own.</p>
 <p><b>Utilities.</b> Transpose trades places without direct damage. Double copies up to three of your recent movements. Picketers will chase a nearby decoy. Forklift picks up or releases a worker, picketer or bot. T throws your passenger up to three tiles straight. Contact shoves the first unit and anyone behind it. Use Help to evacuate a carried worker.</p>
 <p><b>Items.</b> Green repairs up to 2 HP, gold adds 2 moves this round and pink refills ranged ammo. Each preset has two blue boxes. Carry both and use one at a time out of sight for ${BOX_STEPS} hidden steps. Occupied tiles are always blocked.</p>
 <p>Delivery has no penalty for combat. Ghost fails on an alarm. Asking, shoving, throwing, breaking crates and using gear or specials make noise. Pacifist forbids Use, specials and clearing picketers. Rush leaves six extra rounds. Complete a delivery to unlock Boinger.</p>
@@ -107,7 +108,7 @@ function watch(record, options) {
   );
 }
 function paint() {
-  music(s.phase === "playing");
+  music(s.phase === "playing", s.theme);
   keepGameOpen(!!key || s.phase === "playing");
   const action =
     key && !liveSolo
@@ -332,7 +333,7 @@ $("#link").onclick = async () => {
  <textarea rows="3" readonly>${location.origin}/mcp/${code}</textarea>
  <button id="copy" class="dark">${icon(Clipboard)} Copy MCP URL</button>
  ${s.phase === "setup" ? '<label><input type="checkbox" id="allow" ' + (s.agentSetup ? "checked" : "") + "> Let the agent edit mission setup and build maps</label>" : ""}
- <p>Send your agent this prompt</p><textarea readonly rows="6">Play Good Luck, Have Fun with me. This is a satirical game simulation. Observe the selected eval and mission brief. Choose your own approach. Pick a public name with set_name. Use move_path to follow a route, with allowSprint when you want to trade an action for two extra steps. If I ask for a map and agentSetup is enabled, you can use edit_map. Launch starts play. Each play accepts one command with the current revision. Movement and one action are available in either order. Check movesLeft and actionsLeft. Wait ends the round. Each round gives you 15 seconds plus 5 seconds of grace. The deadline includes grace and stays fixed across calls. Observe again after a timeout. Give the bot a personality. Open with a short play.quip, reply to picketerSpeech and riff on surprises. Add play.note to caption the goal and visible reason for key choices. Both are recorded.</textarea>
+ <p>Send your agent this prompt</p><textarea readonly rows="6">Play Good Luck, Have Fun with me. This is a satirical game simulation. Observe the selected eval and mission brief. Choose your own approach. Pick a public name with set_name. Use move_path to follow a route, with allowSprint when you want to trade an action for two extra steps. If I ask for a map and agentSetup is enabled, you can use edit_map. Launch starts play. Each play accepts one command with the current revision. Movement and one action are available in either order. Check movesLeft and actionsLeft. Wait ends the round. Each round gives you 15 seconds plus 5 seconds of grace. The deadline includes grace and stays fixed across calls. Observe again after a timeout. Talking is encouraged and optional. What you say, and how, is up to you. Use play.quip for a spoken line and play.note for a caption. picketerSpeech holds what picketers said. Both are recorded.</textarea>
  <button id="disconnect" class="outline">Disconnect and return to solo</button>`,
   );
   if ($("#allow"))

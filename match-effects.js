@@ -1,11 +1,13 @@
 // Derive what a multiplayer step looked like from two recorded frames. Live
-// play, spectators and replays all come through here, so nothing extra has to
-// be stored. Effects are plain data in board coordinates. `wait` is in ms.
+// play, spectators and replays all come through here. Only a Mortar landing
+// records its hits, since units move before and after it. Effects are plain data in board coordinates. `wait` is in ms.
 import { airRoutes } from "./air-paths.js";
 import { atFloor, floorOf, has, offset, same } from "./board.js";
+import { blastTiles } from "./blast.js";
+import { isRubble } from "./ground.js";
 import { adjacent } from "./escort.js";
 import { slimed } from "./slime-coat.js";
-import { landsAt } from "./effect-timing.js";
+import { landsAt, slideMs } from "./effect-timing.js";
 import { weapons } from "./catalog.js";
 import { areaRivals, isRadial } from "./match-area.js";
 
@@ -120,6 +122,11 @@ export function matchGear(before, after) {
       primary = add(gear, { ...trip(target), other: other?.id });
     } else if (gear === "Double")
       primary = add(gear, { ...single, other: "D" + a.id });
+    else if (gear === "Hotfix")
+      primary = add(gear, {
+        ...single,
+        other: unitAt(before, target)?.id,
+      });
     else if (gear === "Magnet")
       primary = add(gear, {
         ...single,
@@ -164,10 +171,11 @@ export function matchGear(before, after) {
   const hit = primary ? landsAt(primary.kind) : 0;
   const late = hit + (primary ? 110 : 40);
 
-  // Two clocks may share a tile, so compare how many are still ticking.
+  // Recordings from before the 3 × 3 blast name no hits, only marks that went
+  // away. Two may share a tile, so compare how many are still ticking.
   const ticking = (s, p) => s.marks.filter((m) => same(m.at, p)).length;
   const blasts = [];
-  for (const { at } of before.marks) {
+  for (const { at } of e.blasts ? [] : before.marks) {
     const placed =
       primary?.kind === "Mortar" &&
       e.action !== "break" &&
@@ -179,16 +187,30 @@ export function matchGear(before, after) {
       blasts.push(at);
   }
   // A victim may have moved earlier in the same step, or been shoved after.
+  const glide = (u) =>
+    (e.slides ?? []).flatMap((g) => (g.id === u.id ? g.path : []));
   const stood = (u) =>
     [
       u.id === a.id ? (e.to ?? (trips(primary) ? target : null)) : null,
       u.pos,
+      ...glide(u),
       find(after, u.id)?.pos,
     ].filter(Boolean);
   const standing = (tiles) =>
     [...lost.values()].filter((u) => stood(u).some((p) => has(tiles, p)));
   for (const at of blasts)
     add("impact", { at, hits: claim(standing([at])) }, late);
+  for (const [i, { hits, ...mark }] of (e.blasts ?? []).entries()) {
+    const tiles = blastTiles(before.board, mark).map((t) => t.at);
+    blasts.push(...tiles);
+    // Only the last shell to reach a unit can be the one that disabled it.
+    const later = e.blasts.slice(i + 1).flatMap((b) => b.hits);
+    const struck = hits.map(({ id, at }) => {
+      lost.delete(id);
+      return { id, at, out: out(id) && !later.some((h) => h.id === id) };
+    });
+    add("impact", { at: mark.at, tiles, hits: struck }, late);
+  }
 
   for (const [i, at] of before.crates.entries()) {
     const j = after.crates.findIndex((q) => same(q, at));
@@ -223,7 +245,12 @@ export function matchGear(before, after) {
   for (const u of standing(hot)) {
     const [victim] = claim([u]);
     const at = stood(u).find((p) => has(hot, p)) ?? victim.at;
-    add("burn", { ...victim, at }, e.from ? 90 : late);
+    const slid = glide(u).findIndex((p) => same(p, at)) + 1;
+    add(
+      "burn",
+      { ...victim, at },
+      e.from ? 90 : Math.max(late, slid * slideMs),
+    );
   }
   for (const [id, u] of lost) {
     const at = (out(id) ? null : find(after, id)?.pos) ?? u.pos;
@@ -250,9 +277,17 @@ export function matchGear(before, after) {
   for (const u of everyone(before)) {
     const next = find(after, u.id);
     if (u.hp > 0 && !out(u.id) && next?.pos && next.hp > u.hp)
-      add("heal", { id: u.id, at: next.pos });
+      add(
+        "heal",
+        { id: u.id, at: next.pos },
+        // The patch has to reach them first.
+        primary?.kind === "Hotfix" && primary.other === u.id ? hit : 0,
+      );
   }
   if (e.stop === "pickup") add("pickup", { at: e.to });
+  if (e.action === "ride" && floorOf(e.from) === floorOf(e.to))
+    add("ride", { from: e.from, to: e.to });
+  if (e.from && isRubble(before.board, e.to)) add("rubble", { at: e.to }, 160);
   return effects;
 }
 const trips = (effect) =>

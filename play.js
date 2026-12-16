@@ -29,6 +29,7 @@ import { dirs, distance } from "./game.js";
 import { has, floorOf, canRide } from "./board.js";
 import { crossing, stride } from "./mobility.js";
 import { surface, unitAt } from "./units.js";
+import { areaText, roundsText } from "./blast.js";
 import { linkLabels } from "./decks.js";
 import { orderLabels } from "./director.js";
 import { describe } from "./run.js";
@@ -138,13 +139,14 @@ function effects(s) {
   if (s.fires?.length) items.push("Hot tiles ×" + s.fires.length);
   for (const m of s.marks ?? [])
     items.push(
-      "Impact · L" +
+      "Mortar · L" +
         floorOf(m.at) +
         " · " +
         m.at.slice(0, 2) +
         " in " +
-        m.remaining +
-        " turn",
+        roundsText(m.remaining) +
+        " · " +
+        areaText(m),
     );
   return items.length
     ? `<div class="active-effects">${items.map((item) => "<b>" + item + "</b>").join("")}</div>`

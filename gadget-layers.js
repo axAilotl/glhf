@@ -1,5 +1,7 @@
 import { MeshBasicMaterial, Vector3 } from "three";
 import { same, has, floorOf, connectorAt } from "./board.js";
+import { blastNotes, blastTiles, roundsText } from "./blast.js";
+import { markTile } from "./tile-paint.js";
 import { unitAt } from "./units.js";
 import { robot } from "./models.js";
 import {
@@ -40,10 +42,9 @@ export function gadgetAt(s, p) {
 
 export function effectLabel(s, p) {
   const fire = s.fires?.find((f) => same(f.at, p));
-  const mark = s.marks?.find((m) => same(m.at, p));
-  const label = (title, n) =>
-    title + " · " + n + (n === 1 ? " round" : " rounds");
-  if (mark) return label("Alarm clock", mark.remaining);
+  const label = (title, n) => title + " · " + roundsText(n);
+  const due = blastNotes(s, s.marks ?? [], p);
+  if (due.length) return due.join(" · ");
   if (fire) return label("Hot sauce", fire.remaining);
   if (s.double && same(s.double.pos, p))
     return label("Hologram", s.double.remaining);
@@ -116,7 +117,32 @@ export function sauce(g, covered, remaining) {
   }
 }
 
-export function alarmTile(g, covered) {
+// Everything the shells in the air are about to hit. `tile` gives a group at a
+// board position. A rail runs around each blast, and the clock on the marked
+// tile carries a lamp for every round left.
+export function blastLayer(board, marks, tile, covered) {
+  // Two areas can overlap. The marked tiles win, and nothing is painted twice.
+  const centers = marks.map((m) => m.at),
+    painted = [];
+  for (const mark of marks) {
+    const tiles = blastTiles(board, mark).map((t) => t.at);
+    for (const p of tiles) {
+      const g = tile(p);
+      if (mark.splash && !has(painted, p))
+        markTile(g, has(centers, p) ? "mark" : "blast", 0, 0, 0.09);
+      painted.push(p);
+      if (!mark.splash) continue;
+      for (const d of sides) {
+        if (!has(tiles, [p[0], p[1] + d, ...p.slice(2)]))
+          box(g, 0xdc2347, 0, 0.075, 0.466 * d, 1, 0.07, 0.068);
+        if (!has(tiles, [p[0] + d, p[1], ...p.slice(2)]))
+          box(g, 0xdc2347, 0.466 * d, 0.075, 0, 0.068, 0.07, 1);
+      }
+    }
+    alarmTile(tile(mark.at), covered(mark.at), mark.remaining);
+  }
+}
+function alarmTile(g, covered, remaining) {
   for (const d of sides) {
     box(g, 0xdc2347, 0, 0.085, 0.449 * d, 0.97, 0.066, 0.071);
     box(g, 0xdc2347, 0.449 * d, 0.085, 0, 0.072, 0.066, 0.891);
@@ -132,6 +158,11 @@ export function alarmTile(g, covered) {
   timer.rotation.x = -0.48;
   timer.rotation.y = 0.53;
   alarm(timer);
+  for (let i = 0; i < remaining; i++) {
+    const x = -0.36 + i * 0.2;
+    cyl(g, ink, x, 0.12, 0.36, 0.1, 0.1, "y", 10);
+    cyl(g, gold, x, 0.2, 0.36, 0.08, 0.12, "y", 10);
+  }
 }
 
 function serviceBot(g) {
@@ -259,8 +290,8 @@ export function gadgetLayer(s, deck, terrain, world, midX, midZ, mark, meters) {
   }
   for (const { at, remaining } of s.fires ?? [])
     if (visible(at)) sauce(tile(at), occupied(at), remaining);
-  for (const { at } of s.marks ?? [])
-    if (visible(at)) alarmTile(tile(at), occupied(at));
+  const due = (s.marks ?? []).filter((m) => visible(m.at));
+  blastLayer(s, due, (p) => tile(p), occupied);
   for (const p of s.blasts ?? [])
     if (visible(p)) {
       const g = tile(p);

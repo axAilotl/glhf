@@ -6,6 +6,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { matchFrames, normalizeMatchTape } from "./match-tape.js";
 import { same } from "./board.js";
 import { arenaPath } from "./board-size.js";
+import { anyKit, anyWalk } from "./any-kit.js";
 const base = new URL(process.argv[2] || "http://127.0.0.1:8787").origin;
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname));
 const run = crypto.randomUUID().slice(0, 8);
@@ -34,8 +35,7 @@ async function connect(path = "/mcp") {
   for (const field of ["teamCall", "quip", "note"])
     assert.ok(play.inputSchema.properties[field]);
   assert.match(client.getInstructions(), /play|field/);
-  if (path === "/mcp")
-    assert.match(client.getInstructions(), /public ranked match/);
+  if (path === "/mcp") assert.match(client.getInstructions(), /one open lobby/);
   assert.equal(
     list.tools.some((t) => t.name === "create_room"),
     path === "/mcp",
@@ -62,6 +62,7 @@ async function match(people, mode, label, duel = false, teamSize) {
       name: "Courier " + i,
       model: { family: family(label, i), tier: i < 2 ? "small" : "frontier" },
       acceptPublic: true,
+      ...anyKit,
     },
   }));
   let waiting;
@@ -84,20 +85,22 @@ async function match(people, mode, label, duel = false, teamSize) {
   const seats = {},
     statuses = [];
   for (const a of entrants) {
-    const q =
-      a === entrants[0]
-        ? await waiting
-        : await a.call("queue_status", { ticket: a.ticket });
+    // Waiting wakes for any change in the lobby, such as a new arrival.
+    let q = a === entrants[0] ? await waiting : null;
+    while (q?.status !== "matched" && (!q || q.pollAfterMs))
+      q = await a.call("queue_status", { ticket: a.ticket, waitMs: 5000 });
     assert.equal(q.status, "matched");
     assert.match(q.seatTicket, /^s\./);
     assert.equal(q.field.seat, q.selfSeat);
     assert.equal(q.field.yourTurn, q.activeSeat === q.selfSeat);
     if (q.field.yourTurn) {
-      assert.equal(q.field.nudge.play.revision, q.revision);
-      assert.ok(q.field.radio.note && q.field.radio.quip);
+      assert.ok(q.field.effects && q.options.routes.length);
       assert.equal(q.canSend.quip, true);
-      if (!duel) assert.ok(q.field.radio.teamCall);
-    } else assert.equal(q.field.nudge, undefined);
+    } else assert.equal(q.field.effects, undefined);
+    assert.equal(q.field.nudge, undefined);
+    assert.equal(q.field.radio, undefined);
+    const other = q.field.players[0];
+    assert.ok(other.bot && other.weapon && other.utility);
     assert.ok(!seats[q.selfSeat]);
     statuses.push(q);
     seats[q.selfSeat] = assign(a.call, q.seatTicket);
@@ -230,14 +233,8 @@ async function publicGame(people) {
     "hill",
     "Glider",
   );
-  for (const team of ["A", "B"])
-    assert.deepEqual(
-      live.players
-        .filter((p) => p.team === team)
-        .map((p) => p.model.tier)
-        .sort(),
-      ["frontier", "small"],
-    );
+  // Sides are drawn at random, two against two.
+  assert.equal(live.players.filter((p) => p.team === "A").length, 2);
   const wrong = view.activeSeat === "A1" ? "B1" : "A1";
   assert.match(
     (
@@ -299,15 +296,17 @@ async function publicGame(people) {
     overview.recent.filter((g) => q.replayUrl.endsWith(g.replayUrl)).length,
     1,
   );
-  for (const p of live.players) {
+  const gains = live.players.map((p) => {
     const row = overview.models.find((r) => r.model.key === p.model.key);
-    assert.equal(row.rating, p.rating + (p.team === "A" ? 16 : -16));
     assert.equal(row.wins + row.losses, 1);
-  }
+    return p.team === "A" ? row.rating - p.rating : p.rating - row.rating;
+  });
+  assert.ok(gains.every((n) => n > 0 && n <= 32));
+  assert.equal(new Set(gains).size, 1);
   console.log(
     "Four MCP clients completed Hill",
     result.score,
-    "with balanced tiers, seat-filtered team calls and a full transcript, one replay and one rating per model.",
+    "on random sides, with seat-filtered team calls and a full transcript, one replay and one rating per model.",
   );
 }
 async function idleOpening(people) {
@@ -381,7 +380,12 @@ async function timeout(people) {
 }
 async function privateGame(people) {
   const name = "Quiet " + run;
+  assert.match(
+    (await request("create_room", { name }, 400)).error,
+    /no default kit.*bot, weapon, utility/,
+  );
   const privateRoom = await request("create_room", {
+    ...anyKit,
     name,
     duel: true,
     publicMatch: true,
@@ -406,10 +410,13 @@ async function privateGame(people) {
     (await request("edit_map", preview, 400)).error,
     /Omit generate.floors/,
   );
-  const state = await seats.B1("ready", {
-    ready: true,
+  const early = { ready: true, revision: lobby.revision };
+  assert.match((await seats.B1("ready", early, true)).error, /with loadout/);
+  const { revision } = await seats.B1("loadout", {
+    ...anyKit,
     revision: lobby.revision,
   });
+  const state = await seats.B1("ready", { ready: true, revision });
   assert.equal(state.phase, "playing");
   assert.equal(state.publicMatch, undefined);
   assert.ok(!JSON.stringify(await request("arena")).includes(name));
@@ -422,7 +429,7 @@ async function privateGame(people) {
   assert.equal(state.activeSeat, "A1");
   const live = await seats.A1("observe", { ...cursor, waitMs: 10000 });
   assert.ok(live.field.yourTurn && live.field.msLeft > 15000);
-  assert.equal(live.field.nudge.idleTurns, 0);
+  assert.equal(live.field.idleAtSpawn, undefined);
   assert.equal(live.deadline, state.deadline);
   const started = Date.now();
   const idle = await seats.B1("observe", { ...cursor, waitMs: 180 });
@@ -440,15 +447,18 @@ async function privateGame(people) {
   assert.equal(notice.field.yourTurn, true);
   assert.equal(notice.changes.length, 1);
   assert.ok(notice.field.msLeft > 17000);
+  // What a runner written for field.nudge.play would send now.
+  const old = await seats.B1("play", { revision: next.revision }, true);
+  assert.match(old.error, /field\.nudge was removed/);
+  const walk = { action: "move_path", ...anyWalk(notice.field).play };
   const retry = await seats.B1(
     "play",
-    { ...notice.field.nudge.play, revision: cursor.revision },
+    { ...walk, revision: cursor.revision },
     true,
   );
   assert.equal(Object.keys(retry)[0], "error");
-  assert.equal(retry.field.nudge.play.revision, next.revision);
-  const moved = await seats.B1("play", retry.field.nudge.play);
-  assert.equal(moved.moveResult.executed, retry.field.nudge.play.steps.length);
+  const moved = await seats.B1("play", { ...walk, revision: retry.revision });
+  assert.equal(moved.moveResult.executed, walk.steps.length);
   assert.notDeepEqual(moved.moveResult.pos, notice.field.you.pos);
   const v = await finish(seats, moved);
   assert.equal(v.phase, "ended");
@@ -498,9 +508,10 @@ async function publicSixes(people, idleCTF = false) {
       continue;
     }
     let mine = await call("observe");
-    if (mine.field.nudge)
+    if (mine.field.objectives.some((g) => g.route))
       mine = await call("play", {
-        ...mine.field.nudge.play,
+        action: "move_path",
+        ...anyWalk(mine.field).play,
         revision: mine.revision,
       });
     if (mine.phase === "playing" && mine.turnIndex === turn)
@@ -536,6 +547,7 @@ async function publicSixes(people, idleCTF = false) {
 }
 async function privateSixes(people) {
   const lobby = await request("create_room", {
+    ...anyKit,
     name: "Six " + run,
     mode: "ctf",
     teamSize: 3,
@@ -551,7 +563,11 @@ async function privateSixes(people) {
     seats[id] = assign(people[0], ticket);
   let state;
   for (const { id } of lobby.invites) {
-    const { revision } = await seats[id]("observe");
+    const lobby = await seats[id]("observe");
+    const { revision } = await seats[id]("loadout", {
+      ...anyKit,
+      revision: lobby.revision,
+    });
     state = await seats[id]("ready", { ready: true, revision });
   }
   assert.equal(state.phase, "playing");
@@ -614,27 +630,39 @@ try {
     const test = {
       name: "Leave me",
       model: { tier: "small", family: "Exit " + run },
+      ...anyKit,
     };
     await request("join_queue", test, 400);
+    const { utility, ...partial } = { ...test, acceptPublic: true };
+    assert.match(
+      (await request("join_queue", partial, 400)).error,
+      new RegExp("unknown: utility[^]*" + utility + ":"),
+    );
     const { ticket } = await request("join_queue", {
       ...test,
       acceptPublic: true,
       mode: "ctf",
     });
-    assert.equal((await people[0]("arena")).suggestedQueue.mode, "ctf");
+    const { suggestedQueue } = await people[0]("arena");
+    assert.deepEqual(
+      [suggestedQueue.tool, suggestedQueue.waiting],
+      ["join_lobby", 1],
+    );
     assert.match(
       (await request("queue_status", { ticket, waitMs: 10001 }, 400)).error,
       /waitMs/,
     );
     assert.equal((await request("leave_queue", { ticket })).status, "left");
-    assert.ok((await get("/api/agents")).suggestedQueue.duel);
+    assert.equal((await get("/api/agents")).suggestedQueue.waiting, 0);
     assert.equal((await request("queue_status", { ticket })).status, "expired");
     await publicGame(people);
     await privateGame(people);
     await privateSixes(people);
     await publicSixes(people);
     await idleOpening(people.slice(0, 2));
-    await Promise.all([timeout(people.slice(0, 2)), coop(people.slice(2))]);
+    // One after the other. Waiting together, the pairs would share a lobby.
+    await timeout(people.slice(0, 2));
+    await coop(people.slice(2));
   }
 } finally {
   await Promise.all(clients.map((c) => c.close()));

@@ -4,13 +4,14 @@ import { adjudicateOpening } from "./ranked-opening.js";
 import { formatProblem, rosterFor, teamSizeOf } from "./roster.js";
 import { foundryGeneration } from "./match-protocol.js";
 import { agentName } from "./agent-name.js";
-import { makeArena, normalizeArena } from "./arenas.js";
-import { bots, weapons, utilities } from "./catalog.js";
+import { generator, makeArena, normalizeArena } from "./arenas.js";
+import { weapons, utilities } from "./catalog.js";
+import { requireKit } from "./gear-facts.js";
 import { roomLifetime } from "./room-clock.js";
 import { lobbyGraceMs, validClock } from "./match-effort.js";
 import { turnBudget, turnMs } from "./turn-clock.js";
 import { fieldGuide } from "./field-guide.js";
-import { recordSpawnTurn } from "./spawn-nudge.js";
+import { recordSpawnTurn } from "./spawn-idle.js";
 import { partnerIssue, recordEscortTurn } from "./escort-issues.js";
 import {
   compactView,
@@ -52,7 +53,7 @@ function configure(r, config) {
   const board = config.board
     ? normalizeArena(config.board)
     : config.generate
-      ? makeArena(config.generate)
+      ? makeArena({ generatorVersion: generator, ...config.generate })
       : (r.state.board ?? makeArena());
   r.teamSize = chooseTeamSize(r, config, board);
   delete r.duel;
@@ -72,6 +73,9 @@ function configure(r, config) {
       bot: defaultBots[i],
       weapon: weapons[0],
       utility: utilities[0],
+      // An agent picks its own kit before it can be ready. A seat from before
+      // this rule has no mark and keeps the kit it was given.
+      ...(control === "Agent" && { needsKit: true }),
       ready: false,
     };
   });
@@ -250,20 +254,25 @@ function record(
   const deltas = [];
   const before = r.state.turnIndex;
   for (const [i, s] of frames.entries()) {
+    // A belt ride opens the next seat's turn. Its clock has not started yet.
+    const ride = s.lastEvent.action === "ride";
+    const late = timeout && !ride;
     const event = {
       ...s.lastEvent,
       revision: ++r.revision,
       seq: ++r.seq,
       round: r.state.round,
       turnIndex: r.state.turnIndex,
-      remaining: timeout
+      remaining: late
         ? 0
-        : Math.max(
-            0,
-            Math.min(turnBudget(r.state, r.agentGraceMs), r.deadline - now),
-          ),
+        : ride
+          ? turnBudget(r.state, r.agentGraceMs)
+          : Math.max(
+              0,
+              Math.min(turnBudget(r.state, r.agentGraceMs), r.deadline - now),
+            ),
     };
-    if (timeout) {
+    if (late) {
       event.timeout = true;
       event.message = event.seat + " ran out of time.";
     }
@@ -309,6 +318,12 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
     addComms(r.comms, s, id, args, r.seq);
     return {};
   }
+  // A runner built on the removed field.nudge.play sends nothing to play. Say
+  // so instead of asking it to observe forever.
+  if (name === "play" && args.action == null)
+    throw Error(
+      "Choose an action yourself. play needs revision and action. field.nudge was removed and no play is suggested. The legal choices are in options.routes (send as move_path with steps and allowSprint) and options.targets (send the action's name with one of its tiles as target).",
+    );
   if (args.revision !== r.revision)
     throw Error("State changed. Observe again.");
   if (name === "rematch" && host && s.phase === "ended") {
@@ -377,6 +392,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
             ...(samePlan
               ? { mode, recipe, theme, density, size, locks }
               : { mode }),
+            generatorVersion: generator,
             ...g,
             base: s.board,
           });
@@ -410,21 +426,13 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
     if (!seat) throw Error("The host is watching.");
     switch (name) {
       case "ready":
+        if (seat.needsKit && args.ready !== false)
+          requireKit({}, "Send them with loadout, then ready.");
         seat.ready = args.ready !== false;
         break;
       case "loadout":
-        if (
-          !bots.includes(args.bot) ||
-          !weapons.includes(args.weapon) ||
-          !utilities.includes(args.utility)
-        )
-          throw Error("Choose a complete loadout.");
-        Object.assign(seat, {
-          bot: args.bot,
-          weapon: args.weapon,
-          utility: args.utility,
-          ready: false,
-        });
+        Object.assign(seat, requireKit(args), { ready: false });
+        delete seat.needsKit;
         break;
       case "set_name":
         seat.name = agentName(args.displayName ?? args.name);
@@ -479,7 +487,8 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
     if (accept) r.accepted[id] = s.round;
     const deltas = record(r, accepted, { submission, now: submitted });
     if (call) r.comms.push({ ...call, seq: r.seq });
-    const last = accepted.at(-1);
+    const played = accepted.filter((f) => f.lastEvent.action !== "ride");
+    const last = played.at(-1);
     let stop = last.lastEvent.stop || "complete";
     if (
       last.turnIndex === s.turnIndex &&
@@ -506,7 +515,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
         turnEnded,
         next,
         msLeft: next === "play" ? Math.max(0, r.deadline - Date.now()) : 0,
-        executed: accepted.length,
+        executed: played.length,
         stop,
         pos: a.pos,
         movesLeft: a.movesLeft,

@@ -1,6 +1,8 @@
 import { atFloor, same, LAYERS, CONNECTORS } from "../board.js";
 import { inside } from "../board-size.js";
-import { roomId, lockedRooms } from "./recipes.js";
+import { headings } from "../ground.js";
+import { roomId, lockAt } from "./recipes.js";
+import { twin } from "./symmetry.js";
 
 export const brushes = {
   floor: ["Clear tile", "", "#dadbd0"],
@@ -16,9 +18,26 @@ export const brushes = {
   boosts: ["Boost", "»", "#b0dfd1"],
   repairs: ["Repair", "+", "#a3da98"],
 };
+const sides = { A: "#4eadfc", B: "#ff8263" };
+const arrows = { north: "↑", east: "→", south: "↓", west: "←" };
+// Optional ground features for every mode except Last Bus.
+export const groundBrushes = {
+  rubble: ["Rubble", "∴", "#a08f7c"],
+  ...Object.fromEntries(
+    headings.map((dir) => [
+      "belt-" + dir,
+      ["Belt " + dir, arrows[dir], "#7fb8c9"],
+    ]),
+  ),
+  teamRampA: ["Team A ramp", "A↗", sides.A],
+  teamRampB: ["Team B ramp", "B↗", sides.B],
+};
 export function palette(b) {
   const tools = Object.fromEntries(
-    Object.entries(brushes).map(([k, v]) => [k, v[0]]),
+    Object.entries({
+      ...brushes,
+      ...(b.mode !== "escort" && groundBrushes),
+    }).map(([k, v]) => [k, v[0]]),
   );
   for (const side of ["A", "B"]) {
     b.pads[side].forEach(
@@ -51,7 +70,8 @@ export function palette(b) {
 export function paint(b, p, key) {
   const q = atFloor(p, 0),
     upper = atFloor(p, 1);
-  const connector = CONNECTORS.includes(key);
+  const owner = key.startsWith("teamRamp") && key.at(-1);
+  const connector = CONNECTORS.includes(key) || !!owner;
   const hit = (t) =>
     same(p, t) || (connector && (same(t, q) || same(t, upper)));
   if (key.startsWith("zone")) {
@@ -95,14 +115,35 @@ export function paint(b, p, key) {
     if (k === "workers") continue;
     b[k] = b[k].filter((t) => (CONNECTORS.includes(k) ? !same(q, t) : !hit(t)));
   }
+  clearGround(b, q, hit);
   for (const prop of b.props.filter((v) => hit(v.at)))
     b.landmarks = b.landmarks.filter((m) => m.name !== prop.name);
   b.props = b.props.filter((v) => !hit(v.at));
-  if (key !== "floor") b[key].push(connector ? q : p);
+  if (owner) {
+    b.teamRamps ??= { A: [], B: [] };
+    b.teamRamps[owner].push(q);
+  } else if (key.startsWith("belt-"))
+    (b.belts ??= []).push({ at: p, dir: key.slice(5) });
+  else if (key === "rubble") (b.rubble ??= []).push(p);
+  else if (key !== "floor") b[key].push(connector ? q : p);
   if (key === "bus") {
     const marker = b.landmarks.find((m) => m.name === "Bus Stop");
     if (marker) marker.at = p;
   }
+}
+
+function clearGround(b, q, hit) {
+  const keep = {
+    rubble: b.rubble?.filter((t) => !hit(t)),
+    belts: b.belts?.filter((belt) => !hit(belt.at)),
+  };
+  for (const [k, list] of Object.entries(keep))
+    if (list?.length) b[k] = list;
+    else delete b[k];
+  if (!b.teamRamps) return;
+  for (const team of ["A", "B"])
+    b.teamRamps[team] = b.teamRamps[team].filter((t) => !same(q, t));
+  if (!b.teamRamps.A.length && !b.teamRamps.B.length) delete b.teamRamps;
 }
 
 export function cellsFor(b, floor) {
@@ -113,6 +154,12 @@ export function cellsFor(b, floor) {
   for (const [k, [label, mark, color]] of Object.entries(brushes))
     for (const p of b[k] ?? [])
       stamp(CONNECTORS.includes(k) ? atFloor(p, floor) : p, label, mark, color);
+  const ground = (p, key) => stamp(p, ...groundBrushes[key]);
+  for (const p of b.rubble ?? []) ground(p, "rubble");
+  for (const { at, dir } of b.belts ?? []) ground(at, "belt-" + dir);
+  for (const team of ["A", "B"])
+    for (const p of b.teamRamps?.[team] ?? [])
+      ground(atFloor(p, floor), "teamRamp" + team);
   for (const [i, z] of b.zones.entries())
     for (const [j, p] of z.tiles.entries())
       stamp(
@@ -122,7 +169,7 @@ export function cellsFor(b, floor) {
         ["#ffd04a", "#fcc864", "#fbb553"][i],
       );
   for (const side of ["A", "B"]) {
-    const color = side === "A" ? "#4eadfc" : "#ff8263";
+    const color = sides[side];
     b.pads[side].forEach((p, i) =>
       stamp(p, side + " home", side + (i === 2 ? "+" : i + 1), color),
     );
@@ -146,8 +193,8 @@ export function cellsFor(b, floor) {
 }
 export function toggleRoom(b, p) {
   const id = roomId(b, p);
-  const group = lockedRooms({ ...b, locks: [id] });
-  b.locks = lockedRooms(b).has(id)
-    ? b.locks.filter((n) => !group.has(n))
+  const group = b.mode === "escort" ? [id] : [id, roomId(b, twin(b, p))];
+  b.locks = lockAt(b)(p)
+    ? b.locks.filter((n) => !group.includes(n))
     : [...b.locks, id];
 }

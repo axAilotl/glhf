@@ -3,7 +3,7 @@ import { makeArena, normalizeArena, recipes, sizes } from "../arenas.js";
 
 // Reproducible seeds over every declared overlay, footprint and density.
 // Accepted maps must round-trip through the same gate used on public import.
-export function sweep(recipe, mode, size, count) {
+export function sweep(recipe, mode, size, count, generatorVersion) {
   const result = { accepted: 0, repaired: 0, refused: 0, caps: {} };
   let slowest = 0,
     total = 0;
@@ -14,6 +14,7 @@ export function sweep(recipe, mode, size, count) {
       seed,
       size,
       density: ["light", "normal", "dense"][seed % 3],
+      generatorVersion,
     };
     let b;
     const began = performance.now();
@@ -43,8 +44,13 @@ export function sweep(recipe, mode, size, count) {
   return result;
 }
 
-export const overlays = Object.entries(recipes).flatMap(([recipe, r]) =>
-  r.modes.flatMap((mode) =>
-    Object.keys(sizes).map((size) => [recipe, mode, size]),
-  ),
-);
+const combine = (list) =>
+  list.flatMap(([recipe, r]) =>
+    r.modes.flatMap((mode) =>
+      Object.keys(sizes).map((size) => [recipe, mode, size]),
+    ),
+  );
+const all = Object.entries(recipes);
+// What the original generator can roll, and what the current one can.
+export const overlays = combine(all.filter(([, r]) => !r.since));
+export const drafts = combine(all.filter(([, r]) => r.themes));

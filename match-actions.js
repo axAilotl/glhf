@@ -7,6 +7,7 @@ import { airRoutes } from "./air-paths.js";
 import { clearLine } from "./patrol.js";
 import { isRadial, areaRivals } from "./match-area.js";
 import { kitStats } from "./match-kit.js";
+import { shell } from "./blast.js";
 import {
   hitAt,
   damage,
@@ -121,6 +122,18 @@ function throughSight(s, a, gear, add) {
     if (visible(p)) add("use", p);
     return;
   }
+  if (gear === "Hotfix") {
+    for (const u of s.seats)
+      if (
+        u !== a &&
+        u.team === a.team &&
+        u.hp &&
+        u.hp < u.maxHP &&
+        visible(u.pos)
+      )
+        add("use", u.pos);
+    return;
+  }
   if (gear === "Flamer") {
     for (const d of cardinal) {
       let p = a.pos;
@@ -192,8 +205,15 @@ export function interact(s, a, action, p) {
     case "throw": {
       const d = [Math.sign(p[0] - a.pos[0]), Math.sign(p[1] - a.pos[1])];
       push(s, pushPlan(s, surface(s, p), d));
+      const slid = s.lastEvent.slides?.map(
+        ({ id, path }) =>
+          ` ${s.seats.find((u) => u.id === id).name} slid ${path.length} tiles.`,
+      );
       if (action === "throw") unload(s, a, p);
-      return action === "throw" ? "Air freight." : "Moved the line.";
+      return (
+        (action === "throw" ? "Air freight." : "Moved the line.") +
+        (slid?.join("") ?? "")
+      );
     }
     case "grapple":
     case "trample":
@@ -213,7 +233,11 @@ export function interact(s, a, action, p) {
     if (gear === "Jetpack") a.jetCharges--;
     jump(s, a, p);
   } else if (gear === "Bubble") a.shield = 2;
-  else if (gear === "Magnet") return cargoAt(s, a, p) + ".";
+  else if (gear === "Hotfix") {
+    const healed = Math.min(kit.heal, target.maxHP - target.hp);
+    target.hp += healed;
+    return `Hotfix restored ${healed} HP to ${target.name}.`;
+  } else if (gear === "Magnet") return cargoAt(s, a, p) + ".";
   else if (gear === "Forklift") {
     if (a.carry) unload(s, a, p);
     else load(s, a, target);
@@ -235,7 +259,7 @@ export function interact(s, a, action, p) {
       fresh: s.round,
     });
     contact(s, s.doubles.at(-1));
-  } else if (gear === "Mortar") s.marks.push({ at: p, remaining: 2 });
+  } else if (gear === "Mortar") s.marks.push(shell(p));
   else if (gear === "Flamer") {
     const d = [Math.sign(p[0] - a.pos[0]), Math.sign(p[1] - a.pos[1])];
     for (let at = a.pos; !same(at, p);) {

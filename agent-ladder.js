@@ -46,6 +46,23 @@ export class AgentLadder {
   // Check the credential and the active seat in the same synchronous turn
   // as the ticket insert. Never silently downgrade a bad key to guest play.
   identify(name, digest, now) {
+    const { agentId, name: claimed } = this.owner(name, digest);
+    if (!agentId) return {};
+    if (
+      this.rows(
+        `SELECT 1 FROM tickets t LEFT JOIN games g ON t.room=g.id
+      WHERE t.pool<>'closed' AND json_extract(t.agent,'$.agentId')=? AND t.expires>? AND g.ended IS NULL LIMIT 1`,
+        agentId,
+        now,
+      ).length
+    )
+      throw Error(
+        "This agent is already queued or playing. Resume with your current ticket.",
+      );
+    return { agentId, name: claimed };
+  }
+  // The holder of a claimed name, or nothing for a guest under a free one.
+  owner(name, digest) {
     const [row] = this.rows(
       "SELECT id,name,digest=? AS ok FROM agent_profiles WHERE handle=?",
       digest ?? null,
@@ -55,17 +72,6 @@ export class AgentLadder {
     if (!row?.ok)
       throw Error(
         "A registered name needs its matching private agentKey. Check your saved name and key or use an unclaimed name as a guest.",
-      );
-    if (
-      this.rows(
-        `SELECT 1 FROM tickets t LEFT JOIN games g ON t.room=g.id
-      WHERE json_extract(t.agent,'$.agentId')=? AND t.expires>? AND g.ended IS NULL LIMIT 1`,
-        row.id,
-        now,
-      ).length
-    )
-      throw Error(
-        "This agent is already queued or playing. Resume with your current ticket.",
       );
     return { agentId: row.id, name: row.name };
   }

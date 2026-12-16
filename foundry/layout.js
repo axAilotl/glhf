@@ -1,6 +1,6 @@
 import { atFloor, CONNECTORS, LAYERS, distance } from "../board.js";
 import { arenaGraph, flood, tileIndex } from "../board-size.js";
-import { axes, roomId, lockedRooms, recipes } from "./recipes.js";
+import { axes, lockAt, recipes } from "./recipes.js";
 import { intersections } from "./intersections.js";
 import { fitDistricts } from "./districts.js";
 import { ridgeDeck, fitRidge, sealPockets } from "./ridge.js";
@@ -75,7 +75,7 @@ const rooms = [
 // Preserve the authored tiles, including both halves of paired cover.
 // Props are only a visual treatment. A single named prop on one half must
 // never cause the collision tile opposite it to disappear on a reroll.
-function keepRooms(b, base, locked, versus, pair) {
+export function keepRooms(b, base, locked, versus, pair) {
   b.props = structuredClone(
     base.props.filter((v) => locked(v.at) || v.name !== "Freight"),
   );
@@ -87,6 +87,13 @@ function keepRooms(b, base, locked, versus, pair) {
     b[k] = [...b[k].filter((p) => !keep(p)), ...base[k].filter(keep)];
   for (const k of ["boosts", "ammoAt", "boxesAt", "repairs", "dronesAt"])
     b[k] = structuredClone(base[k]);
+  // Rubble and belts belong to their room. Team ramps stay put like any other
+  // connector, so the rooms around them refit to the same landings.
+  const rubble = base.rubble?.filter(locked);
+  const belts = base.belts?.filter((belt) => locked(belt.at));
+  if (rubble?.length) b.rubble = structuredClone(rubble);
+  if (belts?.length) b.belts = structuredClone(belts);
+  if (base.teamRamps) b.teamRamps = structuredClone(base.teamRamps);
 }
 
 export function layOut(b, base, attempt, decor) {
@@ -96,7 +103,10 @@ export function layOut(b, base, attempt, decor) {
       b.seed ^ recipes[b.recipe].salt ^ Math.imul(attempt + 1, 0x5a9d31),
     ),
     pick = (list) => list[Math.floor(rng() * list.length)];
-  const links = CONNECTORS.flatMap((k) => b[k]);
+  const links = [
+    ...CONNECTORS.flatMap((k) => b[k]),
+    ...Object.values(base?.teamRamps ?? {}).flat(),
+  ];
   const x = b.width / 2,
     y = Math.floor(b.height / 2);
   const versus = b.mode !== "escort";
@@ -106,8 +116,7 @@ export function layOut(b, base, attempt, decor) {
   ];
   const ridge = b.recipe === "ridge";
   (ridge ? ridgeDeck : skyway)(b, upperNodes(b, links, base), rng);
-  const frozen = lockedRooms(b);
-  const locked = (p) => frozen.has(roomId(b, p));
+  const locked = lockAt(b);
   if (base) keepRooms(b, base, locked, versus, pair);
   const required = [
     ...axes(b),
@@ -182,7 +191,7 @@ export function layOut(b, base, attempt, decor) {
 }
 
 // The recipe's mascot is real cover with a stable name for route calls.
-function placeMascot({ b, x, y, pair, put, doors, versus }) {
+export function placeMascot({ b, x, y, pair, put, doors, versus }) {
   const candidates = versus
     ? [0, 1, -1, 2, -2, 3, -3, 4, -4].map((j) => [x - 1, y + j])
     : [
@@ -200,7 +209,17 @@ function placeMascot({ b, x, y, pair, put, doors, versus }) {
   }
 }
 
-function fitRooms({ b, pick, rng, x, pair, put, doors, versus, density }) {
+export function fitRooms({
+  b,
+  pick,
+  rng,
+  x,
+  pair,
+  put,
+  doors,
+  versus,
+  density,
+}) {
   for (let j = 0; j + 4 < b.height; j += 5) {
     for (let i = 0; i < (versus ? x : b.width); i += 6) {
       const pattern = pick(rooms),
@@ -275,7 +294,7 @@ function fitDeck({
         put(rng() < 0.55 ? "crates" : "walls", group);
     }
 }
-function placeSupplies({ b, x, pick, pair, put, clear }) {
+export function placeSupplies({ b, x, pick, pair, put, clear }) {
   const candidates = [];
   for (let j = 1; j < b.height - 1; j++)
     for (let i = 1; i < x - 1; i++) {

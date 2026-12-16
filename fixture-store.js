@@ -4,9 +4,15 @@ import { profile } from "./ladder.js";
 import { rosterFor } from "./roster.js";
 import { randomKey } from "./match-room.js";
 import { checkConstraint, fixtureCode, fixtureOptions } from "./fixture.js";
+import { checkRule, sessionOptions, sessionRounds } from "./session-rules.js";
+import { leaseMs, seatFor } from "./kit-step.js";
 import { roomLifetime } from "./room-clock.js";
 
-const lifetime = 30 * 60 * 1000;
+// An invitation, or a session with nothing left to play, lasts this long.
+export const sessionIdleMs = 30 * 60 * 1000;
+const idleAfterMs = 5 * 60_000;
+const remindGapMs = 10_000;
+const rival = { A: "B", B: "A" };
 
 function assignedSeats({ seats = [] }, pool) {
   if (!Array.isArray(seats) || seats.length > pool.size)
@@ -41,8 +47,10 @@ function assignedSeats({ seats = [] }, pool) {
   return roster.map((id) => rules.get(id) ?? { id });
 }
 
-// Keep invites out of the public room, returned rosters, tickets and replays.
-// Possession of an invite grants a slot, never another client's active seat.
+// A session seats a squad for one or more rounds. A fixed matchup is the
+// smallest one, a single round that nobody runs. Keep invites out of the public room,
+// returned rosters, tickets and replays. Possession of an invite grants a
+// place, never another client's active seat.
 export class FixtureStore {
   constructor(queue) {
     this.queue = queue;
@@ -55,133 +63,663 @@ export class FixtureStore {
       digest TEXT PRIMARY KEY, fixture TEXT NOT NULL, assignment TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS slots_by_fixture ON fixture_slots(fixture);`);
+    // One row per game a session played. fixtures.room only ever names the
+    // latest, so this is what marks a game as an exhibition.
+    this.rows(`CREATE TABLE IF NOT EXISTS rounds(
+      game TEXT PRIMARY KEY, fixture TEXT NOT NULL, n INTEGER NOT NULL,
+      tag TEXT NOT NULL, swap INTEGER NOT NULL DEFAULT 0, result TEXT
+    );
+    CREATE INDEX IF NOT EXISTS rounds_by_fixture ON rounds(fixture);`);
+    this.rows(
+      "INSERT OR IGNORE INTO rounds(game,fixture,n,tag) SELECT room,id,1,data FROM fixtures WHERE room IS NOT NULL",
+    );
+  }
+  async #issue(data, slots, expires) {
+    const issued = slots.map((slot) => ({
+      ...slot,
+      invite: "f." + randomKey() + randomKey(),
+    }));
+    const digests = await Promise.all(
+      issued.map((s) => fixtureDigest(s.invite)),
+    );
+    return {
+      issued,
+      commit: () => {
+        this.rows(
+          "INSERT INTO fixtures(id,data,expires) VALUES(?,?,?)",
+          data.fixtureId,
+          JSON.stringify(data),
+          expires,
+        );
+        for (const [i, slot] of slots.entries())
+          this.rows(
+            "INSERT INTO fixture_slots VALUES(?,?,?)",
+            digests[i],
+            data.fixtureId,
+            JSON.stringify(slot),
+          );
+      },
+    };
   }
   async create(args, now) {
     const pool = poolFor(args);
     const data = {
       fixtureId: "fx_" + randomKey(),
       ...fixtureOptions(args, pool),
-      expiresAt: now + lifetime,
+      expiresAt: now + sessionIdleMs,
     };
-    const rules = assignedSeats(args, pool);
-    const invites = rules.map((rule) => ({
-      ...rule,
-      invite: "f." + randomKey() + randomKey(),
-    }));
-    const digests = await Promise.all(
-      invites.map((s) => fixtureDigest(s.invite)),
+    const { issued: invites, commit } = await this.#issue(
+      data,
+      assignedSeats(args, pool),
+      data.expiresAt,
     );
-    this.queue.storage.transactionSync(() => {
-      this.rows(
-        "INSERT INTO fixtures(id,data,expires) VALUES(?,?,?)",
-        data.fixtureId,
-        JSON.stringify(data),
-        data.expiresAt,
-      );
-      for (const [i, rule] of rules.entries())
-        this.rows(
-          "INSERT INTO fixture_slots VALUES(?,?,?)",
-          digests[i],
-          data.fixtureId,
-          JSON.stringify(rule),
-        );
-    });
+    this.queue.storage.transactionSync(commit);
     return { ...data, invites };
   }
+  // The caller keeps the original game master key. Only its digest is stored.
+  async createSession(args, digest, agentId, now) {
+    const { codes, data: options } = sessionOptions(args);
+    const data = {
+      fixtureId: "fx_" + randomKey(),
+      ...options,
+      next: 0,
+      idle: now + sessionIdleMs,
+    };
+    if (agentId) data.master.agentId = agentId;
+    const slots =
+      codes === "session"
+        ? [{}]
+        : codes === "sides"
+          ? (data.coop ? ["A"] : ["A", "B"]).map((side) => ({ side }))
+          : data.places.map(({ id }) => ({ id }));
+    const { issued, commit } = await this.#issue(
+      data,
+      slots,
+      now + roomLifetime,
+    );
+    this.queue.storage.transactionSync(() => {
+      commit();
+      this.rows(
+        "INSERT INTO fixture_slots VALUES(?,?,?)",
+        digest,
+        data.fixtureId,
+        '{"master":true}',
+      );
+    });
+    return { ...this.status(data.fixtureId, now), invites: issued };
+  }
+  #load(row) {
+    if (!row) return;
+    const data = JSON.parse(row.data);
+    const { mode, teamSize, seed, turnSeconds, coop } = data;
+    return {
+      next: 0,
+      rounds: [{ mode, seed, turnSeconds }],
+      places: rosterFor(coop ? "escort" : mode, teamSize).map((id) => ({
+        id,
+      })),
+      ...data,
+      expires: row.expires,
+      room: row.room,
+    };
+  }
+  #save({ expires, room, ...data }) {
+    this.rows(
+      "UPDATE fixtures SET data=?,expires=? WHERE id=?",
+      JSON.stringify(data),
+      expires,
+      data.fixtureId,
+    );
+  }
   get(id) {
-    const [row] = this.rows("SELECT data FROM fixtures WHERE id=?", id);
-    return row && JSON.parse(row.data);
+    return this.#load(this.rows("SELECT * FROM fixtures WHERE id=?", id)[0]);
+  }
+  // Everyone holding a place, by place.
+  crew(id, now) {
+    const rows = this.rows(
+      `SELECT t.id AS ticket,t.joined,t.agent,t.room,COALESCE(e.place,t.seat) AS place,
+      COALESCE(e.ready,1) AS ready,COALESCE(e.seen,t.joined) AS seen,e.lineup
+      FROM tickets t LEFT JOIN entries e ON e.ticket=t.id WHERE t.pool=? AND t.expires>?`,
+      id,
+      now,
+    );
+    return new Map(
+      rows.map(({ agent, ...row }) => [
+        row.place,
+        { ...JSON.parse(agent), ...row },
+      ]),
+    );
+  }
+  running(id) {
+    return this.rows(
+      `SELECT g.id,g.started,g.watch,g.players,r.n FROM rounds r JOIN games g ON g.id=r.game
+      WHERE r.fixture=? AND g.ended IS NULL LIMIT 1`,
+      id,
+    )[0];
+  }
+  // The person or agent running the session never takes a place in it.
+  // Only a registered identity can be checked.
+  #isMaster({ master }, { name, agentId }) {
+    return (
+      !!master &&
+      ((master.agentId && master.agentId === agentId) ||
+        master.name.toLowerCase() === name.toLowerCase())
+    );
   }
   // Called synchronously with ticket insertion, with no intervening await.
   claim(digest, player, now) {
     const [slot] = this.rows(
-      `SELECT f.data,s.assignment FROM fixtures f JOIN fixture_slots s ON f.id=s.fixture
-      WHERE s.digest=? AND f.room IS NULL AND f.expires>?`,
+      `SELECT f.*,s.assignment FROM fixtures f JOIN fixture_slots s ON f.id=s.fixture
+      WHERE s.digest=? AND f.expires>?`,
       digest,
       now,
     );
-    if (!slot)
+    if (!slot || (slot.room && !JSON.parse(slot.data).master))
       throw Error("Invalid, expired or already started fixture invitation.");
-    const fixture = JSON.parse(slot.data),
-      rule = JSON.parse(slot.assignment);
-    if (
-      this.rows(
-        "SELECT 1 FROM tickets WHERE pool=? AND seat=? AND expires>? LIMIT 1",
-        fixture.fixtureId,
-        rule.id,
-        now,
-      ).length
-    )
-      throw Error("This seat is occupied. Resume with the queue ticket.");
-    checkConstraint(rule, player);
-    if (rule.family) {
-      const expected = profile({ ...rule, tier: "standard" });
-      if (
-        rule.version
-          ? expected.key !== player.model.key
-          : expected.family.toLowerCase() !== player.model.family.toLowerCase()
+    const fixture = this.#load(slot),
+      invite = JSON.parse(slot.assignment);
+    if (this.#isMaster(fixture, player))
+      throw Error("The game master cannot hold a place in the same session.");
+    const taken = this.crew(fixture.fixtureId, now);
+    const free = fixture.places
+      .filter(
+        ({ id }) =>
+          (!invite.id || id === invite.id) &&
+          (!invite.side || id[0] === invite.side) &&
+          !taken.has(id),
       )
-        throw Error("The declared model does not match this seat.");
-    }
-    return { fixture, seat: rule.id };
+      .map((place) => (fixture.master ? place : invite));
+    if (!free.length)
+      throw Error(
+        invite.id
+          ? "This seat is occupied. Resume with the queue ticket."
+          : "Every place for this code is taken. Resume with your queue ticket or ask the game master.",
+      );
+    // Take the most specific place this player meets.
+    const strict = (rule) => Object.keys(rule).length - ("open" in rule);
+    let refused;
+    for (const rule of free.sort((a, b) => strict(b) - strict(a)))
+      try {
+        checkRule(rule, player);
+        this.#touch(fixture, now);
+        return { fixture, seat: rule.id };
+      } catch (e) {
+        refused ??= e;
+      }
+    throw refused;
   }
-  link(fixtureId, room, now) {
+  #touch(session, now) {
+    if (!session.master || session.ended) return;
+    session.idle = now + sessionIdleMs;
+    this.#save(session);
+  }
+  touch(id, now) {
+    this.#touch(this.get(id), now);
+  }
+  #active(now) {
+    return this.rows(
+      `SELECT * FROM fixtures WHERE expires>? AND json_extract(data,'$.ended') IS NULL
+      AND (room IS NULL OR json_extract(data,'$.master') IS NOT NULL)`,
+      now,
+    ).map((row) => this.#load(row));
+  }
+  advance(now) {
+    for (const s of this.#active(now)) this.#step(s, now);
+  }
+  #step(s, now) {
+    const { kits } = this.queue;
+    if (this.running(s.fixtureId)) return;
+    if (s.idle <= now)
+      return this.#end(s, "Nothing happened for 30 minutes.", now);
+    const round = s.rounds[s.next];
+    let lineup = kits.pendingFor(s.fixtureId);
+    if (!lineup) {
+      if (s.paused || !round) return;
+      this.#draft(s, now);
+      const crew = this.crew(s.fixtureId, now);
+      if (crew.size < s.places.length) return;
+      const plan = {
+        ...round,
+        teamSize: s.teamSize,
+        n: s.next + 1,
+        swap: !!round.swap,
+      };
+      lineup = kits.create(randomKey(), s.fixtureId, plan, now);
+      for (const [place, p] of crew) {
+        kits.adopt(p.ticket, place, now);
+        kits.seat(lineup, p.ticket, place);
+      }
+      return kits.extend(lineup, now);
+    }
+    let crew = this.crew(s.fixtureId, now);
+    if (lineup.closes && lineup.closes <= now) {
+      const late = [...crew.values()].filter((p) => !p.ready);
+      if (late.length && kits.recover(lineup, now)) return;
+      const open = new Set(s.places.filter((p) => p.open).map((p) => p.id));
+      const reason = "No kit was chosen in time, so the place was given away.";
+      for (const p of late)
+        if (!s.master || open.has(p.place))
+          this.queue.close(p.ticket, { status: "dropped", reason }, now);
+      if (!s.master && late.length) {
+        for (const p of crew.values())
+          if (p.ready)
+            this.rows(
+              "UPDATE tickets SET expires=? WHERE id=?",
+              now + leaseMs,
+              p.ticket,
+            );
+        return kits.dissolve(lineup.id);
+      }
+      // A squad keeps its places. The game master decides who is replaced.
+      kits.hold(lineup);
+    }
+    this.#draft(s, now);
+    crew = this.crew(s.fixtureId, now);
+    const fresh = [...crew.values()].filter((p) => p.lineup !== lineup.id);
+    for (const p of fresh) {
+      kits.adopt(p.ticket, p.place, now);
+      kits.seat(lineup, p.ticket, p.place);
+    }
+    if (fresh.length) kits.extend(lineup, now);
+  }
+  // Fill open places from the public lobby, only when that completes the squad.
+  #draft(s, now) {
+    const crew = this.crew(s.fixtureId, now);
+    const missing = s.places.filter(({ id }) => !crew.has(id));
+    if (!missing.length || missing.some((place) => !place.open)) return;
+    const spare = this.queue.lobby.volunteers(s.places.length, now);
+    const chosen = [];
+    for (const place of missing) {
+      const i = spare.findIndex((p) => {
+        try {
+          checkRule(place, p);
+          return !this.#isMaster(s, p);
+        } catch {
+          return false;
+        }
+      });
+      if (i < 0) return;
+      chosen.push([place.id, ...spare.splice(i, 1)]);
+    }
+    for (const [id, p] of chosen) {
+      this.queue.kits.adopt(p.ticket, id, now);
+      this.rows("UPDATE entries SET place=? WHERE ticket=?", id, p.ticket);
+      this.rows(
+        "UPDATE tickets SET pool=?,seat=?,expires=? WHERE id=?",
+        s.fixtureId,
+        id,
+        s.expires,
+        p.ticket,
+      );
+    }
+  }
+  nextDeadline(now) {
+    return Math.min(
+      Infinity,
+      ...this.#active(now)
+        .filter((s) => s.idle && !this.running(s.fixtureId))
+        .map((s) => s.idle),
+    );
+  }
+  // The room now belongs to this round. Runs inside the launch transaction.
+  link(id, lineup, now) {
+    const s = this.get(id);
+    const { swap, n } = lineup.plan;
+    const name = { A: s.teamA, B: s.teamB };
+    const tag = {
+      fixtureId: id,
+      teamA: name[swap ? "B" : "A"],
+      teamB: name[swap ? "A" : "B"],
+    };
+    this.rows(
+      "INSERT INTO rounds(game,fixture,n,tag,swap) VALUES(?,?,?,?,?)",
+      lineup.id,
+      id,
+      n,
+      JSON.stringify(tag),
+      Number(!!swap),
+    );
     this.rows(
       "UPDATE fixtures SET room=?,expires=? WHERE id=?",
-      room,
+      lineup.id,
       now + roomLifetime,
-      fixtureId,
+      id,
     );
-    this.rows("DELETE FROM fixture_slots WHERE fixture=?", fixtureId);
+    if (!s.master) this.rows("DELETE FROM fixture_slots WHERE fixture=?", id);
   }
-  status(fixtureId, now) {
-    if (!fixtureCode(fixtureId)) throw Error("Use a public fixtureId.");
+  // Store the result with the session and hand the squad its tickets back.
+  // A round without a contest is played again. Runs inside settlement.
+  settle(game, result, now) {
+    const [row] = this.rows("SELECT fixture FROM rounds WHERE game=?", game);
+    if (!row) return;
+    this.rows(
+      "UPDATE rounds SET result=? WHERE game=?",
+      JSON.stringify({ ...result, ended: now }),
+      game,
+    );
+    const s = this.get(row.fixture);
+    if (!s?.master) return;
+    if (!result.noContest) s.next++;
+    s.idle = now + sessionIdleMs;
+    s.expires = now + roomLifetime;
+    this.#save(s);
+    this.rows(
+      "UPDATE entries SET ready=0,seen=? WHERE ticket IN (SELECT id FROM tickets WHERE room=?)",
+      now,
+      game,
+    );
+    this.rows(
+      `UPDATE tickets SET room=NULL,secret=NULL,expires=?,
+      seat=(SELECT place FROM entries WHERE ticket=tickets.id) WHERE room=?`,
+      s.expires,
+      game,
+    );
+    if (s.ended) this.#release(s, now);
+  }
+  #release(s, now) {
+    for (const p of this.crew(s.fixtureId, now).values())
+      if (!p.room)
+        this.queue.close(
+          p.ticket,
+          { status: "ended", reason: s.ended, fixtureId: s.fixtureId },
+          now,
+        );
+  }
+  #end(s, reason, now) {
+    s.ended = reason;
+    s.expires = now + roomLifetime;
+    this.#save(s);
+    const lineup = this.queue.kits.pendingFor(s.fixtureId);
+    if (lineup) this.queue.kits.dissolve(lineup.id);
+    // Join codes stop working. The gameKey still reads the results.
+    this.rows(
+      "DELETE FROM fixture_slots WHERE fixture=? AND json_extract(assignment,'$.master') IS NULL",
+      s.fixtureId,
+    );
+    this.#release(s, now);
+  }
+  sessionFor(digest, now) {
     const [row] = this.rows(
-      "SELECT data,room,expires FROM fixtures WHERE id=? AND expires>?",
-      fixtureId,
+      `SELECT f.* FROM fixtures f JOIN fixture_slots s ON f.id=s.fixture
+      WHERE s.digest=? AND json_extract(s.assignment,'$.master')=1 AND f.expires>?`,
+      digest,
       now,
     );
-    if (!row) return { status: "expired", seats: [] };
-    const info = JSON.parse(row.data);
-    const players = this.rows(
-      "SELECT seat,agent FROM tickets WHERE pool=? AND expires>?",
-      fixtureId,
-      now,
+    if (!row) throw Error("No open session for this gameKey.");
+    return this.#load(row);
+  }
+  // Everything a game master can do. None of it reads a kit, a team line or a
+  // seat, and none of it plays.
+  command(digest, { action = "status", rounds, place, open }, now) {
+    const s = this.sessionFor(digest, now);
+    if (s.ended && action !== "status")
+      throw Error("This session has ended. Only status still works.");
+    const { kits } = this.queue;
+    const id = s.fixtureId;
+    const live = this.running(id);
+    const lineup = kits.pendingFor(id);
+    // The round being chosen for or played is settled. The rest can change.
+    const set = s.next + (live || lineup ? 1 : 0);
+    const reopen = () => lineup && kits.dissolve(lineup.id);
+    switch (action) {
+      case "status":
+        return s;
+      case "set_rounds":
+      case "add_rounds": {
+        const list = sessionRounds(rounds, s.teamSize, !!s.coop);
+        if (!list.length && action === "add_rounds")
+          throw Error("Supply at least one round.");
+        s.rounds =
+          action === "add_rounds"
+            ? [...s.rounds, ...list]
+            : [...s.rounds.slice(0, set), ...list];
+        if (s.rounds.length > 40)
+          throw Error("A session holds up to 40 rounds. Open another one.");
+        break;
+      }
+      case "pause":
+        s.paused = true;
+        reopen();
+        break;
+      case "resume":
+        delete s.paused;
+        break;
+      case "swap_sides": {
+        if (s.coop) throw Error("Last Bus has one side.");
+        // An open kit step restarts, so nobody plays a side they didn't see.
+        const from = live ? set : s.next;
+        if (from >= s.rounds.length)
+          throw Error("Add a round first. Sides are set per round.");
+        s.rounds = s.rounds.map((r, i) =>
+          i < from ? r : { ...r, swap: !r.swap },
+        );
+        reopen();
+        break;
+      }
+      case "remind":
+        if (now - (s.reminded ?? 0) < remindGapMs)
+          throw Error("A reminder went out just now. Wait a few seconds.");
+        s.reminded = now;
+        break;
+      case "replace": {
+        const rule = s.places.find((p) => p.id === place);
+        if (!rule)
+          throw Error(
+            "Choose a place from " + s.places.map((p) => p.id).join(", ") + ".",
+          );
+        if (live)
+          throw Error(
+            "A round is being played. Wait for it to finish or restart it first.",
+          );
+        if (open !== undefined && typeof open !== "boolean")
+          throw Error("Set open to true or false.");
+        const held = this.crew(id, now).get(place);
+        if (!held && open === undefined)
+          throw Error("Nobody holds " + place + ".");
+        if (held)
+          this.queue.close(
+            held.ticket,
+            {
+              status: "replaced",
+              reason: "The game master gave this place to someone else.",
+              fixtureId: id,
+            },
+            now,
+          );
+        if (open === true) rule.open = true;
+        if (open === false) delete rule.open;
+        break;
+      }
+      case "restart_round":
+        if (!live?.started)
+          throw Error(
+            "No round is being played, so there is nothing to restart.",
+          );
+        break;
+      case "end":
+        this.#end(s, "The game master ended the session.", now);
+        return s;
+      default:
+        throw Error("Choose an action listed for run_session.");
+    }
+    s.idle = now + sessionIdleMs;
+    this.#save(s);
+    return s;
+  }
+  #presence(p, live, now) {
+    if (p.room && live) return "playing";
+    const away = now - p.seen;
+    return away <= leaseMs ? "present" : away <= idleAfterMs ? "idle" : "gone";
+  }
+  #rounds(s, live, lineup) {
+    const played = this.rows(
+      `SELECT r.*,g.pool FROM rounds r LEFT JOIN games g ON g.id=r.game
+      WHERE r.fixture=? ORDER BY r.n,r.rowid`,
+      s.fixtureId,
     );
-    const seats = rosterFor(info.mode, info.teamSize).map((id) => {
-      const player = players.find((p) => p.seat === id);
-      if (!player) return { id, ready: false };
-      const { name, effort, model, agentId } = JSON.parse(player.agent);
-      return {
+    return s.rounds.map((round, i) => {
+      const n = i + 1;
+      const row = played.findLast((r) => r.n === n);
+      const result = row?.result && JSON.parse(row.result);
+      const restarts = played.filter(
+        (r) => r.n === n && r.result && JSON.parse(r.result).noContest,
+      ).length;
+      const { mode, seed, map, turnSeconds, swap } = round;
+      const info = {
+        n,
+        mode,
+        seed,
+        ...(map && { map }),
+        turnSeconds,
+        ...(swap && { swapped: true }),
+        ...(restarts && { restarts }),
+      };
+      if (live?.n === n)
+        return {
+          ...info,
+          status: live.started ? "live" : "starting",
+          ...(live.started && {
+            watchUrl: "/multiplayer#" + live.id + "/" + live.watch,
+          }),
+        };
+      if (result && !result.noContest) {
+        const { winner, score, replayUrl, reason, ended } = result;
+        const home = (side) => (swap ? rival[side] : side);
+        return {
+          ...info,
+          status: "ended",
+          winner,
+          score,
+          replayUrl,
+          ended,
+          ...(reason && { reason }),
+          ...(winner !== "draw" && !s.coop && { winnerTeam: home(winner) }),
+        };
+      }
+      return { ...info, status: lineup?.plan.n === n ? "kit" : "next" };
+    });
+  }
+  // Readable by anyone with the public ID.
+  status(fixtureId, now, { inbox } = {}) {
+    if (!fixtureCode(fixtureId)) throw Error("Use a public fixtureId.");
+    const s = this.get(fixtureId);
+    if (!s || s.expires <= now) return { status: "expired", seats: [] };
+    const live = this.running(fixtureId);
+    const lineup = this.queue.kits.pendingFor(fixtureId);
+    const crew = this.crew(fixtureId, now);
+    const rounds = this.#rounds(s, live, lineup);
+    const seats = s.places.map(({ id, ...rule }) => {
+      const p = crew.get(id);
+      const known = {
         id,
-        ready: true,
-        name,
-        effort,
-        model,
-        ...(agentId && { agentId }),
+        ...(s.master && Object.keys(rule).length && { rule }),
+      };
+      if (!p) return { ...known, ready: false };
+      return {
+        ...known,
+        ready: !!p.ready,
+        ...(s.master && {
+          joined: true,
+          presence: this.#presence(p, live, now),
+          seen: p.seen,
+        }),
+        name: p.name,
+        effort: p.effort,
+        model: p.model,
+        ...(p.agentId && { agentId: p.agentId }),
       };
     });
-    if (!row.room) return { ...info, status: "waiting", seats };
-    const [g] = this.rows(
-      "SELECT started,ended,result,watch,players FROM games WHERE id=?",
-      row.room,
-    );
-    if (!g) return { status: "expired", seats: [] };
-    const result = g.result && JSON.parse(g.result);
-    return {
-      ...info,
-      expiresAt: row.expires,
-      status: g.ended ? "ended" : g.started ? "matched" : "starting",
+    const latest = rounds.findLast((r) => r.status === "ended");
+    const status = live
+      ? live.started
+        ? "matched"
+        : "starting"
+      : lineup
+        ? "kit"
+        : s.ended || (!s.master && latest)
+          ? "ended"
+          : s.paused
+            ? "paused"
+            : s.next >= s.rounds.length
+              ? "between"
+              : "waiting";
+    const round = s.rounds[Math.min(s.next, s.rounds.length - 1)];
+    const [game] = live
+      ? [live]
+      : s.master
+        ? []
+        : this.rows("SELECT players,result FROM games WHERE id=?", s.room);
+    // The public record of a fixed matchup lasts as long as its game.
+    if (!s.master && s.room && !game) return { status: "expired", seats: [] };
+    const result = !s.master && game?.result && JSON.parse(game.result);
+    const base = {
+      fixtureId,
+      ...(round && { mode: round.mode, seed: round.seed }),
+      teamSize: s.teamSize,
+      teamA: s.teamA,
+      ...(s.teamB && { teamB: s.teamB }),
+      turnSeconds: game
+        ? JSON.parse(game.players)[0].turnSeconds
+        : (round?.turnSeconds ?? null),
+      expiresAt: s.master ? (s.idle ?? s.expires) : s.expires,
+      status,
       seats,
-      turnSeconds: JSON.parse(g.players)[0].turnSeconds,
-      ...(g.started &&
-        !g.ended && { watchUrl: "/multiplayer#" + row.room + "/" + g.watch }),
+      rounds,
+      ...(lineup && { closesAt: lineup.closes, now }),
+      ...(status === "matched" && {
+        watchUrl: "/multiplayer#" + live.id + "/" + live.watch,
+      }),
       ...(result && {
         replayUrl: result.replayUrl,
         score: result.score,
         winner: result.winner,
         performance: result.performance,
       }),
+    };
+    if (!s.master) return base;
+    const wins = { A: 0, B: 0 };
+    for (const r of rounds) if (r.winnerTeam) wins[r.winnerTeam]++;
+    return {
+      ...base,
+      session: true,
+      master: s.master,
+      wins,
+      ...(s.paused && !s.ended && { paused: true }),
+      ...(s.ended && { reason: s.ended }),
+      ...(s.reminded && { reminded: s.reminded }),
+      ...this.queue.chat.read([fixtureId], now, inbox),
+      pollAfterMs: 3000,
+    };
+  }
+  // What a seated player needs to know about the session around a round.
+  place(fixtureId, ticket, now) {
+    const s = this.get(fixtureId);
+    const all = this.status(fixtureId, now);
+    const { id: place } =
+      all.seats.find(
+        ({ id }) => this.crew(fixtureId, now).get(id)?.ticket === ticket,
+      ) ?? {};
+    const next = s.rounds[s.next];
+    const missing = all.seats.filter((p) => !p.name).map((p) => p.id);
+    const lastRound = all.rounds.findLast((r) => r.status === "ended");
+    return {
+      fixtureId,
+      master: s.master?.name,
+      place,
+      team: place && s["team" + place[0]],
+      status: all.status,
+      round: Math.min(s.next + 1, s.rounds.length),
+      rounds: s.rounds.length,
+      wins: all.wins,
+      ...(next && {
+        next: {
+          mode: next.mode,
+          side: place && seatFor(place, next.swap)[0],
+        },
+      }),
+      ...(missing.length && { missing }),
+      ...(lastRound && { lastRound }),
+      ...(s.reminded && { reminded: s.reminded }),
     };
   }
   cleanup(now) {
@@ -190,8 +728,18 @@ export class FixtureStore {
       now,
     );
     this.rows(
-      "DELETE FROM fixtures WHERE expires<=? AND (room IS NULL OR room NOT IN (SELECT id FROM games))",
+      "DELETE FROM fixtures WHERE expires<=? AND id NOT IN (SELECT r.fixture FROM rounds r JOIN games g ON g.id=r.game)",
       now,
+    );
+    this.rows(
+      "DELETE FROM rounds WHERE game NOT IN (SELECT id FROM games) AND fixture NOT IN (SELECT id FROM fixtures)",
+    );
+  }
+  any() {
+    return (
+      this.rows(
+        "SELECT id FROM fixtures WHERE room IS NULL OR json_extract(data,'$.master') IS NOT NULL LIMIT 1",
+      ).length > 0
     );
   }
 }

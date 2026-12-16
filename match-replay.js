@@ -154,6 +154,7 @@ export function watchMatch(
     watchMatch(tape, exit, { url, step, speed: replay.speed });
   }
   const frames = coatFrames(matchFrames(tape), coatMatch);
+  const { theme } = tape.initial.board;
   let timer;
   function cancelTimer() {
     clearTimeout(timer);
@@ -183,6 +184,9 @@ export function watchMatch(
     playing: !!clip,
     moments: clip ? [] : moments(frames),
     ...replayLog(tape, frames, clip),
+    get before() {
+      return frames[this.index - 1];
+    },
     seek(i, id) {
       if (clip && (i < start || i > this.total)) return full(i);
       this.playing = false;
@@ -234,7 +238,7 @@ export function watchMatch(
     },
     exit: () => {
       cancelTimer();
-      music(false);
+      music(false, theme);
       closeMatch();
       exit();
     },
@@ -252,7 +256,7 @@ export function watchMatch(
       replay.index === replay.total && clip && position + 1 < clips.length;
     if (replay.index === replay.total && !cut) replay.playing = false;
     replay.animated = advance || replay.playing;
-    music(replay.playing);
+    music(replay.playing, theme);
     renderMatch(frame, controls);
     if (!replay.playing) return;
     // Let the action run under commentary. Hold only the time the hosts

@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { publicLobby, registration } from "./agent-games.js";
 import { expireTurn, seatRequest, seatView } from "./match-room.js";
 import { rosterFor } from "./roster.js";
+import { anyKit, anyWalk } from "./any-kit.js";
 
 function start(mode = "hill", seed = 1, teamSize = mode === "hill" ? 1 : 2) {
   const players = rosterFor(mode, teamSize).map((id, i) => ({
     ...registration({
+      ...anyKit,
       name: id,
       model: { family: "Bell" + i, tier: "standard" },
       mode,
@@ -62,7 +64,7 @@ test("the 8d4cbae3 Domination opening records each idle seat without interruptin
     const id = r.state.activeSeat;
     if (id === "A1") {
       const { field } = seatView(r, id);
-      if (r.state.round === 1) play(r, "move_path", field.nudge.play);
+      if (r.state.round === 1) play(r, "move_path", anyWalk(field).play);
       if (r.state.activeSeat === id) wait(r);
     } else tick(r);
   }
@@ -138,7 +140,7 @@ test("a gameplay action, partial move or forced loss of control rules out the id
       const player = r.state.seats.find((a) => a.id === id);
       if (intervention === "movement")
         play(r, "move_path", {
-          steps: [seatView(r, id).field.nudge.play.steps[0]],
+          steps: [anyWalk(seatView(r, id).field).play.steps[0]],
         });
       if (intervention === "utility") bubble(r);
       if (intervention === "respawn") player.actionsLeft = 0;

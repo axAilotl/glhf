@@ -1,7 +1,9 @@
+import { anyKit, readySeat } from "./any-kit.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { privateLobby } from "./agent-games.js";
 import { makeArena } from "./arenas.js";
+import { shell } from "./blast.js";
 import { has } from "./board.js";
 import { createMatch, matchOptions, playMatch } from "./match.js";
 import { matchGear } from "./match-effects.js";
@@ -11,10 +13,14 @@ import { matchFrames, matchTape, normalizeMatchTape } from "./match-tape.js";
 
 for (const weapon of ["Chainsword", "Bass"]) {
   test(`${weapon} works at spawn without a target and records the empty activation`, () => {
-    const room = privateLobby({ name: "Echo", weapon, duel: true, seed: 1 });
-    const { initial } = seatRequest(room, "B1", true, "ready", {
-      revision: room.revision,
+    const room = privateLobby({
+      ...anyKit,
+      name: "Echo",
+      weapon,
+      duel: true,
+      seed: 1,
     });
+    const { initial } = readySeat(room, "B1", true);
     const actor = room.state.seats[0];
     const view = () => seatView(room, "A1", { compact: true });
     const use = () =>
@@ -22,11 +28,10 @@ for (const weapon of ["Chainsword", "Bass"]) {
         revision: room.revision,
         action: "use",
       });
-    const { options, field } = view();
+    const { options } = view();
     assert.deepEqual(options.targets.use, [actor.pos]);
     assert.ok(options.area.length);
     assert.equal(has(options.area, actor.pos), false);
-    assert.deepEqual(field.area, options.area);
     const { deltas, moveResult } = use();
     assert.equal(moveResult.actionsLeft, 0);
     assert.equal(moveResult.movesLeft, actor.movesLeft);
@@ -192,7 +197,7 @@ for (const weapon of ["Flamer", "Mortar"]) {
           [5, 8],
         ],
       );
-    else assert.deepEqual(next.marks, [{ at: target, remaining: 2 }]);
+    else assert.deepEqual(next.marks, [shell(target)]);
     s.seats[0].ammo = 0;
     assert.throws(() => playMatch(s, { action: "use", target }));
   });

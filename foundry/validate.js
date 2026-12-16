@@ -1,4 +1,5 @@
 import { LAYERS, CONNECTORS, atFloor } from "../board.js";
+import { GROUND, headings } from "../ground.js";
 import { inside, tileIndex, tilePoint, arenaGraph } from "../board-size.js";
 import { settingsFor, recipes, axes } from "./recipes.js";
 
@@ -22,6 +23,13 @@ export function problem(message, at) {
   );
   e.at = at;
   throw e;
+}
+
+// Boards mirror left to right unless they say otherwise.
+function symmetry(board) {
+  if (board.symmetry === undefined) return {};
+  if (board.symmetry !== "turn") throw Error("Invalid board symmetry.");
+  return { symmetry: "turn" };
 }
 
 // Never spread submitted board data. Rebuild just the known board fields
@@ -53,6 +61,7 @@ export function validateShape(board) {
     generatorVersion,
     movementVersion: 1,
     attempt,
+    ...symmetry(board),
   };
   const point = (p) => {
     if (!inside(b, p)) throw Error("Use an in-bounds [x,y] or [x,y,1] tile.");
@@ -172,22 +181,57 @@ export function validateShape(board) {
   }
   if (new Set(b.props.map((v) => String(v.at))).size !== b.props.length)
     throw Error("One prop per tile.");
-  return b;
+  return Object.assign(b, ground(board, b, { list, requireClear }));
 }
 
+// Ground features are optional. A board without one leaves its field out, so
+// older boards keep the same layout and hash.
+function ground(board, b, { list, requireClear }) {
+  const used = {};
+  const rubble = list(board.rubble ?? [], "rubble");
+  for (const p of rubble) requireClear(p, "rubble");
+  if (rubble.length) used.rubble = rubble;
+  const belts = board.belts ?? [];
+  if (
+    !Array.isArray(belts) ||
+    belts.some((belt) => !headings.includes(belt?.dir))
+  )
+    throw Error("Point each belt north, east, south or west.");
+  const at = list(
+    belts.map((belt) => belt.at),
+    "belts",
+  );
+  for (const p of at) requireClear(p, "belts");
+  if (at.length) used.belts = at.map((p, i) => ({ at: p, dir: belts[i].dir }));
+  const teamRamps = {};
+  for (const team of ["A", "B"]) {
+    const key = "Team " + team + " ramp";
+    teamRamps[team] = list(board.teamRamps?.[team] ?? [], key);
+    for (const p of teamRamps[team]) {
+      if (p.length !== 2) problem("Place connectors on L0", p);
+      requireClear(p, key);
+      requireClear(atFloor(p, 1), key);
+    }
+  }
+  if (teamRamps.A.length + teamRamps.B.length) used.teamRamps = teamRamps;
+  if (b.mode === "escort" && GROUND.some((key) => used[key]))
+    throw Error("Last Bus has no rubble, belts or team ramps.");
+  return used;
+}
+
+// Each team needs its own proof once a ramp belongs to only one of them.
+export function proveAccess(b) {
+  const A = proveTeam(b, "A");
+  return { A, B: b.teamRamps ? proveTeam(b, "B") : A };
+}
 // A low-link traversal proves that occupying any one ordinary tile cannot
 // sever a mandatory route. Ignore decorative dead ends that house no target.
-export function proveAccess(b) {
-  const graph = arenaGraph(b, "Dusty");
+function proveTeam(b, team) {
+  const graph = arenaGraph(b, "Dusty", [], team);
+  const ramps = [...b.elevators, ...b.ramps, ...(b.teamRamps?.[team] ?? [])];
   const { edges, closed } = graph;
   const vital = new Uint8Array(edges.length);
-  const anchors = [
-    ...axes(b),
-    ...b.workers,
-    ...b.spawns,
-    ...b.elevators,
-    ...b.ramps,
-  ];
+  const anchors = [...axes(b), ...b.workers, ...b.spawns, ...ramps];
   for (const p of anchors) vital[tileIndex(b, p)] = 1;
   const total = vital.reduce((sum, n) => sum + n, 0);
   const first = tileIndex(b, b.start);
@@ -215,8 +259,7 @@ export function proveAccess(b) {
       problem("No route for Dusty. Open a ramp or lift", p);
   if (bottleneck)
     problem("One courier blocks the route. Widen this passage", bottleneck);
-  if (b.elevators.length + b.ramps.length < 2)
-    throw Error("Place two independent ramps or lifts.");
+  if (ramps.length < 2) throw Error("Place two independent ramps or lifts.");
   for (const p of [...b.pads.A, ...b.pads.B])
     if (edges[tileIndex(b, p)].length < 2) problem("Home needs two exits", p);
   return graph;

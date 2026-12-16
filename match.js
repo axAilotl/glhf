@@ -2,9 +2,11 @@ import { areaTiles, isRadial } from "./match-area.js";
 import { has, same } from "./board.js";
 import { turnOrder } from "./roster.js";
 import { inside } from "./board-size.js";
-import { kitStats } from "./match-kit.js";
-import { bots, stats, weapons, utilities } from "./catalog.js";
-import { checkPath, sprintReason } from "./movement-budget.js";
+import { courierStats, kitStats } from "./match-kit.js";
+import { targetArea } from "./blast.js";
+import { bots, weapons, utilities } from "./catalog.js";
+import { checkPath, matchPathSteps, sprintReason } from "./movement-budget.js";
+import { BELT_RIDE } from "./ground.js";
 import { dispatchWarning } from "./objective-status.js";
 import { line, workersFor, escortEnd } from "./escort.js";
 import { bank, newFlags, ctfClose } from "./modes/ctf.js";
@@ -16,6 +18,8 @@ import {
   courier,
   directions,
   exhausted,
+  pathCost,
+  rideBelt,
   routes,
   walkMatch,
 } from "./match-movement.js";
@@ -43,7 +47,7 @@ function seat(
     !utilities.includes(utility)
   )
     throw Error("Invalid courier kit.");
-  const { maxHP, maxMoves } = stats(bot);
+  const { maxHP, maxMoves } = courierStats(bot);
   const maxAmmo = kitStats[weapon].ammo ?? 0;
   return {
     id,
@@ -186,18 +190,33 @@ function finishRound(s, onPatrol) {
   s.round++;
   if (s.mode === "hill") meeting(s);
 }
+// Returns the frames a belt adds once the next seat is active. A timeout
+// passes through here too, so nobody skips a ride by running out the clock.
 function advanceTurn(s, onPatrol) {
   const a = courier(s);
-  if (s.mode === "escort" && end(s, escortEnd(s, false))) return;
-  if (s.lastEvent.action !== "wait" && !exhausted(a)) return;
+  if (s.mode === "escort" && end(s, escortEnd(s, false))) return [];
+  if (s.lastEvent.action !== "wait" && !exhausted(a)) return [];
   a.movesLeft = a.sprintLeft = a.actionsLeft = 0;
   if (a.stun) a.stun--;
   do {
     if (s.turnIndex % s.seats.length === 0) finishRound(s, onPatrol);
-    if (s.phase === "ended") return;
+    if (s.phase === "ended") return [];
     s.turnIndex++;
     activate(s);
   } while (!courier(s).hp); // Disabled co-op seats consume no clock.
+  return ride(s, onPatrol);
+}
+// A disabled rider passes its turn, and the next seat may be on a belt too.
+function ride(s, onPatrol) {
+  const frames = [];
+  while (frames.length < BELT_RIDE) {
+    const next = copyMatch(frames.at(-1) ?? s);
+    if (!rideBelt(next)) break;
+    frames.push(next);
+    if (next.lastEvent.stop === "fall") break;
+  }
+  if (frames.length) frames.push(...advanceTurn(frames.at(-1), onPatrol));
+  return frames;
 }
 
 export function matchOptions(s, id = s.activeSeat) {
@@ -220,6 +239,8 @@ export function matchOptions(s, id = s.activeSeat) {
     sprintReason: reason,
     canSprint: active && (!reason || a.sprintLeft > 0),
   };
+  if (targets.use && a.gear === "Mortar")
+    result.area = { use: targetArea(s.round) };
   if (active && s.mode === "escort") {
     const convoy = line(s, a);
     result.tail = convoy.map((w) => w.pos);
@@ -287,7 +308,12 @@ export function playMatch(state, cmd, onPatrol) {
       );
     }
     const steps = action === "move_path" ? cmd.steps : [action];
-    checkPath(a, { steps, allowSprint, target });
+    checkPath(
+      a,
+      { steps, allowSprint, target },
+      (path) => pathCost(state, a, path),
+      matchPathSteps,
+    );
     const frames = [];
     for (const step of steps) {
       const next = copyMatch(frames.at(-1) ?? state);
@@ -302,8 +328,7 @@ export function playMatch(state, cmd, onPatrol) {
         frames.at(-1).lastEvent.stop = blocked;
         break;
       }
-      frames.push(next);
-      advanceTurn(next, onPatrol);
+      frames.push(next, ...advanceTurn(next, onPatrol));
       if (
         next.phase === "ended" ||
         next.turnIndex !== state.turnIndex ||
@@ -339,6 +364,5 @@ export function playMatch(state, cmd, onPatrol) {
   }
   s.lastEvent = { seat, action, sprint: false, target: at, message: "" };
   s.lastEvent.message = a.name + " · " + interact(s, actor, action, at);
-  advanceTurn(s, onPatrol);
-  return [s];
+  return [s, ...advanceTurn(s, onPatrol)];
 }

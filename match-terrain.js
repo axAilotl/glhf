@@ -1,5 +1,6 @@
 import { Group } from "three";
 import { atFloor, connectorAt, floorOf, has, same } from "./board.js";
+import { beltAt, heading, isRubble, rampTeam } from "./ground.js";
 import { box, group, cyl, robot } from "./models.js";
 import { floorDetail, prop } from "./environments.js";
 import { floorColor, themes } from "./themes.js";
@@ -13,7 +14,7 @@ import {
   breakable,
   healthBar,
 } from "./pieces.js";
-import { alarmTile, carriedPiece, hologram, sauce } from "./gadget-layers.js";
+import { blastLayer, carriedPiece, hologram, sauce } from "./gadget-layers.js";
 import { bubbleShell, buildOf, slimeCoat } from "./gadget-models.js";
 import { slimed } from "./slime-coat.js";
 import { cliff, connector, clearance, directions } from "./decks.js";
@@ -93,7 +94,59 @@ function landmark(tile, name) {
   }
 }
 
-export function terrainLayer(b, deck) {
+// Loose blocks up to half the height of a crate. Keep the tallest at the edge
+// so a courier standing here stays in view.
+const blocks = [
+  [-0.29, -0.31, 0.34, 0.36, 0.4],
+  [0.27, -0.33, 0.4, 0.28, -0.3],
+  [0.35, 0.05, 0.26, 0.22, 0.7],
+  [-0.36, 0.1, 0.24, 0.26, -0.5],
+  [0.02, -0.06, 0.4, 0.12, 0.2],
+  [-0.2, 0.34, 0.36, 0.16, 0.9],
+  [0.24, 0.34, 0.3, 0.13, -0.2],
+];
+const stones = [0x8f8577, 0xb0a594, 0x6f675d];
+function rubblePile(tile, [x, y]) {
+  const pile = group(tile);
+  pile.rotation.y = ((x * 3 + y * 5) % 4) * (Math.PI / 2);
+  box(pile, 0x57514a, 0, 0.012, 0, 0.95, 0.024, 0.95);
+  for (const [i, [u, v, size, height, turn]] of blocks.entries())
+    box(
+      pile,
+      stones[(i + x + y) % 3],
+      u,
+      height / 2,
+      v,
+      size,
+      height,
+      size * 0.8,
+    ).rotation.y = turn;
+}
+// The chevrons point the way it runs. Rails follow its sides.
+function belt(tile, dir) {
+  const bed = group(tile),
+    [dx, dy] = heading(dir);
+  bed.rotation.y = Math.atan2(-dx, -dy);
+  box(bed, 0x232b36, 0, 0.02, 0, 0.86, 0.04, 1);
+  for (const d of [-1, 1]) {
+    box(bed, 0x8fa3b5, d * 0.455, 0.045, 0, 0.07, 0.09, 1);
+    for (const z of [-0.33, 0, 0.33])
+      box(bed, white, d * 0.13, 0.05, z, 0.34, 0.03, 0.1).rotation.y =
+        -d * 0.62;
+  }
+}
+// Its own color, plus one post for Team A and two for Team B.
+function teamRamp(tile, team, p, drop) {
+  connector(tile, "ramp" + team, p, false, false, false, drop);
+  for (const d of team === "A" ? [0] : [-0.13, 0.13]) {
+    box(tile, ink, 0.4, 0.42, -0.38 + d, 0.07, 0.84, 0.07);
+    box(tile, teams[team], 0.4, 0.86, -0.38 + d, 0.13, 0.16, 0.11);
+  }
+}
+
+// One floor. The upper one brings a relief of the ground below it, unless the
+// ground is drawn too and `drop` says how far down that is.
+export function terrainLayer(b, deck, drop = 0) {
   const g = new Group();
   const holes = stamp(b.voids),
     walls = stamp(b.walls);
@@ -104,7 +157,7 @@ export function terrainLayer(b, deck) {
     for (let y = 0; y < b.height; y++) {
       const p = atFloor([x, y], deck),
         key = String(p);
-      if (deck && !holes.has(String([x, y]))) {
+      if (deck && !drop && !holes.has(String([x, y]))) {
         box(g, below, x, -clearance, y, 0.977, 0.08, 0.977);
         if (walls.has(String([x, y])))
           box(g, belowWall, x, -clearance + 0.2, y, 0.84, 0.36, 0.84);
@@ -129,9 +182,14 @@ export function terrainLayer(b, deck) {
           wall.scale.y = 0.72;
           prop(wall, b.theme, x, y, deck);
         }
-      } else floorDetail(tile, b.theme, p);
+      } else if (isRubble(b, p)) rubblePile(tile, p);
+      else if (beltAt(b, p)) belt(tile, beltAt(b, p));
+      else if (rampTeam(b, p))
+        teamRamp(tile, rampTeam(b, p), p, drop || clearance);
+      else floorDetail(tile, b.theme, p);
       const link = connectorAt(b, p);
-      if (link) connector(tile, link, p, false, false, false);
+      if (link)
+        connector(tile, link, p, false, false, false, drop || clearance);
     }
   for (const [team, pads] of Object.entries(b.pads))
     for (const p of pads)
@@ -176,6 +234,12 @@ function cargo(g, team) {
     box(g, teams[team], 0.04, 1.08, 0, 0.45, 0.24, 0.04);
   }
 }
+// Crates are cover, so they fade with the terrain rather than the pieces.
+export function cratesLayer(s, deck) {
+  const g = new Group();
+  for (const p of s.crates) if (floorOf(p) === deck) breakable(tileGroup(g, p));
+  return g;
+}
 export function piecesLayer(s, deck, pins) {
   const g = new Group();
   const visible = (p) => p && floorOf(p) === deck;
@@ -185,7 +249,6 @@ export function piecesLayer(s, deck, pins) {
         cargo(tileGroup(g, pin.at), pin.team);
     } else zone(g, pin);
   }
-  for (const p of s.crates.filter(visible)) breakable(tileGroup(g, p));
   for (const [key, kind] of [
     ["repairs", "repair"],
     ["boosts", "boost"],
@@ -202,8 +265,8 @@ export function piecesLayer(s, deck, pins) {
     );
   for (const { at, remaining } of s.fires)
     if (visible(at)) sauce(tileGroup(g, at), busy(at), remaining);
-  for (const { at } of s.marks)
-    if (visible(at)) alarmTile(tileGroup(g, at), busy(at));
+  const due = s.marks.filter((m) => visible(m.at));
+  blastLayer(s.board, due, (p) => tileGroup(g, p), busy);
   return g;
 }
 // Workers and decoys stay out of the terrain batch, so they can be carried,

@@ -14,10 +14,18 @@ import {
   Repeat2,
 } from "lucide";
 import { $, show, modal, safe, icon } from "./ui.js";
-import { makeArena, normalizeArena, recipes, themes, modes } from "./arenas.js";
+import {
+  makeArena,
+  normalizeArena,
+  generator,
+  recipes,
+  themes,
+  modes,
+} from "./arenas.js";
 import { atFloor, floorOf, same } from "./board.js";
+import { groundTiles } from "./ground.js";
 import { priceArena } from "./route-budget.js";
-import { roomId, lockedRooms, sizeTitles } from "./foundry/recipes.js";
+import { roomId, lockAt, lockedRooms, sizeTitles } from "./foundry/recipes.js";
 import { convertMode } from "./foundry/convert.js";
 import { palette, paint, toggleRoom, cellsFor } from "./foundry/paint.js";
 import { downloadMap, readMapFile } from "./map-file.js";
@@ -56,6 +64,8 @@ const optionLabels = (keys, labels) =>
 const recipeList = Object.fromEntries(
   Object.entries(recipes).map(([k, v]) => [k, v.title]),
 );
+// Seeds from before the current generator still rebuild the same map.
+const generators = { [generator]: "Current", 2: "Original" };
 
 export function openFoundry(initial, onUse, onShare) {
   let b = initial ? normalizeArena(initial) : makeArena(),
@@ -67,7 +77,8 @@ export function openFoundry(initial, onUse, onShare) {
     routes = false,
     swap = false,
     zoom = false,
-    seedEdited = false;
+    seedEdited = false,
+    themeEdited = false;
   let focus = [0, 0],
     history = [];
   show(
@@ -80,6 +91,7 @@ export function openFoundry(initial, onUse, onShare) {
         ${select("size", "Footprint", options(sizeTitles))}
         ${select("theme", "Theme", choices(themes))}
         ${select("density", "Density", choices(["light", "normal", "dense"]))}
+        ${select("generator", "Generator", options(generators))}
         <label>Seed<input id="fy-seed" type="number" min="0" max="4294967295" step="1"></label>
         ${btn("roll", "New layout", Dices, "dark")}
       </div>
@@ -88,7 +100,7 @@ export function openFoundry(initial, onUse, onShare) {
         ${btn("convert-go", "Convert board", Repeat2)}
         <p>Keeps the walls, gaps, lifts and name. Places new pads and objectives you can paint.</p>
       </div>
-      <div class="fy-how">Roll a new layout or enter a seed to reproduce one. Reroll unlocked keeps marked rooms. Seed 1 loads the preset.</div>
+      <div class="fy-how">Roll a new layout or enter a seed to reproduce one. For a seed from an older map, choose the original generator. Reroll unlocked keeps marked rooms. Seed 1 loads the preset.</div>
       <div class="fy-body">
         <div class="fy-plot">
           <div class="fy-tools">
@@ -131,6 +143,7 @@ export function openFoundry(initial, onUse, onShare) {
       </div>
     </div>`,
   );
+  el("generator").value = generator;
   const status = (msg = "") => {
     el("status").textContent = msg;
   };
@@ -208,7 +221,9 @@ export function openFoundry(initial, onUse, onShare) {
           mode,
           size: value("size"),
           density: value("density"),
-          theme: value("theme"),
+          // The seed picks a theme until someone chooses one.
+          theme: keep || themeEdited ? value("theme") : undefined,
+          generatorVersion: Number(value("generator")),
           seed: keep
             ? (b.seed + 1) >>> 0
             : seedEdited
@@ -238,9 +253,16 @@ export function openFoundry(initial, onUse, onShare) {
     );
   }
   function convert() {
+    const cleared = groundTiles(b).length;
     replace(convertMode(b, value("convert")));
     status(
-      "Converted to " + modes[b.mode] + ". Undo brings the last board back.",
+      "Converted to " +
+        modes[b.mode] +
+        ". " +
+        (cleared && !groundTiles(b).length
+          ? "Rubble, belts and team ramps are cleared. "
+          : "") +
+        "Undo brings the last board back.",
     );
   }
   function validate() {
@@ -303,8 +325,8 @@ export function openFoundry(initial, onUse, onShare) {
       el("bot").innerHTML =
         b.mode === "escort"
           ? options({ all: "Two couriers" })
-          : choices(Object.keys(b.price.byBot));
-      if (Object.hasOwn(b.price.byBot, bot)) el("bot").value = bot;
+          : choices(Object.keys(analysis.byBot));
+      if (Object.hasOwn(analysis.byBot, bot)) el("bot").value = bot;
       else if (b.mode !== "escort") el("bot").value = "Stampede";
     }
     el("locks").textContent = lockedRooms(b).size + " locked";
@@ -316,7 +338,7 @@ export function openFoundry(initial, onUse, onShare) {
   function costAndRoutes() {
     if (!valid || !routes) return [];
     const bot = value("bot"),
-      times = b.price.byBot[bot],
+      times = analysis.byBot[bot],
       all = analysis.routes[bot];
     const side = +swap;
     el("swap").hidden = b.mode === "escort";
@@ -342,7 +364,8 @@ export function openFoundry(initial, onUse, onShare) {
       times.join(" / ") +
       " rounds · " +
       (b.mode === "hill" ? "arrival and transfers" : "opening and rotation");
-    return [all[side], ...all.slice(2)];
+    const transfers = (swap && analysis.away[bot]) || all.slice(2);
+    return [all[side], ...transfers];
   }
   let cells;
   const grid = el("grid");
@@ -370,13 +393,13 @@ export function openFoundry(initial, onUse, onShare) {
     grid.dataset.zoom = zoom;
     grid.dataset.tool = tool;
     const squares = [],
-      locked = lockedRooms(b);
+      locked = lockAt(b);
     for (let y = 0; y < b.height; y++)
       for (let x = 0; x < b.width; x++) {
         const p = atFloor([x, y], floor),
           c = cells.get(String(p));
         const cls = [
-          locked.has(roomId(b, p)) ? "locked" : "",
+          locked(p) ? "locked" : "",
           same(issue?.at, p) ? "invalid" : "",
           y % 5 === 0 && y < b.height - 2 ? "room-top" : "",
         ].join(" ");
@@ -506,15 +529,17 @@ export function openFoundry(initial, onUse, onShare) {
   click("convert-go", convert);
   el("recipe").onchange = () => {
     recipeOptions();
+    themeEdited = false;
     status("Choose New layout to replace the displayed board.");
   };
-  for (const key of ["mode", "size", "density", "seed"])
+  for (const key of ["mode", "size", "density", "generator", "seed"])
     el(key).onchange = () =>
       status("Choose New layout to apply these settings.");
   el("seed").oninput = () => {
     seedMode(!!el("seed").value || el("seed").validity.badInput);
   };
   el("theme").onchange = () => {
+    themeEdited = true;
     remember();
     b.theme = value("theme");
     validate();

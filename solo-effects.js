@@ -1,6 +1,7 @@
 // The solo counterpart of match-effects.js. Solo already records jumps, arcs,
 // blasts and falls, so this mostly translates them into the same plain list.
 import { atFloor, distance, floorOf, has, same } from "./board.js";
+import { blastTiles } from "./blast.js";
 import { kitStats } from "./catalog.js";
 import { landsAt } from "./effect-timing.js";
 import { lane } from "./match-effects.js";
@@ -33,6 +34,19 @@ function recoil(s, to) {
     stops.push(p);
   }
   return stops.slice(1);
+}
+
+// The courier where the shells found it, before the patrol pushed it, and the
+// workers that lost HP.
+function bystanders(old, s) {
+  const crew = old.workers.flatMap((at, i) => {
+    const j = s.workers.findIndex((p) => same(p, at));
+    const out = j < 0 && s.workersLost > old.workersLost;
+    return out || s.workerHP[j] < old.workerHP[i]
+      ? [{ id: "worker" + at, at, out }]
+      : [];
+  });
+  return [{ id: "me", at: s.impacts?.[0]?.from ?? s.pos, out: false }, ...crew];
 }
 
 export function soloGear(old, s) {
@@ -206,8 +220,19 @@ export function soloGear(old, s) {
 
   const hit = primary ? landsAt(primary.kind) : 0;
   const late = hit + (primary ? 110 : 40);
-  for (const at of s.blasts ?? [])
-    add("impact", { at, hits: claim((u) => same(u.at, at)) }, late);
+  // The mark on the frame before says how large its blast was.
+  const due = (old.marks ?? []).filter(
+    (m) => m.remaining === 1 && has(s.blasts ?? [], m.at),
+  );
+  for (const mark of due) {
+    const tiles = blastTiles(old, mark).map((t) => t.at);
+    const hits = [
+      ...claim((u) => has(tiles, u.at)),
+      ...bystanders(old, s).filter((u) => has(tiles, u.at)),
+    ];
+    const area = mark.splash ? { tiles } : {};
+    add("impact", { at: mark.at, ...area, hits }, late);
+  }
   for (const [i, at] of old.crates.entries()) {
     const j = s.crates.findIndex((p) => same(p, at));
     if (j < 0 || s.crateHP[j] < old.crateHP[i])

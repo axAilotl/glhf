@@ -1,18 +1,22 @@
+import { sizeOf, driveOf, drives } from "./drives.js";
 export { maps, stages, preset } from "./board.js";
 export const chassis = {
   Dusty: "Autonomous vacuum",
   Biscuit: "Quadruped courier",
   Otto: "Humanoid courier",
   Tread: "Tracked salvage bot",
+  Overhead: "Hovering middle manager",
   Stampede: "Armored express mail press",
   Faxwell: "Tracked fax machine on a mission",
   Reboot: "Self-repairing returns clerk",
 };
+export { sizeOf, driveOf, drives };
 const starting = {
   Dusty: [2, 4],
   Biscuit: [3, 4],
   Otto: [4, 3],
   Tread: [5, 2],
+  Overhead: [3, 3],
   Stampede: [9, 2],
   Faxwell: [6, 3],
   Reboot: [7, 3],
@@ -41,6 +45,10 @@ export const chassisTier = (bot) => (Object.hasOwn(upgrades, bot) ? 2 : 1);
 export const chassisByTier = (tier) =>
   Object.keys(chassis).filter((bot) => chassisTier(bot) === tier);
 
+// A drop to the ground floor costs everyone else 1 HP.
+export const landsSafely = (bot) =>
+  !!(upgrades[bot] || drives[driveOf[bot]]?.floats);
+
 export function shoveRule(bot) {
   if (upgrades[bot]?.anchored) return "Holds ground against all picketers.";
   if (upgrades[bot]?.marshalOnly) return "Only Marshals can move you.";
@@ -66,6 +74,8 @@ export function stats(bot, level = 1, classic = false) {
     maxActions: 1,
   };
 }
+// The Mortar hits its marked tile, then each tile around it.
+const mortar = { damage: 4, splash: 2 };
 export const kitStats = {
   Glock: {
     ammo: 8,
@@ -119,11 +129,10 @@ export const kitStats = {
   },
   Mortar: {
     ammo: 4,
-    damage: 4,
+    ...mortar,
     range: 5,
     breakage: 0,
-    description:
-      "Mark a tile on this floor. Impact after your next turn, before patrols move.",
+    description: `Mark a tile on this floor. Lands at the end of the next round, before patrols move. ${mortar.damage} damage on the marked tile and ${mortar.splash} on each of the eight around it. Hits everyone there, including allies and you. Crates take the same damage.`,
   },
   Arc: {
     ammo: 6,
@@ -191,6 +200,14 @@ export const kitStats = {
     description: "Block shoves this round and next. Recharges for 3 rounds.",
     cooldown: 3,
   },
+  Hotfix: {
+    damage: 0,
+    heal: 3,
+    range: 2,
+    breakage: 0,
+    cooldown: 3,
+    description: "Restore 3 HP to a hurt teammate in clear sight.",
+  },
 };
 export function describeKit(d) {
   return (
@@ -207,3 +224,10 @@ export const bots = Object.keys(chassis),
 
 export const weapons = tools.filter((t) => kitStats[t].damage);
 export const utilities = tools.filter((t) => !kitStats[t].damage);
+
+// Solo has no teammate to repair, and its own physics never learned to float.
+const arenaOnly = ["Overhead", "Hotfix"];
+const inSolo = (name) => !arenaOnly.includes(name);
+export const soloBots = bots.filter(inSolo);
+export const soloUtilities = utilities.filter(inSolo);
+export const soloTools = tools.filter(inSolo);

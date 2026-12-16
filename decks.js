@@ -1,5 +1,6 @@
 import { floorOf, has, inBounds, offset, WIDTH, HEIGHT } from "./board.js";
 import { box, cyl, group } from "./models.js";
+import { teams } from "./livery.js";
 import { themes } from "./themes.js";
 
 const ink = 0x182239,
@@ -9,6 +10,8 @@ const colors = {
   ramps: 0x24dca3,
   stairs: 0x8653f2,
   ladders: 0xffb212,
+  rampA: teams.A,
+  rampB: teams.B,
 };
 export const linkLabels = {
   elevators: "Elevator",
@@ -20,6 +23,9 @@ export const linkLabels = {
 // The inactive floor is a recessed, unmarked relief. The only brightly
 // colored surfaces, targets and game pieces belong to the selected deck.
 export const clearance = 1.45;
+// With both floors drawn at once, the upper one is lifted clear of the couriers
+// and cover below it.
+export const openClearance = 2.7;
 export function underlay(terrain, state) {
   const [edge, floor, cover, lid] = themes[state.theme].deck.below;
   const below = group(terrain, -(WIDTH - 1) / 2, -clearance, -(HEIGHT - 1) / 2);
@@ -98,21 +104,20 @@ function border(g, c, base) {
   }
 }
 
-export function connector(tile, kind, p, occupied, danger, watched) {
+export function connector(
+  tile,
+  kind,
+  p,
+  occupied,
+  danger,
+  watched,
+  drop = clearance,
+) {
   const c = colors[kind];
   const upper = floorOf(p) === 1;
   if (upper)
     for (const d of [-1, 1])
-      box(
-        tile,
-        ink,
-        d * 0.369,
-        -clearance / 2,
-        -0.341,
-        0.136,
-        clearance,
-        0.136,
-      );
+      box(tile, ink, d * 0.369, -drop / 2, -0.341, 0.136, drop, 0.136);
   box(tile, ink, 0, 0.031, 0, 0.961, 0.054, 0.961);
   border(tile, c, 0.077);
   // Keep sight warnings readable above the raised platform.
@@ -171,7 +176,7 @@ export function connector(tile, kind, p, occupied, danger, watched) {
   } else {
     const ramp = group(tile, 0, 0.295, 0);
     ramp.rotation.x = 0.5;
-    box(ramp, 0x0b756c, 0, 0, 0, 0.771, 0.072, 0.853);
+    box(ramp, kind === "ramps" ? 0x0b756c : ink, 0, 0, 0, 0.771, 0.072, 0.853);
     for (const d of [-1, 1]) {
       box(ramp, c, d * 0.35, 0.068, 0, 0.077, 0.111, 0.89);
       for (const z of [-0.17, 0.14])

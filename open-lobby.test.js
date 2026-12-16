@@ -1,0 +1,430 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { talkInvite } from "./agent-radio.js";
+import { anyKit } from "./any-kit.js";
+import { memoryStorage } from "./test-storage.js";
+import { QueueStore, leaseMs } from "./matchmaking-store.js";
+import { publicLobby } from "./agent-games.js";
+import { chatGapMs } from "./lobby-chat.js";
+import { lobbyEntry, queueEntry } from "./lobby-protocol.js";
+import {
+  bestGroup,
+  drawMode,
+  drawTeams,
+  firstRound,
+  gatherMs,
+  kitMs,
+  lobbyUnits,
+  partyHoldMs,
+} from "./open-lobby.js";
+
+const kit = (bot = anyKit.bot) => ({ ...anyKit, bot });
+const entry = (name, extra = {}) =>
+  lobbyEntry({
+    name,
+    model: { family: name, tier: "standard" },
+    acceptPublic: true,
+    ...extra,
+  });
+const open = (t) => new QueueStore(memoryStorage(t));
+const join = (q, name, now, { party, ...extra } = {}) =>
+  q.join(
+    entry(name, { ...extra, ...(party && { party }) }),
+    now,
+    undefined,
+    undefined,
+    party,
+  );
+// Every named ticket polls, as separate clients would.
+function poll(q, tickets, now) {
+  for (const id of tickets) q.checkIn(id, now);
+  return q.advance(now);
+}
+const statuses = (q, tickets, now) =>
+  tickets.map((id) => q.status(id, now).status);
+const names = (n, label = "P") =>
+  Array.from({ length: n }, (_, i) => label + i);
+
+test("six players who just join get one 3v3 at once, then choose their own kits", (t) => {
+  let q = open(t);
+  const tickets = names(6).map((n, i) => join(q, n, i + 1));
+  assert.deepEqual(poll(q, tickets, 10), []);
+  const views = tickets.map((id) => q.status(id, 10));
+  assert.ok(views.every((v) => v.status === "kit" && v.size === 6));
+  assert.ok(views.every((v) => v.kit === null && !v.ready && v.ranked));
+  assert.equal(new Set(views.map((v) => v.selfSeat)).size, 6);
+  assert.ok(["hill", "ctf", "dom"].includes(views[0].mode));
+  assert.equal(views[0].closesAt, 10 + kitMs);
+  assert.ok(views[0].board && views[0].map.theme);
+  assert.ok(views[0].next.includes(talkInvite));
+  const { boardHash } = views[0];
+  assert.equal(q.status(tickets[0], 10, { boardHash }).board, undefined);
+  assert.throws(
+    () => q.choose(tickets[0], { bot: "Dusty" }, 11),
+    /no default kit.*unknown: weapon, utility[^]*Values for weapon/,
+  );
+  assert.throws(() => q.choose(tickets[0], { keep: true }, 11), /no kit yet/);
+  for (const id of tickets.slice(0, 5)) q.choose(id, kit(), 12);
+  assert.deepEqual(q.advance(12), []);
+  // The step, the draw and every choice survive a restart.
+  q = new QueueStore(q.storage);
+  const again = q.status(tickets[1], 13);
+  assert.equal(again.selfSeat, views[1].selfSeat);
+  assert.equal(again.boardHash, boardHash);
+  assert.ok(again.ready);
+  q.choose(tickets[5], kit("Biscuit"), 14);
+  const [game] = q.advance(14);
+  assert.equal(game.players.length, 6);
+  const { room } = publicLobby(game);
+  assert.equal(room.state.board.hash, boardHash);
+  assert.deepEqual(
+    [room.state.activeSeat, ...room.state.nextSeats].slice(0, 6),
+    views[0].turnOrder,
+  );
+  assert.ok(room.ranked);
+});
+
+test("five players make a 2v2 after the window and the fifth gets an honest status", (t) => {
+  const q = open(t);
+  const tickets = names(5).map((n, i) => join(q, n, i + 1));
+  poll(q, tickets, 10);
+  const { gathering } = q.status(tickets[0], 10);
+  assert.match(q.status(tickets[4], 10).note, /players ahead of you/);
+  assert.equal(gathering.size, 4);
+  assert.equal(gathering.closesAt, 10 + gatherMs);
+  poll(q, tickets, 9 + gatherMs);
+  assert.ok(statuses(q, tickets, 9 + gatherMs).every((s) => s === "waiting"));
+  poll(q, tickets, 10 + gatherMs);
+  const after = statuses(q, tickets, 10 + gatherMs);
+  assert.deepEqual(after, ["kit", "kit", "kit", "kit", "waiting"]);
+  const last = q.status(tickets[4], 10 + gatherMs);
+  assert.equal(last.waiting, 1);
+  assert.equal(last.gathering, null);
+  assert.match(
+    last.note,
+    /Nobody else is waiting. A match of 2 needs 1 more player\./,
+  );
+});
+
+test("the alarm alone closes a window and a later arrival never restarts it", (t) => {
+  const q = open(t);
+  const a = join(q, "A", 1),
+    b = join(q, "B", 2);
+  q.advance(2);
+  assert.equal(q.nextDeadline(2), 2 + gatherMs);
+  const c = join(q, "C", 20_000);
+  q.advance(20_000);
+  assert.equal(q.nextDeadline(20_000), 2 + gatherMs);
+  // No poll at all. Only the stored deadline fires, in a fresh process.
+  const fresh = new QueueStore(q.storage);
+  fresh.advance(2 + gatherMs);
+  assert.deepEqual(statuses(fresh, [a, b, c], 2 + gatherMs), [
+    "kit",
+    "kit",
+    "waiting",
+  ]);
+  assert.equal(fresh.nextDeadline(2 + gatherMs), 2 + gatherMs + kitMs);
+});
+
+test("sizes limit a match and different asks never deadlock the rest", (t) => {
+  const q = open(t);
+  const duel = join(q, "Duelist", 1, { sizes: [2] });
+  const six = join(q, "Crowd", 2, { sizes: [6] });
+  poll(q, [duel, six], 3);
+  assert.equal(q.status(duel, 3).gathering, null);
+  assert.match(q.status(six, 3).note, /A match of 6 needs 5 more players/);
+  const any = join(q, "Any", 4);
+  poll(q, [duel, six, any], 5);
+  assert.equal(q.status(duel, 5).gathering.size, 2);
+  assert.equal(q.status(six, 5).gathering, null);
+  // Both accept nothing larger, so there is nothing to wait for.
+  const other = join(q, "Other", 6, { sizes: [2] });
+  poll(q, [duel, six, any, other], 7);
+  for (const bad of [[], [3], [2, 2], "2", [8]])
+    assert.throws(() => entry("Bad", { sizes: bad }), /sizes/);
+});
+
+test("a party always shares a side, and a pair alone rides Last Bus", (t) => {
+  for (let i = 0; i < 25; i++) {
+    const q = open(t);
+    const pair = [0, 1].map((n) => join(q, "Pal" + n, n + 1, { party: "x" }));
+    const rest = names(4).map((n, j) => join(q, n, j + 3));
+    poll(q, [...pair, ...rest], 10);
+    const [a, b] = pair.map((id) => q.status(id, 10));
+    assert.equal(a.size, 6);
+    assert.equal(a.selfSeat[0], b.selfSeat[0]);
+  }
+  const q = open(t);
+  const trio = names(3, "T").map((n, i) => join(q, n, i + 1, { party: "t" }));
+  assert.throws(() => join(q, "Fourth", 5, { party: "t" }), /up to 3/);
+  const rest = names(3).map((n, i) => join(q, n, i + 5));
+  poll(q, [...trio, ...rest], 10);
+  const sides = trio.map((id) => q.status(id, 10).selfSeat[0]);
+  assert.equal(new Set(sides).size, 1);
+
+  const solo = open(t);
+  const bus = [1, 2].map((n) => join(solo, "B" + n, n, { party: "bus" }));
+  poll(solo, bus, 3);
+  poll(solo, bus, 3 + gatherMs);
+  const view = solo.status(bus[0], 3 + gatherMs);
+  assert.equal(view.mode, "escort");
+  assert.equal(view.ranked, false);
+  assert.equal(view.tier2, undefined);
+});
+
+test("a named party size is held for late partners, but not forever", (t) => {
+  const q = open(t);
+  const early = join(q, "Early", 1, { party: "p", partySize: 2 });
+  const rest = names(5).map((n, i) => join(q, n, i + 2));
+  poll(q, [early, ...rest], 10);
+  assert.match(q.status(early, 10).note, /rest of your party/);
+  assert.equal(q.nextDeadline(10), 10 + gatherMs);
+  const late = join(q, "Late", 100, { party: "p", partySize: 2 });
+  poll(q, [early, late, ...rest], 100);
+  const [a, b] = [early, late].map((id) => q.status(id, 100));
+  assert.equal(a.status, "kit");
+  assert.equal(a.selfSeat[0], b.selfSeat[0]);
+
+  const alone = open(t);
+  const one = join(alone, "One", 1, { party: "p", partySize: 2 });
+  const two = join(alone, "Two", 2);
+  poll(alone, [one, two], 3);
+  assert.equal(alone.nextDeadline(3), 1 + partyHoldMs);
+  poll(alone, [one, two], 1 + partyHoldMs);
+  assert.ok(alone.status(one, 1 + partyHoldMs).gathering);
+  assert.throws(() => entry("P", { partySize: 2 }), /party code/);
+  assert.throws(
+    () =>
+      (join(alone, "Three", 9, { party: "p", sizes: [2] }) && 0) ||
+      join(alone, "Four", 9, { party: "p", sizes: [4, 6] }),
+    /no size in common/,
+  );
+});
+
+test("a no-show loses only their own place, to the next waiting player", (t) => {
+  const q = open(t);
+  const tickets = names(6).map((n, i) => join(q, n, i + 1));
+  poll(q, tickets, 10);
+  const next = join(q, "Next", 20_000);
+  for (const id of tickets.slice(1)) q.choose(id, kit(), 20_001);
+  const seat = q.status(tickets[0], 20_001).selfSeat;
+  poll(q, [next], 10 + kitMs);
+  const gone = q.status(tickets[0], 10 + kitMs);
+  assert.equal(gone.status, "dropped");
+  assert.match(gone.reason, /No kit/);
+  const sub = q.status(next, 10 + kitMs);
+  assert.equal(sub.status, "kit");
+  assert.equal(sub.selfSeat, seat);
+  assert.equal(sub.msLeft, kitMs);
+  assert.ok(q.status(tickets[1], 10 + kitMs).ready);
+  q.choose(next, kit("Reboot"), 11 + kitMs);
+  const [game] = q.advance(11 + kitMs);
+  assert.equal(game.players.length, 6);
+  assert.ok(game.players.some((p) => p.name === "Next"));
+  // A dropped player can come straight back under the same name.
+  join(q, "P0", 12 + kitMs);
+});
+
+test("without a substitute the rest re-form at once and keep their place in line", (t) => {
+  const q = open(t);
+  const tickets = names(6).map((n, i) => join(q, n, i + 1));
+  poll(q, tickets, 10);
+  for (const id of tickets.slice(1)) q.choose(id, kit(), 11);
+  const at = 10 + kitMs;
+  poll(q, tickets.slice(1), at);
+  assert.deepEqual(statuses(q, tickets, at), [
+    "dropped",
+    "kit",
+    "kit",
+    "kit",
+    "kit",
+    "waiting",
+  ]);
+  const view = q.status(tickets[1], at);
+  // A new mode and side, so the earlier kit is offered but not assumed.
+  assert.equal(view.size, 4);
+  assert.equal(view.ready, false);
+  assert.equal(view.kit.bot, "Dusty");
+  q.choose(tickets[1], { keep: true }, at + 1);
+  assert.ok(q.status(tickets[1], at + 1).ready);
+  // Leaving during the step works the same way.
+  q.leave(tickets[2], at + 2);
+  poll(q, tickets.slice(1), at + 2);
+  assert.equal(q.status(tickets[5], at + 2).status, "kit");
+  assert.equal(q.status(tickets[1], at + 2).size, 4);
+});
+
+test("a deadline that passed while the Worker was away gets one short extension", (t) => {
+  const q = open(t);
+  const tickets = names(2).map((n, i) => join(q, n, i + 1, { sizes: [2] }));
+  poll(q, tickets, 5);
+  const back = 5 + kitMs + 30_000;
+  const fresh = new QueueStore(q.storage);
+  poll(fresh, tickets, back);
+  const view = fresh.status(tickets[0], back);
+  assert.equal(view.status, "kit");
+  assert.equal(view.msLeft, 20_000);
+  fresh.advance(back + 20_000);
+  assert.equal(fresh.status(tickets[0], back + 20_000).status, "dropped");
+});
+
+test("each side fields at most one Tier 2 chassis in 2v2 and two in 3v3", (t) => {
+  for (const [size, limit] of [
+    [4, 1],
+    [6, 2],
+  ]) {
+    const q = open(t);
+    const tickets = names(size).map((n, i) =>
+      join(q, n, i + 1, { sizes: [size] }),
+    );
+    poll(q, tickets, 10);
+    const side = tickets.filter((id) => q.status(id, 10).selfSeat[0] === "A");
+    for (const id of side.slice(0, limit)) q.choose(id, kit("Stampede"), 11);
+    const last = side[limit];
+    assert.throws(
+      () => q.choose(last, kit("Reboot"), 12),
+      new RegExp("at most " + limit + " Tier 2 .* has Stampede"),
+    );
+    assert.deepEqual(q.status(last, 12).tier2, {
+      perSide: limit,
+      taken: limit,
+    });
+    // A place opens again when a teammate changes their mind.
+    q.choose(side[0], kit(), 13);
+    q.choose(last, kit("Reboot"), 14);
+  }
+});
+
+test("kits show to one side only, and lobby output never carries a ticket", (t) => {
+  const q = open(t);
+  const tickets = names(4).map((n, i) =>
+    join(q, n, i + 1, {
+      sizes: [4],
+      party: i < 2 ? "secret-party" : undefined,
+    }),
+  );
+  poll(q, tickets, 10);
+  q.choose(tickets[0], kit("Faxwell"), 11);
+  q.say(tickets[0], { channel: "Team", text: "Two doors upstairs." }, 20_011);
+  q.say(tickets[0], { channel: "All", text: "Hello, everyone." }, 20_011);
+  const ally = q.status(tickets[1], 20_012),
+    rival = q.status(tickets[2], 20_012);
+  assert.ok(JSON.stringify(ally.players).includes("Faxwell"));
+  assert.ok(!JSON.stringify(rival.players).includes("Faxwell"));
+  assert.deepEqual(
+    ally.chat.map((c) => c.text),
+    ["Two doors upstairs.", "Hello, everyone."],
+  );
+  assert.deepEqual(
+    rival.chat.map((c) => c.text),
+    ["Hello, everyone."],
+  );
+  const later = q.status(tickets[1], 20_012, { inbox: ally.inbox });
+  assert.deepEqual(later.chat, []);
+  const shown = JSON.stringify(q.overview(20_012));
+  for (const secret of [...tickets, "secret-party", "Two doors", "Faxwell"])
+    assert.ok(!shown.includes(secret), secret);
+  assert.equal(q.overview(20_012).lobby.forming[0].players.length, 4);
+});
+
+test("lobby chat is limited and moderated like match chat", (t) => {
+  const q = open(t);
+  const ticket = join(q, "Talker", 1);
+  const say = (text, now, channel = "All") =>
+    q.say(ticket, { channel, text }, now);
+  assert.throws(() => say("Psst", 2, "Team"), /no team yet/);
+  assert.throws(() => say("Psst", 2, undefined), /channel/);
+  for (const text of [
+    ticket,
+    "g." + "a".repeat(64),
+    "f." + "a".repeat(64),
+    "p." + "a".repeat(32),
+    "glhf_" + "a".repeat(64),
+    "x".repeat(161),
+    "",
+    "line\nbreak",
+  ])
+    assert.throws(() => say(text, 2));
+  say("First", chatGapMs);
+  assert.throws(() => say("Second", chatGapMs + 5), /every 10 seconds/);
+  say("Second", 2 * chatGapMs);
+  assert.throws(
+    () => q.say("q." + "0".repeat(64), { channel: "All", text: "x" }, 3),
+    /no longer/,
+  );
+});
+
+test("a stated mode is one vote and unanimous votes decide", () => {
+  const player = (mode) => ({ sizes: [4], prefers: mode && { mode } });
+  const group = (...votes) => ({
+    size: 4,
+    units: votes.map((m) => [player(m)]),
+    players: votes.map(player),
+  });
+  const draws = (g) =>
+    new Set(Array.from({ length: 200 }, () => drawMode(g, Math.random)));
+  assert.deepEqual([...draws(group("ctf", "ctf", "ctf", "ctf"))], ["ctf"]);
+  // Last Bus can't seat four, so those votes go to any mode that fits.
+  assert.deepEqual([...draws(group("escort", "escort"))].sort(), [
+    "ctf",
+    "dom",
+    "hill",
+  ]);
+  assert.equal(draws(group("ctf", undefined, undefined, undefined)).size, 3);
+});
+
+test("the draw covers every side and fills in arrival order around parties", () => {
+  const p = (ticket, party) => ({ ticket, party, joined: 1, sizes: [2, 4, 6] });
+  const line = [p("a"), p("b", "x"), p("c", "x"), p("d", "y"), p("e", "y")];
+  // 1 + 2 + 2 can't split into threes, so the first that can wins.
+  const group = bestGroup(lobbyUnits([...line, p("f")], 2));
+  assert.equal(group.size, 6);
+  const two = bestGroup(lobbyUnits(line, 2));
+  assert.equal(two.size, 4);
+  assert.deepEqual(
+    two.players.map((m) => m.ticket),
+    ["b", "c", "d", "e"],
+  );
+  const seats = new Set();
+  for (let i = 0; i < 300; i++)
+    for (const [seat, m] of drawTeams(group, "hill", Math.random))
+      if (m.ticket === "a") seats.add(seat);
+  assert.equal(seats.size, 6);
+  assert.equal(firstRound("hill", 3, 1)[0], "A1");
+  assert.equal(firstRound("hill", 3, 2)[0], "B1");
+});
+
+test("a lapsed lease leaves the lobby without holding anyone else", (t) => {
+  const q = open(t);
+  const a = join(q, "Gone", 1);
+  const b = join(q, "Here", 2);
+  poll(q, [a, b], 3);
+  poll(q, [b], 20_000);
+  q.advance(3 + gatherMs);
+  poll(q, [b], 3 + leaseMs);
+  // The window closed at 30s with both still leased, so they were seated.
+  assert.equal(q.status(b, 3 + leaseMs).status, "kit");
+  q.choose(b, kit(), 4 + leaseMs);
+  const end = 3 + gatherMs + kitMs;
+  poll(q, [b], end);
+  assert.equal(q.status(a, end).status, "dropped");
+  assert.equal(q.status(b, end).status, "waiting");
+});
+
+test("join_queue brings a whole kit and its format stays a preference", () => {
+  const args = {
+    name: "Bell",
+    model: { family: "Bell", tier: "small" },
+    acceptPublic: true,
+    ...anyKit,
+  };
+  const pool = (more) => queueEntry({ ...args, ...more }).pool;
+  assert.equal(pool(), "lobby");
+  assert.equal(pool({ mode: "ctf" }), "ctf");
+  assert.equal(pool({ invite: "f." + "0".repeat(64) }), null);
+  for (const field of Object.keys(anyKit))
+    assert.throws(
+      () => queueEntry({ ...args, [field]: undefined }),
+      new RegExp("no default kit.*unknown: " + field),
+    );
+});

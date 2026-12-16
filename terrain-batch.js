@@ -1,5 +1,11 @@
 import * as T from "three";
-export function batchTerrain(terrain, world, batches) {
+// `finish` swaps a shared material for this view's copy of it.
+export function batchTerrain(
+  terrain,
+  world,
+  batches,
+  finish = (material) => material,
+) {
   terrain.updateMatrixWorld();
   const groups = new Map();
   terrain.traverse((obj) => {
@@ -11,7 +17,7 @@ export function batchTerrain(terrain, world, batches) {
   for (const items of groups.values()) {
     const batch = new T.InstancedMesh(
       items[0].geometry,
-      items[0].material,
+      finish(items[0].material),
       items.length,
     );
     for (const [i, mesh] of items.entries()) {

@@ -9,6 +9,7 @@ import {
   distance,
   connectorAt,
 } from "./board.js";
+import { blastTiles, shell } from "./blast.js";
 import { kitStats } from "./catalog.js";
 import { clearLine } from "./patrol.js";
 import {
@@ -152,7 +153,7 @@ export function gadget(s, target) {
       return "Hot sauce! " + tiles.length + " tiles lit for three rounds.";
     }
     case "Mortar":
-      s.marks.push({ at: p, remaining: 2 });
+      s.marks.push(shell(p));
       return "Marked " + p + ". Impact after your next turn.";
     case "Arc":
       return arc(s, p);
@@ -234,8 +235,10 @@ export function beforePatrol(s) {
   advanceDouble(s);
   for (const mark of s.marks ?? []) {
     if (--mark.remaining > 0) continue;
-    s.blasts.push(mark.at);
-    hit(s, mark.at, kitStats.Mortar.damage);
+    for (const { at, damage } of blastTiles(s, mark)) {
+      s.blasts.push(at);
+      hit(s, at, damage);
+    }
   }
   s.marks = s.marks?.filter((m) => m.remaining > 0) ?? [];
   burn(s);

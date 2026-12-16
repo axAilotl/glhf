@@ -170,6 +170,15 @@
 .arena-art[data-map="forest"] {
   background-color: #e0ebc9;
 }
+.arena-art[data-map="lab"] {
+  background-color: #e2efec;
+}
+.arena-art[data-map="factory"] {
+  background-color: #e9e1d2;
+}
+.arena-art[data-map="airport"] {
+  background-color: #f9e6d8;
+}
 .arena-art canvas {
   width: 100%;
   display: block;

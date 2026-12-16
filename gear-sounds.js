@@ -128,6 +128,14 @@ export const recipes = {
     play("sine", 1400, 1750, 0.1, 0.06, 0.2);
     play("sine", 1750, 2100, 0.1, 0.04, 0.28);
   },
+  // Tape off the roll, a slap, and a tap to make sure.
+  Hotfix(play, { hit }) {
+    play("noise", 1600, 4600, 0.3, 0.2);
+    play("sawtooth", 130, 260, 0.28, 0.035);
+    play("noise", 1300, 320, 0.08, 0.36, hit);
+    play("sine", 260, 130, 0.09, 0.2, hit);
+    play("triangle", 880, 880, 0.07, 0.07, hit + 0.12);
+  },
   // Reboot chime.
   special(play) {
     notes(play, [392, 523, 659, 1047], { gap: 0.1, long: 0.26, volume: 0.12 });
@@ -161,7 +169,8 @@ export const recipes = {
     play("noise", 900, 2400, 0.18, 0.14);
     notes(play, [659, 988], { t: hit - 0.04, volume: 0.13 });
   },
-  impact(play) {
+  impact(play, { tiles }) {
+    if (tiles) play("noise", 420, 60, 0.6, 0.4, 0.08);
     for (const d of [0, 0.06]) play("square", 1180, 1180, 0.05, 0.045, d);
     play("noise", 1400, 90, 0.42, 0.58, 0.04);
     play("sine", 180, 42, 0.4, 0.45, 0.04);
@@ -181,6 +190,18 @@ export const recipes = {
   fall(play, { hit }) {
     play("triangle", 510, 65, 0.3, 0.12);
     thump(play, hit, 0.3);
+  },
+  // A belt motor taking the weight, then rollers.
+  ride(play) {
+    play("sawtooth", 62, 96, 0.42, 0.07);
+    for (let i = 0; i < 4; i++)
+      play("noise", 1500, 700, 0.05, 0.09, 0.04 + i * 0.1);
+  },
+  // Loose bricks shifting underfoot.
+  rubble(play) {
+    for (let i = 0; i < 3; i++)
+      play("noise", 1250 - i * 230, 260, 0.09, 0.2, i * 0.07);
+    play("triangle", 210, 90, 0.1, 0.12, 0.05);
   },
   // A long drip and a few bubbles letting go.
   dissolve(play) {

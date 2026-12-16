@@ -30,21 +30,32 @@ export function boardOrbit(
   const fingers = new Map();
   let dragged = false;
 
-  function frame(width, height, playerX, playerZ, deck = 0) {
+  // `above` makes room for a second floor over the first, and `playerY` says
+  // how far up it to look.
+  function frame(
+    width,
+    height,
+    playerX,
+    playerZ,
+    { deck = 0, above = 0, playerY = above / 2 } = {},
+  ) {
     const s = Math.sin(yaw),
       c = Math.cos(yaw);
     const span = cols * Math.abs(c) + rows * Math.abs(s) + 0.65;
     const depth = cols * Math.abs(s) + rows * Math.abs(c);
     // Headroom for the health bars and the underside of perimeter tiles.
-    const extra = deck ? clearance - 0.24 : 0;
-    const center = 0.74 - extra * 0.5;
+    const extra = above || (deck ? clearance - 0.24 : 0);
+    const center = 0.74 + (above ? extra : -extra) * 0.5;
     const rise = depth * sinE + (2.55 + extra) * cosE + 0.3;
     const size = Math.max(rise, (span * height) / width) / scale;
     unitsPerPx = size / height;
     const dx = Math.max(0, (span - (size * width) / height) / 2);
     const dy = Math.max(0, (rise - size) / 2);
     const x = clamp(playerX * c - playerZ * s, dx);
-    const y = clamp((playerX * s + playerZ * c) * sinE, dy);
+    const y = clamp(
+      (playerX * s + playerZ * c) * sinE - (playerY - above / 2) * cosE,
+      dy,
+    );
     panX = clamp(x + panX, dx) - x;
     panY = clamp(y + panY, dy) - y;
     const cx = (x + panX) * c + ((y + panY) * s) / sinE;

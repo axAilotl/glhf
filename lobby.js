@@ -27,14 +27,16 @@ import {
   unlockedBot,
   difficulties,
   stats,
-  bots,
+  soloBots as bots,
+  sizeOf,
+  driveOf,
   kits,
   kitStats,
   stages,
   maps,
   preset,
   weapons,
-  utilities,
+  soloUtilities as utilities,
 } from "./catalog.js";
 import { tierFor, tiers } from "./patrol.js";
 import { goals } from "./game.js";
@@ -74,7 +76,7 @@ function preview(bot, wins, level) {
     specs = stats(bot, level);
   show(
     bot,
-    `<div class="fleet-preview"><img src="${thumbs[bot]}" alt=""><small>Tier 2 · ${chassis[bot]}</small><b>${specs.maxHP} HP · ${specs.maxMoves} ${specs.maxMoves === 1 ? "move" : "moves"} · Safe landing</b><p>${info.detail} ${shoveRule(bot)}</p>
+    `<div class="fleet-preview"><img src="${thumbs[bot]}" alt=""><small>Tier 2 · ${chassis[bot]} · ${sizeOf[bot]}, ${driveOf[bot]}</small><b>${specs.maxHP} HP · ${specs.maxMoves} ${specs.maxMoves === 1 ? "move" : "moves"} · Safe landing</b><p>${info.detail} ${shoveRule(bot)}</p>
    <button id="dismiss-fleet" class="dark">${icon(LockKeyhole)} ${wins} / ${info.deliveries} deliveries</button></div>`,
   );
   $("#dismiss-fleet").onclick = () => modal.close();
@@ -93,7 +95,7 @@ export function lobby(s, { linked, change, send, unlocked, wins }) {
   $("#overlay").innerHTML =
     `<div class="tagline"><i class="stripe"></i>Unit 0${bots.indexOf(s.bot) + 1} &nbsp; / &nbsp; Level ${s.level}</div>
  <h1>${s.bot}</h1><div class="sub">${chassis[s.bot]}</div>
- <div class="bot-spec"><span>${s.maxHP} HP</span><span>${moves} / round</span><span>${s.maxActions} action</span></div>
+ <div class="bot-spec"><span>${s.maxHP} HP</span><span>${moves} / round</span><span>${s.maxActions} action</span><span>${sizeOf[s.bot]}, ${driveOf[s.bot]}</span></div>
  <div class="space"></div>${upgrade ? `<div class="perk"><small>Tier 2 · ${upgrade.title} · Fall proof</small>${upgrade.detail} ${shoveRule(s.bot)}</div>` : ""}<div class="hint">${icon(Rotate3d)} Drag to rotate</div>
  <div class="arrows"><button id="prev" aria-label="Previous chassis">${icon(ChevronLeft)}</button><button id="next" aria-label="Next chassis">${icon(ChevronRight)}</button></div>`;
   const ammo = s.maxAmmo ? s.maxAmmo + " ammo" : "Melee";

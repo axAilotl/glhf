@@ -29,9 +29,11 @@ import {
 } from "./pieces.js";
 import { batchTerrain } from "./terrain-batch.js";
 import { movementRoutes } from "./move-path.js";
+import { areaText, blastTiles, shell } from "./blast.js";
+import { markTile } from "./tile-paint.js";
 import {
+  drawBlast,
   drawPath,
-  markTile,
   routeText,
   keyboardRoutes,
 } from "./route-layer.js";
@@ -45,7 +47,7 @@ import {
   effectLabel,
   carriedPiece,
 } from "./gadget-layers.js";
-import { bots, tools, upgrades } from "./catalog.js";
+import { soloBots, soloTools, upgrades } from "./catalog.js";
 import { floorDetail, prop, scenery } from "./environments.js";
 import { floorColor, isTheme, themeIds, themes } from "./themes.js";
 import * as T from "three";
@@ -111,7 +113,7 @@ const walkers = [],
   meters = [],
   targets = [];
 export const thumbs = {};
-for (const name of [...bots, ...tools, ...themeIds]) {
+for (const name of [...soloBots, ...soloTools, ...themeIds]) {
   world.clear();
   if (isTheme(name)) {
     scene.background = new T.Color(themes[name].sky);
@@ -124,7 +126,7 @@ for (const name of [...bots, ...tools, ...themeIds]) {
       [0, 1.75, -4],
       [0.5, 2.25, 6],
     );
-  } else if (bots.includes(name)) {
+  } else if (soloBots.includes(name)) {
     robot(world, name, "Glock");
     const quadruped = name === "Biscuit";
     view(
@@ -178,7 +180,7 @@ function render() {
       h,
       last.pos[0] - midX + (pawn?.position.x ?? 0),
       last.pos[1] - midZ + (pawn?.position.z ?? 0),
-      selectedFloor,
+      { deck: selectedFloor },
     );
     view(cam, w * ratio, h * ratio, size, at, from);
     if (activeCaption) placeCaption();
@@ -360,23 +362,54 @@ const routeAt = (tile) => routes.find((r) => same(r.to, tile));
 function highlight(route) {
   if (route === previewed) return;
   previewed = route;
-  drawPath(pathLayer, last.pos, route, selectedFloor);
+  drawPath(pathLayer, last.pos, route, (p) => floorOf(p) === selectedFloor);
+  render();
+}
+// A Mortar hits more than the tile it is aimed at, so show that first.
+const shellAt = ({ name, tile }) =>
+  name === "gadget" && last.gear === "Mortar" ? shell(tile) : null;
+function highlightShell(mark) {
+  if (same(previewed?.at, mark.at)) return;
+  previewed = mark;
+  drawBlast(
+    pathLayer,
+    blastTiles(last, mark),
+    (p) => floorOf(p) === selectedFloor,
+  );
   render();
 }
 function preview(route) {
-  const panel = document.querySelector("#route-preview");
-  if (!panel) return;
+  if (!document.querySelector("#route-preview")) return;
   pending = route;
   highlight(route);
+  offer(
+    route && route.to.slice(0, 2) + " · " + routeText(last, route),
+    (route?.sprint ? "Sprint" : "Walk") + " here",
+    () => submitRoute(route),
+  );
+}
+function previewShell(mark) {
+  pending = mark;
+  highlightShell(mark);
+  offer(mark.at.slice(0, 2) + " · " + areaText(mark), "Fire here", () =>
+    act("gadget", mark.at),
+  );
+}
+// What is about to happen, with a button to go ahead.
+function offer(text, label, submit) {
+  const panel = document.querySelector("#route-preview");
+  if (!panel) return;
   panel.replaceChildren();
-  if (!route) return;
-  panel.textContent = route.to.slice(0, 2) + " · " + routeText(last, route);
+  if (!text) return;
+  panel.textContent = text;
   const commit = document.createElement("button");
-  commit.textContent = (route.sprint ? "Sprint" : "Walk") + " here";
+  commit.textContent = label;
   commit.onpointerdown = (event) => event.preventDefault();
-  commit.onclick = () => submitRoute(route);
+  commit.onclick = submit;
   panel.append(commit);
 }
+const act = (name, tile) =>
+  document.dispatchEvent(new CustomEvent(name, { detail: [...tile] }));
 function submitRoute(route) {
   if (!routes.includes(route)) return;
   document.dispatchEvent(
@@ -424,6 +457,9 @@ function tap(e) {
     if (e.pointerType !== "mouse" && pending !== route) return preview(route);
     return submitRoute(route);
   }
+  const mark = shellAt({ name, tile });
+  if (mark && e.pointerType !== "mouse" && !same(pending?.at, tile))
+    return previewShell(mark);
   if (pending) preview(null);
   if (name === "climb")
     return document.querySelector('[data-action="climb"]')?.click();
@@ -433,8 +469,7 @@ function tap(e) {
   )
     return;
   if (name) {
-    document.dispatchEvent(new CustomEvent(name, { detail: [...tile] }));
-    return;
+    return act(name, tile);
   }
   const x = tile[0] - last.pos[0],
     y = tile[1] - last.pos[1];
@@ -470,10 +505,13 @@ canvas.addEventListener("pointermove", (e) => {
   const { tile } = hit;
   const effect = effectLabel(last, tile);
   const route = routeAt(tile);
-  highlight(route);
+  const mark = route ? null : shellAt(hit);
+  if (mark) highlightShell(mark);
+  else highlight(route);
   const label = [
     route ? routeText(last, route) : null,
     route && landingAt(last, tile) ? "Aim for " + hit.label : hit.label,
+    mark ? areaText(mark) : null,
     effect,
   ]
     .filter(Boolean)
@@ -550,7 +588,7 @@ function buildBoard(s) {
     ...routes.map((r) => r.to),
     ...loose,
     ...(s.fires ?? []).map((f) => f.at),
-    ...(s.marks ?? []).map((m) => m.at),
+    ...(s.marks ?? []).flatMap((m) => blastTiles(s, m).map((t) => t.at)),
     ...(s.targets ?? []),
     ...(s.throwTargets ?? []),
     s.pos,

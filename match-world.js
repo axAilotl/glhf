@@ -1,8 +1,10 @@
 import { same, has, offset, atFloor, floorOf, connectorAt } from "./board.js";
 import { inside } from "./board-size.js";
+import { drive, rampTeam } from "./ground.js";
 import { cardinal } from "./units.js";
-import { upgrades, resistsPush } from "./catalog.js";
+import { landsSafely, resistsPush } from "./catalog.js";
 import { cargoAt, dropCargo } from "./modes/ctf.js";
+import { blastTiles } from "./blast.js";
 import { boardBus, disconnect, line, park } from "./escort.js";
 
 export const occupied = (s) =>
@@ -154,22 +156,66 @@ export function pushPlan(s, at, d, tier = 3) {
     const p = offset(at, d),
       to = surface(s, p);
     if (!floorTile(s, to)) return;
-    moves.unshift({ u, to, fall: !same(p, to) });
+    moves.unshift({ u, d, to, fall: !same(p, to) });
     if (!same(p, to)) return open(s, to) ? moves : undefined;
     at = to;
   }
   return moves;
 }
 export function push(s, moves) {
-  for (const { u, to, fall } of moves) {
-    sever(s, u);
-    if (u.team) dropCargo(s, u);
-    u.pos = to;
-    if (fall && !upgrades[u.bot]) damage(s, u, 1);
-    if (u.hp) contact(s, u);
+  for (const move of moves) displace(s, move);
+  if (moves.length === 1) glide(s, moves[0]);
+}
+function displace(s, { u, to, fall }) {
+  sever(s, u);
+  if (u.team) dropCargo(s, u);
+  u.pos = to;
+  if (fall && !landsSafely(u.bot)) damage(s, u, 1);
+  if (u.hp) contact(s, u);
+}
+// Nothing under a hover drive grips the floor. Pushed on its own it keeps
+// going a tile at a time, until something stands in the way or it drops over a
+// ledge. The event keeps the path, for the board to draw.
+function glide(s, { u, d, to, fall }) {
+  const path = [to];
+  for (let n = drive(u.bot)?.slide ?? 1; n > 1 && u.hp && !fall; n--) {
+    const next = offset(to, d),
+      at = surface(s, next);
+    if (!open(s, at)) break;
+    fall = !same(next, at);
+    displace(s, { u, to: at, fall });
+    path.push((to = at));
+  }
+  if (path.length < 2) return;
+  s.lastEvent.slides ??= [];
+  s.lastEvent.slides.push({ id: u.id, path });
+}
+// Settle who is in the area before anyone falls. A passenger dropped by one
+// victim lands after the blast. The event keeps the hits for every replay.
+function land(s, { at: center, splash }) {
+  const struck = blastTiles(s.board, { at: center, splash }).map((tile) => ({
+    ...tile,
+    unit: unitAt(s, tile.at),
+    crate: has(s.crates, tile.at),
+  }));
+  s.lastEvent.blasts ??= [];
+  s.lastEvent.blasts.push({
+    at: center,
+    ...(splash && { splash }),
+    hits: struck
+      .filter(({ unit }) => unit?.hp)
+      .map(({ at, damage, unit }) => ({ id: unit.id, at, damage })),
+  });
+  for (const { at, damage: n, unit, crate } of struck) {
+    if (unit) damage(s, unit, n);
+    else if (crate) hitAt(s, at, n);
   }
 }
 export function worldEffects(s) {
+  const climbs = (echo) => {
+    const team = rampTeam(s.board, echo.pos);
+    return team ? team === echo.owner[0] : connectorAt(s.board, echo.pos);
+  };
   for (const echo of s.doubles) {
     if (!echo.pos || echo.fresh === s.round) continue;
     const d = echo.steps.shift();
@@ -177,10 +223,9 @@ export function worldEffects(s) {
       d === "climb"
         ? atFloor(echo.pos, 1 - floorOf(echo.pos))
         : offset(echo.pos, d);
-    if (open(s, to) && (d !== "climb" || connectorAt(s.board, echo.pos)))
-      echo.pos = to;
+    if (open(s, to) && (d !== "climb" || climbs(echo))) echo.pos = to;
   }
-  for (const mark of s.marks) if (--mark.remaining === 0) hitAt(s, mark.at, 4);
+  for (const mark of s.marks) if (--mark.remaining === 0) land(s, mark);
   s.marks = s.marks.filter((m) => m.remaining > 0);
   for (const u of occupied(s)) burn(s, u);
   for (const f of s.fires)

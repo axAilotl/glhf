@@ -11,6 +11,7 @@ import {
   silver,
 } from "./primitives.js";
 
+import { overhead } from "./overhead.js";
 import { stampede } from "./stampede.js";
 
 const jade = 0x16ab95,
@@ -349,6 +350,7 @@ function reboot(root, item, tool) {
 }
 
 export const expressBots = {
+  Overhead: overhead,
   Stampede: stampede,
   Faxwell: faxwell,
   Reboot: reboot,

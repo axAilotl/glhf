@@ -22,7 +22,7 @@ const seatFields =
     " ",
   );
 const eventFields =
-  "seat action message from to target sprint stop respawn announcement disabled seq round turnIndex remaining revision timeout idleAtSpawn note".split(
+  "seat action message from to target sprint stop respawn announcement disabled seq round turnIndex remaining revision timeout idleAtSpawn note blasts slides".split(
     " ",
   );
 function select(keys, value, previous) {
@@ -179,7 +179,7 @@ function boothTrack(lines, events) {
 }
 const nested = new Set(
   (
-    "A B at queue memory expires fresh burned trample carrier dropRound returnRound handoffRound id team leader pos kind name hp maxHP order parked group boarded aboard tier chaser pursuit stun turn owner remaining trail index path from to moves steps route age heat source duration target active cooldowns special " +
+    "A B at queue memory expires fresh burned trample carrier dropRound returnRound handoffRound id team leader pos kind name hp maxHP order parked group boarded aboard tier splash hits damage chaser pursuit stun turn owner remaining trail index path from to moves steps route age heat source duration target active cooldowns special " +
     [...utilities, ...weapons].join(" ")
   ).split(" "),
 );
@@ -330,6 +330,33 @@ export function normalizeMatchTape(raw) {
       );
       for (const k of ["from", "to", "target"])
         check(event[k] == null || point(event[k]));
+      if (event.blasts != null)
+        check(
+          array(event.blasts) &&
+            event.blasts.every(
+              (b) =>
+                point(b?.at) &&
+                (b.splash === undefined || num(b.splash, 9)) &&
+                array(b.hits, 9) &&
+                b.hits.every(
+                  (h) =>
+                    typeof h?.id === "string" &&
+                    point(h.at) &&
+                    num(h.damage, 9),
+                ),
+            ),
+        );
+      if (event.slides != null)
+        check(
+          array(event.slides) &&
+            event.slides.every(
+              (g) =>
+                ids.includes(g?.id) &&
+                array(g.path, 9) &&
+                g.path.length > 1 &&
+                g.path.every(point),
+            ),
+        );
       if (event.idleAtSpawn != null)
         check(
           event.action === "wait" &&

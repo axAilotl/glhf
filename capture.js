@@ -285,8 +285,21 @@ function decode(frame, initial, event) {
   }
   for (const key of ["fires", "marks"]) {
     s[key] ??= [];
-    check(list(s[key], (e) => inBounds(e?.at) && number(e.remaining, 3), 12));
-    s[key] = s[key].map(({ at, remaining }) => ({ at, remaining }));
+    check(
+      list(
+        s[key],
+        (e) =>
+          inBounds(e?.at) &&
+          number(e.remaining, 3) &&
+          (e.splash === undefined || number(e.splash, 9)),
+        12,
+      ),
+    );
+    s[key] = s[key].map(({ at, remaining, splash }) => ({
+      at,
+      remaining,
+      ...(splash && { splash }),
+    }));
   }
   for (const key of ["targets", "throwTargets", "bolts", "blasts"]) {
     s[key] ??= [];

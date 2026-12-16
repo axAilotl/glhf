@@ -1,6 +1,7 @@
 // One browser audio clock and three mix buses for every board and recording.
 import { Volume2, VolumeX, Music2, AudioLines, Radio, X } from "lucide";
 import { $, icon } from "./ui.js";
+import { LEAD, tracks, trackFor, trackURL } from "./tracks.js";
 import "./mixer.css";
 
 export let audio;
@@ -16,11 +17,14 @@ const silence = new Set(),
 let noise,
   playing = false,
   ducked = false,
-  source,
+  // The wanted track, its decoded file, and the copy now playing.
+  track,
   buffer,
   loading,
-  offset = 0,
-  started = 0;
+  playback,
+  fading,
+  offset = 0;
+const CROSSFADE = 1.4;
 const muted = () => localStorage.mute === "yes";
 export const audible = (channel) =>
   audio?.state === "running" &&
@@ -63,49 +67,98 @@ export function duck(on) {
     );
 }
 // Fetch and decode ahead of time, so Play or a live match starts in tune.
+// Only the current board's track is ever loaded.
 function load() {
-  if (buffer || loading) return;
-  loading = fetch("/overtime.mp3")
+  if (!track || buffer?.track === track || loading?.track === track) return;
+  const job = (loading = { track, abort: new AbortController() });
+  fetch(trackURL(track), { signal: job.abort.signal })
     .then((res) => {
       if (!res.ok) throw Error("Music unavailable");
       return res.arrayBuffer();
     })
     .then((data) => audio.decodeAudioData(data))
-    .then((decoded) => {
-      buffer = decoded;
+    .then((data) => {
+      if (loading !== job) return;
       loading = null;
+      buffer = { track: job.track, data };
       score();
     })
     .catch(() => {
-      loading = null;
+      if (loading === job) loading = null;
     });
+}
+// The stretch of the file that repeats, in seconds.
+function loopOf({ track, data }) {
+  const { seconds } = tracks[track];
+  return seconds ? [LEAD, seconds] : [0, data.duration];
+}
+function silenceTrack(fade) {
+  const { node, gain } = playback,
+    t = audio.currentTime;
+  if (fade) {
+    const level = gain.gain.value;
+    gain.gain.cancelScheduledValues(t);
+    gain.gain.setValueAtTime(level, t);
+    gain.gain.linearRampToValueAtTime(0, t + fade);
+    fading = node;
+    node.onended = () => {
+      if (fading === node) fading = null;
+    };
+  }
+  node.stop(t + fade);
+  playback = null;
 }
 function score() {
   if (!playing || !audible("music")) {
-    if (source) {
-      offset = (offset + audio.currentTime - started) % buffer.duration;
-      source.stop();
-      source = null;
+    fading?.stop();
+    if (playback) {
+      const { from, length, start } = playback;
+      const heard = playback.offset - from + audio.currentTime - start;
+      if (playback.track === track) offset = from + (heard % length);
+      silenceTrack(0);
     }
     return;
   }
-  if (source || loading) return;
-  if (!buffer) {
-    load();
-    return;
-  }
-  source = audio.createBufferSource();
-  source.buffer = buffer;
-  source.loop = true;
-  source.connect(bus.music);
-  started = audio.currentTime;
-  source.start(started, offset);
+  // The old track plays on until the new one is ready to take over.
+  if (buffer?.track !== track) return load();
+  if (playback?.track === track) return;
+  const [from, length] = loopOf(buffer),
+    fade = playback ? CROSSFADE : 0;
+  if (playback) silenceTrack(fade);
+  const node = audio.createBufferSource(),
+    gain = audio.createGain(),
+    start = audio.currentTime;
+  offset ||= from;
+  node.buffer = buffer.data;
+  node.loop = true;
+  node.loopStart = from;
+  node.loopEnd = from + length;
+  gain.gain.setValueAtTime(fade ? 0 : 1, start);
+  if (fade) gain.gain.linearRampToValueAtTime(1, start + fade);
+  node.connect(gain).connect(bus.music);
+  node.start(start, offset);
+  playback = { track, node, gain, from, length, start, offset };
+  credit();
 }
-export function music(on) {
-  if (on === playing) return;
+// Follow the board's theme. Without one there is nothing to load yet.
+export function music(on, theme) {
+  const next = on || theme ? trackFor(theme) : track;
+  if (on === playing && next === track) return;
   playing = on;
+  if (next !== track) {
+    track = next;
+    offset = 0;
+    // Drop a download nobody is waiting for any more.
+    loading?.abort.abort();
+    loading = null;
+    if (!playback) credit();
+  }
   score();
   hint();
+}
+function credit() {
+  const line = $("#track-title");
+  if (line) line.textContent = tracks[track ?? "warehouse"].title;
 }
 function hint() {
   $("#sound").classList.toggle(
@@ -184,7 +237,7 @@ export function installMixer() {
   panel.setAttribute("aria-label", "Sound mixer");
   panel.innerHTML = `<div class="row"><h3>Sound mix</h3><button id="mute-all"></button><button id="close-mix" aria-label="Close sound mixer">${icon(X)}</button></div>
  ${channels.map(([key, symbol, label]) => `<label>${icon(symbol)}${label}<input id="mix-${key}" type="range" aria-label="${label} volume" min="0" max="100"><output for="mix-${key}"></output></label>`).join("")}
- <small>${icon(Music2)} Unauthorized Overtime · GLHF</small>`;
+ <small>${icon(Music2)} <span><span id="track-title"></span> · GLHF</span></small>`;
   document.body.append(panel);
   button.setAttribute("popovertarget", panel.id);
   button.setAttribute("aria-label", "Sound settings");
@@ -197,6 +250,7 @@ export function installMixer() {
     $("#mute-all").setAttribute("aria-pressed", String(off));
   }
   refresh();
+  credit();
   for (const [key, , , initial] of channels) {
     const el = $("#mix-" + key);
     const name = "glhf-level-" + key;

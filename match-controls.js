@@ -24,7 +24,7 @@ import {
 } from "./match-log.js";
 import { matchRadio } from "./match-radio.js";
 import { boothOverlay } from "./booth-overlay.js";
-import { kitDetails } from "./match-kit.js";
+import { kitDetails } from "./gear-facts.js";
 import { seat, shipPreview } from "./match-hud.js";
 
 export const movement = ["north", "east", "south", "west", "climb"];
@@ -224,7 +224,8 @@ export function createChat({ send, ping, mute, focus }) {
           (watching || c.seat[0] === s.selfSeat[0])),
     );
     booth.show(watching && !muted.has("Booth"));
-    radio.update(recent, replay, muted, s.seq, s.seats.length);
+    if (watching) booth.frame(s, replay);
+    radio.update(recent, replay, muted, s.seq, s.seats);
     const any = (ping) =>
       recent.some(
         (c) =>
@@ -271,5 +272,12 @@ export function createChat({ send, ping, mute, focus }) {
       );
     return { pings: visible.filter((c) => c.ping), note };
   }
-  return { update, destroy: radio.destroy };
+  return {
+    update,
+    stepped: booth.stepped,
+    destroy() {
+      radio.destroy();
+      booth.destroy();
+    },
+  };
 }
