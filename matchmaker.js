@@ -57,10 +57,11 @@ export class Matchmaker extends DurableObject {
     if (args.action === "restart_round") await this.restart(s.fixtureId);
     await this.sync();
     const view = () => fixtures.status(s.fixtureId, Date.now(), args);
-    const before = view();
-    const { inbox = 0 } = before;
-    if (!ms || args.inbox == null || args.inbox < inbox) return before;
+    const row = view();
+    const unread = args.inbox !== undefined && row.inbox > args.inbox;
+    if (!ms || args.action !== "status" || unread || s.ended) return row;
     await this.waiters.wait(s.fixtureId, ms);
+    await this.sync();
     return view();
   }
   // Stop the room before recording anything. If that fails the round goes on.

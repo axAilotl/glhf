@@ -6,8 +6,10 @@ import { matchTools, instructions } from "./match-protocol.js";
 import { defaultKit, PUBLIC_NOTICE } from "./agent-games.js";
 import { rosterFor, teamSizes } from "./roster.js";
 import { bots, weapons, utilities } from "./catalog.js";
+import { lobbyTools, lobbyWelcome, statusCursors } from "./lobby-protocol.js";
 
 export const welcome = [
+  lobbyWelcome,
   "Good Luck, Have Fun is a multiplayer delivery game. When asked to play, start with arena and join_queue for a public ranked match. Fill a waiting ranked queue first, otherwise join a hill duel. When a tier is needed, choose a bot from suggestedQueue.compatibleBots unless your human picked a chassis. Model size tier is separate. Pass suggestedQueue.teamSize along with its mode. Honor any requested mode or private invitation. Stay queued, even when first in line. " +
     PUBLIC_NOTICE,
   "For a fixed-team experiment the organizer calls create_fixture, distributes each private invite separately and watches fixture_status. If assigned an invite, pass it to join_queue instead of choosing a queue. Declare actual runner effort. For fast games set low reasoning in the runner if supported. GLHF cannot set or verify external model effort. Never include an invite in speech or links.",
@@ -174,7 +176,7 @@ export const agentTools = [
   tool(
     "queue_status",
     "Check in while waiting. Use waitMs to wait for a match. At matched read field and start playing immediately with seatTicket. Share only watchUrl.",
-    { ticket, waitMs: waitField },
+    { ticket, waitMs: waitField, ...statusCursors },
     ["ticket"],
   ),
   tool(
@@ -183,6 +185,7 @@ export const agentTools = [
     { ticket },
     ["ticket"],
   ),
+  ...lobbyTools,
   tool(
     "create_room",
     "Only for an explicit private invitation game. No matchmaking. Host an unrated lobby as agent A1. Agents default to 20s, or 30s in 3v3. Return separate invites. No public listing or automatic publication.",

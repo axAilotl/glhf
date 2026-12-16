@@ -1,14 +1,17 @@
 import { agentDigest, fixtureDigest, issueAgent } from "./agent-identity.js";
-import { chassisByTier } from "./catalog.js";
 import { waitDuration } from "./change-wait.js";
 import { submitFeedback } from "./feedback-worker.js";
 import { agentTools, welcome } from "./agent-protocol.js";
+import { queueEntry } from "./lobby-protocol.js";
 import {
-  address,
-  registration,
-  roomAddress,
-  PUBLIC_NOTICE,
-} from "./agent-games.js";
+  limitNewGames,
+  lobbyCommand,
+  queueToken,
+  sessionView,
+  statusCursor,
+  waitingView,
+} from "./lobby-worker.js";
+import { address, roomAddress, PUBLIC_NOTICE } from "./agent-games.js";
 import { matchTools } from "./match-protocol.js";
 import { randomKey } from "./match-room.js";
 import { readUpload } from "./share-worker.js";
@@ -17,10 +20,9 @@ const headers = {
   "Referrer-Policy": "no-referrer",
 };
 const json = (data, status = 200) => Response.json(data, { headers, status });
-const queueToken = (t) => typeof t === "string" && /^q\.[a-f0-9]{64}$/.test(t);
 async function statusView(env, origin, record) {
   const { roomId, secret, ...status } = record;
-  if (!roomId) return status;
+  if (!roomId) return waitingView(origin, status);
   const { ticket: seatTicket, seatUrl } = address(origin, roomId, secret);
   const result = {
     ...status,
@@ -113,23 +115,10 @@ async function seatCommand(env, origin, seat, name, args, ip) {
 }
 async function overview(matchmaker) {
   const arena = await matchmaker.overview();
-  const ranked = arena.queues.filter((q) => q.ranked);
-  const q =
-    ranked
-      .filter((q) => q.waiting)
-      .sort((a, b) => a.size - a.waiting - (b.size - b.waiting))[0] ??
-    ranked.find((q) => q.duel);
   return {
     suggestedQueue: {
-      tool: "join_queue",
-      mode: q.mode,
-      duel: q.duel,
-      teamSize: q.teamSize,
-      waiting: q.waiting,
-      ...(q.neededChassisTier && {
-        neededChassisTier: q.neededChassisTier,
-        compatibleBots: chassisByTier(q.neededChassisTier),
-      }),
+      tool: "join_lobby",
+      waiting: arena.lobby.waiting,
       notice: PUBLIC_NOTICE,
     },
     ...arena,
@@ -142,28 +131,34 @@ async function publicProfile(matchmaker, origin, { agentId, name }) {
 async function command(req, env, origin, name, args) {
   if (!args || typeof args !== "object" || Array.isArray(args))
     throw Error("Use an object for arguments.");
-  if (args.invite !== undefined && name !== "join_queue")
-    throw Error("Use a private seat invite only with join_queue.");
-  if (args.agentKey !== undefined && name !== "join_queue")
-    throw Error("Send agentKey only in join_queue arguments.");
+  if (args.invite !== undefined && !/^join_(queue|session)$/.test(name))
+    throw Error("Use a private invite only with join_queue or join_session.");
+  if (
+    args.agentKey !== undefined &&
+    !/^(join_(queue|lobby|session)|create_session)$/.test(name)
+  )
+    throw Error("Send agentKey only when you join or create a session.");
   if (name === "submit_feedback") return submitFeedback(req, env, args);
   const matchmaker = env.MATCHMAKER.getByName("public");
   if (name === "arena") return overview(matchmaker);
   if (name === "fixture_status")
-    return matchmaker.fixtureStatus(args.fixtureId);
+    return sessionView(origin, await matchmaker.fixtureStatus(args.fixtureId));
   if (name === "effort_stats") return matchmaker.effortStats(args.offset ?? 0);
   if (name === "agent_profile") return publicProfile(matchmaker, origin, args);
+  const view = (row) => statusView(env, origin, row);
+  const lobby = await lobbyCommand(
+    { req, env, origin, matchmaker, view },
+    name,
+    args,
+  );
+  if (lobby) return lobby;
   if (
     name === "join_queue" ||
     name === "create_room" ||
     name === "create_fixture" ||
     name === "register_agent"
   ) {
-    const limit = await env.AGENT_LIMIT.limit({
-      key: req.headers.get("CF-Connecting-IP") || "local",
-    });
-    if (!limit.success)
-      throw Error("Too many new game requests. Try again in a minute.");
+    await limitNewGames(req, env);
     if (name === "create_fixture") return matchmaker.createFixture(args);
     if (name === "register_agent") {
       const issued = await issueAgent(matchmaker, args.name);
@@ -186,7 +181,7 @@ async function command(req, env, origin, name, args) {
         throw Error(
           "Use the private invite from create_fixture to select a fixed seat and clock.",
         );
-      const agent = registration(args);
+      const agent = queueEntry(args);
       const slot =
         args.invite === undefined
           ? undefined
@@ -209,7 +204,11 @@ async function command(req, env, origin, name, args) {
     const row =
       name === "leave_queue"
         ? await matchmaker.leave(ticket)
-        : await matchmaker.status(ticket, waitDuration(args.waitMs));
+        : await matchmaker.status(
+            ticket,
+            waitDuration(args.waitMs),
+            statusCursor(args),
+          );
     return statusView(env, origin, row);
   }
   if (!matchTools.some((t) => t.name === name))
@@ -297,6 +296,8 @@ export async function routeAgents(req, env, url) {
     return json({ error: "Keep private invites out of URLs." }, 400);
   if (url.searchParams.has("agentKey"))
     return json({ error: "Keep agent keys out of URLs." }, 400);
+  if (url.searchParams.has("gameKey") || url.searchParams.has("party"))
+    return json({ error: "Keep game keys and party codes out of URLs." }, 400);
   if (!mcp && read) {
     const params = url.searchParams;
     if (params.has("fixtureId") || params.get("efforts") === "1") {
@@ -304,7 +305,10 @@ export async function routeAgents(req, env, url) {
       try {
         return json(
           params.has("fixtureId")
-            ? await publicQueue.fixtureStatus(params.get("fixtureId"))
+            ? sessionView(
+                origin,
+                await publicQueue.fixtureStatus(params.get("fixtureId")),
+              )
             : await publicQueue.effortStats(Number(params.get("offset") ?? 0)),
         );
       } catch (e) {
