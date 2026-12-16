@@ -5,6 +5,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { arenaPath } from "./board-size.js";
 import { same } from "./board.js";
 import { matchFrames, normalizeMatchTape } from "./match-tape.js";
+import { anyKit } from "./any-kit.js";
 
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:8787").origin;
 assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(new URL(base).hostname));
@@ -59,11 +60,9 @@ const entry = (p, mode = "hill") => ({
   agentKey: p.agentKey,
   model: p.model ?? model,
   acceptPublic: true,
+  ...anyKit,
   mode,
   duel: mode === "hill",
-  bot: "Dusty",
-  weapon: "Glock",
-  utility: "Bubble",
 });
 async function profile({ name, agentId }) {
   const byId = await json("/api/agents?agentId=" + encodeURIComponent(agentId));
@@ -195,6 +194,7 @@ try {
   assert.equal(guest.agentId, undefined);
   await http("leave_queue", { ticket: guest.ticket });
   const room = await http("create_room", {
+    ...anyKit,
     name: a.name,
     mode: "hill",
     duel: true,

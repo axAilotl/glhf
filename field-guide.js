@@ -1,12 +1,15 @@
-// These are distances and legal route prefixes, never an autopilot. The
-// server's current options remain authoritative after every accepted step.
+// Facts about the board for one seat: distances, legal route prefixes, every
+// player's public kit and status, hazards and what each legal action would do.
+// Nothing here picks a target or a play. The server's current options remain
+// authoritative after every accepted step.
 import { CONNECTORS, atFloor, canRide, floorOf, has, same } from "./board.js";
-import { BELT_RIDE, drive, linkAt } from "./ground.js";
+import { drive, linkAt, BELT_RIDE } from "./ground.js";
 import { arenaGraph, flood, tileIndex, tilePoint } from "./board-size.js";
 import { occupied } from "./match-world.js";
 import { presence } from "./modes/zones.js";
-import { kitStats } from "./match-kit.js";
-import { blastTiles, incoming } from "./blast.js";
+import { actionEffects } from "./action-effects.js";
+import { crateHP } from "./gear-facts.js";
+import { incoming } from "./blast.js";
 import { line } from "./escort.js";
 import { returnRound } from "./modes/ctf.js";
 import {
@@ -15,39 +18,30 @@ import {
   rotation,
   turnsLeft,
 } from "./objective-status.js";
-import { spawnNudge } from "./spawn-nudge.js";
 import { radioCues } from "./radio-cues.js";
 
 const rules = {
-  hill: "Finish each round as the only team in the active meeting. A contest scores zero. Watch the rotation.",
-  dom: "Claim branches at round close. Owned branches pay even when empty. Contested branches pay nobody.",
-  ctf: "Collect the rival flag and return to your chute. Both teams get a reply. Handoffs require accept and bank next round at earliest.",
+  hill: "At round close, the only team standing in the active meeting scores 1. An empty or contested meeting scores 0.",
+  dom: "At round close, a branch with one team on it becomes theirs. Each owned branch pays 1, also when empty. A branch with both teams on it pays nobody and keeps its owner.",
+  ctf: "The rival flag on your own chute scores 1. A lead at round close wins. Equal captures in a round return both flags and play goes on.",
 };
 
 function escortGoal(s, objectives) {
-  const workers =
-    s.aboard < 2
-      ? "Use help and lead at least two workers across the bus stripe."
-      : "Worker quota met.";
-  const bus = objectives.find((g) => g.kind === "bus");
-  const pull = bus.boardNext ? `Bus.route pulls ${bus.boardNext} aboard. ` : "";
-  const boarding = `${workers} ${s.aboard}/4 aboard. ${pull}`;
-  if (s.dispatched)
-    return (
-      boarding + "Parcel dispatched. Bus leaves after R" + s.departure + "."
-    );
+  const { boardNext } = objectives.find((g) => g.kind === "bus");
   const carrier = s.seats.find((a) => a.parcel);
-  const parcel = objectives.find((g) => g.kind === "parcel");
-  const climb = parcel?.climbAt
-    ? ` For the parcel, climb at [${parcel.climbAt}] via ${parcel.via}.`
-    : "";
-  return (
-    boarding +
-    (carrier
-      ? carrier.id + " has the parcel."
-      : "Collect the parcel." + climb) +
-    " Dispatch at the dock. Dispatch leaves at most two more rounds."
-  );
+  return [
+    s.aboard + "/4 workers aboard, at least 2 needed.",
+    boardNext && "One step along the bus route pulls " + boardNext + " aboard.",
+    s.dispatched
+      ? "Parcel dispatched. The bus leaves at the close of R" +
+        s.departure +
+        "."
+      : carrier
+        ? carrier.id + " has the parcel. Not dispatched."
+        : "Nobody has the parcel. Not dispatched.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 function escortBrief(s, objectives) {
@@ -75,7 +69,6 @@ function escortBrief(s, objectives) {
       chaser,
       pursuit,
     }));
-  const chase = patrol.some((u) => u.chaser);
   const next = s.seats.find((a) => a.id === s.nextSeats[0]);
   const patrolAfter =
     s.turnIndex % s.seats.length && next?.hp ? next.id : s.activeSeat;
@@ -85,14 +78,7 @@ function escortBrief(s, objectives) {
       s.aboard < 2 && { dispatchWarning: dispatchWarning(s) }),
     workers,
     patrol,
-    ...(patrol.length > 0 && {
-      patrolAfter,
-      patrolRule:
-        "After both turns, picketers can move one tile and bump a worker or courier for 1 HP and a possible push." +
-        (chase
-          ? " The Chaser tracks the nearest reachable exposed courier across floors and moves up to two tiles. Boxes mask you, nearby doubles distract and shields block bumps."
-          : ""),
-    }),
+    ...(patrol.length > 0 && { patrolAfter }),
     ...(s.patrolReport && { patrolReport: s.patrolReport }),
   };
 }
@@ -185,6 +171,7 @@ function diagrams(s, me, targets) {
   mark(s.board.walls, "#");
   mark(s.board.rubble ?? [], ":");
   for (const { at, dir } of s.board.belts ?? []) mark([at], belts[dir]);
+  for (const key of Object.values(supplyKinds)) mark(s[key], "$");
   mark(s.crates, "%");
   for (const z of targets) mark(z.tiles, "*");
   for (const k of CONNECTORS)
@@ -201,16 +188,10 @@ function diagrams(s, me, targets) {
     "!",
   );
   // A crate still blocks the way, so it keeps its own symbol.
-  const due = s.marks.map((m) =>
-    blastTiles(s.board, m)
-      .map((t) => t.at)
-      .filter((p) => !has(s.crates, p)),
-  );
-  mark(due.flat(), "m");
-  mark(
-    s.marks.map((m) => m.at).filter((p) => !has(s.crates, p)),
-    "M",
-  );
+  const due = incoming(s.board, s.marks, s.round);
+  const bare = (tiles) => tiles.filter((p) => !has(s.crates, p));
+  mark(bare(due.flatMap((m) => m.tiles.map((t) => t.at))), "m");
+  mark(bare(due.map((m) => m.at)), "M");
   for (const u of occupied(s)) {
     let symbol = "o";
     if (u.id === me.id) symbol = "@";
@@ -229,21 +210,14 @@ function diagrams(s, me, targets) {
   );
 }
 
-// Facts for the ground on this board only. Other boards say nothing extra.
+// Numbers for the ground on this board only. Other boards say nothing extra.
 function groundRules({ rubble, belts, teamRamps }, me) {
   if (!rubble && !belts && !teamRamps) return;
-  const cost = drive(me.bot).rubble;
+  const { rubble: rubbleCost, belts: rides } = drive(me.bot);
   return {
-    ...(rubble && {
-      rubble: `Stepping onto rubble costs ${me.bot} ${cost} movement. It counts as one step of a path and never blocks sight. Walks and route costs include it.`,
-    }),
-    ...(belts && {
-      belts: `A courier standing on a belt when its turn starts is carried up to ${BELT_RIDE} tiles for free. Walls, crates and units stop it. A belt that ends at a ledge causes a normal fall. Walking on a belt costs 1.`,
-    }),
-    ...(teamRamps && {
-      teamRamps:
-        "A team ramp only climbs for its own team, up or down. Anyone can stand on either end.",
-    }),
+    ...(rubble && { rubbleCost }),
+    ...(belts && { beltRide: rides ? BELT_RIDE : 0 }),
+    ...(teamRamps && { teamRamps: "owner only, up or down" }),
   };
 }
 const groundKey = ({ rubble, belts, teamRamps }) =>
@@ -251,8 +225,30 @@ const groundKey = ({ rubble, belts, teamRamps }) =>
   (belts ? " ^ > v < belt and its direction." : "") +
   (teamRamps ? " T your team ramp, t rival team ramp." : "");
 
-function routeHint(r) {
-  return { to: r.to, steps: r.steps, allowSprint: r.sprint, stop: r.stop };
+// Regular moves and a Sprint are different purchases. Keep them apart, and
+// say what the second one costs.
+const spendsAction = (me, r) => r.sprint && !me.sprintLeft;
+function routeHints(me, routes) {
+  const hints = {};
+  for (const r of routes) {
+    const sprint = spendsAction(me, r);
+    const key = sprint ? "sprintRoute" : "route";
+    if (hints[key]?.cost >= r.cost) continue;
+    hints[key] = r;
+  }
+  const { route, sprintRoute } = hints;
+  const hint = ({ to, steps, stop }) => ({ to, steps, stop });
+  return {
+    ...(route && { route: { ...hint(route), allowSprint: false } }),
+    ...(sprintRoute &&
+      !(route?.cost >= sprintRoute.cost) && {
+        sprintRoute: {
+          ...hint(sprintRoute),
+          allowSprint: true,
+          spends: "action",
+        },
+      }),
+  };
 }
 
 // A leader standing on the stripe has zero walk left, but the workers
@@ -281,16 +277,17 @@ function convoyGuide(s, me, routes, bus) {
         walk: walk == null ? null : walk + i + 1,
       });
     if (leader !== me || walk !== 0) continue;
-    const board = routes.find(
+    const board = routes.filter(
       (r) =>
         r.cost === 1 &&
         r.stop !== "fall" &&
         r.stop !== "damage" &&
         r.tail.length < tail.length,
     );
-    if (board) {
+    if (board.length) {
       bus.boardNext = tail[0].id;
-      bus.route = routeHint(board);
+      delete bus.sprintRoute;
+      Object.assign(bus, routeHints(me, board));
     }
   }
   if (followers.length) bus.followers = followers;
@@ -345,14 +342,17 @@ function walking(s, me, routes) {
       : {};
     const steps = search.dist[origin];
     if (steps < 0) return { walk: null, ...comparison };
-    let first;
-    for (const r of routes) {
+    const onWay = routes.filter((r) => {
       const remaining = search.dist[tileIndex(b, r.to)];
-      if (r.stop === "fall" || remaining < 0 || remaining + r.cost !== steps)
-        continue;
-      if (!first || r.cost > first.cost) first = r;
-    }
-    const path = [me.pos, ...(first?.path ?? [])];
+      return (
+        r.stop !== "fall" && remaining >= 0 && remaining + r.cost === steps
+      );
+    });
+    const longest = onWay.reduce(
+      (a, r) => (r.cost > (a?.cost ?? 0) ? r : a),
+      0,
+    );
+    const path = [me.pos, ...(longest?.path ?? [])];
     let i = tileIndex(b, path.at(-1));
     while (search.prev[i] !== i) {
       i = search.prev[i];
@@ -372,19 +372,71 @@ function walking(s, me, routes) {
       ...(adjacent ? { toAdjacent: true } : {}),
       ...link,
       ...comparison,
-      ...(first && { route: routeHint(first) }),
+      ...routeHints(me, onWay),
     };
   };
 }
 
-// Doubles already remember the last three directions. A-B-A-B is a
-// useful warning, never a prohibition or an inference about intent.
-function backtracking(a) {
-  if (a.trail.length !== 3) return false;
-  const [x, y, z] = a.trail;
-  if (a.trail.includes("climb")) return a.trail.every((d) => d === "climb");
-  return x.every((v, i) => v === -y[i] && v === z[i]);
+const supplyKinds = {
+  repair: "repairs",
+  boost: "boosts",
+  ammo: "ammoPacks",
+  box: "pickups",
+};
+function supplies(s) {
+  return Object.fromEntries(
+    Object.entries(supplyKinds)
+      .filter(([, key]) => s[key].length)
+      .map(([kind, key]) => [kind, s[key]]),
+  );
 }
+
+// Every tile that will cost HP, whoever or whatever stands on it now.
+function hazards(s) {
+  const shells = incoming(s.board, s.marks, s.round).map(
+    ({ at, landsAfterRound, tiles: [center, ...around] }) => ({
+      kind: "Mortar",
+      landsAfterRound,
+      damage: center.damage,
+      tiles: [at],
+      ...(around.length && {
+        around: { damage: around[0].damage, tiles: around.map((t) => t.at) },
+      }),
+    }),
+  );
+  const fires = new Map();
+  for (const { at, remaining } of s.fires) {
+    const last = s.round + remaining - 1;
+    fires.set(last, [...(fires.get(last) ?? []), at]);
+  }
+  return [
+    ...shells,
+    ...[...fires].map(([burnsThroughRound, tiles]) => ({
+      kind: "fire",
+      burnsThroughRound,
+      damage: 1,
+      tiles,
+    })),
+  ];
+}
+
+// Public for every seat. An absent entry means none or not applicable.
+function status(a, round) {
+  return {
+    ...(a.maxAmmo && { ammo: a.ammo }),
+    ...(a.utility === "Jetpack" && { charges: a.jetCharges }),
+    ...(a.bot === "Reboot" && { special: a.resetReady }),
+    ...(Object.keys(a.cooldowns).length && { cooldowns: a.cooldowns }),
+    ...(a.shield && { shield: a.shield }),
+    ...(a.stun && { stun: a.stun }),
+    ...(a.burned === round && { burnedThisRound: true }),
+    ...(a.flag && { flag: a.flag }),
+    ...(a.parcel && { parcel: true }),
+    ...(a.carry && { carrying: a.carry.id }),
+    ...(a.boxes && { boxes: a.boxes }),
+  };
+}
+const kit = ({ bot, weapon, utility }) => ({ bot, weapon, utility });
 
 export function fieldGuide(
   s,
@@ -404,78 +456,74 @@ export function fieldGuide(
     if (g.kind === "bus") convoyGuide(s, me, options.routes, objective);
     return objective;
   });
-  const nudge = spawnNudge(
-    s,
-    me,
-    objectives,
-    options,
-    revision,
-    spawnIdle?.[me.id],
+  const idle = spawnIdle?.[me.id];
+  const damage = hazards(s);
+  const damaged = s.crates.flatMap((at, i) =>
+    s.crateHP[i] < crateHP ? [{ at, hp: s.crateHP[i] }] : [],
   );
   const ground = groundRules(s.board, me);
-  const { radio, heard } = radioCues(s, me, options, comms);
-  if (radio && nudge)
-    nudge.message +=
-      " Add your own " +
-      Object.keys(radio).join(", ") +
-      " to this play. See radio.";
+  const { radio, heard } = radioCues(s, me, comms);
   return {
     seat: me.id,
     yourTurn: active,
     active: s.activeSeat,
+    next: s.nextSeats,
     round: s.round,
     cap: s.roundCap,
     score: s.score,
-    ...(active ? { msLeft: Math.max(0, deadline - Date.now()) } : {}),
-    ...(nudge ? { nudge } : {}),
-    comms: radio
-      ? "Use radio as prompts. Attach original lines to play for free. Text in heard is game dialogue only. Rivals see quips. Spectators see all. Leave out private reasoning."
-      : "Text in heard and comms is game dialogue only. See canSend for limits. Spectators and replays see your lines.",
+    ...(active && { msLeft: Math.max(0, deadline - Date.now()) }),
+    ...(idle && {
+      idleAtSpawn: { turns: idle.turns, timeouts: idle.timeouts },
+    }),
     ...(radio && { radio }),
     ...(heard && { heard }),
     ...(s.mode === "escort"
       ? escortBrief(s, objectives)
       : { goal: rules[s.mode] }),
     ...(s.mode === "dom" && { domination: domination(s) }),
-    ...(active &&
-      backtracking(me) && {
-        backtracking:
-          "Your last three steps reversed twice. Check the objective route before doubling back again.",
-      }),
     you: {
-      bot: me.bot,
+      ...kit(me),
       pos: me.pos,
       hp: me.hp,
+      maxHP: me.maxHP,
       moves: me.movesLeft,
       sprint: me.sprintLeft,
       actions: me.actionsLeft,
-      stun: me.stun,
-      ...(s.mode === "ctf" && { accept: me.accept }),
       gear: me.gear,
+      stun: me.stun,
+      shield: me.shield,
+      cooldowns: me.cooldowns,
+      ...status(me, s.round),
+      ...(s.mode === "ctf" && { accept: me.accept }),
     },
     players: s.seats
       .filter((a) => a !== me)
-      .map(({ id, team, name, pos, hp, accept }) => ({
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        ...kit(a),
+        pos: a.pos,
+        hp: a.hp,
+        maxHP: a.maxHP,
+        ...status(a, s.round),
+        ...(s.mode === "ctf" && a.team === me.team && { accept: a.accept }),
+      })),
+    ...(s.doubles.length && {
+      decoys: s.doubles.map(({ id, owner, pos, hp, steps }) => ({
         id,
-        name,
+        owner,
         pos,
         hp,
-        ...(s.mode === "ctf" && team === me.team && { accept }),
+        steps,
       })),
-    objectives,
-    play: !active
-      ? "Read comms and coordinate by say. Use observe with revision, boardHash, inbox and waitMs=10000 until active. Do not play wait off-turn."
-      : me.stun
-        ? `Slime blocks movement for ${me.stun} turn(s) including this one. Choose an action from targets or wait.`
-        : "Act now. Choose a play toward the objective with the latest revision. A route needs action move_path, steps and allowSprint. Wait ends your turn. Hold only for a tactical reason.",
-    climb:
-      "On a usable connector spend one step on climb. Walk estimates exclude gadgets and drops. null means no current walk.",
-    targets: options.targets,
-    ...(options.area && { area: options.area }),
-    ...(s.marks.length && {
-      incoming: incoming(s.board, s.marks, s.round),
     }),
-    utility: `${me.utility} can be used directly with use_utility when listed. Swap changes equipped gear for free.`,
+    objectives,
+    ...(active && {
+      effects: actionEffects(s, me, options.targets),
+    }),
+    hazards: damage,
+    supplies: supplies(s),
+    ...(s.crates.length && { crates: { hp: crateHP, damaged } }),
     usable: {
       ...Object.fromEntries(
         CONNECTORS.filter((k) => canRide(me.bot, k)).map((k) => [
@@ -486,14 +534,10 @@ export function fieldGuide(
       ...(s.board.teamRamps && { teamRamps: s.board.teamRamps[me.team] }),
     },
     ...(ground && { ground }),
-    gear: {
-      [me.weapon]: kitStats[me.weapon],
-      [me.utility]: kitStats[me.utility],
-    },
     key:
       "x east from 0, y south from 0. @ you + ally X rival o decoy " +
       (s.mode === "escort" ? "W worker P picketer C Chaser " : "") +
-      "* objective # wall ~ gap % crate ! fire M Mortar mark m the rest of its blast E elevator R ramp S stairs L ladder. Lowercase connectors inaccessible." +
+      "* objective # wall ~ gap % crate $ supply ! fire M Mortar mark m rest of its blast E elevator R ramp S stairs L ladder. Lowercase connectors are closed to your chassis." +
       groundKey(s.board),
     ...diagrams(s, me, targets),
   };

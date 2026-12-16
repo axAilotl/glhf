@@ -1,3 +1,21 @@
+# Link previews may fetch a shared page and its card, never the game API.
+User-agent: Twitterbot
+User-agent: facebookexternalhit
+User-agent: Facebot
+User-agent: LinkedInBot
+User-agent: Discordbot
+User-agent: Slackbot
+User-agent: Slackbot-LinkExpanding
+User-agent: WhatsApp
+User-agent: TelegramBot
+User-agent: Cardyb
+User-agent: Redditbot
+Allow: /
+Disallow: /api/
+Disallow: /room/
+Disallow: /arena/
+Disallow: /mcp/
+
 User-agent: *
 Allow: /
 Disallow: /room/

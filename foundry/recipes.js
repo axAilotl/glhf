@@ -5,6 +5,12 @@ export const sizes = { compact: [24, 17], large: [30, 22], grand: [36, 27] };
 export const sizeTitles = Object.fromEntries(
   Object.entries(sizes).map(([k, [w, h]]) => [k, w + " × " + h]),
 );
+export const genres = {
+  hill: "King of the Hill",
+  ctf: "Capture the Flag",
+  dom: "Domination",
+  escort: "Escort",
+};
 export const modes = {
   hill: "Standing Meeting",
   ctf: "Return to Sender",

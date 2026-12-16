@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { anyKit, anyWalk } from "./any-kit.js";
 
 export const run = crypto.randomUUID().slice(0, 6);
 export const pause = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -11,11 +12,7 @@ export function localBase(value = "http://127.0.0.1:8787") {
   assert.ok(["127.0.0.1", "localhost"].includes(hostname), "Local Worker only");
   return origin;
 }
-export const kit = (bot = "Dusty") => ({
-  bot,
-  weapon: "Glock",
-  utility: "Bubble",
-});
+export const kit = (bot = anyKit.bot) => ({ ...anyKit, bot });
 let address = 0;
 
 export class Courier {
@@ -83,8 +80,8 @@ export class Courier {
   say(text, channel = "All") {
     return this.call("lobby_say", { ticket: this.ticket, channel, text });
   }
-  // Take every turn of one match from its own seat. The first rounds follow
-  // the suggested opening, so the result counts. Then hold.
+  // Take every turn of one match from its own seat. It walks in
+  // the first rounds, so the result counts. Then it holds.
   async play(stopAt = Infinity) {
     const { seatTicket } = await this.until("matched");
     const seat = (name, args) =>
@@ -100,10 +97,13 @@ export class Courier {
         });
         continue;
       }
-      const opening = s.round <= 3 && !s.moved && s.field.nudge?.play;
+      const walks =
+        s.round <= 3 && !s.moved && s.field.objectives.some((g) => g.route);
       try {
         s = await seat("play", {
-          ...(opening || { action: "wait" }),
+          ...(walks
+            ? { action: "move_path", ...anyWalk(s.field).play }
+            : { action: "wait" }),
           revision: s.revision,
         });
         s.moved = true;

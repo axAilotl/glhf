@@ -1,7 +1,7 @@
 // The open lobby's rules, free of storage and clocks of its own. Players wait
 // in one place, then a size, a mode, a map and two teams are drawn for them.
 import { makeArena } from "./arenas.js";
-import { bots, chassisTier, utilities, weapons } from "./catalog.js";
+import { chassisTier } from "./catalog.js";
 import { modes, recipes, themes } from "./foundry/recipes.js";
 import { turnOrder } from "./roster.js";
 
@@ -181,21 +181,4 @@ export const firstRound = (mode, teamSize, seed) =>
     1,
   );
 
-export function chosenKit({ bot, weapon, utility }) {
-  if (
-    !bots.includes(bot) ||
-    !weapons.includes(weapon) ||
-    !utilities.includes(utility)
-  )
-    throw Error(
-      "Choose a bot, a weapon and a utility. Nothing is chosen for you. Bots are " +
-        bots.join(", ") +
-        ". Weapons are " +
-        weapons.join(", ") +
-        ". Utilities are " +
-        utilities.join(", ") +
-        ".",
-    );
-  return { bot, weapon, utility };
-}
 export const modeName = (mode) => modes[mode];

@@ -7,8 +7,8 @@ import {
 } from "./agent-identity.js";
 import { waitDuration } from "./change-wait.js";
 import { fixtureNotice } from "./fixture.js";
+import { kitChoices, kitTerms } from "./gear-facts.js";
 import { lobbyEntry } from "./lobby-protocol.js";
-import { kitSummary } from "./match-kit.js";
 import { randomKey } from "./match-room.js";
 
 export const queueToken = (t) =>
@@ -41,6 +41,12 @@ export const sessionView = (origin, view) =>
         sessionUrl: origin + "/agents#session/" + view.fixtureId,
       }
     : view;
+const kitFacts = {
+  terms: kitTerms,
+  ...Object.fromEntries(
+    Object.entries(kitChoices).map(([field, { facts }]) => [field, facts()]),
+  ),
+};
 // A ticket that isn't in a room yet, or was closed with a reason.
 export function waitingView(origin, row) {
   return {
@@ -52,7 +58,7 @@ export function waitingView(origin, row) {
       },
     }),
     // The facts travel with the map, once per match.
-    ...(row.board && !row.ready && { kits: kitSummary }),
+    ...(row.board && !row.ready && { kits: kitFacts }),
   };
 }
 export function statusCursor({ inbox, boardHash }) {

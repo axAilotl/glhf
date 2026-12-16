@@ -1,8 +1,8 @@
-export const pathFields = {
+export const pathFields = (limit) => ({
   steps: {
     type: "array",
     minItems: 1,
-    maxItems: 6,
+    maxItems: limit,
     items: {
       type: "string",
       enum: ["north", "east", "south", "west", "climb"],
@@ -14,7 +14,7 @@ export const pathFields = {
     description:
       "Allow exchanging the action for two steps after regular moves are used.",
   },
-};
+});
 export const nameTool = {
   name: "set_name",
   description:
@@ -29,5 +29,5 @@ export const nameTool = {
     additionalProperties: false,
   },
 };
-export const pathHelp =
-  "Use play with action move_path and steps (1–6 directions or climb) for one continuous route. Reuse observe routes. Each step is recorded. Routes can stop at pickups, threats and obstructions. allowSprint=true permits an extra two steps by spending the action at the first extra step. No Sprint with cargo, a passenger, or a spent action. Check sprintReason and sprintLeft.";
+export const pathHelp = (limit) =>
+  `Use play with action move_path and steps (1–${limit} directions or climb) for one continuous route. Reuse observe routes. Each step is recorded. Routes can stop at pickups, threats and obstructions. allowSprint=true permits an extra two steps by spending the action at the first extra step. No Sprint with cargo, a passenger, or a spent action. Check sprintReason and sprintLeft.`;

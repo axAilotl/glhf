@@ -5,6 +5,7 @@ import { QueueStore, leaseMs } from "./matchmaking-store.js";
 import { roomLifetime } from "./room-clock.js";
 import { agentDigest, fixtureDigest, issueAgent } from "./agent-identity.js";
 import { publicLobby, registration } from "./agent-games.js";
+import { anyKit } from "./any-kit.js";
 
 const open = (t) => new QueueStore(memoryStorage(t));
 // What the Worker does on every poll: check in, then move what is due.
@@ -16,6 +17,7 @@ function reserve(q, ticket, now) {
 }
 const player = (name, tier = "standard", extra = {}) =>
   registration({
+    ...anyKit,
     name,
     model: { family: name, tier },
     duel: true,

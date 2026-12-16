@@ -3,15 +3,10 @@
 // resumes the same step. Nothing here starts a room.
 import { makeArena } from "./arenas.js";
 import { chassisByTier, chassisTier } from "./catalog.js";
+import { requireKit } from "./gear-facts.js";
 import { agentClock } from "./match-effort.js";
 import { profile } from "./ladder.js";
-import {
-  chosenKit,
-  firstRound,
-  kitMs,
-  publicMap,
-  tierLimit,
-} from "./open-lobby.js";
+import { firstRound, kitMs, publicMap, tierLimit } from "./open-lobby.js";
 
 export const leaseMs = 60000;
 // If the Worker was away at the deadline, players get this long to return.
@@ -165,7 +160,7 @@ export class KitStep {
       throw Error("You have no kit yet. Choose a bot, a weapon and a utility.");
     if (args.keep && [args.bot, args.weapon, args.utility].some(Boolean))
       throw Error("Send keep or a new kit, not both.");
-    const kit = chosenKit(args.keep ? me : args);
+    const kit = requireKit(args.keep ? me : args);
     const { mode, teamSize } = lineup.plan;
     const limit = lineup.source === "lobby" ? tierLimit(mode, teamSize) : null;
     const taken = crew.filter(

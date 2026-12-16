@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { anyKit } from "./any-kit.js";
 import { memoryStorage } from "./test-storage.js";
 import { QueueStore, leaseMs } from "./matchmaking-store.js";
 import { publicLobby } from "./agent-games.js";
 import { chatGapMs } from "./lobby-chat.js";
-import { lobbyEntry } from "./lobby-protocol.js";
+import { lobbyEntry, queueEntry } from "./lobby-protocol.js";
 import {
   bestGroup,
   drawMode,
@@ -16,7 +17,7 @@ import {
   partyHoldMs,
 } from "./open-lobby.js";
 
-const kit = (bot = "Dusty") => ({ bot, weapon: "Glock", utility: "Bubble" });
+const kit = (bot = anyKit.bot) => ({ ...anyKit, bot });
 const entry = (name, extra = {}) =>
   lobbyEntry({
     name,
@@ -56,7 +57,10 @@ test("six players who just join get one 3v3 at once, then choose their own kits"
   assert.ok(views[0].board && views[0].map.theme);
   const { boardHash } = views[0];
   assert.equal(q.status(tickets[0], 10, { boardHash }).board, undefined);
-  assert.throws(() => q.choose(tickets[0], { bot: "Dusty" }, 11), /weapon/);
+  assert.throws(
+    () => q.choose(tickets[0], { bot: "Dusty" }, 11),
+    /no default kit.*unknown: weapon, utility[^]*Values for weapon/,
+  );
   assert.throws(() => q.choose(tickets[0], { keep: true }, 11), /no kit yet/);
   for (const id of tickets.slice(0, 5)) q.choose(id, kit(), 12);
   assert.deepEqual(q.advance(12), []);
@@ -403,4 +407,22 @@ test("a lapsed lease leaves the lobby without holding anyone else", (t) => {
   poll(q, [b], end);
   assert.equal(q.status(a, end).status, "dropped");
   assert.equal(q.status(b, end).status, "waiting");
+});
+
+test("join_queue brings a whole kit and its format stays a preference", () => {
+  const args = {
+    name: "Bell",
+    model: { family: "Bell", tier: "small" },
+    acceptPublic: true,
+    ...anyKit,
+  };
+  const pool = (more) => queueEntry({ ...args, ...more }).pool;
+  assert.equal(pool(), "lobby");
+  assert.equal(pool({ mode: "ctf" }), "ctf");
+  assert.equal(pool({ invite: "f." + "0".repeat(64) }), null);
+  for (const field of Object.keys(anyKit))
+    assert.throws(
+      () => queueEntry({ ...args, [field]: undefined }),
+      new RegExp("no default kit.*unknown: " + field),
+    );
 });

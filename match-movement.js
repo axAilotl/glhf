@@ -1,6 +1,10 @@
 import { offset, atFloor, floorOf, same } from "./board.js";
-import { upgrades } from "./catalog.js";
-import { spendStep, movementAllowance } from "./movement-budget.js";
+import { landsSafely } from "./catalog.js";
+import {
+  matchPathSteps,
+  movementAllowance,
+  spendStep,
+} from "./movement-budget.js";
 import { beltAt, canClimb, drive, heading, stepCost } from "./ground.js";
 import { adjacent, followStep, line, planConvoy, park } from "./escort.js";
 import {
@@ -70,7 +74,7 @@ export function pathCost(s, a, steps) {
   return cost;
 }
 function arrive(s, a, fall) {
-  if (fall && !upgrades[a.bot]) damage(s, a, 1);
+  if (fall && !landsSafely(a.bot)) damage(s, a, 1);
   const effect = a.hp ? contact(s, a) : "Disabled";
   if (effect) s.lastEvent.message += " " + effect + ".";
   return effect;
@@ -166,10 +170,10 @@ export function routes(s) {
   const fewest = new Map([[String(a.pos), 0]]),
     result = [];
   // Candidates settle by movement spent, then in the order they were found.
-  // Only a shorter path can reopen a tile, to stay within six steps.
+  // Only a shorter path can reopen a tile, to stay within one command.
   const rings = [];
   const explore = (row) => {
-    if (row.steps.length >= 6) return;
+    if (row.steps.length >= matchPathSteps) return;
     const actor = courier(row.state);
     for (const dir of directions) {
       const move = destination(row.state, actor, dir);
@@ -207,7 +211,7 @@ export function routes(s) {
       if (row.tailPath || line(row.state, actor).length)
         route.tailPath = [...(row.tailPath ?? []), route.tail];
       if (move.fall) {
-        route.fallDamage = upgrades[actor.bot] ? 0 : 1;
+        route.fallDamage = landsSafely(actor.bot) ? 0 : 1;
         route.wouldDisable = !end.hp;
         if (s.mode === "escort")
           route.split = line(row.state, actor).map((w) => w.name);

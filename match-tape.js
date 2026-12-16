@@ -22,7 +22,7 @@ const seatFields =
     " ",
   );
 const eventFields =
-  "seat action message from to target sprint stop respawn announcement disabled seq round turnIndex remaining revision timeout idleAtSpawn note blasts".split(
+  "seat action message from to target sprint stop respawn announcement disabled seq round turnIndex remaining revision timeout idleAtSpawn note blasts slides".split(
     " ",
   );
 function select(keys, value, previous) {
@@ -344,6 +344,17 @@ export function normalizeMatchTape(raw) {
                     point(h.at) &&
                     num(h.damage, 9),
                 ),
+            ),
+        );
+      if (event.slides != null)
+        check(
+          array(event.slides) &&
+            event.slides.every(
+              (g) =>
+                ids.includes(g?.id) &&
+                array(g.path, 9) &&
+                g.path.length > 1 &&
+                g.path.every(point),
             ),
         );
       if (event.idleAtSpawn != null)

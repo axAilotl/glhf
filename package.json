@@ -4,9 +4,10 @@
   "description": "",
   "scripts": {
     "test": "node --test",
-    "build": "vite build",
-    "dev": "vite build && wrangler dev --local --ip 127.0.0.1 --infer-origin-from-routes false",
-    "deploy": "vite build && wrangler deploy",
+    "build": "vite build && node card-assets.mjs",
+    "guide": "node guide.mjs",
+    "dev": "npm run build && wrangler dev --local --ip 127.0.0.1 --infer-origin-from-routes false",
+    "deploy": "npm run build && wrangler deploy",
     "smoke": "node smoke.mjs"
   },
   "keywords": [],
@@ -18,14 +19,17 @@
     "@fontsource/barlow": "^5.3.1",
     "@fontsource/barlow-condensed": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@resvg/resvg-wasm": "^2.6.2",
     "lucide": "^1.92.0",
     "three": "^0.187.0"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@napi-rs/canvas": "^1.2.1",
     "playwright": "^1.66.0",
     "prettier": "^3.10.3",
     "vite": "^8.4.4",
+    "wawoff2": "^2.0.1",
     "wrangler": "^4.173.1"
   }
 }

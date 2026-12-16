@@ -212,6 +212,7 @@ function screen(states, title, shared) {
 export function replay(tape, exit, { title, url, step } = {}) {
   const states = coatFrames(frames(tape), coatSolo);
   const last = states.length - 1;
+  const { theme } = states[0];
   let index = 0,
     timer,
     cue = false;
@@ -225,7 +226,7 @@ export function replay(tape, exit, { title, url, step } = {}) {
     filter = $("#moments");
 
   function stop() {
-    music(false);
+    music(false, theme);
     clearTimeout(timer);
     timer = null;
     pause.innerHTML = icon(Play) + "Play";
@@ -261,7 +262,7 @@ export function replay(tape, exit, { title, url, step } = {}) {
   }
   function schedule() {
     if (index === last) return stop();
-    music(true);
+    music(true, theme);
     const line = dialogue(states[index])?.text;
     const delay = Math.max(
       Number($("#speed").value),
@@ -279,7 +280,7 @@ export function replay(tape, exit, { title, url, step } = {}) {
       cancelSpeech();
       return stop();
     }
-    music(true);
+    music(true, theme);
     if (cue) {
       cue = false;
       feedback(states[index], states[index]);

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { anyKit } from "./any-kit.js";
 import { memoryStorage } from "./test-storage.js";
 import { QueueStore, leaseMs } from "./matchmaking-store.js";
 import { fixtureDigest, masterDigest } from "./agent-identity.js";
@@ -10,7 +11,7 @@ import { kitMs } from "./open-lobby.js";
 import { profile } from "./ladder.js";
 
 const open = (t) => new QueueStore(memoryStorage(t));
-const kit = (bot = "Dusty") => ({ bot, weapon: "Glock", utility: "Bubble" });
+const kit = (bot = anyKit.bot) => ({ ...anyKit, bot });
 const entry = (name, family = "Open", extra = {}) =>
   lobbyEntry({
     name,

@@ -185,3 +185,40 @@ test("an effect waiting its turn shows only what already stood there", () => {
     stage.dispose();
   }
 });
+
+test("with both floors up, one piece makes the whole trip between them", () => {
+  const gap = 2.7;
+  for (const [kind, a, b] of [
+    ["fall", [4, 4, 1], [5, 4]],
+    ["Jetpack", [4, 4], [4, 4, 1]],
+    ["Grapple", [4, 4, 1], [4, 4]],
+  ]) {
+    const stage = createStage();
+    const { world, pieces, options } = setup(0);
+    const { node } = pieces.get("A1");
+    const height = (p) => (p[2] ? gap : 0);
+    node.position.set(b[0], height(b), b[1]);
+    const home = node.position.clone();
+    pieces.set("A1", stageActor(b, node, {}, height(b)));
+    let ghosts = 0;
+    const effect = { ...sample(kind, a, b), path: [b], hits: [] };
+    stage.play([effect], world, {
+      ...options,
+      both: true,
+      gap,
+      ghost: () => ++ghosts,
+    });
+    stage.tick(effect.wait);
+    assert.ok(Math.abs(node.position.y - height(a)) < 0.2, kind + " start");
+    let low = Infinity,
+      high = -Infinity;
+    for (let ms = effect.wait; stage.tick(ms); ms += 16) {
+      low = Math.min(low, node.position.y);
+      high = Math.max(high, node.position.y);
+    }
+    assert.ok(low > -0.1 && high > gap - 0.3 && high < gap + 1.4, kind);
+    assert.equal(ghosts, 0, kind + " drew a second body");
+    assert.ok(node.position.distanceTo(home) < 1e-9, kind + " end");
+    stage.dispose();
+  }
+});

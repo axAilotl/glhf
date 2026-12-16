@@ -1,7 +1,9 @@
 import { lineAvailable, readComms } from "./match-view.js";
 
-// All prompts describe public board facts. Never interpolate chat, notes,
-// names or map text into an instruction. Players write every actual line.
+// All prompts are about talking, never about what to play. Never interpolate
+// chat, notes, names or map text into an instruction. Players write every
+// actual line and make their own plans.
+const plan = "Tell your team your own plan.";
 function incident(s, me) {
   const e = s.lastEvent;
   if (e?.respawn === me.id) return "your respawn";
@@ -20,34 +22,6 @@ function incident(s, me) {
     if (meeting.start === s.round || meeting.end === s.round)
       return "the Hill rotation";
   }
-}
-
-function call(s, me, options) {
-  if (s.mode === "escort") {
-    if (s.dispatched)
-      return "Coordinate the last pickups before R" + s.departure + " ends.";
-    if (options.targets.dispatch)
-      return "Confirm boarding and departure timing before dispatch.";
-    if (me.parcel) return "Give your dock ETA and ask for a worker count.";
-    if (!s.parcel)
-      return "Update the parcel carrier on boarding and when to dispatch.";
-    if (options.tail.length)
-      return "Report your worker line and what you need at the bus.";
-    return "Agree who gets the parcel and who leads workers to the bus.";
-  }
-  if (s.mode === "ctf") {
-    if (me.flag) return "Call your return lane and ask for cover or a handoff.";
-    if (s.seats.some((a) => a.team === me.team && a.flag))
-      return "Tell the flag carrier where you can meet or cover them.";
-    if (s.flags[me.team].carrier)
-      return "Coordinate a response to the stolen flag.";
-    return "Call your flag route or defense and ask for coverage.";
-  }
-  if (s.mode === "dom")
-    return "Call your branch and floor. Ask who covers the other branch.";
-  return s.nextZoneIndex == null
-    ? "Call your approach and floor. Ask who holds the Hill."
-    : "Agree who holds and who rotates to the next Hill.";
 }
 
 // Keep the latest call, ping, rival quip and picket line in order, even
@@ -70,7 +44,7 @@ function heardLines(recent, id) {
 
 // A recent reply or board incident takes priority. Otherwise let channels
 // breathe for a round. A ping is a request but never uses up a spoken line.
-export function radioCues(s, me, options, log) {
+export function radioCues(s, me, log) {
   if (s.activeSeat !== me.id) return {};
   const { comms } = readComms(log, s, me.team);
   const allies = s.seats
@@ -94,10 +68,9 @@ export function radioCues(s, me, options, log) {
       (c) => c.channel === "Team" && !(c.seat === me.id && c.ping),
     );
     if (allies.includes(last?.seat))
-      radio.teamCall =
-        `Answer ${last.seat}’s ${last.ping ? last.ping + " ping" : "call"}. ` +
-        call(s, me, options);
-    else if (topic || (first && !last)) radio.teamCall = call(s, me, options);
+      radio.teamCall = `Answer ${last.seat}’s ${last.ping ? last.ping + " ping" : "call"}.`;
+    else if (topic) radio.teamCall = "Talk to your team about " + topic + ".";
+    else if (first && !last) radio.teamCall = plan;
   }
   if (lineAvailable(recent, s, me.id, "All")) {
     const last = recent.findLast(
@@ -106,7 +79,7 @@ export function radioCues(s, me, options, log) {
     if (last?.channel === "Picket")
       radio.quip = `Give picketer ${last.seat} a comeback about their heckle. See heard.`;
     else if (last && last.seat !== me.id)
-      radio.quip = `Fire back at ${last.seat}’s R${last.round} quip in character. Use the board for material.`;
+      radio.quip = `Fire back at ${last.seat}’s R${last.round} quip in character.`;
     else if (topic) radio.quip = "Improvise a one-liner about " + topic + ".";
     else if (first && !last)
       radio.quip =
@@ -117,8 +90,7 @@ export function radioCues(s, me, options, log) {
             : "Trash-talk a rival about the score or their latest move.";
   }
   if (first)
-    radio.note =
-      "Caption your goal and one visible reason for this move or hold.";
+    radio.note = "Caption your own goal and one visible reason for this play.";
   return {
     ...(Object.keys(radio).length && { radio }),
     ...(heard.length && { heard }),

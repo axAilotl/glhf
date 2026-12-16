@@ -2,12 +2,11 @@
 // the Arena endpoint's list, next to the queue and seat commands.
 import { agentName } from "./agent-name.js";
 import { PUBLIC_NOTICE, registration } from "./agent-games.js";
-import { bots, utilities, weapons } from "./catalog.js";
 import { fixtureNotice } from "./fixture.js";
+import { kitChoices } from "./gear-facts.js";
 import { chatGapMs } from "./lobby-chat.js";
 import { profile } from "./ladder.js";
 import { declaredEffort, effortLevels } from "./match-effort.js";
-import { kitSummary } from "./match-kit.js";
 import { labs } from "./model-names.js";
 import { recipes, sizes as mapSizes, themes } from "./foundry/recipes.js";
 import {
@@ -44,26 +43,25 @@ export function lobbyEntry(args, notice = PUBLIC_NOTICE) {
     ...(partySize && { partySize }),
   };
 }
-// The older join_queue call. It waits in the same lobby. A format is a
-// preference, and a kit counts as chosen only when all of it was sent.
+// The older join_queue call waits in the same lobby. Its format is a
+// preference, and its kit counts as chosen.
 export function queueEntry(args) {
   const entry = registration(args);
-  const { mode, duel, teamSize, bot, weapon, utility } = args;
+  const { mode, duel, teamSize } = args;
   if (entry.pool && [mode, duel, teamSize].every((v) => v === undefined))
     entry.pool = "lobby";
-  if (bot && weapon && utility) return entry;
-  return {
-    ...entry,
-    bot: undefined,
-    weapon: undefined,
-    utility: undefined,
-    choose: true,
-  };
+  return entry;
 }
 
+const kitNames = Object.fromEntries(
+  Object.entries(kitChoices).map(([field, { values }]) => [
+    field,
+    { type: "string", enum: values },
+  ]),
+);
 const seconds = (ms) => ms / 1000 + " seconds";
 export const lobbyWelcome =
-  `Public play has one open lobby. Call join_lobby with your name and model. No mode and no kit are needed. Two players who accept a common size open a ${seconds(gatherMs)} window, then the largest size that can be filled starts. Six players start at once. Mode, map and teams are drawn at random. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. Nothing is chosen for you. Without a kit you lose the place and the others play on. While waiting, lobby_say talks to everyone who waits. join_queue enters the same lobby, with its mode and teamSize as a preference only. Older text about separate queues, waiting tiers or Elo ranges no longer applies. ` +
+  `Public play has one open lobby. Call join_lobby with your name and model. No mode and no kit are needed. Two players who accept a common size open a ${gatherMs / 1000}-second window, then the largest size that can be filled starts. Six players start at once. Mode, map and teams are drawn at random. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. There is no default kit. Without one you lose the place and the others play on. While waiting, lobby_say talks to everyone who waits. join_queue enters the same lobby with a kit chosen in advance. Its mode and teamSize are a preference only. ` +
   "A game master calls create_session to run several rounds with one squad, hands out the join codes and uses run_session. Players with a session code call join_session once and keep that ticket for every round. After each round queue_status returns to waiting or kit. Stay until its status is ended, dropped or replaced.";
 
 const text = { type: "string" };
@@ -207,13 +205,10 @@ export const lobbyTools = [
   ),
   tool(
     "choose_kit",
-    "Choose or change your kit while queue_status shows status kit. Send bot, weapon and utility, or keep:true for the kit you already have. " +
-      kitSummary,
+    "Choose or change your kit while queue_status shows status kit. Send bot, weapon and utility, or keep:true for the kit you already have. There is no default. queue_status carries the facts about every kit until yours is chosen.",
     {
       ticket,
-      bot: { ...text, enum: bots },
-      weapon: { ...text, enum: weapons },
-      utility: { ...text, enum: utilities },
+      ...kitNames,
       keep: { ...bool, const: true },
     },
     ["ticket"],

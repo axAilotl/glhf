@@ -1,3 +1,5 @@
+import { metadata, selectedLink } from "./share-page.js";
+import { cardDetails } from "./card-layout.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chooseMoment } from "./highlight-editor.js";
@@ -167,4 +169,60 @@ test("keep in-cut calls, stop at the first follow-up and skip distant or missing
   assert.deepEqual(replayTrack(tape, [], clip).booth, []);
   delete tape.booth;
   assert.deepEqual(replayTrack(tape, [], clip).booth, []);
+});
+
+test("shared highlights show the actual clip without including the mic, notes or private parameters", () => {
+  const data = broadcast();
+  data.version = 4;
+  data.initial.board.title = "Dispatch";
+  const title = "Robots & couriers";
+  const record = { kind: "replay", title, data };
+  const [highlight] = featureIndex(data, { channel: "All", index: 2 });
+  const path = "https://example.org/replay/" + data.id;
+  const link = clipLink(path, highlight);
+  const selected = selectedLink(link + "&at=2&extra=hidden#private", record);
+  const details = cardDetails(record, selected);
+  assert.equal(selected.url.href, link);
+  assert.equal(details.bot, "Dusty");
+  assert.equal(details.headline, highlight.title);
+  assert.match(details.kicker, /Round 1.*Hot mic/);
+  const tags = metadata(
+    "replay",
+    { title, arena: true, description: "A match" },
+    selected,
+  );
+  assert.ok(tags.includes('property="og:url" content="' + link + '"'));
+  assert.ok(
+    tags.includes(
+      'name="twitter:image" content="' +
+        clipLink(path + "/card.png", highlight) +
+        '"',
+    ),
+  );
+  assert.match(tags, /Robots &amp; couriers/);
+  assert.doesNotMatch(
+    tags + JSON.stringify(details),
+    /gravity|shipping|local|hidden|private/,
+  );
+  assert.equal(selectedLink(path + "?clip=3-34&at=320", record).url.href, path);
+  assert.equal(
+    selectedLink(path + "/card.png?at=8", record).url.href,
+    path + "?at=8",
+  );
+});
+
+test("cards preserve manual titles and show the outcome from the recorded scoreboard", () => {
+  const data = broadcast();
+  data.deltas[8].score = { A: 3, B: 7 };
+  Object.assign(data.deltas[10], { phase: "ended", winner: "B" });
+  const title = "Friendly · B wins 3–7";
+  const manual = { kind: "replay", title, data };
+  const details = cardDetails(manual, {});
+  assert.equal(details.headline, title);
+  assert.equal(details.result, "B wins 3–7");
+  assert.equal(cardDetails({ ...manual, auto: true }, {}).headline, "Friendly");
+  assert.equal(cardDetails(manual, { step: 2 }).result, "Action 2");
+  data.initial.board.mode = "escort";
+  Object.assign(data.deltas[10], { winner: "A", aboard: 3 });
+  assert.equal(cardDetails(manual, {}).result, "Made the bus · 3/4");
 });
