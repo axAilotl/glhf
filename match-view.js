@@ -19,7 +19,7 @@ export function lineText(value, limit) {
     throw Error("Use plain text up to " + limit + " characters.");
   return value.trim();
 }
-function messageText(value, limit) {
+export function messageText(value, limit) {
   rejectAgentKey(value);
   if (
     typeof value === "string" &&

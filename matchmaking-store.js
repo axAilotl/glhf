@@ -1,25 +1,27 @@
-import { FixtureStore } from "./fixture-store.js";
-import { EffortStats } from "./turn-report.js";
-import { fixtureCode, fixtureNotice, fixtureTag } from "./fixture.js";
-import { agentClock } from "./match-effort.js";
 import { AgentLadder } from "./agent-ladder.js";
-import { chassisTier } from "./catalog.js";
-// The matchmaker owns the queue and rating ledger. Each arena remains the
-// authority for turns. Reserving seats is synchronous and durable before
-// starting a room, so a retry cannot assign a waiting player twice.
 import { pools, PUBLIC_NOTICE } from "./agent-games.js";
+import { fixtureNotice, fixtureTag } from "./fixture.js";
+import { FixtureStore } from "./fixture-store.js";
+import { KitStep, leaseMs } from "./kit-step.js";
+import { LobbyChat } from "./lobby-chat.js";
+import { agentClock } from "./match-effort.js";
+// The matchmaker owns the lobby, the sessions and the rating ledger. Each
+// arena remains the authority for turns. Seating is synchronous and durable
+// before starting a room, so a retry cannot assign a waiting player twice.
 import { randomKey } from "./match-room.js";
+import { lobbyKey, OpenLobby } from "./open-lobby-store.js";
 import { roomLifetime } from "./room-clock.js";
+import { EffortStats } from "./turn-report.js";
 import { upgradeLadder } from "./ladder-upgrade.js";
-import {
-  profile,
-  selectMatch,
-  startingRating,
-  updateRatings,
-} from "./ladder.js";
+import { profile, startingRating, updateRatings } from "./ladder.js";
 
-export const leaseMs = 60000;
+export { leaseMs };
+const closedMs = 10 * 60_000;
+const startRetryMs = 3_000;
+const exhibition = (key) => key.startsWith("fx_");
 const poolByKey = (key) => pools.find((p) => p.key === key);
+const poolOf = ({ mode, teamSize }) =>
+  pools.find((p) => p.mode === mode && p.teamSize === teamSize);
 const token = () => "q." + randomKey() + randomKey();
 const one = (rows) => rows[0];
 const clearPlayer = ({
@@ -43,24 +45,29 @@ const clearPlayer = ({
   name,
   bot,
 });
-const lobbyInfo = ({ id, players, pool, watch, started, fixtureData }) => {
+const gameInfo = ({ id, players, pool, watch, started, roundTag, round }) => {
   const { mode, duel, teamSize, ranked } = poolByKey(pool);
   const roster = JSON.parse(players).map(clearPlayer);
   return {
     mode,
     duel,
     teamSize,
-    ranked: ranked && !fixtureData,
+    ranked: ranked && !roundTag,
     started,
     players: roster,
     turnSeconds: roster[0]?.turnSeconds ?? 20,
-    ...(fixtureData && { fixture: fixtureTag(JSON.parse(fixtureData), mode) }),
+    ...(roundTag && {
+      fixture: fixtureTag(JSON.parse(roundTag), mode),
+      round,
+    }),
     watchUrl: "/multiplayer#" + id + "/" + watch,
   };
 };
 
 export class QueueStore {
-  constructor(storage) {
+  // Bumped when something waiting players can see has changed.
+  version = 0;
+  constructor(storage, random = Math.random) {
     this.storage = storage;
     this.rows = (sql, ...bind) => storage.sql.exec(sql, ...bind).toArray();
     this.rows(`CREATE TABLE IF NOT EXISTS tickets (
@@ -81,6 +88,9 @@ export class QueueStore {
  CREATE INDEX IF NOT EXISTS recent ON games(ended DESC,started DESC);`);
     upgradeLadder(this);
     this.agents = new AgentLadder(this.rows);
+    this.kits = new KitStep(this.rows);
+    this.chat = new LobbyChat(this.rows);
+    this.lobby = new OpenLobby(this, random);
     this.fixtures = new FixtureStore(this);
     this.efforts = new EffortStats(this.rows);
   }
@@ -107,51 +117,83 @@ export class QueueStore {
       now,
     );
   }
-  join(agent, now, digest, inviteDigest) {
-    const { name, bot, weapon, utility, broadcast, effort } = agent;
-    const identity = this.agents.identify(name, digest, now);
+  join(agent, now, digest, inviteDigest, party) {
+    // Store named fields only. A caller can't declare an agentId or a rating.
+    const { pool, partySize } = agent;
+    const { name, broadcast, effort, model } = agent;
+    const { bot, weapon, utility, sizes, choose } = agent;
+    const entry = {
+      ...{ name, broadcast, effort, model },
+      ...{ bot, weapon, utility, sizes, choose },
+    };
+    const identity = this.agents.identify(entry.name, digest, now);
     const slot =
       inviteDigest === undefined
         ? null
-        : this.fixtures.claim(inviteDigest, { ...agent, ...identity }, now);
-    const pool = slot
-      ? pools.find(
-          (p) =>
-            p.mode === slot.fixture.mode &&
-            p.teamSize === slot.fixture.teamSize,
-        )?.key
-      : agent.pool;
-    if (!poolByKey(pool))
+        : this.fixtures.claim(inviteDigest, { ...entry, ...identity }, now);
+    if (!slot && pool !== lobbyKey && !poolByKey(pool))
       throw Error("Choose an open queue or provide a valid fixture invite.");
+    if (!slot && party) this.lobby.checkParty(party, entry.sizes, now);
     const ticket = token();
     // A declared model's tier is only considered for its initial rating.
-    const stats = this.model(agent.model);
+    const stats = this.model(entry.model);
     if (!slot) this.storeModel(stats, now);
-    this.rows(
-      "INSERT INTO tickets(id,pool,joined,expires,agent,seat) VALUES(?,?,?,?,?,?)",
-      ticket,
-      slot?.fixture.fixtureId ?? pool,
-      now,
-      Math.min(now + leaseMs, slot?.fixture.expiresAt ?? Infinity),
-      JSON.stringify({
-        name,
-        bot,
-        weapon,
-        utility,
-        broadcast,
-        effort,
-        pool,
-        ...identity,
-        model: slot ? agent.model : stats.model,
-      }),
-      slot?.seat ?? null,
-    );
+    this.storage.transactionSync(() => {
+      this.rows(
+        "INSERT INTO tickets(id,pool,joined,expires,agent,seat) VALUES(?,?,?,?,?,?)",
+        ticket,
+        slot?.fixture.fixtureId ?? pool,
+        now,
+        slot?.fixture.master
+          ? now + roomLifetime
+          : Math.min(now + leaseMs, slot?.fixture.expires ?? Infinity),
+        JSON.stringify({
+          ...entry,
+          pool,
+          ...identity,
+          model: slot ? entry.model : stats.model,
+        }),
+        slot?.seat ?? null,
+      );
+      // A kit sent while joining is a choice. Without one, the kit step waits.
+      this.kits.enter(
+        ticket,
+        {
+          place: slot?.seat,
+          ready: !entry.choose,
+          ...(!slot && { party, partySize }),
+        },
+        now,
+      );
+    });
+    this.version++;
     return ticket;
   }
   find(ticket, now) {
-    return one(
-      this.rows("SELECT * FROM tickets WHERE id=? AND expires>?", ticket, now),
+    const t = one(
+      this.rows(
+        `SELECT t.*,e.lineup,e.place,e.party,e.ready,e.closed,e.saidAll,e.saidTeam
+        FROM tickets t LEFT JOIN entries e ON e.ticket=t.id WHERE t.id=? AND t.expires>?`,
+        ticket,
+        now,
+      ),
     );
+    return t && { ...t, place: t.place ?? t.seat };
+  }
+  // End a ticket with a reason its owner can still read.
+  close(ticket, notice, now) {
+    this.kits.adopt(ticket, null, now);
+    this.rows(
+      "UPDATE entries SET lineup=NULL,place=NULL,party=NULL,closed=? WHERE ticket=?",
+      JSON.stringify(notice),
+      ticket,
+    );
+    this.rows(
+      "UPDATE tickets SET pool='closed',seat=NULL,expires=? WHERE id=?",
+      now + closedMs,
+      ticket,
+    );
+    this.version++;
   }
   leave(ticket, now) {
     const t = this.find(ticket, now);
@@ -159,105 +201,180 @@ export class QueueStore {
     if (t.room)
       throw Error("Your match has started. Observe to take your turn.");
     this.rows("DELETE FROM tickets WHERE id=?", ticket);
+    this.rows("DELETE FROM entries WHERE ticket=?", ticket);
+    this.version++;
     return { status: "left" };
   }
-  reserve(ticket, now) {
+  // A check-in. Seated players are covered by their kit step or session.
+  checkIn(ticket, now) {
     const t = this.find(ticket, now);
-    if (!t) return;
-    if (t.room) return this.pending(t.room);
-    const fixed = fixtureCode(t.pool);
-    const fixture = fixed ? this.fixtures.get(t.pool) : null;
-    if (fixed && (!fixture || fixture.expiresAt <= now)) return;
+    if (!t || t.room || t.pool === "closed") return;
+    this.kits.adopt(ticket, t.place, now);
+    this.rows("UPDATE entries SET seen=? WHERE ticket=?", now, ticket);
+    const fixture = exhibition(t.pool) ? this.fixtures.get(t.pool) : null;
+    const lease = fixture?.master
+      ? fixture.expires
+      : Math.min(now + leaseMs, fixture?.expires ?? Infinity);
     this.rows(
-      "UPDATE tickets SET expires=? WHERE id=?",
-      Math.min(now + leaseMs, fixture?.expiresAt ?? Infinity),
+      "UPDATE tickets SET expires=" +
+        (t.lineup ? "MAX(expires,?)" : "?") +
+        " WHERE id=?",
+      lease,
       ticket,
     );
-    const pool = poolByKey(fixed ? JSON.parse(t.agent).pool : t.pool);
-    const entries = this.rows(
-      "SELECT id,agent,joined,seat FROM tickets WHERE pool=? AND room IS NULL AND expires>? ORDER BY joined,id LIMIT 16",
-      t.pool,
+  }
+  // Move everything that is due. Safe to repeat at any time, so an alarm, a
+  // poll and the first request after a restart all share it. Returns the
+  // games whose rooms still have to be opened.
+  advance(now) {
+    this.storage.transactionSync(() => {
+      const before = this.#steps();
+      this.#launchReady(now);
+      for (const lineup of this.kits.pending())
+        if (lineup.source === lobbyKey) this.lobby.settle(lineup, now);
+      this.lobby.form(now);
+      this.fixtures.advance(now);
+      this.#launchReady(now);
+      if (this.#steps() !== before) this.version++;
+    });
+    return this.rows(
+      "SELECT id FROM games WHERE started IS NULL AND ended IS NULL AND created>?",
+      now - roomLifetime,
+    )
+      .map((g) => this.pending(g.id))
+      .filter(Boolean);
+  }
+  #steps() {
+    return this.kits
+      .pending()
+      .map((l) => l.id + l.closes)
+      .join();
+  }
+  #launchReady(now) {
+    for (const lineup of this.kits.pending()) {
+      const crew = this.kits.members(lineup);
+      const { size } = poolOf(lineup.plan);
+      if (crew.length === size && crew.every((p) => p.ready))
+        this.#launch(lineup, crew, now);
+    }
+  }
+  #launch(lineup, crew, now) {
+    const { plan, source } = lineup;
+    const pool = poolOf(plan),
+      fixed = source !== lobbyKey;
+    const turnSeconds = agentClock(crew, fixed ? plan : undefined);
+    const players = crew
+      .sort((a, b) => (a.seat < b.seat ? -1 : 1))
+      .map((p) => ({
+        id: p.seat,
+        effort: p.effort ?? "unknown",
+        turnSeconds,
+        ...(p.agentId && { agentId: p.agentId }),
+        broadcast: p.broadcast === true,
+        team: p.seat[0],
+        model: p.model,
+        rating: this.model(p.model).rating,
+        name: p.name,
+        bot: p.bot,
+        weapon: p.weapon,
+        utility: p.utility,
+        secret: randomKey(),
+      }));
+    for (const [i, p] of players.entries())
+      this.rows(
+        "UPDATE tickets SET room=?,seat=?,secret=?,expires=? WHERE id=? AND room IS NULL",
+        lineup.id,
+        p.id,
+        p.secret,
+        now + roomLifetime,
+        crew[i].ticket,
+      );
+    this.rows(
+      "INSERT INTO games (id,pool,players,watch,created,seed) VALUES(?,?,?,?,?,?)",
+      lineup.id,
+      pool.key,
+      JSON.stringify(players),
+      randomKey(),
+      now,
+      plan.seed,
+    );
+    this.kits.launch(lineup.id, now);
+    if (fixed) this.fixtures.link(source, lineup, now);
+    this.version++;
+  }
+  // The next moment anything stored falls due.
+  nextDeadline(now) {
+    const [unstarted] = this.rows(
+      "SELECT 1 FROM games WHERE started IS NULL AND ended IS NULL AND created>? LIMIT 1",
+      now - roomLifetime,
+    );
+    return Math.min(
+      unstarted ? now + startRetryMs : Infinity,
+      ...this.kits.pending().map((l) => l.closes ?? Infinity),
+      this.lobby.nextDeadline(now),
+      this.fixtures.nextDeadline(now),
+    );
+  }
+  choose(ticket, args, now) {
+    const t = this.find(ticket, now);
+    if (!t) throw Error("This ticket has expired. Join again.");
+    if (t.closed) throw Error(JSON.parse(t.closed).reason);
+    if (t.room)
+      throw Error("The match has started. Use swap during your own turn.");
+    if (!t.lineup)
+      throw Error(
+        "No kit step is open for you yet. Wait with queue_status until its status is kit.",
+      );
+    this.kits.choose(this.kits.open(t.lineup), ticket, args);
+    if (exhibition(t.pool)) this.fixtures.touch(t.pool, now);
+    this.version++;
+  }
+  // Team talk belongs to one side of one match. Everything else is public.
+  #scopes(t) {
+    const base = exhibition(t.pool) ? t.pool : lobbyKey;
+    const team = t.place && (exhibition(t.pool) ? t.pool : t.lineup);
+    return { All: base, ...(team && { Team: team + "/" + t.place[0] }) };
+  }
+  say(ticket, { channel, text }, now) {
+    const t = this.find(ticket, now);
+    if (!t || t.closed) throw Error("This ticket is no longer waiting.");
+    if (t.room) throw Error("The match has started. Use say with your seat.");
+    if (!["All", "Team"].includes(channel))
+      throw Error("Choose channel All or Team.");
+    const scope = this.#scopes(t)[channel];
+    if (!scope) throw Error("You have no team yet. Use channel All.");
+    const { name, agentId } = JSON.parse(t.agent);
+    this.chat.say(
+      { scope, channel, name, agentId, text, last: t["said" + channel] },
       now,
     );
-    if (entries.length < pool.size) return;
-    const waiting = entries.map(({ agent, id, joined, seat }) => {
-      const a = JSON.parse(agent);
-      return { ...a, id, joined, seat, rating: this.model(a.model).rating };
-    });
-    const fixedTeam = (team) =>
-      waiting
-        .filter((a) => a.seat[0] === team)
-        .sort((a, b) => a.seat.localeCompare(b.seat));
-    const lineup = fixed
-      ? { A: fixedTeam("A"), B: fixedTeam("B") }
-      : pool.ranked
-        ? selectMatch(waiting, pool.size, now)
-        : { A: waiting.slice(0, 2), B: [] };
-    if (!lineup) return;
-    const id = randomKey(),
-      watch = randomKey(),
-      seed = fixture?.seed ?? crypto.getRandomValues(new Uint32Array(1))[0];
-    const turnSeconds = agentClock([...lineup.A, ...lineup.B], fixture);
-    const players = [];
-    this.storage.transactionSync(() => {
-      for (const team of ["A", "B"])
-        for (const [i, p] of lineup[team].entries()) {
-          const seat = team + (i + 1),
-            secret = randomKey();
-          const { model, rating, name, bot, weapon, utility } = p;
-          players.push({
-            id: seat,
-            effort: p.effort ?? "unknown",
-            turnSeconds,
-            ...(p.agentId && { agentId: p.agentId }),
-            broadcast: p.broadcast === true,
-            team,
-            model,
-            rating,
-            name,
-            bot,
-            weapon,
-            utility,
-            secret,
-          });
-          this.rows(
-            "UPDATE tickets SET room=?,seat=?,secret=?,expires=? WHERE id=? AND room IS NULL",
-            id,
-            seat,
-            secret,
-            now + roomLifetime,
-            p.id,
-          );
-        }
-      this.rows(
-        "INSERT INTO games (id,pool,players,watch,created,seed) VALUES(?,?,?,?,?,?)",
-        id,
-        pool.key,
-        JSON.stringify(players),
-        watch,
-        now,
-        seed,
-      );
-      if (fixture) this.fixtures.link(fixture.fixtureId, id, now);
-    });
-    return this.pending(id);
+    this.kits.adopt(ticket, t.place, now);
+    this.rows(
+      `UPDATE entries SET said${channel}=? WHERE ticket=?`,
+      now,
+      ticket,
+    );
+    this.version++;
   }
   pending(id) {
     const game = one(
       this.rows(
-        "SELECT g.*, f.data AS fixtureData FROM games g LEFT JOIN fixtures f ON f.room=g.id WHERE g.id=? AND started IS NULL AND ended IS NULL",
+        `SELECT g.*,r.tag AS roundTag,l.data AS plan FROM games g LEFT JOIN rounds r ON r.game=g.id
+        LEFT JOIN lineups l ON l.id=g.id WHERE g.id=? AND started IS NULL AND ended IS NULL`,
         id,
       ),
     );
     if (!game) return;
     const { mode, duel, teamSize } = poolByKey(game.pool);
+    const map = game.plan && JSON.parse(game.plan).map;
     return {
       id,
       players: JSON.parse(game.players),
       watch: game.watch,
       seed: game.seed,
-      ...(game.fixtureData && {
-        fixture: fixtureTag(JSON.parse(game.fixtureData), mode),
+      ...(map && { map }),
+      ...(game.roundTag && {
+        fixture: fixtureTag(JSON.parse(game.roundTag), mode),
       }),
       mode,
       duel,
@@ -270,84 +387,96 @@ export class QueueStore {
       now,
       id,
     );
-    return this.rows("SELECT id FROM tickets WHERE room=?", id).map(
-      (t) => t.id,
-    );
+    this.version++;
   }
-  status(ticket, now) {
+  status(ticket, now, { inbox, boardHash } = {}) {
     const t = this.find(ticket, now);
     if (!t) return { status: "expired" };
+    if (t.closed) return { ticket, ...JSON.parse(t.closed) };
     const entry = JSON.parse(t.agent);
-    const fixed = fixtureCode(t.pool);
-    const { mode, duel, teamSize, size, ranked } = poolByKey(
-      fixed ? entry.pool : t.pool,
-    );
+    const fixed = exhibition(t.pool);
+    const session = fixed && this.fixtures.get(t.pool).master;
     const common = {
       ticket,
       effort: entry.effort ?? "unknown",
       ...(entry.myRejections && { myRejections: entry.myRejections }),
-      ...(fixed && { fixtureId: t.pool, selfSeat: t.seat }),
+      ...(fixed && { fixtureId: t.pool }),
       ...(entry.agentId && { agentId: entry.agentId }),
-      mode,
-      duel,
-      teamSize,
-      size,
-      ranked: ranked && !fixed,
       publicMatch: true,
       expiresAt: t.expires,
+      ...(session && {
+        session: this.fixtures.place(t.pool, ticket, now),
+      }),
+    };
+    const format = ({ mode, teamSize }) => {
+      const { duel, size, ranked } = poolOf({ mode, teamSize });
+      return { mode, duel, teamSize, size, ranked: ranked && !fixed };
     };
     if (!t.room) {
-      const { bot, model: declared } = entry;
-      const { model, rating } = this.model(declared);
+      const talk = this.chat.read(Object.values(this.#scopes(t)), now, inbox);
+      const { model, rating } = this.model(entry.model);
+      const waiting = {
+        ...common,
+        notice: fixed ? fixtureNotice : PUBLIC_NOTICE,
+        model: fixed ? entry.model : model,
+        rating,
+        joined: t.joined,
+        ...talk,
+        pollAfterMs: 2000,
+      };
+      if (t.lineup) {
+        const lineup = this.kits.open(t.lineup);
+        const view = this.kits.view(lineup, ticket, now, { boardHash });
+        return {
+          ...waiting,
+          ...format(lineup.plan),
+          status: "kit",
+          next: view.ready
+            ? "Your kit is set. The match starts when everyone has chosen, or at closesAt without those who haven't. You can still change it with choose_kit."
+            : view.kit
+              ? "Call choose_kit before closesAt with keep:true or with another bot, weapon and utility."
+              : "Call choose_kit with bot, weapon and utility before closesAt. Without a kit you lose the place.",
+          ...view,
+        };
+      }
+      if (session) return { ...waiting, status: "waiting", selfSeat: t.place };
       if (fixed) {
         const pending = this.fixtures.status(t.pool, now);
         if (pending.status === "expired") return { status: "expired" };
         return {
-          ...common,
+          ...waiting,
+          ...format(pending),
           status: "waiting",
-          notice: fixtureNotice,
-          model: declared,
-          rating,
-          joined: t.joined,
-          waiting: pending.seats.filter((s) => s.ready).length,
+          selfSeat: t.place,
+          waiting: pending.seats.filter((s) => s.name).length,
           turnSeconds: pending.turnSeconds,
-          pollAfterMs: 2000,
         };
       }
-      const queue = this.queues(now).find(
-        (q) => q.mode === mode && q.teamSize === teamSize,
-      );
       return {
-        ...common,
+        ...waiting,
         status: "waiting",
-        notice: PUBLIC_NOTICE,
-        waiting: queue.waiting,
-        ...(ranked && {
-          chassisTier: chassisTier(bot),
-          waitingByTier: queue.waitingByTier,
-          neededChassisTier: queue.neededChassisTier,
-        }),
-        joined: t.joined,
-        model,
-        rating,
-        pollAfterMs: 2000,
+        ...this.lobby.status(ticket, now),
       };
     }
     const game = one(
       this.rows(
-        "SELECT started,ended,result,watch,json_extract(players,'$[0].turnSeconds') AS turnSeconds FROM games WHERE id=?",
+        "SELECT pool,started,ended,result,watch,json_extract(players,'$[0].turnSeconds') AS turnSeconds FROM games WHERE id=?",
         t.room,
       ),
     );
-    if (!game?.started)
-      return { ...common, status: "starting", pollAfterMs: 1000 };
-    return {
+    const played = {
       ...common,
+      ...(game && format(poolByKey(game.pool))),
+      selfSeat: t.seat,
+    };
+    if (!game?.started)
+      return { ...played, status: "starting", pollAfterMs: 1000 };
+    return {
+      ...played,
       status: game.ended ? "ended" : "matched",
       turnSeconds: game.turnSeconds ?? 20,
       roomId: t.room,
       secret: t.secret,
-      selfSeat: t.seat,
       watchUrl: "/multiplayer#" + t.room + "/" + game.watch,
       ...(game.result ? JSON.parse(game.result) : {}),
     };
@@ -356,7 +485,7 @@ export class QueueStore {
     return this.storage.transactionSync(() => {
       const game = one(
         this.rows(
-          "SELECT g.*, f.id AS fixtureId FROM games g LEFT JOIN fixtures f ON g.id=f.room WHERE g.id=?",
+          "SELECT g.*,r.fixture AS fixtureId FROM games g LEFT JOIN rounds r ON r.game=g.id WHERE g.id=?",
           id,
         ),
       );
@@ -367,7 +496,10 @@ export class QueueStore {
       const players = JSON.parse(game.players);
       const pool = poolByKey(game.pool);
       const ranked = pool.ranked && !game.fixtureId;
-      if (noContest && (!ranked || replayUrl || winner != null))
+      if (
+        noContest &&
+        (!(ranked || game.fixtureId) || replayUrl || winner != null)
+      )
         throw Error("Invalid no-contest result.");
       const result = {
         winner,
@@ -414,37 +546,18 @@ export class QueueStore {
         JSON.stringify(players.map(clearPlayer)),
         id,
       );
+      this.fixtures.settle(id, result, now);
+      this.version++;
       return result;
     });
   }
+  // Formats by who in the open lobby could fill them. Nobody waits in one.
   queues(now) {
-    const waiting = this.rows(
-      "SELECT pool,json_extract(agent,'$.bot') AS bot,COUNT(*) AS n FROM tickets WHERE pool NOT GLOB 'fx_*' AND room IS NULL AND expires>? GROUP BY pool,bot",
-      now,
-    );
-    return pools.map(({ key, mode, duel, teamSize, size, ranked }) => {
-      const waitingByTier = { 1: 0, 2: 0 };
-      for (const row of waiting)
-        if (row.pool === key) waitingByTier[chassisTier(row.bot)] += row.n;
-      const total = waitingByTier[1] + waitingByTier[2];
-      // Pair the odd tier. When both are odd (e.g. 3:1), either
-      // works, but filling the smaller group avoids stranding it.
-      const light = waitingByTier[1],
-        heavy = waitingByTier[2];
-      let neededChassisTier = null;
-      if (total % 2) neededChassisTier = light % 2 ? 1 : 2;
-      else if (light % 2 && light !== heavy)
-        neededChassisTier = light < heavy ? 1 : 2;
-      return {
-        mode,
-        duel,
-        teamSize,
-        size,
-        ranked,
-        waiting: total,
-        ...(ranked && { waitingByTier, neededChassisTier }),
-      };
-    });
+    const players = this.lobby.waiting(now);
+    return pools.map(({ key, ...pool }) => ({
+      ...pool,
+      waiting: players.filter((p) => p.sizes.includes(pool.size)).length,
+    }));
   }
   overview(now) {
     const queues = this.queues(now);
@@ -452,13 +565,13 @@ export class QueueStore {
       "SELECT data FROM models WHERE played>0 ORDER BY rating DESC,played DESC,id LIMIT 100",
     ).map((r) => JSON.parse(r.data));
     const live = this.rows(
-      "SELECT g.*,f.data AS fixtureData FROM games g LEFT JOIN fixtures f ON f.room=g.id WHERE ended IS NULL AND started>? ORDER BY started DESC LIMIT 30",
+      "SELECT g.*,r.tag AS roundTag,r.n AS round FROM games g LEFT JOIN rounds r ON r.game=g.id WHERE ended IS NULL AND started>? ORDER BY started DESC LIMIT 30",
       now - roomLifetime,
-    ).map(lobbyInfo);
+    ).map(gameInfo);
     const recent = this.rows(
-      "SELECT g.*,f.data AS fixtureData FROM games g LEFT JOIN fixtures f ON f.room=g.id WHERE ended IS NOT NULL ORDER BY ended DESC LIMIT 20",
+      "SELECT g.*,r.tag AS roundTag,r.n AS round FROM games g LEFT JOIN rounds r ON r.game=g.id WHERE ended IS NOT NULL ORDER BY ended DESC LIMIT 20",
     ).map((row) => {
-      const { watchUrl, ...game } = lobbyInfo(row);
+      const { watchUrl, ...game } = gameInfo(row);
       const {
         winner,
         score,
@@ -480,7 +593,14 @@ export class QueueStore {
         ...(unratedSeats?.length && { unratedSeats, ranked: false }),
       };
     });
-    return { queues, models, agents: this.agents.top(), live, recent };
+    return {
+      lobby: this.lobby.publicView(now),
+      queues,
+      models,
+      agents: this.agents.top(),
+      live,
+      recent,
+    };
   }
   cleanup(now) {
     this.rows("DELETE FROM tickets WHERE expires<=?", now);
@@ -495,9 +615,14 @@ export class QueueStore {
       now - roomLifetime,
     );
     this.fixtures.cleanup(now);
+    this.kits.cleanup();
+    this.chat.cleanup(now);
+    return this.hasExpiring();
+  }
+  hasExpiring() {
     return (
-      this.rows("SELECT id FROM fixtures WHERE room IS NULL LIMIT 1").length >
-        0 ||
+      this.chat.any() ||
+      this.fixtures.any() ||
       this.rows("SELECT id FROM tickets LIMIT 1").length > 0 ||
       this.rows("SELECT id FROM models WHERE played=0 LIMIT 1").length > 0
     );

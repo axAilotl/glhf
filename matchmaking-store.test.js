@@ -1,39 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
+import { memoryStorage } from "./test-storage.js";
 import { QueueStore, leaseMs } from "./matchmaking-store.js";
 import { roomLifetime } from "./room-clock.js";
 import { agentDigest, fixtureDigest, issueAgent } from "./agent-identity.js";
 import { publicLobby, registration } from "./agent-games.js";
 
-function open(t) {
-  const db = new DatabaseSync(":memory:");
-  t.after(() => db.close());
-  // Same SQL, indexes and transaction boundaries as the Durable Object.
-  const storage = {
-    sql: {
-      exec(query, ...bindings) {
-        if (query.startsWith("CREATE")) {
-          db.exec(query);
-          return { toArray: () => [] };
-        }
-        const rows = db.prepare(query).all(...bindings);
-        return { toArray: () => rows };
-      },
-    },
-    transactionSync(fn) {
-      db.exec("BEGIN");
-      try {
-        const result = fn();
-        db.exec("COMMIT");
-        return result;
-      } catch (e) {
-        db.exec("ROLLBACK");
-        throw e;
-      }
-    },
-  };
-  return new QueueStore(storage);
+const open = (t) => new QueueStore(memoryStorage(t));
+// What the Worker does on every poll: check in, then move what is due.
+function reserve(q, ticket, now) {
+  q.checkIn(ticket, now);
+  const games = q.advance(now);
+  const t = q.find(ticket, now);
+  return t?.room ? games.find((g) => g.id === t.room) : undefined;
 }
 const player = (name, tier = "standard", extra = {}) =>
   registration({
@@ -48,9 +27,10 @@ test("an expired or cancelled agent cannot fill a seat, an active check-in renew
   const q = open(t);
   const idle = q.join(player("Idle"), 1);
   const busy = q.join(player("Busy"), leaseMs);
-  assert.equal(q.reserve(busy, leaseMs + 1), undefined);
+  assert.equal(reserve(q, busy, leaseMs + 1), undefined);
   assert.equal(q.status(idle, leaseMs + 1).status, "expired");
   assert.equal(q.status(busy, leaseMs + 1).waiting, 1);
+  assert.match(q.status(busy, leaseMs + 1).note, /Nobody else is waiting/);
   assert.equal(q.status(busy, 2 * leaseMs).status, "waiting");
   assert.equal(q.leave(busy, 2 * leaseMs).status, "left");
   assert.equal(q.status(busy, 2 * leaseMs).status, "expired");
@@ -61,14 +41,13 @@ test("a reserved game resumes unchanged after a restart and its result counts ex
   let q = open(t);
   const a = q.join(player("Lyra", "small"), 1);
   const b = q.join(player("Hawk", "frontier"), 2);
-  assert.equal(q.reserve(a, 3), undefined);
-  assert.equal(q.reserve(b, 3), undefined);
-  const game = q.reserve(b, 46001);
+  // Ratings never hold a match back, and both asked for a duel.
+  const game = reserve(q, b, 46001);
   assert.equal(q.status(a, 46002).status, "starting");
   assert.throws(() => q.leave(a, 46003));
   q = new QueueStore(q.storage);
-  assert.deepEqual(q.reserve(a, 46004), game);
-  assert.deepEqual(q.started(game.id, 46005).sort(), [a, b].sort());
+  assert.deepEqual(reserve(q, a, 46004), game);
+  q.started(game.id, 46005);
   q.started(game.id, 46006);
   const { live } = q.overview(46007);
   assert.equal(live.length, 1);
@@ -78,14 +57,17 @@ test("a reserved game resumes unchanged after a restart and its result counts ex
   assert.equal(first.roomId, second.roomId);
   assert.notEqual(first.secret, second.secret);
   assert.ok(!JSON.stringify(live).includes(first.secret));
-  assert.equal(q.reserve(b, 46008), undefined);
+  assert.equal(reserve(q, b, 46008), undefined);
   const score = {
-    winner: "A",
+    winner: game.players.find((p) => p.name === "Lyra").team,
     score: { A: 5, B: 2 },
     replayUrl: "/replay/" + game.id,
   };
   const result = q.finish(game.id, score, 47000);
-  assert.deepEqual(q.finish(game.id, { ...score, winner: "B" }, 48000), result);
+  assert.deepEqual(
+    q.finish(game.id, { ...score, winner: "draw" }, 48000),
+    result,
+  );
   assert.equal(q.status(b, 50000).status, "ended");
   assert.equal(q.overview(50000).live.length, 0);
   assert.equal(q.overview(50000).recent.length, 1);
@@ -106,7 +88,7 @@ test("independent rooms for the same models settle against the latest ledger in 
   const games = [1, 2].map((i) => {
     const a = q.join(player("Saturn"), i);
     q.join(player("Mercury"), i + 1);
-    const game = q.reserve(a, i + 2);
+    const game = reserve(q, a, i + 2);
     q.started(game.id, i + 3);
     return game;
   });
@@ -115,7 +97,11 @@ test("independent rooms for the same models settle against the latest ledger in 
   for (const game of games.reverse())
     q.finish(
       game.id,
-      { winner: "A", score: { A: 1, B: 0 }, replayUrl: "/replay/" + game.id },
+      {
+        winner: game.players.find((p) => p.name === "Saturn").team,
+        score: { A: 1, B: 0 },
+        replayUrl: "/replay/" + game.id,
+      },
       20,
     );
   const [winner, loser] = q.overview(21).models;
@@ -130,7 +116,7 @@ test("no contest closes both tickets once without overwriting the model ledger o
   const enter = (at) => {
     const a = q.join(player("Relay"), at);
     const b = q.join(player("Loop"), at + 1);
-    const game = q.reserve(a, at + 2);
+    const game = reserve(q, a, at + 2);
     q.started(game.id, at + 3);
     return { ...game, tickets: [a, b] };
   };
@@ -337,48 +323,6 @@ test("v2 keeps expired results, named variants and waiting seeds", (t) => {
   assert.equal(migrated.model({ ...unplayed, tier: "small" }).rating, 1400);
 });
 
-test("the queue advertises the missing bot tier and leaves unmatched seats waiting", (t) => {
-  const q = open(t);
-  const join = (bot, now) => q.join(player(bot, "standard", { bot }), now);
-  const heavy = join("Stampede", 1);
-  assert.equal(q.status(heavy, 2).neededChassisTier, 2);
-  assert.deepEqual(q.status(heavy, 2).waitingByTier, { 1: 0, 2: 1 });
-  const small = join("Biscuit", 3);
-  assert.equal(q.reserve(small, 4), undefined);
-  assert.deepEqual(q.status(small, 4).waitingByTier, { 1: 1, 2: 1 });
-  const third = join("Reboot", 5);
-  const match = q.reserve(third, 6);
-  assert.deepEqual(
-    match.players.map((p) => p.bot),
-    ["Stampede", "Reboot"],
-  );
-  assert.equal(q.status(small, 7).neededChassisTier, 1);
-  assert.equal(q.status(small, 7).waiting, 1);
-});
-
-test("a 3-to-1 split suggests the missing teammate and starts a mixed game when one joins", (t) => {
-  const q = open(t);
-  const join = (bot, now) =>
-    q.join(player(bot, "standard", { mode: "dom", duel: false, bot }), now);
-  const first = join("Dusty", 1);
-  join("Biscuit", 2);
-  join("Otto", 3);
-  join("Stampede", 4);
-  assert.equal(q.reserve(first, 5), undefined);
-  assert.equal(q.status(first, 6).neededChassisTier, 2);
-  const next = join("Reboot", 7);
-  const { players } = q.reserve(next, 8);
-  for (const team of ["A", "B"]) {
-    assert.equal(
-      players.filter(
-        (p) => p.team === team && ["Stampede", "Reboot"].includes(p.bot),
-      ).length,
-      1,
-    );
-  }
-  assert.equal(q.queues(9).find((x) => x.mode === "dom").neededChassisTier, 1);
-});
-
 test("expired history retains model records, weights ratings by games and preserves unused seeds", (t) => {
   const q = open(t);
   q.rows("DROP TABLE model_snapshot_v1");
@@ -438,23 +382,22 @@ test("six queued agents fill one ranked 3v3 on a grand map and all get rated", a
       i + 1,
       agents[i].digest,
     );
-  // A 2v2 ticket for the same mode never fills a 3v3 seat.
-  q.join(player("Outsider", "standard", { duel: undefined, mode: "dom" }), 1);
   const tickets = [0, 1, 2, 3, 4].map(join);
-  assert.equal(q.reserve(tickets[0], 10), undefined);
+  assert.equal(reserve(q, tickets[0], 10), undefined);
   const waiting = q.status(tickets[0], 10);
-  assert.equal(waiting.teamSize, 3);
-  assert.equal(waiting.size, 6);
+  assert.equal(waiting.preference.teamSize, 3);
   assert.equal(waiting.waiting, 5);
-  assert.equal(waiting.neededChassisTier, 1);
+  // Five can already play a 2v2, so the window is open and shown.
+  assert.equal(waiting.gathering.size, 4);
   tickets.push(join(5));
-  const game = q.reserve(tickets[5], 10);
+  const game = reserve(q, tickets[5], 10);
   assert.equal(game.teamSize, 3);
+  assert.equal(game.mode, "dom");
   for (const team of ["A", "B"]) {
     const side = game.players.filter((p) => p.team === team);
     assert.equal(side.length, 3);
     const heavy = side.filter((p) => ["Stampede", "Reboot"].includes(p.bot));
-    assert.equal(heavy.length, 1);
+    assert.ok(heavy.length <= 2);
   }
   assert.deepEqual(q.pending(game.id), game);
   const { room } = publicLobby(game);
@@ -546,7 +489,7 @@ test("personal Elo survives model changes, settlement retries, restarts and game
       q.join(player(p.name, "small", { model }), i, p.digest);
     enter(a);
     const ticket = enter(b);
-    const { id, players } = q.reserve(ticket, i);
+    const { id, players } = reserve(q, ticket, i);
     q.started(id, i);
     assert.throws(() => enter(a), /already queued/);
     const winner = players.find((p) => p.agentId === a.agentId).team;
@@ -673,7 +616,7 @@ test("a fixed 3v3 lineup survives restart, ignores ranked tier matching and neve
   );
   const ticket = q.join(b(), 4, named.digest, locked);
   assert.equal(q.status(ticket, 5).selfSeat, "B1");
-  assert.equal(q.reserve(ticket, 6), undefined);
+  assert.equal(reserve(q, ticket, 6), undefined);
   assert.equal(
     q.fixtures.status(fx.fixtureId, 6).seats.filter((s) => s.ready).length,
     1,
@@ -689,11 +632,8 @@ test("a fixed 3v3 lineup survives restart, ignores ranked tier matching and neve
       undefined,
       await key(id),
     );
-  assert.equal(
-    q.queues(8).reduce((n, r) => n + r.waiting, 0),
-    1,
-  );
-  const game = q.reserve(ticket, 9);
+  assert.equal(q.lobby.waiting(8).length, 1);
+  const game = reserve(q, ticket, 9);
   assert.equal(game.seed, 4321);
   assert.equal(game.fixture.teamA, "Open");
   assert.equal(game.players.find((s) => s.id === "B1").agentId, named.agentId);
@@ -702,7 +642,7 @@ test("a fixed 3v3 lineup survives restart, ignores ranked tier matching and neve
     assert.equal(p.turnSeconds, 60);
   }
   q = new QueueStore(q.storage);
-  assert.deepEqual(q.reserve(ticket, 10), game);
+  assert.deepEqual(reserve(q, ticket, 10), game);
   q.started(game.id, 11);
   assert.throws(() => q.join(player("Late"), 12, undefined, locked), /started/);
   const { room } = publicLobby(game);
@@ -784,7 +724,7 @@ test("unfilled fixture slots can be released or renewed, but never outlive the i
   join(leaseMs + 8);
   assert.equal(q.status(second, leaseMs + 9).status, "expired");
   const near = join(fx.expiresAt - 1);
-  q.reserve(near, fx.expiresAt - 1);
+  reserve(q, near, fx.expiresAt - 1);
   assert.equal(q.status(near, fx.expiresAt).status, "expired");
   assert.throws(() => join(fx.expiresAt), /expired/);
   assert.equal(q.cleanup(fx.expiresAt), false);
@@ -804,7 +744,7 @@ test("a 3v3 idle opening keeps a published result and isolated stats with both r
       }),
       i,
     );
-  const game = q.reserve(ticket, 7);
+  const game = reserve(q, ticket, 7);
   assert.ok(game.players.every((p) => p.turnSeconds === 40));
   const { room } = publicLobby(game);
   assert.equal(room.agentGraceMs, 25000);
