@@ -7,6 +7,7 @@ import {
   floorOf,
   canRide,
 } from "./board.js";
+import { stepCost } from "./ground.js";
 
 export function inside(board, p) {
   return (
@@ -37,7 +38,7 @@ export function tilePoint(board, index) {
 
 // Pre-index once per chassis during Foundry validation. The live match uses
 // the same edges with occupied tiles masked out for each command.
-export function arenaGraph(board, bot, blocked = []) {
+export function arenaGraph(board, bot, blocked = [], team) {
   const w = board.width ?? WIDTH,
     area = w * (board.height ?? HEIGHT);
   const size = area * (board.floors ?? 1);
@@ -45,11 +46,14 @@ export function arenaGraph(board, bot, blocked = []) {
     links = new Uint8Array(area);
   for (const layer of [board.walls, board.voids, board.crates, blocked])
     for (const p of layer ?? []) closed[tileIndex(board, p)] = 1;
-  if (board.floors === 2)
+  if (board.floors === 2) {
     for (const kind of CONNECTORS) {
       if (!canRide(bot, kind)) continue;
       for (const p of board[kind] ?? []) links[tileIndex(board, p)] = 1;
     }
+    for (const p of board.teamRamps?.[team] ?? [])
+      links[tileIndex(board, p)] = 1;
+  }
   const edges = Array.from({ length: size }, (_, i) => {
     if (closed[i]) return [];
     const n = i % area,
@@ -62,7 +66,11 @@ export function arenaGraph(board, bot, blocked = []) {
     if (links[n]) near.push(i < area ? i + area : i - area);
     return near.filter((j) => !closed[j]);
   });
-  return { edges, closed, board };
+  const rough = (board.rubble ?? []).filter((p) => stepCost(board, p, bot) > 1);
+  if (!rough.length) return { edges, closed, board };
+  const cost = new Uint8Array(size).fill(1);
+  for (const p of rough) cost[tileIndex(board, p)] = stepCost(board, p, bot);
+  return { edges, closed, board, cost };
 }
 export function arenaNeighbors(board, point, bot) {
   if (!inside(board, point)) return [];
@@ -71,7 +79,14 @@ export function arenaNeighbors(board, point, bot) {
   );
 }
 
-export function flood({ edges, closed }, sources, forbidden = new Set()) {
+// Distances are movement spent. Search outward from where a walk starts, or
+// set toward when the sources are its goals, since rubble is paid on entry.
+export function flood(
+  { edges, closed, cost },
+  sources,
+  forbidden = new Set(),
+  toward = false,
+) {
   const prev = new Int16Array(edges.length).fill(-1);
   const dist = new Int16Array(edges.length).fill(-1);
   const queue = [];
@@ -80,6 +95,21 @@ export function flood({ edges, closed }, sources, forbidden = new Set()) {
     queue.push(s);
     prev[s] = s;
     dist[s] = 0;
+  }
+  if (cost) {
+    const rings = [queue];
+    for (let d = 0; d < rings.length; d++)
+      for (const i of rings[d] ?? []) {
+        if (dist[i] !== d) continue;
+        for (const j of edges[i]) {
+          const next = d + cost[toward ? i : j];
+          if (forbidden.has(j) || (dist[j] !== -1 && dist[j] <= next)) continue;
+          prev[j] = i;
+          dist[j] = next;
+          (rings[next] ??= []).push(j);
+        }
+      }
+    return { prev, dist };
   }
   for (const i of queue) {
     for (const j of edges[i]) {
@@ -100,13 +130,14 @@ export function trace(board, prev, goal) {
   return route.reverse();
 }
 
-export function arenaPath(board, start, end, bot, blocked = []) {
+export function arenaPath(board, start, end, bot, blocked = [], team) {
   if (!inside(board, start) || !inside(board, end)) return [];
   const origin = tileIndex(board, start);
   const graph = arenaGraph(
     board,
     bot,
     blocked.filter((p) => tileIndex(board, p) !== origin),
+    team,
   );
   return trace(board, flood(graph, [origin]).prev, tileIndex(board, end));
 }

@@ -16,6 +16,7 @@ import {
 import { $, show, modal, safe, icon } from "./ui.js";
 import { makeArena, normalizeArena, recipes, themes, modes } from "./arenas.js";
 import { atFloor, floorOf, same } from "./board.js";
+import { groundTiles } from "./ground.js";
 import { priceArena } from "./route-budget.js";
 import { roomId, lockedRooms, sizeTitles } from "./foundry/recipes.js";
 import { convertMode } from "./foundry/convert.js";
@@ -238,9 +239,16 @@ export function openFoundry(initial, onUse, onShare) {
     );
   }
   function convert() {
+    const cleared = groundTiles(b).length;
     replace(convertMode(b, value("convert")));
     status(
-      "Converted to " + modes[b.mode] + ". Undo brings the last board back.",
+      "Converted to " +
+        modes[b.mode] +
+        ". " +
+        (cleared && !groundTiles(b).length
+          ? "Rubble, belts and team ramps are cleared. "
+          : "") +
+        "Undo brings the last board back.",
     );
   }
   function validate() {
@@ -342,7 +350,8 @@ export function openFoundry(initial, onUse, onShare) {
       times.join(" / ") +
       " rounds · " +
       (b.mode === "hill" ? "arrival and transfers" : "opening and rotation");
-    return [all[side], ...all.slice(2)];
+    const transfers = (swap && analysis.away[bot]) || all.slice(2);
+    return [all[side], ...transfers];
   }
   let cells;
   const grid = el("grid");
