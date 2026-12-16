@@ -61,7 +61,11 @@ try {
   assert.equal(await seats.count(), 6);
   await field("bulk").selectOption("low");
   assert.equal(await field("B3-effort").inputValue(), "low");
+  assert.match(await find(".fx-clock").textContent(), /35s/);
+  await field("teamSize").selectOption("2");
   assert.match(await find(".fx-clock").textContent(), /25s/);
+  await field("teamSize").selectOption("3");
+  assert.match(await find(".fx-clock").textContent(), /35s/);
   await field("teamA").fill("Open lab");
   await field("teamB").fill("Closed lab");
   await field("seed").fill("7431");

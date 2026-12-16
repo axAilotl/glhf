@@ -16,7 +16,9 @@ const prefix = "glhf-link-";
 const route = (kind, id) => "/" + kind + "/" + id;
 function linkTo(path, step) {
   const url = new URL(path, location.origin);
+  const clip = url.searchParams.get("clip");
   url.search = "";
+  if (!step && clip) url.searchParams.set("clip", clip);
   if (step > 0) url.searchParams.set("at", String(step));
   return url.href;
 }
@@ -44,8 +46,10 @@ function backButton(onBack) {
 }
 
 function linkDialog(kind, { title, url, step, listed, onBack }) {
+  const clip =
+    kind === "replay" && new URL(url, location.origin).searchParams.has("clip");
   show(
-    kind === "replay" ? "Replay link" : "Map link",
+    clip ? "Highlight link" : kind === "replay" ? "Replay link" : "Map link",
     `
  <div class="sharing">
  <h3>${safe(title)}</h3>

@@ -1,3 +1,4 @@
+import { clipLink } from "./clip-link.js";
 import { highlights } from "./highlight-picks.js";
 import { replayLog } from "./match-log.js";
 import { spokenLine } from "./match-radio.js";
@@ -219,7 +220,12 @@ export function watchMatch(
     download: () => saveMatch(tape),
     share: () => {
       replay.seek(replay.index);
-      shareMatch(tape, { step: replay.index, url });
+      shareMatch(
+        tape,
+        clip && url
+          ? { url: clipLink(url, clip) }
+          : { step: replay.index, url },
+      );
     },
     exit: () => {
       clearTimeout(timer);

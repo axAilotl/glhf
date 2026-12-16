@@ -1,4 +1,9 @@
-import { dailyShow, highlightSchema } from "./highlight-index.js";
+import {
+  dailyShow,
+  highlightSchema,
+  storeFeatures,
+  unindexed,
+} from "./highlight-index.js";
 import { modelLabel } from "./arena-public.js";
 import { modes } from "./arenas.js";
 import { recordedName } from "./agent-name.js";
@@ -15,7 +20,7 @@ export function communityQuery(params) {
   const q = fold(params.get("q") ?? "");
   const cursor = params.get("cursor");
   if (
-    !["map", "replay"].includes(kind) ||
+    !["map", "replay", "highlight"].includes(kind) ||
     !["new", "top"].includes(sort) ||
     q.length > 120
   )
@@ -111,12 +116,46 @@ export class CommunityIndex extends DurableObject {
       keywords,
       JSON.stringify(card),
     );
-    if (card.auto && picks)
-      this.sql.exec(
-        "INSERT OR REPLACE INTO highlights(id,picks) VALUES (?,?)",
-        card.id,
-        JSON.stringify(picks),
-      );
+    if (card.auto && picks) this.updateFeatures(card.id, picks);
+  }
+
+  updateFeatures(id, picks) {
+    storeFeatures(this.sql, id, picks);
+  }
+
+  // A single shared scan handles concurrent first visits. Process old
+  // public Arena matches in small batches without calling the AI director.
+  #scanning;
+  #scan() {
+    return (this.#scanning ??= this.#backfill().finally(() => {
+      this.#scanning = null;
+    }));
+  }
+  async #backfill() {
+    const batch = 8;
+    const ids = unindexed(this.sql, batch + 1);
+    if (!ids.length) return false;
+    const jobs = await Promise.allSettled(
+      ids.slice(0, batch).map(async (id) => {
+        const picks = await this.env.SHARES.getByName(
+          "replay/" + id,
+        ).archiveFeatures();
+        storeFeatures(this.sql, id, picks, false);
+      }),
+    );
+    // Failed reads remain eligible on the next visit. Avoid keeping an
+    // alarm alive forever if old storage can't be reached.
+    const more =
+      ids.length > batch && jobs.some((r) => r.status === "fulfilled");
+    if (more) await this.ctx.storage.setAlarm(Date.now() + 1000);
+    return more;
+  }
+  async alarm() {
+    await this.#scan();
+  }
+  async gallery(query) {
+    const indexing = await this.#scan();
+    return { ...this.browse(query), indexing };
   }
 
   shows(day) {
@@ -141,13 +180,18 @@ export class CommunityIndex extends DurableObject {
     this.sql.exec("UPDATE posts SET likes = ? WHERE id = ?", likes, id);
   }
 
-  browse({ sort, q, after }) {
+  browse({ kind, sort, q, after }) {
+    const clips = kind === "highlight";
     const top = sort === "top";
     const order = top
       ? "likes DESC, created DESC, id DESC"
       : "created DESC, id DESC";
     const filters = [],
       args = [];
+    if (clips)
+      filters.push(
+        "json_extract(card,'$.auto')=1 AND json_extract(picks,'$[0].round') IS NOT NULL",
+      );
     if (after) {
       filters.push(
         top ? "(likes, created, id) < (?, ?, ?)" : "(created, id) < (?, ?)",
@@ -156,13 +200,19 @@ export class CommunityIndex extends DurableObject {
       args.push(after.created, after.id);
     }
     if (q) {
-      filters.push("instr(keywords, ?) > 0");
+      filters.push(
+        clips
+          ? "(instr(keywords, ?) > 0 OR EXISTS (SELECT 1 FROM json_each(picks) WHERE instr(lower(json_extract(value,'$.category') || ' ' || json_extract(value,'$.title')),?) > 0))"
+          : "instr(keywords, ?) > 0",
+      );
+      if (clips) args.push(q);
       args.push(q);
     }
     const where = filters.length ? "WHERE " + filters.join(" AND ") : "";
+    const source = clips ? "posts JOIN highlights USING(id)" : "posts";
     const rows = this.sql
       .exec(
-        `SELECT id, created, likes, card FROM posts ${where} ORDER BY ${order} LIMIT ?`,
+        `SELECT id, created, likes, card ${clips ? ",picks" : ""} FROM ${source} ${where} ORDER BY ${order} LIMIT ?`,
         ...args,
         pageSize + 1,
       )
@@ -171,11 +221,16 @@ export class CommunityIndex extends DurableObject {
     if (more) rows.pop();
     const tail = rows.at(-1);
     return {
-      items: rows.map(({ created, likes, card }) => {
+      items: rows.map(({ created, likes, card, picks }) => {
         const item = JSON.parse(card);
         if (item.auto && item.models)
           item.models = item.models.map((family) => modelLabel({ family }));
-        return { ...item, created, likes };
+        return {
+          ...item,
+          created,
+          likes,
+          ...(clips && { kind: "highlight", clips: JSON.parse(picks) }),
+        };
       }),
       next: more ? [tail.likes, tail.created, tail.id].join("-") : null,
     };

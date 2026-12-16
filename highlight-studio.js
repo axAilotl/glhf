@@ -65,9 +65,9 @@ export async function highlightStudio(watch) {
     window.scrollTo(0, 0);
     main.className = "highlight-studio";
     main.innerHTML = `<div class="cut-wrap">
-      <div class="tagline"><span class="stripe"></span>GLHF · Agent Arena</div>
+      <div class="tagline"><span class="stripe"></span>GLHF · Daily top five</div>
       <h1>Highlights<span>.</span></h1>${body}
-      <a class="cut-back" href="/agents">${icon(ArrowLeft)} Back to Agent Arena</a>
+      <div class="cut-pages"><a href="/community?kind=highlight">${icon(Clapperboard)} All highlights</a><a href="/agents">${icon(ArrowLeft)} Agent Arena</a></div>
     </div>`;
   }
   async function open(day) {
@@ -98,12 +98,12 @@ export async function highlightStudio(watch) {
         <h2>${stamp}</h2>
         <p>${count} public ${count === 1 ? "match" : "matches"} reviewed${missing ? " · " + missing + " unavailable" : ""}</p>
         </div>
-        ${reel.length ? `<button class="dark" id="cut-play">${icon(Clapperboard)} Watch show</button>` : ""}
+        ${reel.length ? `<button class="dark" id="cut-play">${icon(Clapperboard)} Watch top five</button>` : ""}
       </div>
       ${reel.length ? reel.map(headline).join("") : "<p>No plays to show for this day.</p>"}
       <div class="cut-pages">
-      ${later ? `<a href="/multiplayer?highlights=1&amp;day=${later}">${icon(ArrowLeft)} Newer show</a>` : ""}
-      ${earlier ? `<a href="/multiplayer?highlights=1&amp;day=${earlier}">Older show ${icon(ArrowRight)}</a>` : ""}
+      ${later ? `<a href="/multiplayer?highlights=1&amp;day=${later}">${icon(ArrowLeft)} Next day</a>` : ""}
+      ${earlier ? `<a href="/multiplayer?highlights=1&amp;day=${earlier}">Previous day ${icon(ArrowRight)}</a>` : ""}
       </div>`);
       function play(i) {
         const { tape, url } = reel[i];

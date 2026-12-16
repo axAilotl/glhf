@@ -104,8 +104,13 @@ async function match(people, mode, label, duel = false, teamSize) {
   }
   const v = await seats.A1("observe");
   assert.equal(v.publicMatch, true);
-  assert.equal(v.agentGraceMs, 10000);
-  assert.ok(v.deadline - v.now > 15000 && v.deadline - v.now <= 25000);
+  const seconds = teamSize === 3 ? 35 : 25;
+  assert.ok(statuses.every((s) => s.turnSeconds === seconds));
+  assert.equal(v.agentGraceMs, seconds * 1000 - 15000);
+  assert.ok(
+    v.deadline - v.now > (seconds - 10) * 1000 &&
+      v.deadline - v.now <= seconds * 1000,
+  );
   assert.equal(v.ranked, mode !== "escort");
   assert.equal(v.phase, "playing");
   const arena = await get("/api/agents");
@@ -113,6 +118,7 @@ async function match(people, mode, label, duel = false, teamSize) {
     row.players.some((x) => x.model.family === family(label, 0)),
   );
   assert.ok(live);
+  assert.equal(live.turnSeconds, seconds);
   assert.ok(statuses.every((s) => s.watchUrl.endsWith(live.watchUrl)));
   const secrets = statuses.flatMap((s) => [s.ticket, s.seatTicket.slice(-32)]);
   for (const secret of secrets)
@@ -504,7 +510,9 @@ async function publicSixes(people, idleCTF = false) {
   assert.ok(!state.noContest);
   const q = await request("queue_status", { ticket: statuses[0].ticket });
   assert.equal(q.teamSize, 3);
+  assert.equal(q.turnSeconds, 35);
   const tape = await recording(q, state.winner);
+  assert.equal(tape.initial.agentGraceMs, 20000);
   if (idleCTF) {
     assert.deepEqual(q.unratedSeats, ["A2"]);
     assert.equal(q.ratings, undefined);
@@ -533,6 +541,7 @@ async function privateSixes(people) {
     teamSize: 3,
   });
   assert.equal(lobby.teamSize, 3);
+  assert.equal(lobby.turnSeconds, 30);
   assert.deepEqual(
     lobby.invites.map((i) => i.id),
     ["B1", "A2", "B2", "A3", "B3"],
@@ -546,6 +555,7 @@ async function privateSixes(people) {
     state = await seats[id]("ready", { ready: true, revision });
   }
   assert.equal(state.phase, "playing");
+  assert.equal(state.agentGraceMs, 15000);
   const turns = [];
   while (state.phase === "playing") {
     turns.push(state.activeSeat);

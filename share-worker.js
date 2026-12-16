@@ -1,4 +1,5 @@
-import { highlightRanks } from "./highlight-picks.js";
+import { featureIndex } from "./feature-clips.js";
+import { chooseMoment } from "./highlight-editor.js";
 import { validDay } from "./highlight-index.js";
 import { DurableObject } from "cloudflare:workers";
 import { publication, overview, agentPublication } from "./publication.js";
@@ -64,7 +65,7 @@ export class Publication extends DurableObject {
       const card = listing(record, record.data.id, 0);
       let picks;
       try {
-        picks = highlightRanks(record.data);
+        picks = featureIndex(record.data);
       } catch {
         // The studio can score the archived tape on demand. Never let
         // optional editing hold up publication, settlement or ratings.
@@ -76,7 +77,36 @@ export class Publication extends DurableObject {
         picks,
       );
       kv.put("listed", true);
+      // Only new automatic broadcasts reach this path. An optional
+      // punchline selection must never delay settlement or the next turn.
+      if (this.env.AI) this.ctx.waitUntil(this.#review(record.data));
     });
+  }
+
+  async #review(tape) {
+    try {
+      const mic = await chooseMoment(tape, async (input) => {
+        const limit = await this.env.DIRECTOR_LIMIT.limit({
+          key: "highlight-review",
+        });
+        if (limit.success)
+          return this.env.DIRECTOR.getByName("glhf").highlight(input);
+      });
+      if (mic)
+        await this.env.COMMUNITY.getByName("replay").updateFeatures(
+          tape.id,
+          featureIndex(tape, mic),
+        );
+    } catch {
+      console.warn("Highlight review unavailable");
+    }
+  }
+
+  async archiveFeatures() {
+    const kv = this.ctx.storage.kv;
+    if (!kv.get("auto") || !kv.get("listed")) return [];
+    const record = JSON.parse(await this.read());
+    return record?.auto ? featureIndex(record.data) : [];
   }
   preview() {
     return this.ctx.storage.get("preview");
@@ -221,6 +251,8 @@ export async function routeShare(req, env, url) {
   if (/^\/api\/community\/?$/.test(url.pathname) && read) {
     const query = communityQuery(url.searchParams);
     if (!query) return problem(400, "Invalid community search.");
+    if (query.kind === "highlight")
+      return json(await env.COMMUNITY.getByName("replay").gallery(query));
     return json(await env.COMMUNITY.getByName(query.kind).browse(query));
   }
   const match = url.pathname.match(

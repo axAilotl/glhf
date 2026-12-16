@@ -38,6 +38,9 @@ export class PicketDirector extends DurableObject {
       console.info("Booth returned calls, estimated USD", estimate / 1e9);
     return pair;
   }
+  async highlight(input) {
+    return this.env.AI ? this.#run(clef, input) : null;
+  }
   async escort(input) {
     return this.env.AI ? this.#run(clef, input) : null;
   }

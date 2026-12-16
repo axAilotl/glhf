@@ -46,3 +46,30 @@ export function dailyShow(sql, day) {
     matches,
   };
 }
+
+// Reuse the listing's visibility, reactions and stable pagination. Older
+// listings only have day ranks, so backfill their cards in bounded batches.
+export function unindexed(sql, limit) {
+  return sql
+    .exec(
+      `SELECT p.id FROM posts p LEFT JOIN highlights h ON p.id=h.id
+    WHERE json_extract(p.card,'$.auto')=1 AND
+      (h.picks IS NULL OR (h.picks <> '[]' AND json_extract(h.picks,'$[0].round') IS NULL))
+    ORDER BY p.created DESC,p.id DESC LIMIT ?`,
+      limit,
+    )
+    .toArray()
+    .map((row) => row.id);
+}
+
+export function storeFeatures(sql, id, clips, replace = true) {
+  // An unlisted match can never be re-listed by a delayed model response.
+  sql.exec(
+    `INSERT INTO highlights(id,picks)
+    SELECT id, ? FROM posts WHERE id=? AND json_extract(card,'$.auto')=1
+    ON CONFLICT(id) DO UPDATE SET picks=excluded.picks
+    ${replace ? "" : "WHERE json_extract(highlights.picks,'$[0].round') IS NULL"}`,
+    JSON.stringify(clips),
+    id,
+  );
+}

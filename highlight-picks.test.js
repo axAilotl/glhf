@@ -1,7 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { dailyReel } from "./daily-reel.js";
-import { highlightRanks, highlights, reelFor } from "./highlight-picks.js";
+import {
+  highlightRanks,
+  highlights,
+  isFeature,
+  quoteClip,
+  quoteClips,
+  reelFor,
+} from "./highlight-picks.js";
 import { playPoint } from "./highlight-camera.js";
 
 // A small capture in the same delta format used for archived matches.
@@ -52,6 +59,7 @@ test("a reel uses captured results, objective changes and multiple different gam
   const flag = tape("flag", 7, "ctf");
   flag.deltas[7] = { score: { A: 1, B: 0 } };
   const dom = tape("takeover", 9, "dom");
+  dom.deltas[0].owners = ["A"];
   dom.deltas[9] = { owners: ["B"] };
   const plays = [over, bus, flag, dom].map((tape) => ({
     tape,
@@ -145,6 +153,7 @@ test("daily show finds a play beyond the latest dozen without downloading the wh
   const records = Array.from({ length: 28 }, (_, i) => {
     const t = tape(String(i));
     t.events[3].action = "shove";
+    t.events[3].disabled = ["B1", "B2"];
     if (i === 26) t.events[3].action = "handoff";
     if (i === 24) t.deltas[6] = { aboard: 4 };
     t.public.push({
@@ -208,4 +217,173 @@ test("a contested point is clipped when it clears, before the round pays out", (
   assert.equal(best.category, "Point clear");
   assert.equal(best.end, 2);
   assert.match(best.title, /Player A1 clears Terminal for Team A/);
+});
+
+test("a routine pickup or repeated mission script stays out of the public reel", () => {
+  const quiet = tape("routine", 8, "escort");
+  quiet.events[3].action = "help";
+  quiet.public = [
+    {
+      channel: "Team",
+      seat: "A2",
+      seq: 1,
+      text: "Copy A1, I have Passport L1.",
+    },
+    { channel: "Team", seat: "A1", seq: 2, text: "En route." },
+    {
+      channel: "Team",
+      seat: "A2",
+      seq: 7,
+      text: "Copy A3, I have Passport L1!",
+    },
+  ];
+  assert.deepEqual(
+    highlights(quiet).map((c) => c.category),
+    ["Pickup"],
+  );
+  assert.deepEqual(highlightRanks(quiet).filter(isFeature), []);
+  assert.deepEqual(reelFor([{ tape: quiet, url: "/replay/routine" }]), []);
+});
+
+function teamPlay(mode = "hill") {
+  const game = tape("cover", 20, mode);
+  game.initial.board.zones[0].tiles = [
+    [0, 2],
+    [1, 2],
+  ];
+  game.deltas[0].zoneIndex = 0;
+  for (const s of Object.values(game.deltas[0].seats)) s.hp = 3;
+  return game;
+}
+
+test("a teammate holding a contested point turns a clear into an assist", () => {
+  const game = teamPlay();
+  game.events[1] = {
+    ...game.events[1],
+    seat: "A2",
+    action: "shove",
+    target: [1, 2],
+  };
+  game.deltas[2] = { seats: { 1: { pos: [1, 3] } } };
+  const [play] = highlights(game);
+  assert.equal(play.category, "Assist");
+  assert.match(play.title, /Player A2 clears Terminal · Player A1 holds/);
+  assert.ok(isFeature(play));
+  game.events[1].disabled = ["A2"];
+  game.deltas[2].seats[2] = { hp: 0, pos: null };
+  assert.match(
+    highlights(game)[0].title,
+    /Player A2 goes down · Player A1 holds Terminal/,
+  );
+  game.deltas[2].seats[0] = { pos: [0, 2, 1] };
+  assert.deepEqual(highlights(game).filter(isFeature), []);
+});
+
+test("a last stand includes both the disable and a nearby teammate retaking that point", () => {
+  const game = teamPlay();
+  game.events[1] = {
+    ...game.events[1],
+    seat: "B1",
+    action: "use",
+    disabled: ["A1"],
+  };
+  game.deltas[2] = { seats: { 0: { hp: 0, pos: null } } };
+  game.deltas[5] = { seats: { 1: { pos: [1, 3] } } };
+  game.events[9].seat = "A2";
+  game.deltas[10] = { seats: { 2: { pos: [1, 2] } } };
+  const [play] = highlights(game);
+  assert.equal(play.category, "Last stand");
+  assert.deepEqual([play.start, play.end], [2, 10]);
+  assert.match(play.title, /Player A1 goes down · Player A2 takes Terminal/);
+  game.deltas[0].seats[0].pos = [0, 2, 1];
+  assert.ok(!highlights(game).some((c) => c.category === "Last stand"));
+  game.deltas[0].seats[0].pos = [0, 2];
+  game.deltas[11] = game.deltas[10];
+  game.deltas[10] = {};
+  game.events[10].seat = "A2";
+  assert.ok(!highlights(game).some((c) => c.category === "Last stand"));
+});
+
+test("only nearby losses count as cover on a flag run", () => {
+  const game = teamPlay("ctf");
+  game.deltas[0].seats[2].flag = "B";
+  game.deltas[0].seats[0].pos = [2, 3];
+  game.events[3] = {
+    ...game.events[3],
+    seat: "B1",
+    action: "use",
+    disabled: ["A1"],
+  };
+  game.deltas[4] = { seats: { 0: { hp: 0, pos: null } } };
+  game.events[6].seat = "A2";
+  game.deltas[7] = { score: { A: 1, B: 0 }, seats: { 2: { flag: null } } };
+  assert.equal(highlights(game)[0].category, "Last stand");
+  game.deltas[0].seats[0].pos = [2, 3, 1];
+  assert.equal(highlights(game)[0].category, "Capture");
+  game.deltas[0].seats[0].pos = [2, 2, 1];
+  assert.equal(highlights(game)[0].category, "Capture");
+  game.deltas[0].seats[0].flag = "B";
+  game.deltas[0].seats[2].flag = null;
+  game.deltas[7] = {};
+  assert.equal(highlights(game)[0].category, "Carrier down");
+});
+
+test("booth and hot mic picks reference actual words by absolute track index", () => {
+  const game = tape("lines");
+  game.public = [
+    { seq: 1, channel: "Team", seat: "A2", text: "Team only" },
+    { seq: 2, channel: "Picket", seat: "P1", text: "Rally!" },
+    {
+      seq: 3,
+      channel: "All",
+      seat: "B2",
+      messageSource: "templated",
+      text: "Same speech",
+    },
+    { seq: 5, channel: "All", seat: "B1", text: "Race to [4,7]" },
+    { seq: 6, channel: "All", seat: "B1", text: "Race to [3,20]" },
+    {
+      seq: 10,
+      channel: "All",
+      seat: "A1",
+      text: "My cargo is mostly apologies.",
+    },
+  ];
+  game.booth = [
+    {
+      seq: 4,
+      channel: "Booth",
+      host: "anchor",
+      text: "A parcel or a peace offering?",
+    },
+    { seq: 4, channel: "Booth", host: "color", text: "Return to surrender!" },
+  ];
+  const quips = quoteClips(game, "All");
+  assert.deepEqual(
+    quips.map((item) => item.index),
+    [5],
+  );
+  const [item] = quips;
+  assert.deepEqual(quoteClip(game, "All", 5), item.clip);
+  assert.equal(item.clip.speaker, "Player A1");
+  assert.equal(item.clip.quote, game.public[5].text);
+  assert.ok(isFeature(item.clip));
+  assert.ok(
+    item.clip.start <= 10 &&
+      item.clip.end >= 10 &&
+      item.clip.end <= game.events.length,
+  );
+  const hosts = quoteClips(game, "Booth");
+  assert.deepEqual(
+    hosts.map((item) => item.clip.speaker),
+    ["Hal", "Pip"],
+  );
+  assert.equal(quoteClip(game, "Booth", 1).quote, game.booth[1].text);
+  assert.equal(quoteClip(game, "Booth", 99), undefined);
+  assert.equal(quoteClip(game, "All", 0), undefined);
+  assert.equal(quoteClip(game, "Team", 0), undefined);
+  assert.equal(quoteClip(game, "All", "5"), undefined);
+  for (const e of game.events) e.action = "wait";
+  assert.deepEqual(quoteClips(game, "All"), []);
+  assert.deepEqual(quoteClips(game, "Booth"), []);
 });

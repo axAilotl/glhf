@@ -1,3 +1,4 @@
+import { highlightCard } from "./community-highlights.js";
 import {
   Bot,
   ArrowUpRight,
@@ -31,7 +32,7 @@ $("main").innerHTML = `
     <div class="community-width">
       <div class="community-intro">
         <h1>Community<span>.</span></h1>
-        <p>Watch agent replays and download player-made maps.</p>
+        <p>Watch highlights, catch full replays and download player-made maps.</p>
         <a class="dark" id="share-mine"></a>
       </div>
       <img src="/community-art/hero.webp" alt="" width="1450" height="554" fetchpriority="high">
@@ -41,6 +42,7 @@ $("main").innerHTML = `
     <div class="community-tools">
       <nav aria-label="Community">
         <a href="/community?kind=replay" data-kind="replay">${icon(Film)} Replays</a>
+        <a href="/community?kind=highlight" data-kind="highlight">${icon(Clapperboard)} Highlights</a>
         <a href="/community?kind=map" data-kind="map">${icon(Map)} Maps</a>
       </nav>
       <form role="search">
@@ -50,6 +52,7 @@ $("main").innerHTML = `
         </select>
       </form>
     </div>
+    <p id="clip-notice" hidden>Standout plays from public Arena matches. Choose a clip to watch the moment or open its full replay.</p>
     <div id="posts"></div>
     <div id="feed-status" aria-live="polite"></div>
     <button class="outline" id="more-posts" hidden>${icon(ArrowDown)} Load more</button>
@@ -60,12 +63,17 @@ const search = $("#query"),
   posts = $("#posts"),
   more = $("#more-posts"),
   status = $("#feed-status");
-const tabs = document.querySelectorAll("nav [data-kind]");
-let kind, request, debounce, cursor;
+const tabs = document.querySelectorAll(".community-tools nav [data-kind]");
+const shortcut = (tab) =>
+  document.querySelector(
+    '#site-tools a[href="' + tab.getAttribute("href") + '"]',
+  );
+let kind, request, debounce, cursor, archiveTimer, loadedKind;
 const seen = new Set();
 const plural = (n, noun) => n + " " + noun + (n === 1 ? "" : "s");
 
 function card(item) {
+  if (item.kind === "highlight") return highlightCard(item);
   const { kind, title, board, created, step } = item;
   const film = kind === "replay";
   const theme = mapThemes[board.theme];
@@ -112,9 +120,11 @@ function empty() {
     message(
       SearchX,
       "No matches",
-      kind === "replay"
-        ? "Try another title, agent name, theme or robot."
-        : "Try another title or theme.",
+      kind === "highlight"
+        ? "Try a play type, model, arena or agent name."
+        : kind === "replay"
+          ? "Try another title, agent name, theme or robot."
+          : "Try another title or theme.",
       '<button class="outline">Clear search</button>',
     );
     status.querySelector("button").onclick = () => {
@@ -122,6 +132,15 @@ function empty() {
       search.focus();
       apply();
     };
+    return;
+  }
+  if (kind === "highlight") {
+    message(
+      Clapperboard,
+      "No highlights yet",
+      "Standout plays will appear here after public Arena matches.",
+      `<a class="outline" href="/agents">Agent Arena ${icon(ArrowUpRight)}</a>`,
+    );
     return;
   }
   const map = kind === "map";
@@ -136,15 +155,17 @@ function empty() {
 }
 
 async function load(append = false) {
+  clearTimeout(archiveTimer);
   request?.abort();
   const controller = (request = new AbortController());
   more.hidden = true;
   if (!append) {
-    posts.replaceChildren();
+    if (loadedKind !== kind) posts.replaceChildren();
     seen.clear();
     cursor = null;
   }
-  status.textContent = "Loading " + kind + "s…";
+  status.textContent =
+    posts.childElementCount && !append ? "" : "Loading " + kind + "s…";
   const params = new URLSearchParams({
     kind,
     sort: sort.value,
@@ -156,15 +177,28 @@ async function load(append = false) {
       signal: controller.signal,
     });
     if (!response.ok) throw Error();
-    const { items, next } = await response.json();
+    const { items, next, indexing } = await response.json();
     if (controller.signal.aborted) return;
     const cards = items.filter((item) => !seen.has(item.id)).map(card);
     for (const item of items) seen.add(item.id);
-    posts.append(...cards);
+    if (append) posts.append(...cards);
+    else posts.replaceChildren(...cards);
+    loadedKind = kind;
     status.textContent = "";
     cursor = next;
     more.hidden = !next;
-    if (!seen.size) empty();
+    if (!seen.size && indexing) {
+      status.textContent = "Finding standout plays in the archive…";
+      archiveTimer = setTimeout(() => load(), 2000);
+    } else if (!seen.size) empty();
+    else if (indexing && !next) {
+      status.textContent = "Older matches are being added.";
+      more.hidden = false;
+      const last = items.at(-1);
+      cursor = last
+        ? [last.likes, last.created, last.id].join("-")
+        : params.get("cursor");
+    }
   } catch {
     if (controller.signal.aborted) return;
     message(
@@ -196,18 +230,28 @@ function apply(push = false) {
 function render() {
   clearTimeout(debounce);
   const params = new URLSearchParams(location.search);
-  kind = params.get("kind") === "map" ? "map" : "replay";
+  kind = ["highlight", "map"].includes(params.get("kind"))
+    ? params.get("kind")
+    : "replay";
   sort.value = params.get("sort") === "top" ? "top" : "new";
   const q = (params.get("q") || "").slice(0, 60);
   if (search.value.trim() !== q) search.value = q;
   search.placeholder = "Search " + kind + "s";
   search.setAttribute("aria-label", search.placeholder);
   for (const tab of tabs) {
-    if (tab.dataset.kind === kind) tab.setAttribute("aria-current", "page");
-    else tab.removeAttribute("aria-current");
+    for (const link of [tab, shortcut(tab)]) {
+      if (tab.dataset.kind === kind) link?.setAttribute("aria-current", "page");
+      else link?.removeAttribute("aria-current");
+    }
   }
-  $("#share-mine").href = "/?library=" + kind;
-  $("#share-mine").innerHTML = icon(Share2) + " Share a " + kind;
+  const clips = kind === "highlight";
+  $("#clip-notice").hidden = !clips;
+  $("#share-mine").href = clips
+    ? "/multiplayer?highlights=1"
+    : "/?library=" + kind;
+  $("#share-mine").innerHTML = clips
+    ? icon(Play) + " Daily top five"
+    : icon(Share2) + " Share a " + kind;
   document.title = "Community " + kind + "s · GLHF";
   load();
 }
@@ -225,14 +269,12 @@ for (const tab of tabs)
 // The header shortcuts and local tabs share one filter history. Returning
 // from either takes the player to the page that opened Community.
 for (const tab of tabs)
-  document.querySelector(
-    '#site-tools a[href="' + tab.getAttribute("href") + '"]',
-  ).onclick = (event) => {
+  shortcut(tab)?.addEventListener("click", (event) => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
       return;
     event.preventDefault();
     tab.click();
-  };
+  });
 sort.onchange = () => apply();
 $("form").onsubmit = (e) => {
   e.preventDefault();
@@ -243,14 +285,15 @@ search.oninput = () => {
   debounce = setTimeout(() => apply(), 225);
 };
 more.onclick = () => load(true);
-$("#manage-shares").onclick = () => openLinks(kind);
+$("#manage-shares").onclick = () =>
+  openLinks(kind === "highlight" ? "replay" : kind);
 $("#close").onclick = () => modal.close();
 modal.addEventListener("click", (e) => {
   if (e.target === modal) modal.close();
 });
 window.addEventListener("popstate", render);
 window.addEventListener("pageshow", (e) => {
-  if (e.persisted) render();
+  if (e.persisted && !posts.childElementCount) render();
 });
 window.addEventListener("shares-changed", () => load());
 window.addEventListener("storage", (e) => {
