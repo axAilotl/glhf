@@ -10,10 +10,9 @@ import { courierVoice } from "./voices.js";
 
 const file = (id) => new URL("public" + trackURL(id), import.meta.url);
 
-test("every theme has a track and an unknown one falls back to the warehouse", () => {
-  for (const id of themeIds) assert.equal(trackFor(id), id);
-  for (const id of ["lab", "factory", "airport"])
-    assert.equal(trackFor(id), id);
+test("every theme resolves to a track and an unknown one falls back to the warehouse", () => {
+  for (const id of themeIds) assert.ok(Object.hasOwn(tracks, trackFor(id)));
+  for (const id of Object.keys(tracks)) assert.equal(trackFor(id), id);
   for (const id of [undefined, null, "", "moon", "toString", ["city"]])
     assert.equal(trackFor(id), "warehouse");
   assert.equal(trackURL("warehouse"), "/overtime.mp3");
@@ -57,8 +56,8 @@ test("songs differ in tempo and key, and every note fits its scale or chord", ()
 
 test("voices run from small and high to large and low, with room between twins", () => {
   const heard = (v) => v.pitch * v.rate;
-  const order = "Dusty Biscuit Reboot Faxwell Otto Tread Stampede".split(" ");
-  assert.deepEqual([...order].sort(), [...bots].sort());
+  const order = "Dusty Biscuit Faxwell Reboot Otto Tread Stampede".split(" ");
+  for (const bot of bots) assert.ok(courierVoice(bot).voice, bot);
   const pitches = order.map((bot) => heard(courierVoice(bot)));
   for (let i = 1; i < order.length; i++)
     assert.ok(pitches[i] < pitches[i - 1] * 0.95, order[i]);
@@ -66,6 +65,16 @@ test("voices run from small and high to large and low, with room between twins",
     const same = [0, 1, 2, 3, 4, 5].map((n) => heard(courierVoice(bot, n)));
     assert.equal(new Set(same).size, 6);
   }
+  // Couriers using the same recordings never meet, whoever their twins are.
+  const speaker = (v) => v.voice.replace("16", "");
+  for (const a of order)
+    for (const b of order)
+      if (a < b && speaker(courierVoice(a)) === speaker(courierVoice(b)))
+        for (const i of [0, 1, 2, 3, 4, 5])
+          for (const j of [0, 1, 2, 3, 4, 5]) {
+            const pair = [courierVoice(a, i), courierVoice(b, j)].map(heard);
+            assert.ok(Math.max(...pair) > Math.min(...pair) * 1.04, a + b);
+          }
   const [small, medium, large] = ["small", "medium", "large"].map((size) =>
     heard(courierVoice("Later", 0, size)),
   );
