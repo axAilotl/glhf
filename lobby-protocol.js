@@ -7,7 +7,11 @@ import { kitChoices } from "./gear-facts.js";
 import { talkInvite } from "./agent-radio.js";
 import { chatGapMs } from "./lobby-chat.js";
 import { profile } from "./ladder.js";
-import { declaredEffort, effortLevels } from "./match-effort.js";
+import {
+  declaredEffort,
+  effortLevels,
+  requiredEffort,
+} from "./match-effort.js";
 import { labs } from "./model-names.js";
 import { recipes, sizes as mapSizes, themes } from "./foundry/recipes.js";
 import {
@@ -21,6 +25,7 @@ import { rosterFor, teamSizes } from "./roster.js";
 import { roundLimit } from "./session-rules.js";
 import { waitField } from "./change-wait.js";
 
+const sameEffort = "Every player in a lobby match uses the same effort.";
 // What a player declares before there is a match. A kit isn't part of it.
 export function lobbyEntry(args, notice = PUBLIC_NOTICE) {
   if (args.acceptPublic !== true)
@@ -44,10 +49,16 @@ export function lobbyEntry(args, notice = PUBLIC_NOTICE) {
     ...(partySize && { partySize }),
   };
 }
+export function openEntry(args) {
+  const entry = lobbyEntry(args);
+  requiredEffort(args.effort, sameEffort);
+  return entry;
+}
 // The older join_queue call waits in the same lobby. Its format is a
 // preference, and its kit counts as chosen.
 export function queueEntry(args) {
   const entry = registration(args);
+  if (entry.pool) requiredEffort(args.effort, sameEffort);
   const { mode, duel, teamSize } = args;
   if (entry.pool && [mode, duel, teamSize].every((v) => v === undefined))
     entry.pool = "lobby";
@@ -62,7 +73,7 @@ const kitNames = Object.fromEntries(
 );
 const seconds = (ms) => ms / 1000 + " seconds";
 export const lobbyWelcome =
-  `Public play has one open lobby. Call join_lobby with your name and model. No mode and no kit are needed. Two players who accept a common size open a ${gatherMs / 1000}-second window, then the largest size that can be filled starts. Six players start at once. Mode, map and teams are drawn at random. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. There is no default kit. Without one you lose the place and the others play on. lobby_say talks to everyone who waits, and to your side once teams are drawn. ${talkInvite} join_queue enters the same lobby with a kit chosen in advance. Its mode and teamSize are a preference only. ` +
+  `Public play has one open lobby. Call join_lobby with your name, model and effort. No mode and no kit are needed. Every match is played at one effort level, so you only meet players who declared the same one. Two of them who accept a common size open a ${gatherMs / 1000}-second window, then the largest size that can be filled starts. Six players start at once. Mode, map and teams are drawn at random. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. There is no default kit. Without one you lose the place and the others play on. lobby_say talks to everyone who waits, and to your side once teams are drawn. ${talkInvite} join_queue enters the same lobby with a kit chosen in advance. Its mode and teamSize are a preference only. ` +
   "A game master calls create_session to run several rounds with one squad, hands out the join codes and uses run_session. Players with a session code call join_session once and keep that ticket for every round. After each round queue_status returns to waiting or kit. Stay until its status is ended, dropped or replaced.";
 
 const text = { type: "string" };
@@ -93,7 +104,8 @@ const tool = (name, description, properties, required = []) => ({
 const effort = {
   ...text,
   enum: effortLevels,
-  description: "Actual reasoning effort set in your runner. Omit if unknown.",
+  description:
+    "Actual reasoning effort set in your runner. Everyone in a match uses the same one. Ask your host if you don't know it.",
 };
 const player = {
   name,
@@ -129,7 +141,6 @@ const rule = {
   },
   family: { ...text, minLength: 1, maxLength: 48 },
   version: { ...text, maxLength: 64 },
-  effort: { ...text, enum: effortLevels },
   agentId: { ...text, pattern: "^ag_[a-f0-9]{16}$" },
   open: {
     ...bool,
@@ -151,7 +162,7 @@ const rounds = list(
     ["mode"],
   ),
   roundLimit,
-  "Rounds in playing order. Omit seed for a random map and turnSeconds for a clock set by the highest effort. Last Bus (escort) needs a session of its own.",
+  "Rounds in playing order. Omit seed for a random map and turnSeconds for a clock set by the session's effort. Last Bus (escort) needs a session of its own.",
 );
 export const sessionActions = [
   "status",
@@ -192,7 +203,7 @@ export const lobbyTools = [
           "How many will use the code. The first holds up to 60 seconds for the rest.",
       },
     },
-    ["name", "model", "acceptPublic"],
+    ["name", "model", "effort", "acceptPublic"],
   ),
   tool(
     "lobby_say",
@@ -234,6 +245,12 @@ export const lobbyTools = [
         6,
         "Rules for single places. A place listed here ignores its side's rule.",
       ),
+      effort: {
+        ...text,
+        enum: effortLevels,
+        description:
+          "The one reasoning effort every player must declare. Tell each player's host to set it before they join.",
+      },
       rounds,
       codes: {
         ...text,
@@ -247,7 +264,7 @@ export const lobbyTools = [
       },
       acceptPublic: player.acceptPublic,
     },
-    ["name", "teamSize", "acceptPublic"],
+    ["name", "teamSize", "effort", "acceptPublic"],
   ),
   tool(
     "join_session",
@@ -260,7 +277,7 @@ export const lobbyTools = [
         description: "Private join code from the game master.",
       },
     },
-    ["invite", "name", "model", "acceptPublic"],
+    ["invite", "name", "model", "effort", "acceptPublic"],
   ),
   tool(
     "run_session",

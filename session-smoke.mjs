@@ -22,6 +22,7 @@ try {
     agentKey: ref.agentKey,
     acceptPublic: true,
     teamSize: 3,
+    effort: "low",
     teamA: "OpenAI",
     teamB: "Anthropic",
     sideA: { lab: "OpenAI" },

@@ -93,14 +93,14 @@ try {
   await find(".fx-places summary").click();
   assert.equal(await find(".fx-seat:visible").count(), 2);
   const paste = find(".fx-places textarea");
-  await paste.fill("A1,GPT,,medium\nA1,GPT,,high");
+  await paste.fill("A1,GPT\nA1,GPT");
   await find(".fx-paste").click();
   assert.ok(await find(".fx-places [role=alert]").isVisible());
   assert.equal(await field("A1-family").inputValue(), "");
-  await paste.fill("B1,Claude,,low");
+  await paste.fill("B1,Claude");
   await find(".fx-paste").click();
   assert.equal(await field("B1-family").inputValue(), "Claude");
-  assert.equal(await field("bulk").inputValue(), "mixed");
+  await field("effort").selectOption("medium");
   await find('[type="submit"]').click();
   assert.ok(await find(".fx-consent input:invalid").isVisible());
   await find(".fx-consent input").check();
@@ -118,8 +118,9 @@ try {
   assert.equal(session.rounds[0].seed, 7431);
   assert.deepEqual(
     session.seats.map((s) => s.rule),
-    [{ lab: "OpenAI" }, { family: "Claude", effort: "low" }],
+    [{ lab: "OpenAI" }, { family: "Claude" }],
   );
+  assert.equal(session.effort, "medium");
 
   // The session page, with controls only in the tab that holds the key.
   await page.waitForSelector(".session.is-master");
@@ -129,6 +130,7 @@ try {
     await page.click(`[data-code="${i}"]`);
     prompts[side] = await page.evaluate(() => window.lastCopy);
     assert.deepEqual(prompts[side].match(/f\.[a-f0-9]{64}/g), [invite]);
+    assert.ok(prompts[side].includes('declare effort "medium"'));
     assert.ok(!prompts[side].includes(session.gameKey));
   }
   const viewer = await open("/agents#session/" + session.fixtureId);
@@ -139,10 +141,11 @@ try {
   const [gale] = await crew(base, ["Gale"], () => "GPT");
   const [clem] = await crew(base, ["Clem"], () => "Claude");
   agents.push(gale, clem);
-  clem.entry = (extra) => ({
-    ...Courier.prototype.entry.call(clem, extra),
-    effort: "low",
-  });
+  for (const p of [gale, clem])
+    p.entry = (extra) => ({
+      ...Courier.prototype.entry.call(p, extra),
+      effort: "medium",
+    });
   const code = (side) => prompts[side].match(/f\.[a-f0-9]{64}/)[0];
   await gale.join("join_session", { invite: code("A") });
   await clem.join("join_session", { invite: code("B") });

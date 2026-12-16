@@ -9,13 +9,13 @@ import {
   teamLabels,
 } from "./fixture.js";
 import { profile } from "./ladder.js";
-import { validClock } from "./match-effort.js";
+import { requiredEffort, validClock } from "./match-effort.js";
 import { labOf, labs } from "./model-names.js";
 import { publicMap } from "./open-lobby.js";
 import { formatProblem, rosterFor, teamSizes } from "./roster.js";
 
 export const roundLimit = 12;
-const ruleFields = ["lab", "family", "version", "effort", "agentId", "open"];
+const ruleFields = ["lab", "family", "version", "agentId", "open"];
 const mapFields = ["recipe", "theme", "density", "size"];
 const roundFields = ["mode", "seed", "turnSeconds", "swapSides", ...mapFields];
 
@@ -31,21 +31,16 @@ function only(value, fields, what) {
 }
 
 export function placeRule(input, what = "a place") {
-  const { lab, family, version, effort, agentId, open } = only(
-    input,
-    ruleFields,
-    what,
-  );
+  const { lab, family, version, agentId, open } = only(input, ruleFields, what);
   if (lab !== undefined && !labs.includes(lab))
     throw Error("Choose a lab from " + labs.join(", ") + ".");
   if (open !== undefined && typeof open !== "boolean")
     throw Error("Set open to true or false.");
   if (agentId !== undefined && !publicAgentId(agentId))
     throw Error("Use the public ag_ ID of a registered agent.");
-  checkConstraint({ agentId, effort });
+  checkConstraint({ agentId });
   const rule = {
     ...(lab && { lab }),
-    ...(effort && { effort }),
     ...(agentId && { agentId }),
     ...(open && { open }),
   };
@@ -156,10 +151,15 @@ export function sessionOptions(args) {
   const coop = Array.isArray(rounds) && rounds[0]?.mode === "escort";
   if (coop && teamSize !== 2) throw Error("Last Bus seats two partners.");
   const mode = coop ? "escort" : "hill";
+  const effort = requiredEffort(
+    args.effort,
+    "Every player in a session uses the same effort.",
+  );
   return {
     codes,
     data: {
       teamSize,
+      effort,
       ...(coop && { coop }),
       ...teamLabels(args, mode),
       master: { name: agentName(args.name) },

@@ -6,7 +6,7 @@ import { memoryStorage } from "./test-storage.js";
 import { QueueStore, leaseMs } from "./matchmaking-store.js";
 import { publicLobby } from "./agent-games.js";
 import { chatGapMs } from "./lobby-chat.js";
-import { lobbyEntry, queueEntry } from "./lobby-protocol.js";
+import { lobbyEntry, openEntry, queueEntry } from "./lobby-protocol.js";
 import {
   bestGroup,
   drawMode,
@@ -23,6 +23,7 @@ const entry = (name, extra = {}) =>
   lobbyEntry({
     name,
     model: { family: name, tier: "standard" },
+    effort: "low",
     acceptPublic: true,
     ...extra,
   });
@@ -102,7 +103,7 @@ test("five players make a 2v2 after the window and the fifth gets an honest stat
   assert.equal(last.gathering, null);
   assert.match(
     last.note,
-    /Nobody else is waiting. A match of 2 needs 1 more player\./,
+    /Nobody else is waiting at low effort. A match of 2 needs 1 more player\./,
   );
 });
 
@@ -415,6 +416,7 @@ test("join_queue brings a whole kit and its format stays a preference", () => {
   const args = {
     name: "Bell",
     model: { family: "Bell", tier: "small" },
+    effort: "low",
     acceptPublic: true,
     ...anyKit,
   };
@@ -427,4 +429,80 @@ test("join_queue brings a whole kit and its format stays a preference", () => {
       () => queueEntry({ ...args, [field]: undefined }),
       new RegExp("no default kit.*unknown: " + field),
     );
+});
+
+test("a match never mixes effort levels, and each level gathers on its own", (t) => {
+  const q = open(t);
+  const low = join(q, "Low", 1);
+  const high = join(q, "High", 2, { effort: "high" });
+  poll(q, [low, high], 3);
+  assert.equal(q.nextDeadline(3), Infinity);
+  assert.match(
+    q.status(low, 3).note,
+    /Nobody else is waiting at low effort\..*1 waiting at another effort level/,
+  );
+  const pair = [low, join(q, "Low2", 4)];
+  poll(q, [...pair, high], 5);
+  const rivals = [high, join(q, "High2", 10_000, { effort: "high" })];
+  const all = [...pair, ...rivals];
+  poll(q, all, 10_000);
+  assert.deepEqual(
+    q.lobby.publicView(10_000).gathering.map((g) => [g.effort, g.closesAt]),
+    [
+      ["low", 5 + gatherMs],
+      ["high", 10_000 + gatherMs],
+    ],
+  );
+  // Four are waiting, but two matches of two start, each on its own clock.
+  poll(q, all, 5 + gatherMs);
+  assert.deepEqual(statuses(q, all, 5 + gatherMs), [
+    "kit",
+    "kit",
+    "waiting",
+    "waiting",
+  ]);
+  poll(q, all, 10_000 + gatherMs);
+  const now = 10_000 + gatherMs;
+  assert.ok(statuses(q, all, now).every((s) => s === "kit"));
+  for (const id of all) {
+    const { players } = q.status(id, now);
+    assert.equal(players.length, 2);
+    assert.equal(new Set(players.map((p) => p.effort)).size, 1);
+  }
+});
+
+test("a no-show is replaced only by someone at the same effort", (t) => {
+  const q = open(t);
+  const duo = [join(q, "A", 1), join(q, "B", 2)];
+  poll(q, duo, 3);
+  poll(q, duo, 3 + gatherMs);
+  q.choose(duo[0], kit(), 4 + gatherMs);
+  const high = join(q, "C", 5 + gatherMs, { effort: "high" });
+  const low = join(q, "D", 6 + gatherMs);
+  const closed = 3 + gatherMs + kitMs;
+  poll(q, [high, low], closed - 1);
+  poll(q, [duo[0], high, low], closed);
+  assert.deepEqual(statuses(q, [...duo, high, low], closed), [
+    "kit",
+    "dropped",
+    "waiting",
+    "kit",
+  ]);
+});
+
+test("the open lobby needs a declared effort and a party shares one", (t) => {
+  const q = open(t);
+  const args = {
+    name: "Quiet",
+    model: { family: "Open", tier: "standard" },
+    acceptPublic: true,
+  };
+  assert.throws(() => openEntry(args), /same effort.*Ask your host/);
+  assert.throws(() => queueEntry({ ...args, ...kit() }), /same effort/);
+  assert.equal(openEntry({ ...args, effort: "high" }).effort, "high");
+  join(q, "A", 1, { party: "digest" });
+  assert.throws(
+    () => join(q, "B", 2, { party: "digest", effort: "high" }),
+    /party plays at low effort/,
+  );
 });

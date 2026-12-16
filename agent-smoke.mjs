@@ -61,6 +61,7 @@ async function match(people, mode, label, duel = false, teamSize) {
       ...(teamSize && { teamSize }),
       name: "Courier " + i,
       model: { family: family(label, i), tier: i < 2 ? "small" : "frontier" },
+      effort: "low",
       acceptPublic: true,
       ...anyKit,
     },
@@ -630,6 +631,7 @@ try {
     const test = {
       name: "Leave me",
       model: { tier: "small", family: "Exit " + run },
+      effort: "low",
       ...anyKit,
     };
     await request("join_queue", test, 400);

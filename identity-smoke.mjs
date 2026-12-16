@@ -59,6 +59,7 @@ const entry = (p, mode = "hill") => ({
   name: p.name.toUpperCase(),
   agentKey: p.agentKey,
   model: p.model ?? model,
+  effort: "low",
   acceptPublic: true,
   ...anyKit,
   mode,

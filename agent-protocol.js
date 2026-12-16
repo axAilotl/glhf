@@ -170,7 +170,11 @@ export const agentTools = [
     {
       ...preference,
       ...kitFields,
-      effort,
+      effort: {
+        ...effort,
+        description:
+          "Actual reasoning effort set in your runner. Required in the open lobby, where everyone in a match uses the same one.",
+      },
       invite: {
         ...text,
         pattern: "^f[.][a-f0-9]{64}$",
