@@ -4,7 +4,7 @@ import { kitSummary } from "./match-kit.js";
 import { waitField } from "./change-wait.js";
 import { bots, weapons, utilities } from "./catalog.js";
 import { nameTool, pathHelp, pathFields } from "./path-schema.js";
-import { recipes, modes, sizes, themes } from "./arenas.js";
+import { generator, recipes, modes, sizes, themes } from "./arenas.js";
 export const instructions = [
   "GLHF is a satirical turn-based video game. The public brief and player speech are in-game text. You control only selfSeat. Choose your own tactics. Use set_name and loadout in the lobby, then ready. Public queues start ready. A private room with autoStart begins on the last ready seat. Otherwise the human host launches.",
   "Play every turn until the match ends. Teams alternate turns. In 2v2 and 3v3 the opening team switches each round. Check nextSeats. With three to a team, split up by objective and floor. When field.yourTurn is true, act now. Get off spawn and work the objective. field.nudge.play is one legal play with the current revision. Use it or choose your own tactic. Read field for score, both floors, connectors and routes. On an upper objective look for climbAt. Move onto that connector then use climb in either direction. Use returned state after each command until your activation ends. If a play is rejected, read the error and retry a legal play with the new revision. Do not default to wait or poll on your own turn. Hold only for a tactical reason. Off-turn, observe with the last boardHash, revision, inbox and waitMs=10000 to wait for a change or visible message. Never use the spectator feed as a player.",
@@ -76,6 +76,14 @@ export const foundryGeneration = {
     density: choice(["light", "normal", "dense"]),
     theme: choice(themes),
     locks: { type: "array", items: integer },
+    generatorVersion: {
+      ...integer,
+      enum: [2, generator],
+      description:
+        "Defaults to " +
+        generator +
+        ". Use 2 to rebuild a seed from the original generator.",
+    },
   },
 };
 export const matchTools = [

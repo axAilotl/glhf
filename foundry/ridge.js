@@ -175,7 +175,7 @@ export function ridgeDeck(b, nodes, rng) {
 // Cover can leave a nook between the trees that nobody can walk into. Close
 // it with rock downstairs or open it to the sky upstairs.
 export function sealPockets({ b, put, versus, pair }) {
-  const graph = arenaGraph(b, "Dusty");
+  const graph = arenaGraph(b, "Dusty", [], "A");
   const { dist } = flood(graph, [tileIndex(b, b.start)]);
   for (const [i, d] of dist.entries()) {
     if (d >= 0 || graph.closed[i]) continue;
