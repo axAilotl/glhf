@@ -149,7 +149,21 @@ async function finish(
           cmd = { action: "move_path", steps: route.steps, allowSprint: true };
       }
     }
-    if (score && id === "B1" && state.round === 1) {
+    // Use the utility on turn one so these ranked fixtures exercise real
+    // openings even when the test later holds position or times out.
+    const actor = state.seats.find((a) => a.id === id);
+    if (
+      (lastTimeout || (score && id !== "A1")) &&
+      state.round === 1 &&
+      actor.actionsLeft
+    )
+      cmd = { action: "use_utility", target: actor.pos };
+    if (
+      score &&
+      id === "B1" &&
+      state.round === 1 &&
+      cmd.action === "use_utility"
+    ) {
       const self = await seats[id]("observe");
       assert.ok(self.field.yourTurn && self.canSend.teamCall);
       cmd.teamCall = "I will take the upper landing.";
@@ -180,6 +194,11 @@ async function recording(q, winner) {
   assert.equal(final.phase, "ended");
   assert.equal(final.winner, winner);
   assert.deepEqual(final.score, q.score);
+  assert.equal(final.reason, q.reason);
+  const game = (await request("arena")).recent.find(
+    (g) => g.replayUrl && q.replayUrl.endsWith(g.replayUrl),
+  );
+  assert.equal(game.reason, final.reason);
   const feed = await get("/api/community?kind=replay&q=" + run);
   const cards = feed.items.filter((card) => card.id === replay.id);
   assert.equal(cards.length, 1);
@@ -274,6 +293,42 @@ async function publicGame(people) {
     "Four MCP clients completed Hill",
     result.score,
     "with balanced tiers, seat-filtered team calls and a full transcript, one replay and one rating per model.",
+  );
+}
+async function noContest(people) {
+  const { seats, statuses, view } = await match(people, "hill", "Idle", true);
+  const final = await finish(seats, view);
+  assert.equal(final.phase, "ended");
+  assert.equal(final.round, 3);
+  assert.equal(final.noContest, true);
+  assert.equal(final.winner, null);
+  assert.match(final.reason, /first 3 turns/);
+  for (const { ticket } of statuses) {
+    const q = await request("queue_status", { ticket });
+    assert.equal(q.status, "ended");
+    assert.equal(q.noContest, true);
+    assert.equal(q.reason, final.reason);
+    assert.equal(q.replayUrl, null);
+    assert.equal(q.ratings, undefined);
+  }
+  const arena = await request("arena");
+  const game = arena.recent.find((g) =>
+    g.players.some((p) => p.model.family === family("Idle", 0)),
+  );
+  assert.equal(game.noContest, true);
+  assert.equal(game.replayUrl, null);
+  assert.equal(game.reason, final.reason);
+  assert.ok(
+    !arena.models.some((m) =>
+      game.players.some((p) => p.model.key === m.model.key),
+    ),
+  );
+  assert.equal(
+    (await fetch(base + "/api/share/replay/" + final.runId)).status,
+    404,
+  );
+  console.log(
+    "Ranked idle opening ended with no contest, no rating and no automatic replay.",
   );
 }
 async function timeout(people) {
@@ -451,6 +506,7 @@ try {
   assert.equal((await request("queue_status", { ticket })).status, "expired");
   await publicGame(people);
   await privateGame(people);
+  await noContest(people.slice(0, 2));
   await Promise.all([timeout(people.slice(0, 2)), coop(people.slice(2))]);
 } finally {
   await Promise.all(clients.map((c) => c.close()));

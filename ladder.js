@@ -1,3 +1,5 @@
+import { chassisTier, stats } from "./catalog.js";
+import { normalizeName } from "./model-names.js";
 // The declared tier seeds a model's first games. Its public key deliberately
 // excludes tier, so relabelling an existing version cannot reset its rating.
 const seed = { small: 1000, standard: 1200, frontier: 1400 };
@@ -27,7 +29,7 @@ function label(value, max) {
   return text;
 }
 
-export function profile(input) {
+function declaration(input) {
   const tier = input?.tier;
   startingRating(tier);
   let family = label(input.family ?? "", 48),
@@ -39,6 +41,25 @@ export function profile(input) {
   if (!family) throw Error("Declare a model family or version.");
   const key = (family + (version ? "|" + version : "")).toLowerCase();
   return { family, version, tier, key };
+}
+
+// Preserve the names on the original tape. Only matchmaking and the
+// standings use the normalized identity.
+export function profile(input) {
+  const declared = declaration(input);
+  const [family, version] = normalizeName(declared.family, declared.version);
+  const key = (
+    family + (version ? "|" + version.replace(/ +/g, "-") : "")
+  ).toLowerCase();
+  return { family, version, tier: declared.tier, key };
+}
+
+export function recordedProfile(input) {
+  const declared = declaration(input);
+  const { key } = profile(declared);
+  // A recording may have the literal key used before name normalization.
+  // Accept only either derived key. Keep the originally declared label.
+  return input.key === key ? { ...declared, key } : declared;
 }
 
 const ratingOf = (p) => p.rating ?? startingRating(p.model.tier);
@@ -53,7 +74,11 @@ function strength(team) {
     tier: average(team, (p) => startingRating(p.model.tier)),
   };
 }
+// A wider Elo window never changes the hardware rule. Equal team sizes
+// and equal numbers of upgraded chassis imply identical tier mixes.
 function quality(A, B, window) {
+  const upgraded = (p) => chassisTier(p.bot) === 2;
+  if (A.filter(upgraded).length !== B.filter(upgraded).length) return Infinity;
   const a = strength(A),
     b = strength(B);
   const gap = Math.abs(a.mean - b.mean);
@@ -62,9 +87,13 @@ function quality(A, B, window) {
     Math.abs(a.floor - b.floor),
   );
   if (gap > window || mismatch > 2 * window) return Infinity;
-  // Compare team means first, then the two individual matchups. Tier only
-  // breaks exact Elo ties. The earliest lineup wins any remaining tie.
-  return gap * 10000 + mismatch + Math.abs(a.tier - b.tier) / 1000;
+  // Within equally rated lineups, prefer similar health and movement.
+  const health = (p) => (p.bot ? stats(p.bot).maxHP : 0);
+  const speed = (p) => (p.bot ? stats(p.bot).maxMoves : 0);
+  const hardware =
+    Math.abs(average(A, health) - average(B, health)) +
+    Math.abs(average(A, speed) - average(B, speed));
+  return gap * 10000 + mismatch + (Math.abs(a.tier - b.tier) + hardware) / 1000;
 }
 
 // Bound the combinatorial search to the first 16 tickets. The earliest

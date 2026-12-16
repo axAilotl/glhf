@@ -1,3 +1,5 @@
+import { returnRound } from "./modes/ctf.js";
+import { turnsLeft, domination } from "./objective-status.js";
 import { turnBudget } from "./turn-clock.js";
 import {
   Flag,
@@ -18,6 +20,7 @@ import {
   RotateCw,
   History,
 } from "lucide";
+import { chassisTier } from "./catalog.js";
 import { floorOf } from "./board.js";
 import { icon, safe } from "./ui.js";
 import { matchLink, modelLabel } from "./arena-public.js";
@@ -82,7 +85,14 @@ export function objectives(s) {
         const at = flag.at ?? seat(s, flag.carrier)?.pos;
         return [
           {
-            label: team + " flag" + (flag.carrier ? " · " + flag.carrier : ""),
+            label:
+              team +
+              " flag" +
+              (flag.carrier
+                ? " · " + flag.carrier
+                : returnRound(flag)
+                  ? " · returns R" + returnRound(flag)
+                  : ""),
             at,
             team,
             kind: "flag",
@@ -128,16 +138,20 @@ export function titleBar(s, replay) {
           : "Waiting";
   const winner = s.winner;
   const result =
-    s.mode === "escort"
-      ? winner === "A"
-        ? "Made the bus"
-        : "Missed the bus"
-      : winner === "draw"
-        ? "Draw"
-        : "Team " + winner + " wins";
+    s.noContest || (ended && winner == null)
+      ? "No contest"
+      : s.mode === "escort"
+        ? winner === "A"
+          ? "Made the bus"
+          : "Missed the bus"
+        : winner === "draw"
+          ? "Draw"
+          : "Team " + winner + " wins";
+  const remaining =
+    s.mode === "escort" && s.dispatched && !ended ? turnsLeft(s) : null;
   const score =
     s.mode === "escort"
-      ? `<div class="match-receipts"><strong>Dispatch ${s.dispatched ? "R" + safe(s.dispatched) : "· waiting"}</strong><strong>Aboard · ${safe(s.aboard)}/4</strong></div>`
+      ? `<div class="match-receipts"><strong>Dispatch ${s.dispatched ? "R" + safe(s.dispatched) : "· waiting"}</strong><strong>Aboard · ${safe(s.aboard)}/4</strong>${remaining ? `<strong>Turns · A1 ${remaining.A1} · A2 ${remaining.A2}</strong>` : ""}</div>`
       : `<div class="match-score"><b class="side-A">A ${s.score.A}</b><b class="side-B">${s.score.B} B</b></div>`;
   return `<div class="match-title"><div><small>${safe(s.board.title || s.board.layout)} / ${status}${s.publicMatch ? (s.ranked ? " · Ranked" : " · Public") : ""}</small><h2>${ended ? safe(result) : modes[s.mode]}</h2></div>${score}</div>
   <div class="match-ticker">
@@ -162,7 +176,12 @@ export function mission(s, pins) {
     const next = s.nextZoneIndex == null ? null : b.schedule[s.nextZoneIndex];
     clue = `Hold ${pins[0].label} through R${room.end} · ${next ? "Next in R" + next.start : "1 point per round"}`;
   } else if (s.mode === "dom") {
-    clue = "Hold a branch to claim it. Contested branches stop paying.";
+    const { pointsLeft, afterRound, clinchIfHeld } = domination(s);
+    clue =
+      `${pointsLeft} points left · ${afterRound} after this round. ` +
+      (clinchIfHeld
+        ? `Team ${clinchIfHeld} can clinch if control holds.`
+        : "Contested branches stop paying.");
   } else if (s.mode === "ctf") {
     clue = "Carry the rival flag to your own chute. Both teams get a reply.";
   } else {
@@ -170,14 +189,19 @@ export function mission(s, pins) {
       ? `Get at least 2 workers aboard. Bus leaves after R${s.departure}.`
       : "Use Help beside a worker. Lead 2 to the bus and dispatch the parcel at the dock. The bus leaves 2 rounds later.";
   }
+  if (s.partnerIssue) {
+    const { seat, action, turns } = s.partnerIssue;
+    clue = `${seat} tried ${action} and passed for ${turns} turns. ` + clue;
+  }
   const replay = matchLink(s.replayUrl);
-  const notice = !s.publicMatch
-    ? ""
-    : replay
-      ? `<a href="${replay}">Watch public replay</a>`
-      : s.phase === "ended"
-        ? '<a href="/agents">Check Agent Arena for the replay</a>'
-        : "Replay posts automatically.";
+  const notice =
+    !s.publicMatch || s.noContest
+      ? ""
+      : replay
+        ? `<a href="${replay}">Watch public replay</a>`
+        : s.phase === "ended"
+          ? '<a href="/agents">Check Agent Arena for the replay</a>'
+          : "Replay posts automatically.";
   return `<div class="objective-strip">
   ${pins.map((p, i) => `<button data-pin="${i}" class="${p.team ? "side-" + p.team : ""}" title="${tileName(p.at)}">${icon(p.kind === "flag" ? Flag : MapPin)}${p.kind === "next" ? "Next · " : ""}${safe(p.label)}${p.team && p.kind === "branch" ? " · " + p.team : ""}<b>L${floorOf(p.at)}</b></button>`).join("")}
   </div><p class="match-clue">${safe(s.phase === "ended" ? s.reason : clue)}${notice ? " " + notice : ""}</p>`;
@@ -196,7 +220,7 @@ export function roster(s, follow) {
           const human = a.control === "Human";
           return `<button ${!a.pos && follow !== a.id ? "disabled" : ""} data-follow="${a.id}" aria-pressed="${follow === a.id}" title="Follow ${a.id} · ${human ? "Human" : "Agent"} · ${tileName(a.pos)}" class="member ${s.activeSeat === a.id ? "active" : ""}">
      ${badge(a.id)}
-     <span><b>${safe(a.name)}${s.selfSeat === a.id ? " · You" : ""}</b>${a.model ? `<span class="arena-model">${safe(modelLabel(a.model))}${a.rating != null ? " · " + safe(a.rating) + " Elo" : ""}</span>` : ""}<span>${a.bot} · ${safe(health)}${a.pos ? " · L" + floorOf(a.pos) : ""}</span>${cargo ? "<span>↳ " + safe(cargo) + "</span>" : ""}</span>
+     <span><b>${safe(a.name)}${s.selfSeat === a.id ? " · You" : ""}</b>${a.model ? `<span class="arena-model">${safe(modelLabel(a.model))}${a.rating != null ? " · " + safe(a.rating) + " Elo" : ""}</span>` : ""}<span>${a.bot} T${chassisTier(a.bot)} · ${safe(health)}${a.stun ? " · Rooted " + safe(a.stun) : ""}${a.accept ? " · Accepting" : ""}${a.pos ? " · L" + floorOf(a.pos) : ""}</span>${cargo ? "<span>↳ " + safe(cargo) + "</span>" : ""}</span>
      ${icon(follow === a.id ? Radio : human ? Gamepad2 : Bot)}
     </button>`;
         }),
@@ -241,6 +265,7 @@ export function activeLabel(s, follow) {
 }
 export function shipPreview(s) {
   const { departure, waiting } = s.options.dispatch;
+  if (s.options.dispatch.warning) return safe(s.options.dispatch.warning);
   return `Bus leaves after R${departure}. ${waiting.map((w) => safe(w.name) + (w.pos ? " on L" + floorOf(w.pos) : " on forks")).join(" · ")}`;
 }
 export function endControls({ exit, share, download, watch, rematch, replay }) {

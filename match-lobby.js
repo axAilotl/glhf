@@ -1,3 +1,4 @@
+import { kitDetails } from "./match-kit.js";
 import { matchMinutes } from "./turn-clock.js";
 import {
   UsersRound,
@@ -27,8 +28,8 @@ import {
   weapons,
   utilities,
   stats,
-  kitStats,
   upgrades,
+  chassisTier,
 } from "./catalog.js";
 import { modes, recipes, makeArena } from "./arenas.js";
 import { previewBoard } from "./community-board.js";
@@ -126,6 +127,9 @@ function loadout(s, update) {
     const bot = $("#mp-bot").value,
       v = stats(bot);
     $("#about-bot").textContent =
+      "Tier " +
+      chassisTier(bot) +
+      " · " +
       v.maxHP +
       " HP · " +
       v.maxMoves +
@@ -134,8 +138,7 @@ function loadout(s, update) {
       " sprint " +
       (upgrades[bot]?.detail ?? "");
     for (const key of ["weapon", "utility"])
-      $("#about-" + key).textContent =
-        kitStats[$("#mp-" + key).value].description;
+      $("#about-" + key).textContent = kitDetails($("#mp-" + key).value);
   }
   describe();
   $("#kit-form").onchange = describe;

@@ -11,7 +11,15 @@ import {
 import { arenaGraph, flood, tileIndex, tilePoint } from "./board-size.js";
 import { occupied } from "./match-world.js";
 import { presence } from "./modes/zones.js";
-import { kitStats } from "./catalog.js";
+import { kitStats } from "./match-kit.js";
+import { line } from "./escort.js";
+import { returnRound } from "./modes/ctf.js";
+import {
+  dispatchWarning,
+  domination,
+  rotation,
+  turnsLeft,
+} from "./objective-status.js";
 import { spawnNudge } from "./spawn-nudge.js";
 
 const rules = {
@@ -20,25 +28,33 @@ const rules = {
   ctf: "Collect the rival flag and return to your chute. Both teams get a reply. Handoffs require accept and bank next round at earliest.",
 };
 
-function escortGoal(s) {
+function escortGoal(s, objectives) {
   const workers =
     s.aboard < 2
       ? "Use help and lead at least two workers across the bus stripe."
       : "Worker quota met.";
-  const boarding = workers + " " + s.aboard + "/4 aboard. ";
+  const bus = objectives.find((g) => g.kind === "bus");
+  const pull = bus.boardNext ? `Bus.route pulls ${bus.boardNext} aboard. ` : "";
+  const boarding = `${workers} ${s.aboard}/4 aboard. ${pull}`;
   if (s.dispatched)
     return (
       boarding + "Parcel dispatched. Bus leaves after R" + s.departure + "."
     );
   const carrier = s.seats.find((a) => a.parcel);
+  const parcel = objectives.find((g) => g.kind === "parcel");
+  const climb = parcel?.climbAt
+    ? ` For the parcel, climb at [${parcel.climbAt}] via ${parcel.via}.`
+    : "";
   return (
     boarding +
-    (carrier ? carrier.id + " has the parcel." : "Collect the parcel.") +
+    (carrier
+      ? carrier.id + " has the parcel."
+      : "Collect the parcel." + climb) +
     " Dispatch at the dock. Dispatch leaves at most two more rounds."
   );
 }
 
-function escortBrief(s) {
+function escortBrief(s, objectives) {
   const workers = s.workers.map(
     ({ id, name, pos, hp, leader, group, order, aboard }) => ({
       id,
@@ -68,7 +84,9 @@ function escortBrief(s) {
   const patrolAfter =
     s.turnIndex % s.seats.length && next?.hp ? next.id : s.activeSeat;
   return {
-    goal: escortGoal(s),
+    goal: escortGoal(s, objectives),
+    ...(s.seats.some((a) => a.parcel && same(s.dock, a.pos)) &&
+      s.aboard < 2 && { dispatchWarning: dispatchWarning(s) }),
     workers,
     patrol,
     ...(patrol.length > 0 && {
@@ -117,6 +135,7 @@ function goals(s) {
                 name: team + " flag",
                 tiles: [pos],
                 carrier,
+                returnRound: returnRound(s.flags[team]),
               },
             ]
           : []),
@@ -143,6 +162,7 @@ function goals(s) {
       tiles: b.bus,
       aboard: s.aboard,
       leavesAfter: s.departure,
+      turnsLeft: turnsLeft(s),
     },
     ...s.workers
       .filter((w) => w.hp && w.pos && !w.aboard && !w.leader)
@@ -196,6 +216,51 @@ function diagrams(s, me, targets) {
   );
 }
 
+function routeHint(r) {
+  return { to: r.to, steps: r.steps, allowSprint: r.sprint, stop: r.stop };
+}
+
+// A leader standing on the stripe has zero walk left, but the workers
+// follow the footprints behind it. Once one worker boards, the next queues
+// for that same tile even if their courier has already stepped beyond it.
+function convoyGuide(s, me, routes, bus) {
+  const followers = [];
+  for (const leader of s.seats) {
+    const tail = line(s, leader);
+    if (!tail.length) continue;
+    const queue = tail[0].queue;
+    const approach = leader === me ? bus : walking(s, leader, [])(bus);
+    const blocked =
+      queue && occupied(s).some((u) => u !== leader && same(u.pos, queue));
+    const walk = queue
+      ? blocked
+        ? null
+        : 0
+      : approach.toAdjacent
+        ? null
+        : approach.walk;
+    for (const [i, w] of tail.entries())
+      followers.push({
+        id: w.id,
+        leader: leader.id,
+        walk: walk == null ? null : walk + i + 1,
+      });
+    if (leader !== me || walk !== 0) continue;
+    const board = routes.find(
+      (r) =>
+        r.cost === 1 &&
+        r.stop !== "fall" &&
+        r.stop !== "damage" &&
+        r.tail.length < tail.length,
+    );
+    if (board) {
+      bus.boardNext = tail[0].id;
+      bus.route = routeHint(board);
+    }
+  }
+  if (followers.length) bus.followers = followers;
+}
+
 function walking(s, me, routes) {
   if (!me.pos || !me.hp) return () => ({});
   const b = { ...s.board, crates: s.crates };
@@ -207,7 +272,7 @@ function walking(s, me, routes) {
       .map((u) => u.pos),
   );
   const origin = tileIndex(b, me.pos);
-  return ({ tiles }) => {
+  return ({ tiles }, compare = false) => {
     // Occupied destinations, including a worker or a flag carrier, can
     // only be approached. Don't trace a path through another unit.
     const goals = tiles.map((p) => tileIndex(b, p));
@@ -227,11 +292,22 @@ function walking(s, me, routes) {
         )
           next.push(i);
       }
-      search = flood(graph, next);
-      adjacent = true;
+      const approach = flood(graph, next);
+      if (approach.dist[origin] >= 0) {
+        search = approach;
+        adjacent = true;
+      }
     }
+    const comparison = compare
+      ? {
+          remainingByRoute: routes.map((r) => {
+            const d = search.dist[tileIndex(b, r.to)];
+            return d < 0 || r.wouldDisable ? null : d;
+          }),
+        }
+      : {};
     const steps = search.dist[origin];
-    if (steps < 0) return { walk: null };
+    if (steps < 0) return { walk: null, ...comparison };
     let first;
     for (const r of routes) {
       const remaining = search.dist[tileIndex(b, r.to)];
@@ -258,25 +334,37 @@ function walking(s, me, routes) {
       walk: steps,
       ...(adjacent ? { toAdjacent: true } : {}),
       ...link,
-      ...(first
-        ? {
-            route: {
-              to: first.to,
-              steps: first.steps,
-              allowSprint: first.sprint,
-              stop: first.stop,
-            },
-          }
-        : {}),
+      ...comparison,
+      ...(first && { route: routeHint(first) }),
     };
   };
 }
 
-export function fieldGuide(s, me, options, { deadline, revision, spawnIdle }) {
+// Doubles already remember the last three directions. A-B-A-B is a
+// useful warning, never a prohibition or an inference about intent.
+function backtracking(a) {
+  if (a.trail.length !== 3) return false;
+  const [x, y, z] = a.trail;
+  if (a.trail.includes("climb")) return a.trail.every((d) => d === "climb");
+  return x.every((v, i) => v === -y[i] && v === z[i]);
+}
+
+export function fieldGuide(
+  s,
+  me,
+  options,
+  { deadline, revision, spawnIdle },
+  routeGoal,
+) {
   const active = s.activeSeat === me.id;
   const targets = goals(s);
   const walk = walking(s, me, options.routes);
-  const objectives = targets.map((g) => ({ ...g, ...walk(g) }));
+  const objectives = targets.map((g, i) => {
+    const objective = { ...g, ...walk(g, i === routeGoal) };
+    if (g.kind === "next") Object.assign(objective, rotation(s, me, objective));
+    if (g.kind === "bus") convoyGuide(s, me, options.routes, objective);
+    return objective;
+  });
   const nudge = spawnNudge(
     s,
     me,
@@ -294,7 +382,15 @@ export function fieldGuide(s, me, options, { deadline, revision, spawnIdle }) {
     score: s.score,
     ...(active ? { msLeft: Math.max(0, deadline - Date.now()) } : {}),
     ...(nudge ? { nudge } : {}),
-    ...(s.mode === "escort" ? escortBrief(s) : { goal: rules[s.mode] }),
+    ...(s.mode === "escort"
+      ? escortBrief(s, objectives)
+      : { goal: rules[s.mode] }),
+    ...(s.mode === "dom" && { domination: domination(s) }),
+    ...(active &&
+      backtracking(me) && {
+        backtracking:
+          "Your last three steps reversed twice. Check the objective route before doubling back again.",
+      }),
     you: {
       bot: me.bot,
       pos: me.pos,
@@ -302,20 +398,31 @@ export function fieldGuide(s, me, options, { deadline, revision, spawnIdle }) {
       moves: me.movesLeft,
       sprint: me.sprintLeft,
       actions: me.actionsLeft,
+      stun: me.stun,
+      ...(s.mode === "ctf" && { accept: me.accept }),
       gear: me.gear,
     },
     players: s.seats
       .filter((a) => a !== me)
-      .map(({ id, name, pos, hp }) => ({ id, name, pos, hp })),
+      .map(({ id, team, name, pos, hp, accept }) => ({
+        id,
+        name,
+        pos,
+        hp,
+        ...(s.mode === "ctf" && team === me.team && { accept }),
+      })),
     objectives,
-    play: active
-      ? "Act now. Choose a play toward the objective with the latest revision. A route needs action move_path, steps and allowSprint. Wait ends the turn. Hold only for a tactical reason."
-      : "Read comms and coordinate by say. Use observe with revision, boardHash, inbox and waitMs=10000 until active. Do not play wait off-turn.",
+    play: !active
+      ? "Read comms and coordinate by say. Use observe with revision, boardHash, inbox and waitMs=10000 until active. Do not play wait off-turn."
+      : me.stun
+        ? `Slime blocks movement for ${me.stun} turn(s) including this one. Choose an action from targets or wait.`
+        : "Act now. Choose a play toward the objective with the latest revision. A route needs action move_path, steps and allowSprint. Wait ends your turn. Hold only for a tactical reason.",
     comms:
       "Call your role with teamCall, react to rivals with quip, explain a key choice or hold in note. Spectators and replays see all three.",
     climb:
       "On a usable connector spend one step on climb. Walk estimates exclude gadgets and drops. null means no current walk.",
     targets: options.targets,
+    utility: `${me.utility} can be used directly with use_utility when listed. Swap changes equipped gear for free.`,
     usable: Object.fromEntries(
       CONNECTORS.filter((k) => canRide(me.bot, k)).map((k) => [k, s.board[k]]),
     ),

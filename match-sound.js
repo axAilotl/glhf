@@ -76,6 +76,7 @@ export function matchEffects(before, after, t = 0) {
     sound("noise", 3800, 380, 0.28, 0.34, t);
     sound("noise", 900, 2600, 0.13, 0.23, t + 0.09);
   } else if (
+    e.action === "use_utility" ||
     e.action === "grapple" ||
     e.action === "special" ||
     (e.action === "use" && a?.gear === a?.utility)

@@ -5,7 +5,7 @@ import { inside } from "./board-size.js";
 import { cardinal } from "./units.js";
 import { airRoutes } from "./air-paths.js";
 import { clearLine } from "./patrol.js";
-import { kitStats } from "./catalog.js";
+import { kitStats } from "./match-kit.js";
 import {
   hitAt,
   damage,
@@ -46,17 +46,29 @@ export function actionTargets(s, a) {
       add("trample", p);
     if (pushPlan(s, p, d)) add("shove", p);
   }
-  const gear = a.gear,
-    kit = kitStats[gear];
-  if (a.cooldowns[gear] || (kit.ammo && !a.ammo)) return t;
+  gearTargets(s, a, a.gear, add);
+  // Direct use spends the same action, charges and cooldown without
+  // changing slots, even if the equipped weapon has run out of ammo.
+  if (a.gear === a.utility) {
+    if (t.use) t.use_utility = t.use;
+  } else {
+    gearTargets(s, a, a.utility, (key, p) =>
+      add(key === "use" ? "use_utility" : key, p),
+    );
+  }
+  return t;
+}
+
+function gearTargets(s, a, gear, add) {
+  const kit = kitStats[gear];
+  if (a.cooldowns[gear] || (kit.ammo && !a.ammo)) return;
   if (kit.breakage)
     for (const p of s.crates) if (adjacent(a.pos, p)) add("break", p);
   if (gear === "Bubble") add("use", a.pos);
   else if (gearFlights.includes(gear))
     for (const p of flights(s, a, gear)) add("use", p);
   else if (gear === "Forklift") forkliftTargets(s, a, add);
-  else throughSight(s, a, add);
-  return t;
+  else throughSight(s, a, gear, add);
 }
 function flights(s, a, gear) {
   if (gear === "Portal")
@@ -97,9 +109,8 @@ function forkliftTargets(s, a, add) {
     }
   }
 }
-function throughSight(s, a, add) {
-  const gear = a.gear,
-    range = kitStats[gear].range;
+function throughSight(s, a, gear, add) {
+  const range = kitStats[gear].range;
   const b = s.board,
     obstacles = [...b.walls, ...b.voids, ...s.crates];
   const visible = (p) =>
@@ -189,7 +200,7 @@ export function interact(s, a, action, p, available) {
       jump(s, a, p);
       return action + " to " + p + ".";
   }
-  const gear = a.gear,
+  const gear = action === "use_utility" ? a.utility : a.gear,
     kit = kitStats[gear];
   if (kit.ammo) a.ammo--;
   if (kit.cooldown) a.cooldowns[gear] = kit.cooldown;
@@ -246,7 +257,8 @@ export function interact(s, a, action, p, available) {
       ? available.map((p) => unitAt(s, p))
       : [target];
     for (const u of hits) damage(s, u, kit.damage);
-    if (gear === "Slime" && target.hp) target.stun = 2;
+    if (kit.stun && target.hp)
+      target.stun = Math.max(target.stun ?? 0, kit.stun);
   }
   return gear + " at " + p + ".";
 }

@@ -243,7 +243,7 @@ function render(frames = []) {
     closeMatch();
     return renderLobby(state, api);
   }
-  if (state.phase === "ended" && !film) useFilm(remember)();
+  if (state.phase === "ended" && !state.noContest && !film) useFilm(remember)();
   renderMatch(state, {
     exit: home,
     frames,
@@ -251,7 +251,7 @@ function render(frames = []) {
     say: (a) => update("say", a),
     watch: useFilm(watch),
     download: useFilm(saveMatch),
-    share: useFilm(shareMatch),
+    share: !state.noContest && useFilm(shareMatch),
     rematch: state.canHost ? rematch : null,
   });
 }

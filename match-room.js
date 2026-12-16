@@ -1,3 +1,4 @@
+import { adjudicateOpening } from "./ranked-opening.js";
 import { foundryGeneration } from "./match-protocol.js";
 import { agentName } from "./agent-name.js";
 import { makeArena, normalizeArena } from "./arenas.js";
@@ -6,6 +7,7 @@ import { roomLifetime } from "./room-clock.js";
 import { agentGraceMs, turnBudget } from "./turn-clock.js";
 import { fieldGuide } from "./field-guide.js";
 import { recordSpawnTurn } from "./spawn-nudge.js";
+import { partnerIssue, recordEscortTurn } from "./escort-issues.js";
 import {
   visibleEvent,
   lineAvailable,
@@ -131,6 +133,7 @@ export function seatView(r, who, args = {}) {
   const same =
     args.revision === r.revision &&
     args.boardHash === s.board.hash &&
+    args.routeGoal == null &&
     !args.full;
   const mail = readComms(
     r.comms,
@@ -144,6 +147,7 @@ export function seatView(r, who, args = {}) {
     s.seats.find((a) => a.id === selfSeat && a.control === "Agent");
   const header = {
     broadcast: !!r.broadcast,
+    ...(r.noContest ? { noContest: true } : {}),
     ...(agent
       ? {
           canSend: {
@@ -176,10 +180,12 @@ export function seatView(r, who, args = {}) {
       : { routes: [], targets: {} };
   if (r.accepted?.[selfSeat] === s.round) delete opts.targets.accept;
   if (r.swaps >= 6) delete opts.targets.swap;
+  const issue = partnerIssue(r, selfSeat);
+  const field = agent && fieldGuide(s, agent, opts, r, args.routeGoal);
+  if (field && issue) field.partnerIssue = issue;
   return {
-    ...(agent
-      ? { revision: r.revision, field: fieldGuide(s, agent, opts, r) }
-      : {}),
+    ...(field && { revision: r.revision, field }),
+    ...(issue && { partnerIssue: issue }),
     ...header,
     ...view,
     lastEvent: visibleEvent(s.lastEvent, team),
@@ -225,6 +231,8 @@ function record(r, frames, { timeout = false, note, now = Date.now() } = {}) {
       event.message = event.seat + " ran out of time.";
     }
     recordSpawnTurn(r, event);
+    recordEscortTurn(r, event);
+    adjudicateOpening(r, event, s);
     if (note && !i) event.note = note;
     s.lastEvent = event;
     deltas.push({ event, delta: frameDelta(r.state, s) });
@@ -364,6 +372,7 @@ export function seatRequest(r, who, mcp, name, args) {
       r.swaps = 0;
       r.accepted = {};
       r.spawnIdle = {};
+      delete r.escortIssues;
       return { initial: frameDelta(null, r.state) };
     }
     if (!seat) throw Error("The host is watching.");

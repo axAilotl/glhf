@@ -1,0 +1,175 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { makeArena } from "./arenas.js";
+import { createMatch, matchOptions, playMatch } from "./match.js";
+import { fieldGuide } from "./field-guide.js";
+import { privateLobby } from "./agent-games.js";
+import { seatRequest, seatView } from "./match-room.js";
+import { domination, turnsLeft } from "./objective-status.js";
+
+function start(mode, opener = "A") {
+  const ids = mode === "escort" ? ["A1", "A2"] : ["A1", "B1", "A2", "B2"];
+  return createMatch(
+    makeArena({ mode }),
+    ids.map((id) => ({
+      id,
+      team: id[0],
+      name: id,
+      bot: "Dusty",
+      control: "Agent",
+      weapon: "Slime",
+      utility: "Bubble",
+    })),
+    opener,
+  );
+}
+
+function guide(s, id = s.activeSeat) {
+  return fieldGuide(
+    s,
+    s.seats.find((a) => a.id === id),
+    matchOptions(s, id),
+    { deadline: 0, revision: 1 },
+  );
+}
+const bus = (s) => guide(s).objectives.find((g) => g.kind === "bus");
+const play = (s, action, extra = {}) =>
+  playMatch(s, { action, ...extra }).at(-1);
+
+test("an Escort leader pulls each follower over the stripe even after walking past it", () => {
+  let s = start("escort");
+  s.seats[0].pos = [23, 13];
+  for (const [i, w] of s.workers.slice(0, 2).entries()) {
+    w.pos = [22 - i, 13];
+    w.leader = "A1";
+    w.order = i + 1;
+  }
+  assert.equal(bus(s).walk, 0);
+  assert.deepEqual(
+    bus(s).followers.map((w) => w.walk),
+    [1, 2],
+  );
+  // Step off the stripe to a non-bus tile. The queue must still use the
+  // previous bus tile on the next step.
+  s = play(s, "north");
+  assert.deepEqual(s.seats[0].pos, [23, 12]);
+  assert.equal(s.aboard, 1);
+  assert.deepEqual(s.workers[1].queue, [23, 13]);
+  const g = bus(s);
+  assert.equal(g.boardNext, "W2");
+  assert.deepEqual(g.followers, [{ id: "W2", leader: "A1", walk: 1 }]);
+  const next = play(s, "move_path", g.route);
+  assert.equal(next.aboard, 2);
+  assert.equal(next.workers[1].aboard, true);
+});
+
+test("dispatch stays legal with a deadline warning and turns exclude already spent activations", () => {
+  let s = start("escort", "B");
+  const first = guide(s);
+  assert.match(first.goal, /climb at/);
+  assert.deepEqual(turnsLeft(s), { A1: 30, A2: 30 });
+  s = play(s, "wait");
+  s.seats[0].pos = s.dock;
+  s.seats[0].parcel = true;
+  s.parcel = null;
+  assert.match(guide(s).dispatchWarning, /R3/);
+  assert.deepEqual(guide(s).targets.dispatch, [s.dock]);
+  s = play(s, "dispatch");
+  assert.deepEqual(bus(s).turnsLeft, { A1: 3, A2: 2 });
+  assert.equal(guide(s).dispatchWarning, undefined);
+  s = play(s, "wait");
+  assert.deepEqual(bus(s).turnsLeft, { A1: 2, A2: 2 });
+  s.seats[0].hp = 0;
+  assert.deepEqual(turnsLeft(s), { A1: 0, A2: 2 });
+});
+
+test("the Domination projection counts payouts, freezes contests and never mutates play", () => {
+  const s = start("dom");
+  s.round = 17;
+  s.score = { A: 27, B: 17 };
+  s.owners = ["A", "B", "B"];
+  const middle = s.board.zones[1].tiles;
+  s.seats[0].pos = middle[0];
+  const before = structuredClone(s);
+  assert.deepEqual(guide(s).domination, {
+    pointsLeft: 12,
+    afterRound: 9,
+    clinchIfHeld: "A",
+  });
+  assert.deepEqual(s, before);
+  s.seats[1].pos = middle[1];
+  assert.equal(domination(s).clinchIfHeld, "A");
+  s.score.A--;
+  assert.equal(domination(s).clinchIfHeld, null);
+  const closed = play(play(play(play(s, "wait"), "wait"), "wait"), "wait");
+  assert.deepEqual(closed.score, { A: 27, B: 18 });
+  assert.equal(closed.phase, "playing");
+});
+
+test("next Hill budgets use partial turns, spent actions, stuns and seat order", () => {
+  let s = start("hill");
+  while (s.round < 5) s = play(s, "wait");
+  const next = (s, id) =>
+    guide(s, id).objectives.find((g) => g.kind === "next");
+  const me = s.activeSeat;
+  assert.equal(next(s).movesBeforeStart, 4);
+  assert.equal(next(s).withSprint, 6);
+  s.seats.find((a) => a.id === me).actionsLeft = 0;
+  assert.equal(next(s).withSprint, 4);
+  s = play(s, "wait");
+  assert.equal(next(s, me).withSprint, 0);
+  s.seats.find((a) => a.id === s.activeSeat).stun = 1;
+  assert.equal(next(s).movesBeforeStart, 0);
+  assert.equal(guide(s).you.stun, 1);
+});
+
+test("only opted-in route comparisons report remaining floor-aware walk, aligned by route index", () => {
+  const room = privateLobby({ name: "Rider", mode: "escort" });
+  seatRequest(room, "A2", true, "ready", { revision: room.revision });
+  const { field: plain, boardHash, revision } = seatView(room, "A1");
+  const {
+    field: { objectives },
+    options: { routes },
+  } = seatView(room, "A1", { boardHash, revision, routeGoal: 0 });
+  const parcel = objectives[0];
+  assert.equal(plain.objectives[0].remainingByRoute, undefined);
+  assert.equal(objectives[1].remainingByRoute, undefined);
+  assert.equal(parcel.remainingByRoute.length, routes.length);
+  const i = routes.findIndex((r) => String(r.to) === String(parcel.route.to));
+  assert.equal(parcel.remainingByRoute[i] + routes[i].cost, parcel.walk);
+  const { steps, allowSprint } = parcel.route;
+  seatRequest(room, "A1", true, "play", {
+    revision,
+    action: "move_path",
+    steps,
+    allowSprint,
+  });
+  assert.equal(
+    seatView(room, "A1").field.objectives[0].walk,
+    parcel.remainingByRoute[i],
+  );
+});
+
+test("CTF teammates show handoff consent and a dropped flag shows its return round", () => {
+  let s = start("ctf");
+  s = play(s, "accept", { seat: "A2", accept: true });
+  s.flags.A.dropRound = 1;
+  const field = guide(s);
+  assert.equal(field.players.find((a) => a.id === "A2").accept, true);
+  assert.equal(field.players.find((a) => a.id === "B1").accept, undefined);
+  assert.equal(
+    field.objectives.find((g) => g.kind === "flag" && g.team === "A")
+      .returnRound,
+    4,
+  );
+});
+
+test("two reversals trigger an advisory and leave the next reversal legal", () => {
+  let s = start("escort");
+  s = play(s, "move_path", { steps: ["north", "south"] });
+  assert.equal(guide(s).backtracking, undefined);
+  s = play(s, "north");
+  assert.match(guide(s).backtracking, /reversed/);
+  s = play(s, "south");
+  assert.deepEqual(s.seats[0].pos, s.board.pads.A[0]);
+});

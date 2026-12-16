@@ -147,8 +147,12 @@ export function routes(s) {
       };
       if (row.tailPath || line(row.state, actor).length)
         route.tailPath = [...(row.tailPath ?? []), route.tail];
-      if (move.fall && s.mode === "escort")
-        route.split = line(row.state, actor).map((w) => w.name);
+      if (move.fall) {
+        route.fallDamage = upgrades[actor.bot] ? 0 : 1;
+        route.wouldDisable = !end.hp;
+        if (s.mode === "escort")
+          route.split = line(row.state, actor).map((w) => w.name);
+      }
       result.push(route);
       if (!event.stop) queue.push({ ...route, state: next });
     }

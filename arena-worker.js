@@ -10,6 +10,7 @@ import {
   expireTurn,
 } from "./match-room.js";
 import { visibleEvent } from "./match-view.js";
+import { rememberRejection } from "./escort-issues.js";
 import { matchTape } from "./match-tape.js";
 import { instructions, matchTools } from "./match-protocol.js";
 import { publicLobby, privateLobby, privateDetails } from "./agent-games.js";
@@ -50,10 +51,15 @@ async function save(db, r, { initial, deltas } = {}) {
   await db.put(data);
   await schedule(db, r);
 }
-const needsPost = (r) =>
-  r.publicMatch === true && r.state.phase === "ended" && !r.replayUrl;
+const needsSettlement = (r) =>
+  r.publicMatch === true &&
+  r.state.phase === "ended" &&
+  !r.replayUrl &&
+  !r.settled;
 function schedule(db, r) {
-  const retry = needsPost(r) ? (r.retryAt ?? Date.now() + 3000) : Infinity;
+  const retry = needsSettlement(r)
+    ? (r.retryAt ?? Date.now() + 3000)
+    : Infinity;
   return db.setAlarm(Math.min(r.expiresAt, r.deadline ?? Infinity, retry));
 }
 async function recording(db, r) {
@@ -66,15 +72,20 @@ async function recording(db, r) {
 // The stable run ID and the matchmaker's completion transaction make both
 // operations safe to repeat even after a process restart.
 async function settle(db, r, env) {
-  if (!needsPost(r) || r.retryAt > Date.now()) return;
+  if (!needsSettlement(r) || r.retryAt > Date.now()) return;
   try {
-    const replayUrl = await publishAgentReplay(env, r, await recording(db, r));
-    const { winner, score } = r.state;
+    const replayUrl = r.noContest
+      ? null
+      : await publishAgentReplay(env, r, await recording(db, r));
+    const { winner, score, reason } = r.state;
     await env.MATCHMAKER.getByName("public").finish(r.matchId, {
       winner,
       score,
+      reason,
+      noContest: !!r.noContest,
       replayUrl,
     });
+    r.settled = true;
     r.replayUrl = replayUrl;
     delete r.retryAt;
     delete r.retries;
@@ -222,6 +233,9 @@ export class MatchRoom extends DurableObject {
         error = e.message;
         // A rejected configuration must not leak partially changed room state.
         r = await db.get("room");
+        // Persist only the first failed interaction this activation, without
+        // adding a frame, changing the deadline or waking other clients.
+        if (rememberRejection(r, e)) await db.put("room", r);
       }
       const cursor = args && typeof args === "object" ? args : {};
       const view = seatView(r, who, {

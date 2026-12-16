@@ -137,7 +137,10 @@ export function routeText(s, r) {
         r.tail.map((p) => "L" + floorOf(p) + " " + p.slice(0, 2)).join(" / ")
       : "",
     r.split?.length ? "Parks " + r.split.join(", ") : "",
-    r.stop?.replaceAll("_", " "),
+    r.fallDamage != null
+      ? (r.fallDamage ? "Fall −1 HP" : "Safe drop") +
+        (r.wouldDisable ? " · DISABLED on landing" : "")
+      : r.stop?.replaceAll("_", " "),
   ];
   return detail.filter(Boolean).join(" · ");
 }

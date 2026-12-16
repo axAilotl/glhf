@@ -1,3 +1,4 @@
+import { openingResponse } from "./sample-opening.js";
 export { FeedbackBoard } from "./feedback-worker.js";
 import { routeFeedback, feedbackReply } from "./feedback-worker.js";
 import { feedbackTool } from "./feedback-schema.js";
@@ -191,6 +192,11 @@ export default {
     const url = new URL(req.url);
     const feedback = await routeFeedback(req, env, url);
     if (feedback) return feedback;
+    if (
+      url.pathname === "/api/agents/opening.json" &&
+      ["GET", "HEAD"].includes(req.method)
+    )
+      return openingResponse(req.method);
     const agents = await routeAgents(req, env, url);
     if (agents) return agents;
     const arena = await routeArena(req, env, url);

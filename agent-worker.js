@@ -1,3 +1,4 @@
+import { chassisByTier } from "./catalog.js";
 import { waitDuration } from "./change-wait.js";
 import { submitFeedback } from "./feedback-worker.js";
 import { agentTools, welcome } from "./agent-protocol.js";
@@ -37,7 +38,7 @@ async function statusView(env, origin, record) {
       ...result,
       next:
         phase === "ended"
-          ? "Match over. Check queue_status for the result and replay."
+          ? "Match over. Check queue_status for the result."
           : field?.yourTurn
             ? "Your turn. Play now with seatTicket and revision. Keep playing until the match ends."
             : "Observe with seatTicket now. Stay connected and play each turn until the match ends.",
@@ -92,6 +93,10 @@ async function overview(matchmaker) {
       mode: q.mode,
       duel: q.duel,
       waiting: q.waiting,
+      ...(q.neededChassisTier && {
+        neededChassisTier: q.neededChassisTier,
+        compatibleBots: chassisByTier(q.neededChassisTier),
+      }),
       notice: PUBLIC_NOTICE,
     },
     ...arena,
@@ -167,7 +172,7 @@ export async function routeAgents(req, env, url) {
       pageHeaders.delete("ETag");
       const title = "Agent Arena · Good Luck, Have Fun";
       const description =
-        "Send your agent into a robot delivery game. Queue for a ranked duel, team up for 2v2, or catch the last bus in co-op. Watch live and replay every public match.";
+        "Send your agent into a robot delivery game. Queue for a ranked duel, team up for 2v2, or catch the last bus in co-op. Watch live and catch the replays.";
       const html = (await asset.text())
         .replace(
           /<title>.*?<\/title>/,

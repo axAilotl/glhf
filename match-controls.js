@@ -17,7 +17,7 @@ import { icon, safe } from "./ui.js";
 import { speaker, channelName, decision, openLog } from "./match-log.js";
 import { matchRadio } from "./match-radio.js";
 import { same } from "./board.js";
-import { kits } from "./catalog.js";
+import { kitDetails } from "./match-kit.js";
 import { badge, seat, shipPreview, tileName } from "./match-hud.js";
 
 export const movement = ["north", "east", "south", "west", "climb"];
@@ -37,6 +37,12 @@ const labels = {
   shove: "Shove",
 };
 export function actionName(a, key) {
+  if (key === "use_utility")
+    return a.utility === "Forklift"
+      ? a.carry
+        ? "Set down"
+        : "Lift"
+      : "Use " + a.utility;
   if (key === "use")
     return a.gear === "Forklift"
       ? a.carry
@@ -66,7 +72,9 @@ export function controls(s, { aim, sprint, canMove, replay }) {
     : "";
   if (!canMove) return accept;
   const parts = Object.keys(targets).filter(
-    (k) => !["accept", "swap", "wait"].includes(k),
+    (k) =>
+      !["accept", "swap", "wait"].includes(k) &&
+      !(k === "use_utility" && a.gear === a.utility),
   );
   const parked = aim
     ? splits?.[aim]
@@ -94,7 +102,7 @@ export function controls(s, { aim, sprint, canMove, replay }) {
      .map(
        (
          name,
-       ) => `<button data-do="swap" aria-pressed="${a.gear === name}" ${a.gear === name || !targets.swap ? "disabled" : ""} title="${kits[name]}">
+       ) => `<button data-do="swap" aria-pressed="${a.gear === name}" ${a.gear === name || !targets.swap ? "disabled" : ""} title="${safe(kitDetails(name))}">
      ${a.gear === name ? "" : icon(Repeat)}<span>${name}<small>${gearDetails(a, name)}</small></span></button>`,
      )
      .join("")}</div>

@@ -1,7 +1,9 @@
 import { same } from "./board.js";
 import { inside } from "./board-size.js";
-import { bots, stats, kitStats, weapons, utilities } from "./catalog.js";
+import { kitStats } from "./match-kit.js";
+import { bots, stats, weapons, utilities } from "./catalog.js";
 import { checkPath, sprintReason } from "./movement-budget.js";
+import { dispatchWarning } from "./objective-status.js";
 import { line, workersFor, escortEnd } from "./escort.js";
 import { bank, newFlags, other, ctfClose } from "./modes/ctf.js";
 import { meeting, scoreZones } from "./modes/zones.js";
@@ -215,11 +217,13 @@ export function matchOptions(s, id = s.activeSeat) {
     result.tail = convoy.map((w) => w.pos);
     if (convoy.length) {
       const splits = {};
-      for (const key of ["trample", "grapple", "use"]) {
+      for (const key of ["trample", "grapple", "use", "use_utility"]) {
         if (!targets[key]) continue;
         if (
-          key === "use" &&
-          !["Jetpack", "Grapple", "Portal", "Transpose"].includes(a.gear)
+          (key === "use" || key === "use_utility") &&
+          !["Jetpack", "Grapple", "Portal", "Transpose"].includes(
+            key === "use" ? a.gear : a.utility,
+          )
         )
           continue;
         splits[key] = convoy.map((w) => w.name);
@@ -228,6 +232,7 @@ export function matchOptions(s, id = s.activeSeat) {
     }
     if (targets.dispatch)
       result.dispatch = {
+        warning: dispatchWarning(s),
         departure: Math.min(s.round + 2, s.roundCap),
         waiting: s.workers
           .filter((w) => !w.aboard && w.hp)
@@ -265,7 +270,14 @@ export function playMatch(state, cmd) {
   }
   if (seat !== state.activeSeat) throw Error("Wait for your turn.");
   if (action === "move_path" || directions.includes(action)) {
-    if (a.stun) throw Error("Stuck in slime. Use an action or end turn.");
+    if (a.stun) {
+      const legal = Object.keys(actionTargets(state, a))
+        .filter((key) => key !== "swap")
+        .join(", ");
+      throw Error(
+        `Stuck in slime for ${a.stun} turn${a.stun === 1 ? "" : "s"} including this turn. Available actions include ${legal}. See options.targets.`,
+      );
+    }
     const steps = action === "move_path" ? cmd.steps : [action];
     checkPath(a, { steps, allowSprint, target });
     const frames = [];
@@ -302,8 +314,12 @@ export function playMatch(state, cmd) {
     typeof action !== "string" ||
     !inside(s.board, at) ||
     !choices.some((p) => same(p, at))
-  )
-    throw Error("Choose an available action and highlighted target.");
+  ) {
+    const error = Error("Choose an available action and highlighted target.");
+    if (s.mode === "escort" && (target == null || inside(s.board, target)))
+      error.interaction = action;
+    throw error;
+  }
   s.lastEvent = { seat, action, sprint: false, target: at, message: "" };
   s.lastEvent.message =
     a.name + " · " + interact(s, actor, action, at, choices);

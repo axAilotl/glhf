@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
+import { sampleOpening } from "./sample-opening.js";
+import { botRows, itemRow, kitStats } from "./match-kit.js";
+import { playMatch } from "./match.js";
 import { agentTools } from "./agent-protocol.js";
 import { privateLobby, registration } from "./agent-games.js";
 import { seatRequest, seatView } from "./match-room.js";
@@ -115,4 +118,26 @@ test("Last Bus seat guides distinguish workers, picketers and pursuit on both fl
   while (view.phase === "playing" && !view.field.patrolReport) view = pass();
   assert.match(view.field.patrolReport, /Chaser/);
   assert.equal(view.field.patrolReport, view.patrolReport);
+});
+
+test("the agent kit tables follow the live multiplayer rules", () => {
+  for (const cells of [...botRows, ...Object.keys(kitStats).map(itemRow)]) {
+    const line = "| " + cells.join(" | ") + " |";
+    assert.ok(guide.includes(line), line);
+  }
+});
+
+test("the sample is a deterministic Hill seat with a playable route and no invitation", () => {
+  const view = sampleOpening();
+  assert.deepEqual(view, sampleOpening());
+  for (const key of ["ticket", "secret", "runId", "expiresAt"])
+    assert.equal(view[key], undefined);
+  assert.equal(view.sample, true);
+  assert.equal(view.field.msLeft, view.deadline);
+  assert.equal(
+    view.field.objectives[0].remainingByRoute.length,
+    view.options.routes.length,
+  );
+  const moved = playMatch(view, view.field.nudge.play).at(-1);
+  assert.notDeepEqual(moved.seats[0].pos, view.seats[0].pos);
 });

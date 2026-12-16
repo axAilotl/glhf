@@ -4,6 +4,13 @@ import { arenaGraph, flood, tileIndex } from "../board-size.js";
 
 export const other = (t) => (t === "A" ? "B" : "A");
 
+// The rest of the drop round plus two full rounds to recover it.
+// Old v4 recordings contain dropRound only.
+export function returnRound(flag) {
+  if (flag.dropRound == null) return null;
+  return flag.returnRound ?? flag.dropRound + 3;
+}
+
 export function newFlags(board) {
   return Object.fromEntries(
     ["A", "B"].map((team) => [
@@ -12,17 +19,31 @@ export function newFlags(board) {
         at: board.flags[team],
         carrier: null,
         dropRound: null,
+        returnRound: null,
         handoffRound: null,
       },
     ]),
   );
+}
+function takeFlag(s, a, team) {
+  const flag = s.flags[team];
+  a.flag = team;
+  a.sprintLeft = 0;
+  flag.carrier = a.id;
+  flag.at = flag.dropRound = flag.returnRound = null;
 }
 function resetFlag(s, team) {
   const flag = s.flags[team];
   const owner = s.seats.find((a) => a.id === flag.carrier);
   if (owner) owner.flag = null;
   flag.at = s.board.flags[team];
-  flag.dropRound = flag.carrier = null;
+  flag.dropRound = flag.returnRound = flag.carrier = null;
+  // Returning to an occupied stand counts as a pickup, without re-running
+  // landing effects or banking the newly returned flag in this phase.
+  const rival = s.seats.find(
+    (a) => a.team !== team && a.hp && !a.flag && same(a.pos, flag.at),
+  );
+  if (rival) takeFlag(s, rival, team);
 }
 export function dropCargo(s, a) {
   if (a.flag) {
@@ -30,6 +51,7 @@ export function dropCargo(s, a) {
     if (!a.pos) resetFlag(s, a.flag);
     else {
       flag.dropRound = s.round;
+      flag.returnRound = returnRound(flag);
       flag.carrier = null;
       flag.at = a.pos;
     }
@@ -72,10 +94,7 @@ export function cargoAt(s, a, point = a.pos) {
     reason = "Parcel returned";
   }
   if (same(point, theirs.at)) {
-    a.flag = rival;
-    a.sprintLeft = 0;
-    theirs.carrier = a.id;
-    theirs.at = theirs.dropRound = null;
+    takeFlag(s, a, rival);
     reason = "Flag aboard";
   }
   return bank(s, a) || reason;
@@ -133,13 +152,15 @@ function atCap(s) {
   return ["draw", "Equal captures and flag progress."];
 }
 export function ctfClose(s) {
-  for (const t of ["A", "B"]) {
-    const drop = s.flags[t].dropRound;
-    if (drop && s.round - drop >= 2) resetFlag(s, t);
-  }
   if (s.score.A !== s.score.B)
     return [s.score.A > s.score.B ? "A" : "B", "Unanswered capture."];
+  // A return scheduled for the next round cannot decide a match that
+  // ends this round. Only live carriers count at the cap.
   if (s.round >= s.roundCap) return atCap(s);
+  for (const t of ["A", "B"]) {
+    const due = returnRound(s.flags[t]);
+    if (due != null && s.round + 1 >= due) resetFlag(s, t);
+  }
   if (s.score.A > s.tiedCaptures) {
     s.tiedCaptures = s.score.A;
     for (const t of ["A", "B"]) resetFlag(s, t);

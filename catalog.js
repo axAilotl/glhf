@@ -37,6 +37,10 @@ export const upgrades = {
     detail: "Flatten an adjacent unit or land on a picketer from above.",
   },
 };
+export const chassisTier = (bot) => (Object.hasOwn(upgrades, bot) ? 2 : 1);
+export const chassisByTier = (tier) =>
+  Object.keys(chassis).filter((bot) => chassisTier(bot) === tier);
+
 export function shoveRule(bot) {
   if (upgrades[bot]?.anchored) return "Holds ground against all picketers.";
   if (upgrades[bot]?.marshalOnly) return "Only Marshals can move you.";
@@ -188,13 +192,15 @@ export const kitStats = {
     cooldown: 3,
   },
 };
-export const kits = Object.fromEntries(
-  Object.entries(kitStats).map(([name, d]) => [
-    name,
+export function describeKit(d) {
+  return (
     (d.damage ? d.damage + " DMG · " : "") +
-      (d.range ? d.range + (d.range === 1 ? " tile · " : " tiles · ") : "") +
-      d.description,
-  ]),
+    (d.range ? d.range + (d.range === 1 ? " tile · " : " tiles · ") : "") +
+    d.description
+  );
+}
+export const kits = Object.fromEntries(
+  Object.entries(kitStats).map(([name, d]) => [name, describeKit(d)]),
 );
 export const bots = Object.keys(chassis),
   tools = Object.keys(kits);

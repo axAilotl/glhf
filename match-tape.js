@@ -3,7 +3,7 @@ import { normalizeArena } from "./arenas.js";
 import { inside } from "./board-size.js";
 import { bots, weapons, utilities } from "./catalog.js";
 import { lineText } from "./match-view.js";
-import { profile } from "./ladder.js";
+import { recordedProfile } from "./ladder.js";
 import { agentGraceMs, turnBudget, turnMs } from "./turn-clock.js";
 
 // Geometry is immutable. Store just the fields that changed and individual
@@ -54,7 +54,7 @@ export function applyFrame(previous, delta, event) {
 function publicModel(seat) {
   if (!seat.model) return {};
   check(seat.control === "Agent");
-  const result = { model: profile(seat.model) };
+  const result = { model: recordedProfile(seat.model) };
   if (seat.rating != null) {
     check(num(seat.rating, 4000));
     result.rating = seat.rating;
@@ -126,7 +126,7 @@ const num = (n, max = 4096) => Number.isInteger(n) && n >= 0 && n <= max;
 const array = (x, max = 128) => Array.isArray(x) && x.length <= max;
 const nested = new Set(
   (
-    "A B at queue memory expires fresh burned trample carrier dropRound handoffRound id team leader pos kind name hp maxHP order parked group boarded aboard tier chaser pursuit stun turn owner remaining trail index path from to moves steps route age heat source duration target active cooldowns special " +
+    "A B at queue memory expires fresh burned trample carrier dropRound returnRound handoffRound id team leader pos kind name hp maxHP order parked group boarded aboard tier chaser pursuit stun turn owner remaining trail index path from to moves steps route age heat source duration target active cooldowns special " +
     [...utilities, ...weapons].join(" ")
   ).split(" "),
 );
@@ -372,6 +372,12 @@ export function normalizeMatchTape(raw) {
       for (const t of ["A", "B"])
         check(
           s.flags[t] &&
+            (s.flags[t].dropRound == null ||
+              num(s.flags[t].dropRound, s.round)) &&
+            (s.flags[t].returnRound == null ||
+              (s.flags[t].dropRound != null &&
+                num(s.flags[t].returnRound) &&
+                s.flags[t].returnRound > s.flags[t].dropRound)) &&
             ((point(s.flags[t].at) && s.flags[t].carrier == null) ||
               (s.flags[t].at == null &&
                 (ids.includes(s.flags[t].carrier) ||

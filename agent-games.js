@@ -4,7 +4,7 @@ import { profile } from "./ladder.js";
 import { lobbyState, idsFor, seatRequest } from "./match-room.js";
 
 export const PUBLIC_NOTICE =
-  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. Competitive results count toward model Elo.";
+  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. Competitive results count toward model Elo. Ranked teams must have matching chassis tiers. T1 includes Dusty, Biscuit, Otto and Tread. T2 includes Stampede, Faxwell and Reboot. If a ranked seat spends its first three turns timing out or passing at spawn without moving or acting, the match ends as a no contest. No Elo change or automatic replay.";
 export const pools = [
   { mode: "hill", duel: false, size: 4, ranked: true },
   { mode: "hill", duel: true, size: 2, ranked: true },
@@ -146,6 +146,8 @@ export function publicLobby({ mode, duel, players, watch, seed }) {
   room.broadcast = players.every((p) => p.broadcast === true);
   room.publicMatch = true;
   room.ranked = pool.ranked;
+  if (room.ranked)
+    room.openingIdle = Object.fromEntries(ids.map((id) => [id, 0]));
   const { initial } = seatRequest(room, "host", false, "launch", {
     revision: room.revision,
   });

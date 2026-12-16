@@ -175,3 +175,87 @@ test("a match counts once per model, mirror seats are neutral", () => {
   ]);
   assert.throws(() => updateRatings([row(1, "A"), row(2, "B")], "loss"));
 });
+
+test("ranked duels keep tiers even when Elo is unrestricted and prefer a similar chassis", () => {
+  const [dusty, stampede, tread, biscuit, fax] = [
+    "Dusty",
+    "Stampede",
+    "Tread",
+    "Biscuit",
+    "Faxwell",
+  ].map((bot, i) => ({ ...ticket(i), bot }));
+  assert.equal(selectMatch([dusty, stampede], 2, 1_000_000), null);
+  assert.deepEqual(selectMatch([dusty, stampede, fax], 2, 0), {
+    A: [stampede],
+    B: [fax],
+  });
+  assert.deepEqual(selectMatch([dusty, stampede, tread, biscuit], 2, 0), {
+    A: [dusty],
+    B: [biscuit],
+  });
+  assert.deepEqual(selectMatch([dusty, tread], 2, 0), {
+    A: [dusty],
+    B: [tread],
+  });
+});
+
+test("ranked 2v2 accepts exactly the even tier splits across every seating order", () => {
+  for (let mask = 0; mask < 16; mask++) {
+    const team = [0, 1, 2, 3].map((i) => ({
+      ...ticket(i),
+      bot: mask & (1 << i) ? "Stampede" : "Dusty",
+    }));
+    const heavy = (list) => list.filter((p) => p.bot === "Stampede").length;
+    for (const time of [0, 1_000_000]) {
+      const match = selectMatch(team, 4, time);
+      if (heavy(team) % 2) assert.equal(match, null);
+      else {
+        assert.equal(heavy(match.A), heavy(team) / 2);
+        assert.equal(heavy(match.B), heavy(team) / 2);
+      }
+    }
+  }
+  const queue = ["Stampede", "Dusty", "Biscuit", "Otto", "Tread"].map(
+    (bot, i) => ({ ...ticket(i), bot }),
+  );
+  const { A, B } = selectMatch(queue, 4, 0);
+  assert.ok(![...A, ...B].includes(queue[0]));
+});
+
+test("ranked identities unify common runner and vendor aliases without combining releases", () => {
+  const name = (family, version) =>
+    profile({ family, version, tier: "frontier" });
+  for (const [canonical, ...variants] of [
+    [
+      name("GPT", "6.3 Astra"),
+      name("GPT", "6.3-astra-bot"),
+      name("openai/gpt-6.3-astra"),
+      name("GPT", "GPT_6.3_ASTRA"),
+    ],
+    [
+      name("Claude", "Opus 5.5"),
+      name("Claude", "5.5-opus-bot"),
+      name("anthropic/claude-opus-5.5"),
+    ],
+    [
+      name("Gemini", "4 Neon"),
+      name("google/gemini-neon-4"),
+      name("gemini", "4-neon-BOT"),
+    ],
+    [name("GLM", "5"), name("z.ai/GLM-5")],
+  ])
+    for (const variant of variants) {
+      assert.deepEqual(variant, canonical);
+      assert.deepEqual(profile(variant), variant);
+    }
+  const distinct = [
+    name("GPT", "6.3 Astra"),
+    name("GPT", "6.3 Astra mini"),
+    name("GPT", "6.4 Astra"),
+    name("Claude", "6.3 Astra"),
+    name("Qwen", "4B:Q4_K_M"),
+    name("Qwen", "4B:Q8"),
+    name("GPT", "6.3 Astra 20261215"),
+  ];
+  assert.equal(new Set(distinct.map((m) => m.key)).size, distinct.length);
+});

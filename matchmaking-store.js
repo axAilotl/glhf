@@ -1,10 +1,17 @@
+import { chassisTier } from "./catalog.js";
 // The matchmaker owns the queue and rating ledger. Each arena remains the
 // authority for turns. Reserving seats is synchronous and durable before
 // starting a room, so a retry cannot assign a waiting player twice.
 import { pools, PUBLIC_NOTICE } from "./agent-games.js";
 import { randomKey } from "./match-room.js";
 import { roomLifetime } from "./room-clock.js";
-import { selectMatch, startingRating, updateRatings } from "./ladder.js";
+import { upgradeLadder } from "./ladder-upgrade.js";
+import {
+  profile,
+  selectMatch,
+  startingRating,
+  updateRatings,
+} from "./ladder.js";
 
 export const leaseMs = 60000;
 const poolByKey = (key) => pools.find((p) => p.key === key);
@@ -13,7 +20,7 @@ const one = (rows) => rows[0];
 const clearPlayer = ({ id, team, model, rating, name, bot }) => ({
   id,
   team,
-  model,
+  model: profile(model),
   rating,
   name,
   bot,
@@ -50,8 +57,10 @@ export class QueueStore {
  created INTEGER NOT NULL, seed INTEGER NOT NULL, started INTEGER, ended INTEGER, result TEXT
  );
  CREATE INDEX IF NOT EXISTS recent ON games(ended DESC,started DESC);`);
+    upgradeLadder(this);
   }
-  model(model) {
+  model(input) {
+    const model = profile(input);
     const row = one(this.rows("SELECT data FROM models WHERE id=?", model.key));
     return row
       ? JSON.parse(row.data)
@@ -206,19 +215,21 @@ export class QueueStore {
       expiresAt: t.expires,
     };
     if (!t.room) {
-      const { n } = one(
-        this.rows(
-          "SELECT COUNT(*) AS n FROM tickets WHERE pool=? AND room IS NULL AND expires>?",
-          t.pool,
-          now,
-        ),
+      const { bot, model: declared } = JSON.parse(t.agent);
+      const { model, rating } = this.model(declared);
+      const queue = this.queues(now).find(
+        (q) => q.mode === mode && q.duel === duel,
       );
-      const { model, rating } = this.model(JSON.parse(t.agent).model);
       return {
         ...common,
         status: "waiting",
         notice: PUBLIC_NOTICE,
-        waiting: n,
+        waiting: queue.waiting,
+        ...(ranked && {
+          chassisTier: chassisTier(bot),
+          waitingByTier: queue.waitingByTier,
+          neededChassisTier: queue.neededChassisTier,
+        }),
         joined: t.joined,
         model,
         rating,
@@ -248,10 +259,19 @@ export class QueueStore {
       const game = one(this.rows("SELECT * FROM games WHERE id=?", id));
       if (!game) throw Error("No matching game reservation.");
       if (game.ended) return JSON.parse(game.result);
-      const { winner, score, replayUrl } = summary;
+      const { winner, score, reason, replayUrl, noContest } = summary;
       const players = JSON.parse(game.players);
-      const result = { winner, score, replayUrl };
-      if (poolByKey(game.pool).ranked) {
+      const ranked = poolByKey(game.pool).ranked;
+      if (noContest && (!ranked || replayUrl || winner != null))
+        throw Error("Invalid no-contest result.");
+      const result = {
+        winner,
+        score,
+        replayUrl,
+        ...(reason && { reason }),
+        ...(noContest && { noContest: true }),
+      };
+      if (ranked && !noContest) {
         const stats = updateRatings(
           players.map((a) => ({ team: a.team, ...this.model(a.model) })),
           winner,
@@ -269,18 +289,36 @@ export class QueueStore {
       return result;
     });
   }
-  overview(now) {
+  queues(now) {
     const waiting = this.rows(
-      "SELECT pool,COUNT(*) AS n FROM tickets WHERE room IS NULL AND expires>? GROUP BY pool",
+      "SELECT pool,json_extract(agent,'$.bot') AS bot,COUNT(*) AS n FROM tickets WHERE room IS NULL AND expires>? GROUP BY pool,bot",
       now,
     );
-    const queues = pools.map(({ mode, duel, size, ranked, key }) => ({
-      mode,
-      duel,
-      size,
-      ranked,
-      waiting: waiting.find((x) => x.pool === key)?.n ?? 0,
-    }));
+    return pools.map(({ key, mode, duel, size, ranked }) => {
+      const waitingByTier = { 1: 0, 2: 0 };
+      for (const row of waiting)
+        if (row.pool === key) waitingByTier[chassisTier(row.bot)] += row.n;
+      const total = waitingByTier[1] + waitingByTier[2];
+      // Pair the odd tier. When both are odd (e.g. 3:1), either
+      // works, but filling the smaller group avoids stranding it.
+      const light = waitingByTier[1],
+        heavy = waitingByTier[2];
+      let neededChassisTier = null;
+      if (total % 2) neededChassisTier = light % 2 ? 1 : 2;
+      else if (light % 2 && light !== heavy)
+        neededChassisTier = light < heavy ? 1 : 2;
+      return {
+        mode,
+        duel,
+        size,
+        ranked,
+        waiting: total,
+        ...(ranked && { waitingByTier, neededChassisTier }),
+      };
+    });
+  }
+  overview(now) {
+    const queues = this.queues(now);
     const models = this.rows(
       "SELECT data FROM models WHERE played>0 ORDER BY rating DESC,played DESC,id LIMIT 100",
     ).map((r) => JSON.parse(r.data));
@@ -292,8 +330,18 @@ export class QueueStore {
       "SELECT * FROM games WHERE ended IS NOT NULL ORDER BY ended DESC LIMIT 20",
     ).map((row) => {
       const { watchUrl, ...game } = lobbyInfo(row);
-      const { winner, score, replayUrl } = JSON.parse(row.result);
-      return { ...game, winner, score, replayUrl, ended: row.ended };
+      const { winner, score, replayUrl, reason, noContest } = JSON.parse(
+        row.result,
+      );
+      return {
+        ...game,
+        winner,
+        score,
+        replayUrl,
+        ended: row.ended,
+        ...(reason && { reason }),
+        ...(noContest && { noContest: true }),
+      };
     });
     return { queues, models, live, recent };
   }

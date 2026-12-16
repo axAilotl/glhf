@@ -123,3 +123,202 @@ test("independent rooms for the same models settle against the latest ledger in 
   assert.equal(winner.rating, 1231);
   assert.equal(loser.rating, 1169);
 });
+
+test("no contest closes both tickets once without overwriting the model ledger or publishing a replay", (t) => {
+  let q = open(t);
+  const enter = (at) => {
+    const a = q.join(player("Relay"), at);
+    const b = q.join(player("Loop"), at + 1);
+    const game = q.reserve(a, at + 2);
+    q.started(game.id, at + 3);
+    return { ...game, tickets: [a, b] };
+  };
+  const first = enter(1);
+  const reason = "Tied points. Sole control of the final meeting.";
+  const win = {
+    winner: "B",
+    score: { A: 2, B: 2 },
+    replayUrl: "/replay/" + first.id,
+    reason,
+  };
+  q.finish(first.id, win, 6);
+  const prior = q.overview(7);
+  assert.equal(prior.recent[0].reason, reason);
+  assert.equal(prior.recent[0].ratings, undefined);
+  const next = enter(10);
+  const summary = {
+    winner: null,
+    score: { A: 0, B: 2 },
+    reason: "A1 idle.",
+    replayUrl: null,
+    noContest: true,
+  };
+  assert.throws(() => q.finish(next.id, { ...summary, winner: "A" }, 14));
+  assert.deepEqual(q.finish(next.id, summary, 15), summary);
+  q = new QueueStore(q.storage);
+  assert.deepEqual(q.finish(next.id, win, 16), summary);
+  const { live, recent, models } = q.overview(17);
+  assert.deepEqual(live, []);
+  assert.deepEqual(models, prior.models);
+  assert.deepEqual(recent.slice(1), prior.recent);
+  assert.equal(recent[0].noContest, true);
+  assert.equal(recent[0].replayUrl, null);
+  assert.equal(recent[0].reason, summary.reason);
+  for (const id of next.tickets) {
+    const result = q.status(id, 18);
+    assert.equal(result.status, "ended");
+    assert.equal(result.noContest, true);
+    assert.equal(result.ratings, undefined);
+    assert.equal(result.reason, summary.reason);
+    assert.ok(!JSON.stringify(recent).includes(result.secret));
+  }
+});
+
+test("an existing ladder is backed up and opposing aliases rescore once across restarts", (t) => {
+  const q = open(t);
+  q.rows("DROP TABLE model_snapshot_v1");
+  const players = ["6.3-astra-bot", "6.3 Astra"].map((version, i) => {
+    const model = {
+      family: "GPT",
+      version,
+      tier: "frontier",
+      key: "gpt|" + version.toLowerCase(),
+    };
+    q.storeModel(
+      { model, rating: i ? 1384 : 1416, wins: 1 - i, losses: i, draws: 0 },
+      1,
+    );
+    return { team: i ? "B" : "A", model };
+  });
+  q.rows(
+    "INSERT INTO games (id,pool,players,watch,created,seed,started,ended,result) VALUES(?,?,?,?,?,?,?,?,?)",
+    "game",
+    "duel",
+    JSON.stringify(players),
+    "watch",
+    1,
+    1,
+    2,
+    3,
+    JSON.stringify({ winner: "A" }),
+  );
+  for (let restart = 0; restart < 2; restart++) {
+    const migrated = new QueueStore(q.storage);
+    const { models } = migrated.overview(4);
+    assert.deepEqual(models, [
+      {
+        model: {
+          family: "GPT",
+          version: "6.3 Astra",
+          tier: "frontier",
+          key: "gpt|6.3-astra",
+        },
+        rating: 1400,
+        wins: 0,
+        losses: 0,
+        draws: 1,
+      },
+    ]);
+    assert.equal(migrated.rows("SELECT * FROM model_snapshot_v1").length, 2);
+    assert.equal(
+      migrated.rows("SELECT players FROM games")[0].players,
+      JSON.stringify(players),
+    );
+    const id = migrated.join(
+      player("OpenAI/GPT-6.3-astra", "small", { name: "Guest" }),
+      5,
+    );
+    assert.equal(migrated.status(id, 6).rating, 1400);
+    migrated.leave(id, 7);
+  }
+});
+
+test("the queue advertises the missing bot tier and leaves unmatched seats waiting", (t) => {
+  const q = open(t);
+  const join = (bot, now) => q.join(player(bot, "standard", { bot }), now);
+  const heavy = join("Stampede", 1);
+  assert.equal(q.status(heavy, 2).neededChassisTier, 2);
+  assert.deepEqual(q.status(heavy, 2).waitingByTier, { 1: 0, 2: 1 });
+  const small = join("Biscuit", 3);
+  assert.equal(q.reserve(small, 4), undefined);
+  assert.deepEqual(q.status(small, 4).waitingByTier, { 1: 1, 2: 1 });
+  const third = join("Reboot", 5);
+  const match = q.reserve(third, 6);
+  assert.deepEqual(
+    match.players.map((p) => p.bot),
+    ["Stampede", "Reboot"],
+  );
+  assert.equal(q.status(small, 7).neededChassisTier, 1);
+  assert.equal(q.status(small, 7).waiting, 1);
+});
+
+test("a 3-to-1 split suggests the missing teammate and starts a mixed game when one joins", (t) => {
+  const q = open(t);
+  const join = (bot, now) =>
+    q.join(player(bot, "standard", { mode: "dom", duel: false, bot }), now);
+  const first = join("Dusty", 1);
+  join("Biscuit", 2);
+  join("Otto", 3);
+  join("Stampede", 4);
+  assert.equal(q.reserve(first, 5), undefined);
+  assert.equal(q.status(first, 6).neededChassisTier, 2);
+  const next = join("Reboot", 7);
+  const { players } = q.reserve(next, 8);
+  for (const team of ["A", "B"]) {
+    assert.equal(
+      players.filter(
+        (p) => p.team === team && ["Stampede", "Reboot"].includes(p.bot),
+      ).length,
+      1,
+    );
+  }
+  assert.equal(q.queues(9).find((x) => x.mode === "dom").neededChassisTier, 1);
+});
+
+test("expired history retains model records, weights ratings by games and preserves unused seeds", (t) => {
+  const q = open(t);
+  q.rows("DROP TABLE model_snapshot_v1");
+  const legacy = (version, rating, wins, losses) =>
+    q.storeModel(
+      {
+        model: {
+          family: "Claude",
+          version,
+          tier: "frontier",
+          key: "claude|" + version.toLowerCase(),
+        },
+        rating,
+        wins,
+        losses,
+        draws: 0,
+      },
+      1,
+    );
+  legacy("Opus 5.5", 1400, 1, 0);
+  legacy("5.5-opus-bot", 1440, 2, 1);
+  legacy("5.5 Opus bot", 1400, 0, 0);
+  legacy("5.5 Haiku", 1400, 0, 0);
+  const upgraded = new QueueStore(q.storage);
+  const models = upgraded.overview(2).models;
+  assert.equal(models.length, 1);
+  assert.deepEqual(models[0], {
+    model: {
+      family: "Claude",
+      version: "5.5 Opus",
+      tier: "frontier",
+      key: "claude|5.5-opus",
+    },
+    rating: 1430,
+    wins: 3,
+    losses: 1,
+    draws: 0,
+  });
+  assert.equal(
+    upgraded.model({
+      family: "Claude",
+      version: "haiku-5.5-bot",
+      tier: "small",
+    }).rating,
+    1400,
+  );
+});
