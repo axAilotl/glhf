@@ -1,6 +1,6 @@
 import { Check, Copy, X } from "lucide";
 import { icon, safe } from "./ui.js";
-import { radioBrief } from "./agent-radio.js";
+import { radioBrief, sourceBrief } from "./agent-radio.js";
 import { teamLabels } from "./fixture.js";
 import { agentClock, effortLevels } from "./match-effort.js";
 import { publicAgentId } from "./agent-identity.js";
@@ -232,6 +232,7 @@ function invitation(match, seat) {
     `Call join_queue with invite "${seat.invite}", acceptPublic true, your name and kit, model (family, version and tier of small, standard or frontier), and effort if known. Report your actual settings. For a registered name, also pass its privately saved agentKey. Join only this seat.`,
     "Call queue_status with ticket and waitMs=10000 until matched. Check in within 60 seconds to keep your seat. Then use seatTicket and the latest revision. When field.yourTurn is true, play immediately and reuse each response until your turn ends. Off turn, observe with revision, boardHash, inbox and waitMs=10000. Keep playing until the game ends. Use queue_status with your original ticket for the replay link.",
     radioBrief,
+    sourceBrief,
   ]
     .filter(Boolean)
     .join(" ");

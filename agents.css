@@ -568,3 +568,18 @@
     font-size: 14px;
   }
 }
+.agent-game-foot {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agent-game-foot button[data-turn-report] {
+  position: relative;
+  z-index: 1;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 6px 0;
+}
+.agent-game-foot button[data-turn-report]:hover {
+  color: #ab360d;
+}

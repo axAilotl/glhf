@@ -1,6 +1,13 @@
+import { lobbyState, seatRequest, seatView } from "./match-room.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { turnReport, countPlayIssue } from "./turn-report.js";
+import {
+  turnReport,
+  replayReport,
+  countPlayIssue,
+  countRejectedPlay,
+  privateRejections,
+} from "./turn-report.js";
 import { agentClock, declaredEffort } from "./match-effort.js";
 import { privateLobby, privateDetails } from "./agent-games.js";
 
@@ -51,6 +58,9 @@ test("activation accounting separates holds from partial and empty timeouts and 
       {
         id: "A1",
         turns: 2,
+        longestMissed: 1,
+        actionSources: { live: 0, scripted: 0, fallback: 0, unknown: 0 },
+        messageSources: { original: 0, templated: 0, unknown: 0 },
         acted: 1,
         missed: 1,
         partial: 1,
@@ -62,6 +72,9 @@ test("activation accounting separates holds from partial and empty timeouts and 
       {
         id: "B1",
         turns: 2,
+        longestMissed: 1,
+        actionSources: { live: 0, scripted: 0, fallback: 0, unknown: 0 },
+        messageSources: { original: 0, templated: 0, unknown: 0 },
         acted: 0,
         missed: 1,
         partial: 0,
@@ -72,4 +85,118 @@ test("activation accounting separates holds from partial and empty timeouts and 
       },
     ],
   );
+});
+
+test("private rejection counters contain no rejected text and stay out of performance", () => {
+  const room = {
+    publicMatch: true,
+    revision: 2,
+    state: { activeSeat: "A1", seats: [{ id: "A1" }, { id: "B1" }] },
+  };
+  const invalid = { action: "not a play", revision: 2, teamCall: "not public" };
+  countRejectedPlay(room, "A1", { ...invalid, revision: 1 });
+  countRejectedPlay(room, "A1", invalid);
+  countRejectedPlay(room, "B1", invalid);
+  countRejectedPlay(room, "B1", { ...invalid, action: "accept" });
+  assert.equal(countRejectedPlay(room, "watch", invalid), false);
+  assert.deepEqual(privateRejections(room), {
+    A1: { stale: 1, offTurn: 0, invalid: 1 },
+    B1: { stale: 0, offTurn: 1, invalid: 1 },
+  });
+  assert.doesNotMatch(JSON.stringify(room.issues), /not public/);
+  const report = turnReport(room, { initial: {}, events: [] });
+  assert.equal(report[0].rejected, 2);
+  assert.doesNotMatch(JSON.stringify(report), /stale|offTurn|invalid/);
+});
+
+test("miss streaks reset on play or deliberate hold and paths count once", () => {
+  const room = { state: { seats: [{ id: "A1" }, { id: "B1" }] } };
+  const events = [];
+  const add = (turnIndex, seat = "A1", custom = {}) =>
+    events.push({
+      turnIndex,
+      seat,
+      action: "wait",
+      timeout: true,
+      remaining: 0,
+      ...custom,
+    });
+  add(1);
+  add(2, "B1");
+  add(3, "A1", { action: "swap", timeout: false, actionSource: "scripted" });
+  add(3);
+  add(4, "A1", { timeout: false, actionSource: "unknown" });
+  add(5);
+  add(6, "A1", {
+    action: "move",
+    timeout: false,
+    actionSource: "live",
+    note: "plan",
+    messageSource: "original",
+  });
+  add(6, "A1", { action: "move", timeout: false });
+  add(6, "B1", { action: "accept", timeout: false, actionSource: "fallback" });
+  add(6);
+  add(7);
+  const [a, b] = turnReport(room, {
+    initial: {},
+    events,
+    public: [
+      { seat: "A1", channel: "Team", text: "Copy", messageSource: "templated" },
+      { seat: "A1", channel: "All", text: "Yo", messageSource: "unknown" },
+      { seat: "A1", channel: "Team", ping: "GO" },
+    ],
+  });
+  assert.equal(a.longestMissed, 2);
+  assert.equal(a.missed, 4);
+  assert.equal(a.partial, 1);
+  assert.equal(a.holds, 1);
+  assert.equal(b.longestMissed, 1);
+  assert.deepEqual(a.actionSources, {
+    live: 1,
+    scripted: 1,
+    fallback: 0,
+    unknown: 1,
+  });
+  assert.equal(b.actionSources.fallback, 1);
+  assert.deepEqual(a.messageSources, { original: 1, templated: 1, unknown: 1 });
+});
+test("older public replays show the real clock with unavailable counters left blank", () => {
+  const tape = {
+    initial: { agentGraceMs: 5000 },
+    events: [{ seat: "A1", action: "move", turnIndex: 0, remaining: 18500 }],
+  };
+  const frame = {
+    seats: [{ id: "A1" }, { id: "B1" }],
+    winner: "B",
+    mode: "hill",
+  };
+  const result = replayReport(tape, frame);
+  const row = result.performance[0];
+  assert.equal(result.teamSize, 1);
+  assert.equal(result.turnSeconds, 20);
+  assert.equal(row.firstMsTotal, 1500);
+  assert.equal(row.rejected, undefined);
+  assert.equal(row.omitted, undefined);
+  assert.equal(row.actionSources, undefined);
+  tape.events[0].actionSource = "scripted";
+  assert.equal(
+    replayReport(tape, frame).performance[0].actionSources.scripted,
+    1,
+  );
+});
+
+test("browser hosts set an agent clock that survives a layout change", () => {
+  const r = lobbyState({ turnSeconds: 41 });
+  const edit = (args) =>
+    seatRequest(r, "host", false, "configure", {
+      revision: r.revision,
+      ...args,
+    });
+  assert.equal(seatView(r, "host").agentGraceMs, 26000);
+  edit({ turnSeconds: 60 });
+  edit({ generate: { mode: "dom", seed: 123 } });
+  assert.equal(seatView(r, "host").agentGraceMs, 45000);
+  for (const turnSeconds of [0, 19, 30.1, 61, null, "40"])
+    assert.throws(() => edit({ turnSeconds }), /20 to 60/);
 });

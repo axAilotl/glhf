@@ -7,7 +7,8 @@ import { agentName } from "./agent-name.js";
 import { makeArena, normalizeArena } from "./arenas.js";
 import { bots, weapons, utilities } from "./catalog.js";
 import { roomLifetime } from "./room-clock.js";
-import { agentGraceMs, turnBudget } from "./turn-clock.js";
+import { validClock } from "./match-effort.js";
+import { agentGraceMs, turnBudget, turnMs } from "./turn-clock.js";
 import { fieldGuide } from "./field-guide.js";
 import { recordSpawnTurn } from "./spawn-nudge.js";
 import { partnerIssue, recordEscortTurn } from "./escort-issues.js";
@@ -43,6 +44,11 @@ function chooseTeamSize(r, config, board) {
 }
 function configure(r, config) {
   rejectAgentKey(config.brief);
+  if (config.turnSeconds !== undefined) {
+    if (!validClock(config.turnSeconds))
+      throw Error("Choose an integer turnSeconds from 20 to 60.");
+    r.configuredAgentGraceMs = config.turnSeconds * 1000 - turnMs;
+  }
   const board = config.board
     ? normalizeArena(config.board)
     : config.generate
@@ -124,6 +130,7 @@ export function lobbyState(config = {}) {
     seq: 0,
     brief: "",
     broadcast: true,
+    recordSources: true,
     comms: [],
     allowMaps: false,
   };
@@ -238,7 +245,11 @@ export function seatView(r, who, args = {}) {
   };
   return compact ? compactView(result) : result;
 }
-function record(r, frames, { timeout = false, note, now = Date.now() } = {}) {
+function record(
+  r,
+  frames,
+  { timeout = false, submission, now = Date.now() } = {},
+) {
   const deltas = [];
   const before = r.state.turnIndex;
   for (const [i, s] of frames.entries()) {
@@ -262,7 +273,9 @@ function record(r, frames, { timeout = false, note, now = Date.now() } = {}) {
     recordSpawnTurn(r, event);
     recordEscortTurn(r, event);
     adjudicateOpening(r, event);
-    if (note && !i) event.note = note;
+    // A route can span several frames. Only its first frame represents a
+    // submission. Automatic clock expirations have no submitting player.
+    if (!i && submission) Object.assign(event, submission);
     s.lastEvent = event;
     deltas.push({ event, delta: frameDelta(r.state, s) });
     r.state = s;
@@ -442,7 +455,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
     (args.steps != null || args.allowSprint != null)
   )
     throw Error("Use move_path for a route.");
-  const { pending, note, feedback } = playAttachments(r, id, args);
+  const { pending, submission, feedback } = playAttachments(r, id, args);
   const command = {
     seat: id,
     action: args.action,
@@ -467,7 +480,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
     r.comms.push(...pending);
     if (args.action === "swap") r.swaps++;
     if (accept) r.accepted[id] = s.round;
-    const deltas = record(r, accepted, { note, now: submitted });
+    const deltas = record(r, accepted, { submission, now: submitted });
     if (call) r.comms.push({ ...call, seq: r.seq });
     const last = accepted.at(-1);
     let stop = last.lastEvent.stop || "complete";

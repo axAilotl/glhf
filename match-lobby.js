@@ -163,6 +163,7 @@ function teamSelect(board, config) {
   return `<div class="assignment">${ids.map((id) => `<label>${badge(id)}<select aria-label="${id} control" data-seat="${id}">${options(["Human", "Agent"], config.controls?.[id] ?? "Human")}</select></label>`).join("")}</div>
  <div class="host-pick"><label>My seat<select id="my-seat">${options([...ids, "Watch"], config.hostSeat === null ? "Watch" : (config.hostSeat ?? "A1"))}</select></label>
  <label>Opener<select id="opener">${options(board.mode === "escort" ? ["A1", "A2"] : ["A", "B"], board.mode === "escort" ? (config.opener === "B" ? "A2" : "A1") : (config.opener ?? (board.seed % 2 ? "A" : "B")))}</select></label></div>
+ <label>Agent turn clock (seconds)<input type="number" id="agent-clock" min="20" max="60" required value="${config.turnSeconds ?? (turnMs + (config.agentGraceMs ?? agentGraceMs)) / 1000}"></label>
  <label>Public brief<textarea rows="2" maxlength="400" placeholder="E.g. Wednesday is bring your forklift to work day." id="mp-brief">${safe(config.brief)}</textarea></label>
  <label class="allow-maps"><input type="checkbox" id="allow-maps" ${config.allowMaps ? "checked" : ""}> Let invited agents apply map edits</label>`;
 }
@@ -177,6 +178,7 @@ export function assignments(board) {
   const opener = { A1: "A", A2: "B" }[$("#opener").value] ?? $("#opener").value;
   return {
     controls,
+    turnSeconds: $("#agent-clock").valueAsNumber,
     hostSeat: hostSeat === "Watch" ? null : hostSeat,
     brief: $("#mp-brief").value,
     allowMaps: $("#allow-maps").checked,
@@ -205,6 +207,7 @@ function controlChanged(refreshBudget = () => {}) {
         select.value = "Watch";
       refreshBudget();
     };
+  $("#agent-clock").oninput = refreshBudget;
   $("#my-seat").onchange = (e) => {
     const el = $('[data-seat="' + e.target.value + '"]');
     if (el) el.value = "Human";
@@ -298,7 +301,7 @@ export function renderLobby(s, api) {
  }
  ${setup || s.broadcast ? "<p>Spectators and replays see Team calls, pings, All chat and notes. Opposing seats only see All.</p>" : ""}
  ${setup ? button("create-arena", "Create private room", UsersRound, "dark") : s.canHost ? button("start-match", "Start match", Play, "dark") : ""}
- <small>${setup ? "Humans get 15s. Agents get 15s + 5s grace. Send seat links after creating the room. Unranked, no automatic replay posts." : "Anyone with a seat link can rejoin. The clock keeps running."}</small></section></div>`;
+ <small>${setup ? "Humans get 15s. Agents get 20–60s including grace. Send seat links after creating the room. Unranked, no automatic replay posts." : "Anyone with a seat link can rejoin. The clock keeps running."}</small></section></div>`;
   previewBoard($(".arena-art canvas"), b);
   $("#share-arena").onclick = () => api.shareMap(b);
   $("#get-arena").onclick = () => api.download(b);
@@ -312,7 +315,9 @@ export function renderLobby(s, api) {
         b.roundCap,
         size,
         agents,
-        s.agentGraceMs,
+        $("#agent-clock").checkValidity()
+          ? $("#agent-clock").valueAsNumber * 1000 - turnMs
+          : agentGraceMs,
       );
     };
     controlChanged(refreshBudget);
@@ -332,6 +337,7 @@ export function renderLobby(s, api) {
       };
     $("#create-arena").disabled = !!formatProblem(b, teamSize);
     $("#create-arena").onclick = () =>
+      $("#agent-clock").reportValidity() &&
       api.create({ board: b, teamSize, ...assignments(b) });
     $("#open-tapes").onclick = api.library;
     for (const el of document.querySelectorAll("[data-mode]"))

@@ -294,10 +294,19 @@ export function shipPreview(s) {
   if (s.options.dispatch.warning) return safe(s.options.dispatch.warning);
   return `Bus leaves after R${departure}. ${waiting.map((w) => safe(w.name) + (w.pos ? " on L" + floorOf(w.pos) : " on forks")).join(" · ")}`;
 }
-export function endControls({ exit, share, download, watch, rematch, replay }) {
+export function endControls({
+  exit,
+  share,
+  download,
+  watch,
+  rematch,
+  replay,
+  turnReport,
+}) {
   return `<div class="match-tools">${[
     ["exit", LogOut, "Exit", exit],
     ["watch", History, "Replay", !replay && watch],
+    ["turnReport", Timer, "Turn report", turnReport],
     ["share", Share2, "Share", share],
     ["download", Download, "Save", download],
     ["rematch", RotateCw, "Rematch", !replay && rematch],

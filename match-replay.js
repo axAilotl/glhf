@@ -203,6 +203,16 @@ export function watchMatch(
   const controls = {
     replay,
     highlights: () => playClip(0),
+    ...(frames[0].seats.every((s) => s.model) && {
+      turnReport: async () => {
+        replay.seek(replay.index);
+        const [{ openTurnReport }, { replayReport }] = await Promise.all([
+          import("./effort-ui.js"),
+          import("./turn-report.js"),
+        ]);
+        openTurnReport(replayReport(tape, frames.at(-1)));
+      },
+    }),
     previousClip: () => playClip(position - 1),
     nextClip: () => playClip((position + 1) % clips.length),
     full: () => full(replay.index),

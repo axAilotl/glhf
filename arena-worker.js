@@ -1,4 +1,9 @@
-import { countPlayIssue, turnReport } from "./turn-report.js";
+import {
+  countPlayIssue,
+  countRejectedPlay,
+  privateRejections,
+  turnReport,
+} from "./turn-report.js";
 import { ChangeWaiters, waitDuration } from "./change-wait.js";
 import { feedbackReply } from "./feedback-worker.js";
 import { feedbackTool } from "./feedback-schema.js";
@@ -86,7 +91,10 @@ async function settle(db, r, env) {
       reason,
       noContest: !!r.noContest,
       unratedSeats: r.unratedSeats,
-      ...(tape && { performance: turnReport(r, tape) }),
+      ...(tape && {
+        performance: turnReport(r, tape),
+        privateRejections: privateRejections(r),
+      }),
       replayUrl,
     });
     r.settled = true;
@@ -258,12 +266,12 @@ export class MatchRoom extends DurableObject {
         error = e.message;
         // A rejected configuration must not leak partially changed room state.
         r = await db.get("room");
-        // Persist only the first failed interaction this activation, without
+        // Count rejected plays and remember the first failed interaction without
         // adding a frame, changing the deadline or waking other clients.
         const counted =
           name === "play" &&
           r.state.phase === "playing" &&
-          countPlayIssue(r, who, "rejected");
+          countRejectedPlay(r, who, args);
         if (rememberRejection(r, e) || counted) await db.put("room", r);
       }
       const cursor = args && typeof args === "object" ? args : {};
@@ -272,6 +280,8 @@ export class MatchRoom extends DurableObject {
         revision:
           name === "observe" || name === "say" ? cursor.revision : undefined,
       });
+      if (r.issues?.[who]?.rejections)
+        view.myRejections = r.issues[who].rejections;
       if (
         waitMs &&
         view.unchanged &&
@@ -282,6 +292,8 @@ export class MatchRoom extends DurableObject {
         r.state.activeSeat !== who
       )
         return { pending: this.#waiters.wait(who[0], waitMs) };
+      if (r.issues?.[who]?.rejections)
+        view.myRejections = r.issues[who].rejections;
       if (
         waitMs &&
         r.state.activeSeat !== who &&

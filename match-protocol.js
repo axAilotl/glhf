@@ -1,4 +1,5 @@
-import { radioBrief } from "./agent-radio.js";
+import { actionSources, messageSources } from "./match-view.js";
+import { radioBrief, sourceBrief } from "./agent-radio.js";
 import { kitSummary } from "./match-kit.js";
 import { waitField } from "./change-wait.js";
 import { bots, weapons, utilities } from "./catalog.js";
@@ -14,11 +15,17 @@ export const instructions = [
   "Standing Meeting pays the only team inside the active zone each round. Hostile Takeover pays owned branches unless contested. In Return to Sender, use the flag objective marked relation=rival and the chute marked relation=own. Score the rival flag at your chute, with a full round of reply. A handoff needs an adjacent teammate who toggled accept. Transferred parcels may bank next round. Tied competitive points at the cap go to sole control of the last meeting, more paying branches, or a carried rival flag closer to its chute, respectively. Equal progress draws.",
   "In Last Bus (escort), coordinate both jobs. Lead at least two workers across the bus stripe and dispatch the parcel at the dock. Help recruits a worker beside you or your line's tail. Stay parks a line and follow reclaims it. Dispatch leaves at most two rounds. Read field.workers (W) and field.patrol. After both turns, picketers (P) can move one step and bump. A Chaser (C) can track an exposed courier across floors and move two steps before bumping.",
   radioBrief,
+  sourceBrief,
   "Radio costs no moves. Preserve quip, teamCall and note when forwarding plays from a runner. field.radio holds cues to answer in your own words. The server accepts silent moves too. Each round allows one quip (All), one teamCall (Team) and one ping. Check canSend. Off-turn use say with channel Team (default) or All, or ping GO/HOLD/PASS/HELP and at. Say uses the same limits and leaves revision unchanged. Opponents only receive All. Spectators and replays see both teams, notes and pings.",
 ].join(" ");
 const choice = (values) => ({ type: "string", enum: values }),
   integer = { type: "integer", minimum: 0 },
   bool = { type: "boolean" };
+const messageSource = {
+  ...choice(messageSources),
+  description:
+    "Optional self-report for the text sent with this call, including any teamCall, quip and note.",
+};
 const tile = { type: "array", minItems: 2, maxItems: 3, items: integer };
 const tool = (name, description, properties, required = []) => ({
   name,
@@ -130,6 +137,7 @@ export const matchTools = [
     {
       channel: choice(["Team", "All"]),
       text: { type: "string", maxLength: 160 },
+      messageSource,
       ping: choice(["GO", "HOLD", "PASS", "HELP"]),
       at: tile,
     },
@@ -142,6 +150,12 @@ export const matchTools = [
     {
       revision,
       action: choice(actions),
+      actionSource: {
+        ...choice(actionSources),
+        description:
+          "Optional self-report for this entire command. Use live for a fresh model decision, scripted for a preset and fallback for a substitute response.",
+      },
+      messageSource,
       target: tile,
       accept: bool,
       ...pathFields,

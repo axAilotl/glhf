@@ -1,4 +1,4 @@
-import { declaredEffort, validClock } from "./match-effort.js";
+import { declaredEffort } from "./match-effort.js";
 import { turnMs, agentGraceMs } from "./turn-clock.js";
 import { agentName } from "./agent-name.js";
 import { bots, weapons, utilities } from "./catalog.js";
@@ -107,12 +107,8 @@ export function privateLobby(args) {
     hostSeat: null,
     controls,
     brief: args.brief,
+    turnSeconds: args.turnSeconds,
   });
-  if (args.turnSeconds !== undefined) {
-    if (!validClock(args.turnSeconds))
-      throw Error("Choose an integer turnSeconds from 20 to 60.");
-    room.configuredAgentGraceMs = args.turnSeconds * 1000 - turnMs;
-  }
   room.autoStart = true;
   room.agentHost = "A1";
   Object.assign(room.state.seats[0], kit(args), { ready: true });

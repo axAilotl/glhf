@@ -47,12 +47,14 @@ async function statusView(env, origin, record) {
       seq,
       runId,
       agentGraceMs,
+      myRejections,
       fixture,
       options,
       unratedSeats,
     } = await seatCommand(env, origin, record, "observe", { compact: true });
     return {
       ...result,
+      ...(myRejections && { myRejections }),
       ...(unratedSeats?.length && { ranked: false }),
       next:
         phase === "ended"

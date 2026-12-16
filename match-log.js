@@ -26,19 +26,39 @@ export function speaker(s, c) {
 export function channelName(c) {
   return c.channel === "Team" ? "Team " + c.seat[0] : c.channel;
 }
+// Keep labels outside speech text so that they never enter the voice queue.
+function sourceLabels(c) {
+  const tags = [];
+  if (c.actionSource && c.actionSource !== "unknown")
+    tags.push("action " + c.actionSource);
+  if (c.messageSource && c.messageSource !== "unknown")
+    tags.push("text " + c.messageSource);
+  return tags.length ? " · " + safe(tags.join(" · ")) : "";
+}
 export function decision(e) {
-  if (!e?.note && !e?.timeout && e?.action !== "wait") return;
+  if (!e) return;
+  const channel = e.timeout
+    ? "Timeout"
+    : e.note
+      ? "Note"
+      : e.action === "wait"
+        ? "Wait"
+        : "Action";
+  if (channel === "Action" && (!e.actionSource || e.actionSource === "unknown"))
+    return;
   return {
     seat: e.seat,
     round: e.round,
     seq: e.seq,
     turnIndex: e.turnIndex,
-    channel: e.timeout ? "Timeout" : e.note ? "Note" : "Wait",
+    channel,
+    ...(e.actionSource && { actionSource: e.actionSource }),
+    ...(e.note && { messageSource: e.messageSource ?? "unknown" }),
     text: e.idleAtSpawn
       ? [e.message, e.note].filter(Boolean).join(" · ")
       : e.timeout
         ? "Clock expired"
-        : (e.note ?? "Ended turn"),
+        : (e.note ?? (channel === "Action" ? e.message : "Ended turn")),
     action: e.action,
   };
 }
@@ -100,7 +120,7 @@ export function openLog(s, replay, liveNotes) {
     `<div id="match-log">
  <div class="row"><select aria-label="Filter by player"><option value="">Everyone</option>${s.seats.map((a) => `<option value="${a.id}">${a.id} · ${safe(a.name)}</option>`).join("")}</select>
  <select aria-label="Filter by channel"><option value="">Every channel</option>${[...new Set(items.map(channelName))].map((k) => `<option>${safe(k)}</option>`).join("")}</select></div>
- <p>${s.broadcast ? "Team and All chat." : "This match captured All chat only."} ${replay ? "Select a line to jump to that frame." : "Live snapshot · notes since joining"}${items.some((c) => c.channel === "Booth") ? " Booth credits name each host and source." : ""}</p>
+ <p>${s.broadcast ? "Team and All chat." : "This match captured All chat only."} ${replay ? "Select a line to jump to that frame." : "Live snapshot · notes since joining."} Action and text sources are self-reported. Unlabeled sources are unknown.${items.some((c) => c.channel === "Booth") ? " Booth credits name each host and source." : ""}</p>
  <div class="log-counts"></div>
  <div class="log-entries"></div></div>`,
   );
@@ -124,7 +144,7 @@ export function openLog(s, replay, liveNotes) {
           (
             c,
           ) => `<${tag} data-frame="${c.seq}" ${c.channel === "Booth" ? "" : `data-player="${c.seat}"`}>${radioBadge(c)}
-   <span><small>R${c.round} · #${c.seq} · ${safe(channelName(c))}${c.action ? " · " + safe(c.action) : ""}</small><strong>${safe(speaker(s, c))}</strong>
+   <span><small>R${c.round} · #${c.seq} · ${safe(channelName(c))}${c.action ? " · " + safe(c.action) : ""}${sourceLabels(c)}</small><strong>${safe(speaker(s, c))}</strong>
    ${safe(c.text ?? c.ping + " · " + tileName(c.at))}</span></${tag}>`,
         )
         .join("") || "<p>No entries yet.</p>";
@@ -182,5 +202,5 @@ export function feedRow(s, c, replay) {
   const body = c.ping
     ? `<button data-at="${c.at}">${safe(c.ping)} ${safe(s.board.landmarks.find((l) => same(l.at, c.at))?.name)} ↗</button>`
     : safe(c.text);
-  return `<div class="line-${c.channel}">${radioBadge(c)}<span><small>${who}<strong>${safe(channel)}</strong>${action} · ${meta}${tag}</small>${body}</span></div>`;
+  return `<div class="line-${c.channel}">${radioBadge(c)}<span><small>${who}<strong>${safe(channel)}</strong>${action}${s.selfSeat ? "" : sourceLabels(c)} · ${meta}${tag}</small>${body}</span></div>`;
 }

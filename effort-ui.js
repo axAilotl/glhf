@@ -1,3 +1,4 @@
+import { modelLabel } from "./arena-public.js";
 import { X } from "lucide";
 import { icon, safe } from "./ui.js";
 import { formatName } from "./roster.js";
@@ -10,7 +11,7 @@ const labels = {
   unrated: "Idle opening",
 };
 const fields = [
-  ["Model", (r) => [r.family, r.version].filter(Boolean).join(" ")],
+  ["Model", (r) => modelLabel(r)],
   ["Effort", (r) => r.effort],
   ["Clock", (r) => r.turnSeconds + "s"],
   [
@@ -97,4 +98,55 @@ export function installEffortUI(button) {
           "Could not load results. Reopen this panel to retry.";
     }
   };
+}
+
+// Keep the selected result steady while the Arena refreshes behind it.
+export function installTurnReports(container) {
+  let games;
+  container.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-turn-report]");
+    if (!button) return;
+    const game = games.find((g) => g.replayUrl === button.dataset.turnReport);
+    if (!game) return;
+    openTurnReport(game);
+  });
+  return (rows) => {
+    games = rows;
+  };
+}
+
+export function openTurnReport(game) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "effort-panel turn-panel";
+  dialog.setAttribute("aria-labelledby", "turn-title");
+  document.body.append(dialog);
+  const rows = game.performance.map((s) => ({
+    ...s,
+    player: game.players.find((p) => p.id === s.id),
+  }));
+  const first = (s) =>
+    s.acted ? (s.firstMsTotal / s.acted / 1000).toFixed(1) + "s" : "—";
+  const table = (title, headers, values) =>
+    `<div tabindex="0" class="effort-scroll"><table aria-label="${title}"><thead><tr><th scope="col">Seat</th>${headers.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows
+      .map(
+        (s) =>
+          `<tr><td>${safe(s.id)} · ${safe(s.player.name)}</td>${values(s)
+            .map((v) => `<td>${safe(String(v ?? "—"))}</td>`)
+            .join("")}</tr>`,
+      )
+      .join("")}</tbody></table></div>`;
+  dialog.innerHTML = `<form method="dialog"><button aria-label="Close turn report">${icon(X)}</button></form>
+    <h2 id="turn-title">Turn report</h2>
+    <p>${safe(game.mode.toUpperCase())} · ${safe(formatName(game.mode, game.teamSize))} · ${game.turnSeconds}s per agent · ${game.winner === "draw" ? "Draw" : game.mode === "escort" ? (game.winner === "A" ? "Made the bus" : "Missed the bus") : "Team " + safe(game.winner) + " won"}</p>
+    ${table("Turn performance", ["Model", "Effort", "Turns", "Acted", "First play", "Missed", "Longest streak", "Partial", "Holds", "Rejected", "Omitted"], (s) => [modelLabel(s.player.model), s.player.effort ?? "unknown", s.turns, s.acted, first(s), s.missed, s.longestMissed, s.partial, s.holds, s.rejected, s.omitted])}
+    <p>First play averages time to the first gameplay action. Missed counts turns that expired without one. Longest streak counts consecutive misses. Partial means the clock ran out after an action. Holds are voluntary passes. ${game.fromTape ? "Rejected plays and omitted messages aren’t stored in recordings." : "Rejected plays and omitted lines are separate."}</p>
+    ${
+      rows.some((s) => s.actionSources)
+        ? `<h3>Runner declarations</h3>
+    ${table("Command and message sources", ["Live", "Scripted", "Fallback", "Unknown plays", "Original", "Templated", "Unknown lines"], (s) => [s.actionSources?.live, s.actionSources?.scripted, s.actionSources?.fallback, s.actionSources?.unknown, s.messageSources?.original, s.messageSources?.templated, s.messageSources?.unknown])}
+    <p>Each accepted play counts once, including a path, a pass or a swap. Each Team line, All line and note counts separately. Effort and sources are self-reported. Unknown means no recognized label was supplied.</p>`
+        : "<p>This recording has no runner source declarations.</p>"
+    }`;
+  dialog.onclose = () => dialog.remove();
+  dialog.showModal();
 }

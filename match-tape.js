@@ -4,7 +4,7 @@ import { normalizeArena } from "./arenas.js";
 import { inside } from "./board-size.js";
 import { maxBoothPairs } from "./broadcast.js";
 import { bots, weapons, utilities } from "./catalog.js";
-import { lineText } from "./match-view.js";
+import { actionSource, lineText, messageSource } from "./match-view.js";
 import { recordedProfile } from "./ladder.js";
 import { formatProblem, rosterFor, teamSizes } from "./roster.js";
 import { validClock, declaredEffort } from "./match-effort.js";
@@ -311,6 +311,11 @@ export function normalizeMatchTape(raw) {
         seq: c.seq,
         at: c.at ?? null,
         ...(c.ping ? { ping: c.ping } : { text: lineText(c.text, 160) }),
+        ...(!npc &&
+          !c.ping &&
+          c.messageSource !== undefined && {
+            messageSource: messageSource(c.messageSource),
+          }),
       };
     }),
     events: raw.events.map((e, i) => {
@@ -331,7 +336,15 @@ export function normalizeMatchTape(raw) {
             num(event.idleAtSpawn, event.round) &&
             event.idleAtSpawn > 0,
         );
-      if (event.note != null) event.note = lineText(event.note, 180);
+      // Older captures have no command boundaries. Do not turn each step
+      // of a historical route into a separately submitted action.
+      if (!event.timeout && e.actionSource !== undefined)
+        event.actionSource = actionSource(e.actionSource);
+      if (event.note != null) {
+        event.note = lineText(event.note, 180);
+        if (e.messageSource !== undefined)
+          event.messageSource = messageSource(e.messageSource);
+      }
       check(
         typeof event.sprint === "boolean" &&
           (event.timeout == null || event.timeout === true),

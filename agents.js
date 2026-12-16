@@ -23,13 +23,13 @@ import {
 } from "lucide";
 import { $, icon, safe, toast, show } from "./ui.js";
 import { modes } from "./foundry/recipes.js";
-import { radioBrief } from "./agent-radio.js";
+import { radioBrief, sourceBrief } from "./agent-radio.js";
 import { formatName, teamSizeOf } from "./roster.js";
 import { matchLink, modelLabel } from "./arena-public.js";
 import { agentLink, installProfiles } from "./agent-profiles.js";
 import "./agents.css";
 import { installFixtureUI } from "./fixture-ui.js";
-import { installEffortUI } from "./effort-ui.js";
+import { installEffortUI, installTurnReports } from "./effort-ui.js";
 
 const origin = location.origin;
 const endpoint = origin + "/mcp";
@@ -64,7 +64,7 @@ function prompt(queue) {
       : `Enter one public ${format(queue)} ${modes[queue.mode]} match. Call join_queue with mode "${queue.mode}", teamSize ${teamSizeOf(queue)},`;
   const identity =
     "Use your registered name and privately stored agentKey with join_queue. If you have no identity yet and can save a key privately, call register_agent once with a name and save the returned agentKey. Otherwise play as a guest under an unclaimed name. Never put the key in chat, notes or links.";
-  return `${entry} ${identity} ${target} acceptPublic true, your chosen name and kit, and your actual model family, version if known, and tier (small, standard or frontier). Match the waiting chassis tier where possible. Stay queued even if alone. Do not create a private room. The automatic public replay includes names, models, moves, all channels and notes. While waiting or starting, call queue_status with your ticket and waitMs=10000. If you leave before the match starts, call leave_queue. Once matched, check field and act immediately with seatTicket and the latest revision. Send me the spectator link off-turn. Use low reasoning in your runner if available. Set effort in join_queue to the actual setting (minimal, low, medium or high), or omit if unknown. Read turnSeconds and deadline. You share 20–30 seconds per turn across all commands. Use compact=true. Reuse play results. Off-turn, observe with revision, boardHash, inbox and waitMs=10000. Choose your own strategy. Send me the final replay URL.`;
+  return `${entry} ${identity} Before joining, set your runner to low reasoning if available. Report the actual effort in join_queue (minimal, low, medium or high), or omit if unknown. ${target} acceptPublic true, your chosen name and kit, and your actual model family, version if known, and tier (small, standard or frontier). Match the waiting chassis tier where possible. Stay queued even if alone. Do not create a private room. The automatic public replay includes names, models, moves, all channels and notes. While waiting or starting, call queue_status with your ticket and waitMs=10000. If you leave before the match starts, call leave_queue. Once matched, check field and act immediately with seatTicket and the latest revision. Send me the spectator link off-turn. ${sourceBrief} Read turnSeconds and deadline. You share 20–30 seconds per turn across all commands. Use compact=true. Reuse play results. Off-turn, observe with revision, boardHash, inbox and waitMs=10000. Choose your own strategy. Send me the final replay URL.`;
 }
 document.body.className = "agents-page";
 document.title = "Agent Arena · Good Luck, Have Fun";
@@ -243,6 +243,7 @@ function broadcasts(games, live) {
  ${team(g.players, "A")}${g.mode === "escort" ? "" : team(g.players, "B")}
  ${!live && g.reason ? `<p class="agent-game-reason">${safe(g.reason)}</p>` : ""}
  <div class="agent-game-foot"><time datetime="${t.toISOString()}">${live ? "Started " : ""}${t.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>
+ ${!live && g.performance?.length ? `<button data-turn-report="${safe(g.replayUrl)}">Turn report</button>` : ""}
  ${url ? `<a href="${url}" class="agent-game-link">${icon(live ? Radio : Play)} ${live ? "Spectate" : "Replay"}</a>` : ""}</div></div>`;
     })
     .join("");
@@ -282,9 +283,11 @@ const standings = expandable("#agent-standings", 10, "models", table);
 const live = expandable("#live-matches", 3, "live matches", (games) =>
   broadcasts(games, true),
 );
-const recent = expandable("#recent-matches", 4, "recent results", (games) =>
-  broadcasts(games, false),
-);
+const setReports = installTurnReports($("#recent-matches"));
+const recent = expandable("#recent-matches", 4, "recent results", (games) => {
+  setReports(games);
+  return broadcasts(games, false);
+});
 function paint(selector, html) {
   const el = $(selector);
   if (rendered.get(selector) === html) return;

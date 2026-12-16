@@ -8,14 +8,14 @@ const base = new URL(process.argv[2] || "http://127.0.0.1:8787").origin;
 assert.ok(["127.0.0.1", "localhost"].includes(new URL(base).hostname));
 const run = crypto.randomUUID().slice(0, 7);
 const client = new Client({ name: "fixture-organizer", version: "1" });
-async function json(path, body) {
+async function json(path, body, expected = 200) {
   const res = await fetch(base + path, {
     redirect: "error",
     headers: { "Content-Type": "application/json", Origin: base },
     ...(body && { method: "POST", body: JSON.stringify(body) }),
   });
   const data = await res.json();
-  assert.equal(res.status, 200, data.error);
+  assert.equal(res.status, expected, data.error);
   return data;
 }
 const call = (tool, args) => json("/api/agents", { tool, arguments: args });
@@ -81,10 +81,30 @@ try {
     });
   // A malformed, optional attachment cannot suppress a real move or a valid sibling.
   const first = s.activeSeat;
+  const stale = await json(
+    "/api/agents",
+    {
+      tool: "play",
+      arguments: {
+        ticket: seats[first].seatTicket,
+        action: "wait",
+        revision: s.revision - 1,
+      },
+    },
+    400,
+  );
+  assert.match(stale.error, /State changed/);
+  assert.deepEqual(stale.myRejections, { stale: 1, offTurn: 0, invalid: 0 });
+  const other = Object.keys(seats).find((id) => id !== first);
+  const statusFor = (id) => call("queue_status", { ticket: seats[id].ticket });
+  assert.deepEqual((await statusFor(first)).myRejections, stale.myRejections);
+  assert.equal((await statusFor(other)).myRejections, undefined);
   s = await play({
     ...seats[first].field.nudge.play,
     teamCall: "x".repeat(170),
     quip: "No stairs, no problem.",
+    actionSource: "fallback",
+    messageSource: "original",
   });
   assert.match(s.moveResult.omitted.teamCall, /160/);
   assert.ok(s.moveResult.executed > 0);
@@ -100,6 +120,20 @@ try {
   assert.equal(q.ratings, undefined);
   assert.equal(q.agentRatings, undefined);
   assert.equal(q.performance.find((p) => p.id === first).omitted, 1);
+  assert.equal(
+    q.performance.find((p) => p.id === first).actionSources.fallback,
+    1,
+  );
+  assert.ok(
+    q.performance.find((p) => p.id === first).messageSources.original > 0,
+  );
+  assert.deepEqual(q.myRejections, stale.myRejections);
+  assert.equal((await statusFor(other)).myRejections, undefined);
+  const show = await json("/api/highlights");
+  const picks = show.matches.find(
+    (row) => "/replay/" + row.id === result.replayUrl,
+  ).picks;
+  assert.ok(Array.isArray(picks));
   const clip = await json("/api/share" + result.replayUrl);
   const tape = normalizeMatchTape(clip.data);
   assert.equal(tape.initial.agentGraceMs, 45000);
@@ -134,6 +168,7 @@ try {
   );
   assert.equal(recent.ranked, false);
   const publicData = JSON.stringify([live, clip, result, recent, stats]);
+  assert.doesNotMatch(publicData, /myRejections|privateRejections/);
   for (const secret of [...fx.invites.map((i) => i.invite), ...channels])
     assert.ok(!publicData.includes(secret));
   console.log(

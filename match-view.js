@@ -1,6 +1,15 @@
 import { rejectAgentKey } from "./private-text.js";
 import { inside } from "./board-size.js";
 
+// These are optional runner declarations. Never store arbitrary payloads or
+// reject a command because its source is unknown.
+export const actionSources = ["live", "scripted", "fallback", "unknown"];
+export const messageSources = ["original", "templated", "unknown"];
+export const actionSource = (value) =>
+  actionSources.includes(value) ? value : "unknown";
+export const messageSource = (value) =>
+  messageSources.includes(value) ? value : "unknown";
+
 export function lineText(value, limit) {
   if (
     typeof value !== "string" ||
@@ -49,6 +58,7 @@ export function addComms(log, s, id, args, seq) {
     entry.at = args.at;
   } else {
     entry.text = messageText(args.text, 160);
+    entry.messageSource = messageSource(args.messageSource);
   }
   if (!lineAvailable(log, s, id, ping ? "ping" : channel))
     throw Error("One line per channel and one ping per seat each round.");
@@ -57,11 +67,18 @@ export function addComms(log, s, id, args, seq) {
 }
 // A bad optional line should cost neither a move nor the channel quota.
 // Only validated text is staged. Commit it after playMatch accepts the play.
-export function playAttachments({ state, comms, seq }, id, args) {
+export function playAttachments(
+  { state, comms, seq, recordSources },
+  id,
+  args,
+) {
   const pending = [],
     alreadySent = [],
     omitted = {};
-  let note;
+  // Resumed legacy rooms retain their event format when no labels are sent.
+  const submission = {};
+  if (recordSources || args.actionSource !== undefined)
+    submission.actionSource = actionSource(args.actionSource);
   for (const [key, channel] of [
     ["teamCall", "Team"],
     ["quip", "All"],
@@ -74,8 +91,19 @@ export function playAttachments({ state, comms, seq }, id, args) {
       continue;
     }
     try {
-      if (channel) addComms(pending, state, id, { channel, text }, seq + 1);
-      else note = messageText(text, 180);
+      if (channel)
+        addComms(
+          pending,
+          state,
+          id,
+          { channel, text, messageSource: args.messageSource },
+          seq + 1,
+        );
+      else {
+        submission.note = messageText(text, 180);
+        if (recordSources || args.messageSource !== undefined)
+          submission.messageSource = messageSource(args.messageSource);
+      }
     } catch (error) {
       // Return just the field and validation reason to the caller.
       omitted[key] = error.message;
@@ -83,7 +111,7 @@ export function playAttachments({ state, comms, seq }, id, args) {
   }
   return {
     pending,
-    note,
+    submission,
     feedback: {
       ...(alreadySent.length && { alreadySent }),
       ...(Object.keys(omitted).length && { omitted }),
@@ -111,8 +139,8 @@ export function compactView({
 }
 
 export function visibleEvent(event, team) {
-  if (!team || !event?.note || event.seat[0] === team) return event;
-  const { note, ...visible } = event;
+  if (!team || !event || event.seat[0] === team) return event;
+  const { note, messageSource, actionSource, ...visible } = event;
   return visible;
 }
 // Count only visible messages so even the cursor reveals no opposing calls.

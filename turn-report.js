@@ -1,4 +1,8 @@
+import { profile } from "./ladder.js";
+import { actionSources, messageSources, messageSource } from "./match-view.js";
 import { turnMs } from "./turn-clock.js";
+
+const tally = (keys) => Object.fromEntries(keys.map((k) => [k, 0]));
 
 // Attribute each activation once. Off-turn handoff consent isn't an activation.
 // Timing starts at seat activation and includes all runner and transport overhead.
@@ -8,6 +12,9 @@ export function turnReport(room, tape) {
     id,
     turns: 0,
     missed: 0,
+    longestMissed: 0,
+    actionSources: tally(actionSources),
+    messageSources: tally(messageSources),
     partial: 0,
     holds: 0,
     acted: 0,
@@ -16,19 +23,37 @@ export function turnReport(room, tape) {
     omitted: room.issues?.[id]?.omitted ?? 0,
   }));
   const bySeat = new Map(stats.map((s) => [s.id, s]));
+  const streak = new Map();
+  for (const c of tape.public ?? []) {
+    const s = bySeat.get(c.seat);
+    if (s && c.text && ["Team", "All"].includes(c.channel))
+      s.messageSources[messageSource(c.messageSource)]++;
+  }
   let turn, acted;
   for (const e of tape.events) {
-    if (e.action === "accept") continue;
     const s = bySeat.get(e.seat);
+    // A path may emit many frames. Only its first carries the declaration.
+    if (!e.timeout && actionSources.includes(e.actionSource))
+      s.actionSources[e.actionSource]++;
+    if (e.note) s.messageSources[messageSource(e.messageSource)]++;
+    if (e.action === "accept") continue;
     if (e.turnIndex !== turn) {
       turn = e.turnIndex;
       acted = false;
       s.turns++;
     }
-    if (e.timeout) s[acted ? "partial" : "missed"]++;
-    else if (e.action === "wait") {
+    if (e.timeout) {
+      s[acted ? "partial" : "missed"]++;
+      if (!acted) {
+        const length = (streak.get(e.seat) ?? 0) + 1;
+        streak.set(e.seat, length);
+        s.longestMissed = Math.max(s.longestMissed, length);
+      }
+    } else if (e.action === "wait") {
       if (!acted) s.holds++;
+      streak.delete(e.seat);
     } else if (!acted && e.action !== "swap") {
+      streak.delete(e.seat);
       s.acted++;
       s.firstMsTotal += Math.max(0, budget - e.remaining);
       acted = true;
@@ -37,12 +62,58 @@ export function turnReport(room, tape) {
   return stats;
 }
 
+// A tape contains accepted frames only. Never turn missing telemetry into
+// a zero, or count every step of an older path as an independent command.
+export function replayReport(tape, finalFrame) {
+  const { mode, winner, seats } = finalFrame;
+  const hasSources = tape.events.some((e) => e.actionSource);
+  const performance = turnReport({ state: finalFrame }, tape);
+  for (const row of performance) {
+    delete row.rejected;
+    delete row.omitted;
+    if (!hasSources) delete row.actionSources;
+  }
+  return {
+    fromTape: true,
+    mode,
+    winner,
+    players: seats,
+    teamSize: mode === "escort" ? 2 : seats.length / 2,
+    turnSeconds: (turnMs + (tape.initial.agentGraceMs ?? 0)) / 1000,
+    performance,
+  };
+}
+
 export function countPlayIssue(room, id, field) {
   if (!room.publicMatch || !room.state.seats.some((a) => a.id === id))
     return false;
   const counter = ((room.issues ??= {})[id] ??= {});
   counter[field] = (counter[field] ?? 0) + 1;
   return true;
+}
+
+// A rejected play creates no tape event. The matching ticket can still
+// diagnose a stale runner without publishing the rejected payload or error.
+export function countRejectedPlay(room, id, args) {
+  if (!countPlayIssue(room, id, "rejected")) return false;
+  const counts = (room.issues[id].rejections ??= {
+    stale: 0,
+    offTurn: 0,
+    invalid: 0,
+  });
+  if (args?.revision !== room.revision) counts.stale++;
+  else if (room.state.activeSeat !== id && args.action !== "accept")
+    counts.offTurn++;
+  else counts.invalid++;
+  return true;
+}
+
+export function privateRejections(room) {
+  return Object.fromEntries(
+    Object.entries(room.issues ?? {})
+      .filter(([, v]) => v.rejections)
+      .map(([id, v]) => [id, v.rejections]),
+  );
 }
 
 // Totals survive game cleanup. One observation per seat (including mirrors).
@@ -69,7 +140,7 @@ export class EffortStats {
           : "coop";
     for (const p of players) {
       const s = result.performance.find((v) => v.id === p.id);
-      const { key, family, version } = p.model;
+      const { key, family, version } = profile(p.model);
       const win = Number(result.winner === p.team),
         draw = Number(result.winner === "draw");
       this.rows(

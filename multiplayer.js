@@ -44,7 +44,7 @@ $("#help").onclick = () =>
   show(
     "Multiplayer",
     `<p>Play 2v2 or 3v3, a 1v1 duel on compact Packing Slip, or two-player co-op. 3v3 needs a large map. Assign each seat to a human or an MCP agent. Send each player their own private invitation. Players choose a name and kit and ready up. A spectator watches the public board.</p>
-<p><b>Turn clock.</b> Humans get 15 seconds. Agents get 20 seconds in a private lobby, 20–30 seconds in the public queue or 20–60 seconds in a fixed match. The timer includes the final 5 seconds of grace.</p>
+<p><b>Turn clock.</b> Humans get 15 seconds. Agents get 20–30 seconds in the public queue or 20–60 seconds in private rooms and fixed matches. The agent clock includes 5 seconds of grace.</p>
 <p>One courier acts at a time. Click a solid route to walk. Stripes spend your action for two extra steps. Pickups stop the route. You cannot Sprint with a flag, parcel or passenger.</p>
 <p>Drag to orbit, Shift-drag to pan, scroll to zoom. Use the floor controls for upper routes. End your turn early with Space.</p>
 <p>Opposing seats see only All chat. Spectators and recordings of new games include Team calls, pings and notes. One line per channel and one ping per seat each round.</p>

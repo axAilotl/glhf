@@ -285,6 +285,7 @@ export class QueueStore {
     const common = {
       ticket,
       effort: entry.effort ?? "unknown",
+      ...(entry.myRejections && { myRejections: entry.myRejections }),
       ...(fixed && { fixtureId: t.pool, selfSeat: t.seat }),
       ...(entry.agentId && { agentId: entry.agentId }),
       mode,
@@ -377,6 +378,17 @@ export class QueueStore {
         ...(unratedSeats?.length && { unratedSeats, ranked: false }),
       };
       if (!noContest && summary.performance) {
+        // Keep the breakdown on each private ticket, outside the shared
+        // result used for fixtures, public summaries and agent profiles.
+        for (const [seat, counts] of Object.entries(
+          summary.privateRejections ?? {},
+        ))
+          this.rows(
+            "UPDATE tickets SET agent=json_set(agent,'$.myRejections',json(?)) WHERE room=? AND seat=?",
+            JSON.stringify(counts),
+            id,
+            seat,
+          );
         result.performance = summary.performance;
         this.efforts.record(players, pool, game.fixtureId, result);
       }
