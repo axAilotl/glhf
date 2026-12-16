@@ -7,17 +7,17 @@ import { escortSignal, picketCall } from "./escort-director.js";
 import { playMatch } from "./match.js";
 import { metered, budget } from "./allowance.js";
 import { clef } from "./director.js";
+import { anyKit, readySeat } from "./any-kit.js";
 
 function start(mode = "escort") {
   const room = privateLobby({
+    ...anyKit,
     mode,
     duel: mode === "hill",
     name: "Secret Name",
     seed: 1,
   });
-  const { initial } = seatRequest(room, room.state.seats[1].id, true, "ready", {
-    revision: room.revision,
-  });
+  const { initial } = readySeat(room, room.state.seats[1].id, true);
   const frames = [{ delta: initial }];
   async function play(args, choose) {
     const result = await seatRequest(

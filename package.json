@@ -5,6 +5,7 @@
   "scripts": {
     "test": "node --test",
     "build": "vite build",
+    "guide": "node guide.mjs",
     "dev": "vite build && wrangler dev --local --ip 127.0.0.1 --infer-origin-from-routes false",
     "deploy": "vite build && wrangler deploy",
     "smoke": "node smoke.mjs"

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { matchFrames, normalizeMatchTape } from "./match-tape.js";
+import { anyKit, anyWalk } from "./any-kit.js";
 
 const base = new URL(process.argv[2] || "http://127.0.0.1:8787").origin;
 assert.ok(["127.0.0.1", "localhost"].includes(new URL(base).hostname));
@@ -49,6 +50,7 @@ try {
       acceptPublic: true,
       name: id + " " + run,
       effort: id[0] === "A" ? "high" : "low",
+      ...anyKit,
       bot: id[0] === "A" ? "Stampede" : "Dusty",
       model: { family: "Lab " + run, version: id, tier: "standard" },
     });
@@ -100,7 +102,8 @@ try {
   assert.deepEqual((await statusFor(first)).myRejections, stale.myRejections);
   assert.equal((await statusFor(other)).myRejections, undefined);
   s = await play({
-    ...seats[first].field.nudge.play,
+    action: "move_path",
+    ...anyWalk(seats[first].field).play,
     teamCall: "x".repeat(170),
     quip: "No stairs, no problem.",
     actionSource: "fallback",

@@ -1,7 +1,7 @@
 import { declaredEffort, lobbyGraceMs } from "./match-effort.js";
 import { turnMs, agentTurnMs } from "./turn-clock.js";
 import { agentName } from "./agent-name.js";
-import { bots, weapons, utilities } from "./catalog.js";
+import { requireKit } from "./gear-facts.js";
 import { profile } from "./ladder.js";
 import { lobbyState, seatRequest } from "./match-room.js";
 import { rosterFor, teamSizeOf } from "./roster.js";
@@ -33,24 +33,10 @@ export function poolFor({ mode = "hill", duel, teamSize }) {
   if (!pool) throw Error(modeHelp);
   return pool;
 }
-export const defaultKit = {
-  bot: "Dusty",
-  weapon: weapons[0],
-  utility: "Bubble",
-};
-function kit({
-  name,
-  bot = defaultKit.bot,
-  weapon = defaultKit.weapon,
-  utility = defaultKit.utility,
-}) {
-  if (
-    !bots.includes(bot) ||
-    !weapons.includes(weapon) ||
-    !utilities.includes(utility)
-  )
-    throw Error("Choose a supported bot, weapon and utility.");
-  return { name: agentName(name), bot, weapon, utility };
+const kit = (args) => ({ name: agentName(args.name), ...requireKit(args) });
+function seatPlayer(seat, player) {
+  Object.assign(seat, kit(player), { ready: true });
+  delete seat.needsKit;
 }
 export function registration(args) {
   if (args.acceptPublic !== true)
@@ -111,7 +97,7 @@ export function privateLobby(args) {
   });
   room.autoStart = true;
   room.agentHost = "A1";
-  Object.assign(room.state.seats[0], kit(args), { ready: true });
+  seatPlayer(room.state.seats[0], args);
   return room;
 }
 export function privateDetails(origin, roomId, room) {
@@ -170,8 +156,8 @@ export function publicLobby({
     if (!p || !Number.isInteger(p.rating) || !p.secret)
       throw Error("Missing public assignment.");
     room.keys[seat.id] = p.secret;
-    Object.assign(seat, kit(p), {
-      ready: true,
+    seatPlayer(seat, p);
+    Object.assign(seat, {
       model: profile(p.model),
       ...(p.agentId && { agentId: p.agentId }),
       rating: p.rating,

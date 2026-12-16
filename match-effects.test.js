@@ -15,6 +15,7 @@ import { effectKinds } from "./effect-timing.js";
 import { effectSounds, recipes } from "./gear-sounds.js";
 import { utilities, weapons } from "./catalog.js";
 import { same } from "./board.js";
+import { readySeat } from "./any-kit.js";
 
 // A real room on an empty floor, so every shot has a clear line.
 function match(mode, kits, stage) {
@@ -28,7 +29,7 @@ function match(mode, kits, stage) {
         utility: "Bubble",
         ...kits[id],
       });
-    seatRequest(room, id, false, "ready", { revision: room.revision });
+    readySeat(room, id, false);
   }
   seatRequest(room, "host", false, "launch", { revision: room.revision });
   const s = room.state;

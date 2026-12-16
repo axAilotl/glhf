@@ -7,9 +7,11 @@ import { seatRequest, seatView } from "./match-room.js";
 import { createMatch, matchOptions, playMatch } from "./match.js";
 import { makeArena } from "./arenas.js";
 import { LAYERS } from "./board.js";
+import { anyKit, readySeat } from "./any-kit.js";
 
 function room(utility, mode = "hill", bot = "Dusty") {
   const r = privateLobby({
+    ...anyKit,
     mode,
     duel: mode === "hill",
     name: "Courier",
@@ -24,7 +26,7 @@ function room(utility, mode = "hill", bot = "Dusty") {
     weapon: "Slime",
     utility: "Bubble",
   });
-  seatRequest(r, peer, true, "ready", { revision: r.revision });
+  readySeat(r, peer, true);
   return r;
 }
 const play = (s, action, target) => playMatch(s, { action, target }).at(-1);
@@ -135,14 +137,12 @@ test("Arena Slime roots for one activation, allows a same-revision retry and rec
   assert.equal(r.state.seats[1].hp, 2);
   act(r, "wait");
   const stuck = seatView(r, "B1");
-  assert.equal(stuck.field.gear.Slime.stun, 1);
-  assert.equal(stuck.field.gear.Slime.cooldown, 2);
   assert.equal(stuck.field.you.stun, 1);
   assert.equal(stuck.field.you.actions, 1);
   assert.deepEqual(stuck.options.routes, []);
   assert.throws(() => act(r, "north"), /slime.*1 turn.*use_utility/i);
   assert.equal(r.revision, stuck.revision);
-  act(r, "use_utility", stuck.field.targets.use_utility[0]);
+  act(r, "use_utility", stuck.options.targets.use_utility[0]);
   assert.equal(r.state.seats[1].shield, 2);
   assert.equal(r.state.activeSeat, "A1");
   assert.equal(r.state.seats[0].cooldowns.Slime, 1);

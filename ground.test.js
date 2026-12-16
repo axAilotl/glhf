@@ -24,6 +24,7 @@ import { legsOf, matchStep } from "./match-pace.js";
 import { highlights } from "./highlight-picks.js";
 import { turnReport } from "./turn-report.js";
 import { random } from "./seed.js";
+import { readySeat } from "./any-kit.js";
 
 // An open floor on both decks with a few lifts, so each test paints only what
 // it is about.
@@ -436,8 +437,7 @@ function room(board, pos) {
     controls: Object.fromEntries(ids.map((id) => [id, "Agent"])),
     opener: "A",
   });
-  for (const id of ids)
-    seatRequest(r, id, true, "ready", { revision: r.revision });
+  for (const id of ids) readySeat(r, id, true);
   const { initial } = seatRequest(r, "host", false, "launch", {
     revision: r.revision,
   });
@@ -466,7 +466,7 @@ test("a ride after a timeout is recorded apart from any player's play", () => {
   assert.equal(r.openingIdle.B1, 0);
   assert.ok(events.slice(1).every((e) => !("actionSource" in e)));
   const view = seatView(r, "B1", { full: true });
-  assert.match(view.field.ground.belts, /carried up to 2 tiles/);
+  assert.equal(view.field.ground.beltRide, 2);
   assert.match(view.field.L0, /@>/);
   assert.match(view.field.key, /\^ > v < belt/);
   // B1 then plays, and only that play reports steps and timing.
@@ -528,7 +528,7 @@ test("the field guide marks ramps by team and walks by true cost", () => {
   const row = field.L0.split("\n")[12];
   assert.equal(row[10] + row[11] + row[19], "T:t");
   assert.deepEqual(field.usable.teamRamps, [[10, 12]]);
-  assert.match(field.ground.rubble, /costs Dusty 2 movement/);
+  assert.equal(field.ground.rubbleCost, 2);
   const rival = seatView(r, "B1", { full: true }).field;
   assert.equal(rival.L0.split("\n")[12][19], "T");
 });
