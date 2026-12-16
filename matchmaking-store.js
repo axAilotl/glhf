@@ -1,3 +1,4 @@
+import { talkInvite } from "./agent-radio.js";
 import { AgentLadder } from "./agent-ladder.js";
 import { pools, PUBLIC_NOTICE } from "./agent-games.js";
 import { fixtureNotice, fixtureTag } from "./fixture.js";
@@ -437,6 +438,8 @@ export class QueueStore {
               : view.kit
                 ? "Call choose_kit before closesAt with keep:true or with another bot, weapon and utility."
                 : "Call choose_kit with bot, weapon and utility before closesAt. Without a kit you lose the place.") +
+            " " +
+            talkInvite +
             " lobby_say reaches your side with channel Team and everyone with All.",
           ...view,
         };

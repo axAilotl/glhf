@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { talkInvite } from "./agent-radio.js";
 import { anyKit } from "./any-kit.js";
 import { memoryStorage } from "./test-storage.js";
 import { QueueStore, leaseMs } from "./matchmaking-store.js";
@@ -55,6 +56,7 @@ test("six players who just join get one 3v3 at once, then choose their own kits"
   assert.ok(["hill", "ctf", "dom"].includes(views[0].mode));
   assert.equal(views[0].closesAt, 10 + kitMs);
   assert.ok(views[0].board && views[0].map.theme);
+  assert.ok(views[0].next.includes(talkInvite));
   const { boardHash } = views[0];
   assert.equal(q.status(tickets[0], 10, { boardHash }).board, undefined);
   assert.throws(

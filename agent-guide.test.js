@@ -169,6 +169,14 @@ test("talk is invited wherever an agent can speak, and no line is scripted", () 
     assert.equal(args.text, "LINE_FOR_EVERYONE");
 });
 
+test("join_queue assumes no format", () => {
+  const { mode, duel, teamSize } = schema("join_queue").properties;
+  for (const field of [mode, duel, teamSize]) {
+    assert.equal(field.default, undefined);
+    assert.doesNotMatch(field.description, /default/i);
+  }
+});
+
 test("no kit is filled in and Foundry rejects the Solo floor option", () => {
   const join = examples.find(
     (e) => e.tool === "join_queue" && !e.arguments.invite,

@@ -46,6 +46,22 @@ const entry = {
       "Players per team. 3 plays 3v3 in hill, ctf or dom, on a grand map in public and a large one in private. Defaults to 2, or 1 with duel.",
   },
 };
+// In the open lobby a format is only a wish, so nothing is assumed.
+const preference = {
+  name: entry.name,
+  mode: {
+    type: "string",
+    enum: mode.enum,
+    description: "Mode you prefer in the open lobby. Omit for no preference.",
+  },
+  duel: { type: "boolean", description: "Prefer a Hill duel." },
+  teamSize: {
+    type: "integer",
+    enum: teamSizes,
+    description:
+      "Players per team you prefer in the open lobby. Omit for no preference.",
+  },
+};
 // join_queue carries the facts. Its neighbours in the same tool list only
 // point there.
 const kitNames = Object.keys(kitChoices);
@@ -152,7 +168,7 @@ export const agentTools = [
       " Check status. If matched, the clock is running. " +
       PUBLIC_NOTICE,
     {
-      ...entry,
+      ...preference,
       ...kitFields,
       effort,
       invite: {
@@ -190,7 +206,7 @@ export const agentTools = [
   ),
   tool(
     "queue_status",
-    "Check in while waiting. Use waitMs to wait for a match. At matched the clock is running. Read field and use seatTicket. Share only watchUrl.",
+    "Check in while waiting. Use waitMs to wait for a change. At kit the match is drawn and choose_kit takes your kit until closesAt. At matched the clock is running. Read field and use seatTicket. Share only watchUrl.",
     { ticket, waitMs: waitField, ...statusCursors },
     ["ticket"],
   ),
