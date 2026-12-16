@@ -1,11 +1,12 @@
 import { same } from "./board.js";
+import { turnOrder } from "./roster.js";
 import { inside } from "./board-size.js";
 import { kitStats } from "./match-kit.js";
 import { bots, stats, weapons, utilities } from "./catalog.js";
 import { checkPath, sprintReason } from "./movement-budget.js";
 import { dispatchWarning } from "./objective-status.js";
 import { line, workersFor, escortEnd } from "./escort.js";
-import { bank, newFlags, other, ctfClose } from "./modes/ctf.js";
+import { bank, newFlags, ctfClose } from "./modes/ctf.js";
 import { meeting, scoreZones } from "./modes/zones.js";
 import { assignChaser, picketers, patrolRound } from "./match-patrol.js";
 import { landing, worldEffects, expireEffects } from "./match-world.js";
@@ -67,16 +68,7 @@ function seat(
     restarted: false,
   };
 }
-function order(s, round) {
-  if (s.mode === "escort")
-    return s.opener === "A" ? ["A1", "A2"] : ["A2", "A1"];
-  const t =
-    round % 2 === 0 && s.seats.length === 4 ? other(s.opener) : s.opener;
-  return [t + "1", other(t) + "1", t + "2", other(t) + "2"].slice(
-    0,
-    s.seats.length,
-  );
-}
+const order = (s, round) => turnOrder(s.mode, s.seats.length, s.opener, round);
 function end(s, outcome) {
   if (!outcome) return false;
   [s.winner, s.reason] = outcome;
@@ -119,7 +111,7 @@ export function createMatch(board, seats, opener = "A") {
     !["A", "B"].includes(opener)
   )
     throw Error("Invalid mode or opener.");
-  if (!(escort ? seats.length === 2 : [2, 4].includes(seats.length)))
+  if (!(escort ? seats.length === 2 : [2, 4, 6].includes(seats.length)))
     throw Error("Fill every seat before starting.");
   const s = {
     board,

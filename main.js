@@ -13,6 +13,7 @@ import { setup } from "./game.js";
 import { unlockedBot } from "./catalog.js";
 import { draw } from "./scene.js";
 import { feedback } from "./audio.js";
+import { coatSolo } from "./slime-coat.js";
 import { installMixer, music } from "./mixer.js";
 import { lobby } from "./lobby.js";
 import { play } from "./play.js";
@@ -142,7 +143,7 @@ function paint() {
 }
 function update(next) {
   const old = s;
-  s = next;
+  s = coatSolo(old, next);
   if (s.phase === "setup") {
     localStorage.config = JSON.stringify(setup({ ...s, agentName: undefined }));
     tape = null;

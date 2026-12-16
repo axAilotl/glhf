@@ -96,7 +96,7 @@ export function exchange(s, beat, spoken) {
   ]);
   function localize(value) {
     const text = value.replace(
-      /\b([AB][12]|Zone[123])\b/g,
+      /\b([AB][123]|Zone[123])\b/g,
       (key) => labels[key] ?? key,
     );
     return text.length <= 160 && !/[\p{Cc}\p{Cf}]/u.test(text) ? text : value;

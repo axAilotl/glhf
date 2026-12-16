@@ -140,6 +140,9 @@ article:has(.map-shell),
   border-radius: 9px;
   border: 4px solid #303330;
 }
+.map-grid[data-theme="warehouse"] {
+  --wall: #776149;
+}
 .map-grid[data-theme="server"] {
   --wall: #40586d;
 }
@@ -154,6 +157,15 @@ article:has(.map-shell),
 }
 .map-grid[data-theme="city"] {
   --wall: #226c69;
+}
+.map-grid[data-theme="cyberpunk"] {
+  --wall: #8a2f7a;
+}
+.map-grid[data-theme="space"] {
+  --wall: #4d5f92;
+}
+.map-grid[data-theme="forest"] {
+  --wall: #3f6b3a;
 }
 .map-grid[data-floor="1"] {
   background: #48415e;

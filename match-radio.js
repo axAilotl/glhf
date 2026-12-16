@@ -84,7 +84,9 @@ export function matchRadio(caption, onBooth) {
         host?.rate ??
         (line.channel === "Picket"
           ? 0.86
-          : ({ A1: 1.09, A2: 1.19, B1: 0.92, B2: 1.01 }[line.seat] ?? 1));
+          : ({ A1: 1.09, A2: 1.19, A3: 1.29, B1: 0.92, B2: 1.01, B3: 0.83 }[
+              line.seat
+            ] ?? 1));
       source.playbackRate.value = rate * Math.min(1.2, Math.max(1, speed));
       const pan = audio.createStereoPanner();
       pan.pan.value =
@@ -100,7 +102,7 @@ export function matchRadio(caption, onBooth) {
       finish();
     }
   }
-  function update(messages, replay, muted, seq) {
+  function update(messages, replay, muted, seq, seats) {
     const allowed = (c) => !muted.has(c.channel);
     const resume = replay?.playing && (paused || seq < lastIndex);
     paused = !!replay && !replay.playing && !replay.finished;
@@ -150,7 +152,8 @@ export function matchRadio(caption, onBooth) {
     // queued exchange, never a string of calls for plays already long past.
     const pending = waiting.concat(fresh);
     const latest = pending.findLast(booth);
-    queue = pending.filter((c) => !booth(c)).slice(-8);
+    // Everyone can open with one line per channel on the same frame.
+    queue = pending.filter((c) => !booth(c)).slice(-Math.max(8, seats * 2));
     if (latest)
       queue.push(...pending.filter((c) => booth(c) && c.seq === latest.seq));
     next();

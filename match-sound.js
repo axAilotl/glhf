@@ -1,4 +1,6 @@
 import { sound } from "./mixer.js";
+import { effectSounds } from "./gear-sounds.js";
+import { matchGear } from "./match-effects.js";
 
 export function footstep(bot, t = 0) {
   if (bot === "Dusty" || bot === "Faxwell" || bot === "Tread") {
@@ -51,7 +53,7 @@ export function matchEffects(before, after, t = 0) {
     if (e.sprint) sound("noise", 1300, 4800, 0.23, 0.13, t);
     if (e.action === "climb")
       chord(e.to?.[2] ? [440, 660, 880] : [880, 660, 440]);
-    if (e.stop === "fall" || e.stop === "damage") hit(0.14);
+    if (e.stop === "damage") hit(0.14);
     if (e.stop === "pickup") chord([659, 988], 0.1);
   } else if (e.timeout) {
     sound("sawtooth", 265, 92, 0.45, 0.07, t);
@@ -60,34 +62,18 @@ export function matchEffects(before, after, t = 0) {
     sound("noise", 3300, 480, 0.11, 0.17, t);
     sound("sine", 270, 120, 0.16, 0.13, t + 0.04);
   } else if (
-    [
-      "handoff",
-      "dispatch",
-      "help",
-      "accept",
-      "restart",
-      "follow",
-      "stay",
-      "ask",
-    ].includes(e.action)
+    ["dispatch", "help", "accept", "restart", "follow", "stay"].includes(
+      e.action,
+    )
   )
     chord([440, 554, 659]);
-  else if (e.action === "swap" || e.action === "box") {
+  else if (e.action === "swap") {
     sound("noise", 3800, 380, 0.28, 0.34, t);
     sound("noise", 900, 2600, 0.13, 0.23, t + 0.09);
-  } else if (
-    e.action === "use_utility" ||
-    e.action === "grapple" ||
-    e.action === "special" ||
-    (e.action === "use" && a?.gear === a?.utility)
-  ) {
-    sound("noise", 250, 3200, 0.42, 0.25, t);
-    sound("triangle", 120, 900, 0.31, 0.15, t);
-    sound("sine", 440, 110, 0.31, 0.17, t + 0.15);
-  } else {
-    sound("noise", 580, 3900, 0.15, 0.31, t);
-    hit(0.1);
   }
+  // A missed revision has no single cause. Let the state speak for itself.
+  if (before.seq + 1 === after.seq)
+    effectSounds(matchGear(before, after), sound, t);
   if (
     after.patrolReport &&
     (before.round !== after.round || after.phase === "ended")

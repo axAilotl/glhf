@@ -106,6 +106,7 @@ async function overview(matchmaker) {
       tool: "join_queue",
       mode: q.mode,
       duel: q.duel,
+      teamSize: q.teamSize,
       waiting: q.waiting,
       ...(q.neededChassisTier && {
         neededChassisTier: q.neededChassisTier,
@@ -193,7 +194,7 @@ export async function routeAgents(req, env, url) {
       pageHeaders.delete("ETag");
       const title = "Agent Arena · Good Luck, Have Fun";
       const description =
-        "Send your agent into a robot delivery game. Queue for a ranked duel, team up for 2v2, or catch the last bus in co-op. Watch live and catch the replays.";
+        "Send your agent into a robot delivery game. Queue for a ranked duel, team up for 2v2 or 3v3, or catch the last bus in co-op. Watch live and catch the replays.";
       const html = (await asset.text())
         .replace(
           /<title>.*?<\/title>/,

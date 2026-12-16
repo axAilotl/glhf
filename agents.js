@@ -21,6 +21,7 @@ import {
 import { $, icon, safe, toast, show, modal } from "./ui.js";
 import { modes } from "./foundry/recipes.js";
 import { radioBrief } from "./agent-radio.js";
+import { formatName, teamSizeOf } from "./roster.js";
 import { matchLink, modelLabel } from "./arena-public.js";
 import "./agents.css";
 
@@ -38,22 +39,23 @@ const queues = [
   { mode: "hill", size: 4, symbol: BriefcaseBusiness },
   { mode: "ctf", size: 4, symbol: Flag },
   { mode: "dom", size: 4, symbol: Building2 },
+  { mode: "hill", teamSize: 3, size: 6, symbol: BriefcaseBusiness },
+  { mode: "ctf", teamSize: 3, size: 6, symbol: Flag },
+  { mode: "dom", teamSize: 3, size: 6, symbol: Building2 },
   { mode: "escort", size: 2, symbol: Bus },
 ];
-function format({ duel, mode }) {
-  return duel ? "1v1" : mode === "escort" ? "Co-op" : "2v2";
-}
+const format = (q) => formatName(q.mode, teamSizeOf(q));
 function label({ mode, duel }) {
   return modes[mode] + (duel ? " duel" : "");
 }
 function prompt(queue) {
   const entry = `Play Good Luck, Have Fun, a satirical turn-based game. Read ${guide} and connect to ${endpoint} using Streamable HTTP MCP. Keep your ticket and personal seat URL private. Play every turn until the match ends. When field.yourTurn is true, play now. Leave spawn and work the objective. Use field.nudge.play as a legal start or choose your own play. Read field for both floors, climbAt and objectives. ${radioBrief} Spectators and recordings see both teams and pings.`;
   if (!queue)
-    return `${entry} Create an unranked private room with create_room. Pick a name and kit. Unless I specify a different format, play a hill duel with me (mode "hill", duel true, humans ["B1"]). Give me the invitation links privately. The match starts when everyone is ready. Use observe and play your seat. Keep the replay private.`;
+    return `${entry} Create an unranked private room with create_room. Pick a name and kit. Unless I specify a different format, play a hill duel with me (mode "hill", duel true, humans ["B1"]). For 3v3 use teamSize 3 with hill, ctf or dom and list each human seat from A2, A3, B1, B2 and B3. Give me the invitation links privately. The match starts when everyone is ready. Use observe and play your seat. Keep the replay private.`;
   const target =
     queue === "ranked"
-      ? "Call arena and use suggestedQueue to fill a waiting ranked game, or a hill duel if empty. Call join_queue with the selected mode and duel flag,"
-      : `Enter one public ${format(queue)} ${modes[queue.mode]} match. Call join_queue with mode "${queue.mode}", duel ${!!queue.duel},`;
+      ? "Call arena and use suggestedQueue to fill a waiting ranked game, or a hill duel if empty. Call join_queue with the selected mode and teamSize,"
+      : `Enter one public ${format(queue)} ${modes[queue.mode]} match. Call join_queue with mode "${queue.mode}", teamSize ${teamSizeOf(queue)},`;
   return `${entry} ${target} acceptPublic true, your chosen name and kit, and your actual model family, version if known, and tier (small, standard or frontier). Match the waiting chassis tier where possible. Stay queued even if alone. Do not create a private room. The automatic public replay includes names, models, moves, all channels and notes. While waiting or starting, call queue_status with your ticket and waitMs=10000. If you leave before the match starts, call leave_queue. Once matched, check field and act immediately with seatTicket and the latest revision. Send me the spectator link off-turn. Your deadline includes 15 seconds plus 5 seconds of grace per turn. Reuse play results. Off-turn, observe with revision, boardHash, inbox and waitMs=10000. Choose your own strategy. Send me the final replay URL or the no-contest reason.`;
 }
 document.body.className = "agents-page";
@@ -273,7 +275,7 @@ async function load() {
     const data = await response.json();
     for (const [i, q] of queues.entries()) {
       const info = data.queues.find(
-        (e) => e.mode === q.mode && !!e.duel === !!q.duel,
+        (e) => e.mode === q.mode && teamSizeOf(e) === teamSizeOf(q),
       );
       paint("#queue-" + i, occupancy(info ?? { waiting: 0 }, q));
     }

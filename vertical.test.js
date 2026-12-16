@@ -368,6 +368,19 @@ const runs = [
     "EENN..SEE.E.NNS.NSNS.NNS.NS.NNS.NEEN.SW.ENS.N.ENE.WN..CEE.ESSW.WWSS..EWNN.NSNS.NSNS.NNCW.W.W.W.BSWWS",
     3,
   ],
+  [
+    "Timberline",
+    14,
+    "Dusty",
+    "NNNN.NNNN.NEC.NE.SSE.E.EENSBWWS...CEEE.SSEE.NEES.EEES....SSS",
+  ],
+  [
+    "Timberline",
+    24,
+    "Biscuit",
+    "EEEEN.NNNNN.N..CNWWN.NWEEBEE..E.SNWW.SSS.CEEES.SEEN.EESES.SSESE",
+    3,
+  ],
 ];
 for (const [layout, count, bot, route, level = 1] of runs)
   test(

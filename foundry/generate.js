@@ -1,5 +1,5 @@
 import { LAYERS, CONNECTORS, atFloor } from "../board.js";
-import { skeleton, recipes, axes } from "./recipes.js";
+import { skeleton, starter, recipes, axes } from "./recipes.js";
 import { tileIndex } from "../board-size.js";
 
 import { random } from "../seed.js";
@@ -13,7 +13,7 @@ export function generate(options, attempt = 0) {
   const rng = random(b.seed ^ Math.imul(attempt + 1, 0x94d049bb)),
     decor = random(b.seed ^ 0x314159);
   const base = options.base;
-  if (b.seed !== 1 || base) {
+  if (!starter(b) || base) {
     layOut(b, base, attempt, decor);
     b.attempt = attempt;
     return b;

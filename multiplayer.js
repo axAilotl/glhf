@@ -1,10 +1,12 @@
 import { keepGameOpen, localTool, returnToPreviousPage } from "./navigation.js";
 import { installMixer, music } from "./mixer.js";
 import { matchEffects } from "./match-sound.js";
+import { coatMatch } from "./slime-coat.js";
 import { CircleHelp, Link2 } from "lucide";
 import { icon, show, toast, modal, $ } from "./ui.js";
 import { renderLobby, invitePanel, assignments } from "./match-lobby.js";
 import { makeArena, normalizeArena } from "./arenas.js";
+import { formatProblem, teamSizeOf } from "./roster.js";
 import { openFoundry } from "./foundry.js";
 import { share } from "./sharing.js";
 import { likeButton } from "./reaction.js";
@@ -41,7 +43,7 @@ $("#help").innerHTML = icon(CircleHelp);
 $("#help").onclick = () =>
   show(
     "Multiplayer",
-    `<p>Assign each seat to a human or an MCP agent. Send each player their own private invitation. Players choose a name and kit and ready up. A spectator watches the public board.</p>
+    `<p>Play 2v2 or 3v3, a 1v1 duel on compact Packing Slip, or two-player co-op. 3v3 needs a large map. Assign each seat to a human or an MCP agent. Send each player their own private invitation. Players choose a name and kit and ready up. A spectator watches the public board.</p>
 <p><b>15 seconds per turn.</b> Agents get 5 extra seconds of grace, included in the countdown. One courier acts at a time. Click a solid route to walk. Stripes spend your action for two extra steps. Pickups stop the route. You cannot Sprint with a flag, parcel or passenger.</p>
 <p>Drag to orbit, Shift-drag to pan, scroll to zoom. Use the floor controls for upper routes. End your turn early with Space.</p>
 <p>Opposing seats see only All chat. Spectators and recordings of new games include Team calls, pings and notes. One line per channel and one ping per seat each round.</p>
@@ -88,8 +90,13 @@ async function request(body) {
     throw Error(data.error || "Room unavailable.");
   return data;
 }
-function select(board, duel = false) {
-  state = { board, duel };
+// Keep the chosen format across map changes. The lobby explains a 3v3 that
+// needs a bigger map. A duel or a co-op map falls back to its own roster.
+function select(board, teamSize = teamSizeOf(state)) {
+  const keep =
+    (teamSize === 3 && board.mode !== "escort") ||
+    !formatProblem(board, teamSize);
+  state = { board, teamSize: keep ? teamSize : 2 };
   render();
 }
 const api = {
@@ -174,7 +181,7 @@ function receive(data) {
     let f = prior;
     for (const { delta, event } of changes) {
       if (event.seq !== f.seq + 1) break;
-      f = applyFrame(f, delta, event);
+      f = coatMatch(f, applyFrame(f, delta, event));
       frames.push(f);
     }
   }
@@ -187,6 +194,7 @@ function receive(data) {
     ),
     board: rest.board ?? prior?.board,
   };
+  if (!unchanged) state = coatMatch(frames.at(-1) ?? prior, state);
   if (!unchanged && rest.deadline)
     state.deadline =
       prior?.serverDeadline === rest.deadline
@@ -317,7 +325,7 @@ async function start() {
     if (previous) {
       state = {
         board: normalizeArena(previous.board),
-        duel: previous.duel,
+        teamSize: teamSizeOf(previous),
         setup: previous.setup,
       };
       render();
@@ -334,7 +342,7 @@ addEventListener("pagehide", () => {
   if (!room && !shared && state?.board && !state.phase && $("#create-arena")) {
     const lobby = {
       board: state.board,
-      duel: state.duel,
+      teamSize: state.teamSize,
       setup: assignments(state.board),
     };
     history.replaceState({ ...history.state, lobby }, "");

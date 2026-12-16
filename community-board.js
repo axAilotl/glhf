@@ -1,15 +1,10 @@
 import { WIDTH, HEIGHT, atFloor, floorOf, CONNECTORS } from "./board.js";
+import { themes, isTheme } from "./themes.js";
 
 // Render the starting deck from a listing without loading a replay or WebGL.
 const ink = "#313743";
-const themes = {
-  warehouse: ["#e4d9c8", "#aa7646", "#715036"],
-  office: ["#ecece3", "#7f9baf", "#43617b"],
-  server: ["#40586e", "#69e0eb", "#1c3046"],
-  diner: ["#fff5dc", "#ff7854", "#ac332b"],
-  city: ["#d1ded9", "#588792", "#284561"],
-  desert: ["#fee5ac", "#e99150", "#995435"],
-};
+// A gallery tab can be older than the theme of a newly published board.
+const unknown = ["#e2e1da", "#8b9097", "#53585f"];
 
 export function previewBoard(canvas, board) {
   const tileId = String,
@@ -18,7 +13,9 @@ export function previewBoard(canvas, board) {
     scale = (WIDTH + HEIGHT) / (w + h);
   const ctx = canvas.getContext("2d");
   const level = floorOf(board.start);
-  const [floor, wall, side] = themes[board.theme];
+  const [floor, wall, side] = isTheme(board.theme)
+    ? themes[board.theme].preview
+    : unknown;
   const cells = new Map();
   for (const key of [
     "voids",

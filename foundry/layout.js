@@ -2,11 +2,11 @@ import { atFloor, CONNECTORS, LAYERS, distance } from "../board.js";
 import { arenaGraph, flood, tileIndex } from "../board-size.js";
 import { axes, roomId, lockedRooms, recipes } from "./recipes.js";
 import { intersections } from "./intersections.js";
+import { fitDistricts } from "./districts.js";
+import { ridgeDeck, fitRidge, sealPockets } from "./ridge.js";
 import { random } from "../seed.js";
 
-// Build the upper floor outwards from its destinations. Wide landings join
-// two crosswalks at different heights on the plan, leaving open air between.
-function skyway(b, links, rng, base) {
+function upperNodes(b, links, base) {
   const elevated = [
     ...axes(b),
     ...(base
@@ -16,7 +16,11 @@ function skyway(b, links, rng, base) {
     ...b.spawns,
     ...b.landmarks.map((l) => l.at),
   ].filter((p) => p[2]);
-  const nodes = [...links, ...elevated];
+  return [...links, ...elevated];
+}
+// Build the upper floor outwards from its destinations. Wide landings join
+// two crosswalks at different heights on the plan, leaving open air between.
+function skyway(b, nodes, rng) {
   const xs = nodes.map((p) => p[0]),
     ys = nodes.map((p) => p[1]);
   const x = b.width / 2;
@@ -100,7 +104,8 @@ export function layOut(b, base, attempt, decor) {
     atFloor([i, j], z),
     atFloor([b.width - 1 - i, j], z),
   ];
-  skyway(b, links, rng, base);
+  const ridge = b.recipe === "ridge";
+  (ridge ? ridgeDeck : skyway)(b, upperNodes(b, links, base), rng);
   const frozen = lockedRooms(b);
   const locked = (p) => frozen.has(roomId(b, p));
   if (base) keepRooms(b, base, locked, versus, pair);
@@ -153,8 +158,11 @@ export function layOut(b, base, attempt, decor) {
     versus,
     density: { light: 0.53, normal: 0.79, dense: 1 }[b.density],
   };
-  fitGround(plan);
-  fitDeck(plan);
+  if (ridge) fitRidge(plan);
+  if (!base) placeMascot(plan);
+  (b.size === "grand" ? fitDistricts : fitRooms)(plan);
+  if (!ridge) fitDeck(plan);
+  if (!base && (ridge || b.size === "grand")) sealPockets(plan);
 
   const graph = arenaGraph(b, "Dusty");
   const { dist } = flood(graph, [tileIndex(b, b.start)]);
@@ -173,38 +181,26 @@ export function layOut(b, base, attempt, decor) {
     if (!locked(at) && decor() < 0.35) b.props.push({ name: "Freight", at });
 }
 
-function fitGround({
-  b,
-  base,
-  pick,
-  rng,
-  x,
-  y,
-  pair,
-  put,
-  doors,
-  versus,
-  density,
-}) {
-  if (!base) {
-    // The recipe's mascot is real cover with a stable name for route calls.
-    const candidates = versus
-      ? [0, 1, -1, 2, -2, 3, -3, 4, -4].map((j) => [x - 1, y + j])
-      : [
-          [b.bus[1][0] + 1, b.bus[1][1]],
-          [b.bus[1][0] + 2, b.bus[1][1]],
-        ];
-    for (const p of candidates) {
-      const group = versus ? pair(p) : [p];
-      if (!group.some((q) => doors.has(String(q))) && put("walls", group)) {
-        const feature = { name: recipes[b.recipe].prop, at: p };
-        b.props.push(feature);
-        b.landmarks.push(structuredClone(feature));
-        break;
-      }
+// The recipe's mascot is real cover with a stable name for route calls.
+function placeMascot({ b, x, y, pair, put, doors, versus }) {
+  const candidates = versus
+    ? [0, 1, -1, 2, -2, 3, -3, 4, -4].map((j) => [x - 1, y + j])
+    : [
+        [b.bus[1][0] + 1, b.bus[1][1]],
+        [b.bus[1][0] + 2, b.bus[1][1]],
+      ];
+  for (const p of candidates) {
+    const group = versus ? pair(p) : [p];
+    if (!group.some((q) => doors.has(String(q))) && put("walls", group)) {
+      const feature = { name: recipes[b.recipe].prop, at: p };
+      b.props.push(feature);
+      b.landmarks.push(structuredClone(feature));
+      break;
     }
   }
+}
 
+function fitRooms({ b, pick, rng, x, pair, put, doors, versus, density }) {
   for (let j = 0; j + 4 < b.height; j += 5) {
     for (let i = 0; i < (versus ? x : b.width); i += 6) {
       const pattern = pick(rooms),

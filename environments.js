@@ -1,12 +1,11 @@
 import { box, group, cyl } from "./models.js";
-export const floorColors = {
-  warehouse: [0xd3d2c9, 0xe1e0d8],
-  server: [0x526477, 0x62778a],
-  diner: [0xeee7d1, 0x7fbab6],
-  desert: [0xe7b981, 0xf4ce9c],
-  office: [0xb3c4c0, 0xc6d6d0],
-  city: [0x9dadb9, 0xabbfc9],
-};
+import { carton } from "./pieces.js";
+import { themes } from "./themes.js";
+import * as cyberpunk from "./environments/cyberpunk.js";
+import * as space from "./environments/space.js";
+import * as forest from "./environments/forest.js";
+export { floorDetail } from "./environments/details.js";
+
 function burger(g, y) {
   for (const [color, r, h] of [
     [0xda7a22, 0.235, 0.08],
@@ -22,88 +21,105 @@ function burger(g, y) {
   for (let i = -1; i <= 1; i++)
     box(g, 0xffeaae, i * 0.088, y, 0, 0.04, 0.02, 0.075);
 }
-export function prop(g, theme, x, y) {
-  if (theme === "office") office(g, x, y);
-  else if (theme === "city") city(g, x, y);
-  else if (theme === "server") {
-    box(g, 0x172539, 0, 0.584, 0, 0.86, 1.17, 0.8, 0.045);
-    box(g, 0x2e4253, 0, 1.18, 0, 0.9, 0.065, 0.84, 0.024);
-    for (let i = 0; i < 5; i++) {
-      box(g, 0x405165, 0, 0.176 + i * 0.207, 0.409, 0.72, 0.154, 0.03);
-      box(g, 0x111d2c, -0.094, 0.176 + i * 0.207, 0.434, 0.453, 0.077, 0.018);
-      box(
-        g,
-        (i + x + y) % 3 ? 0x47ffff : 0xffb218,
-        0.245,
-        0.176 + i * 0.207,
-        0.434,
-        0.08,
-        0.055,
-        0.02,
-      );
-    }
-    for (let j of [-1, 1])
-      box(g, 0x47ffff, j * 0.429, 0.59, 0.29, 0.029, 1.06, 0.042);
-  } else if (theme === "diner") {
-    box(g, 0xe64227, 0, 0.33, 0, 0.89, 0.66, 0.84, 0.059);
-    box(g, 0xffcf42, 0, 0.51, 0, 0.92, 0.104, 0.87);
-    box(g, 0xfff1dc, 0, 0.687, 0, 0.982, 0.111, 0.963, 0.03);
-    if ((x + y) % 2) burger(g, 0.75);
-    else {
-      cyl(g, 0xd12223, 0, 0.914, 0, 0.139, 0.334);
-      cyl(g, 0xfff4dc, 0, 1.092, 0, 0.16, 0.033);
-      cyl(g, 0xe63617, 0, 1.19, 0, 0.029, 0.22);
-    }
-  } else if (theme === "desert") {
-    const clay = (x + y) % 2 ? 0xc77542 : 0xd9985f;
-    box(g, clay, 0, 0.436, 0, 0.966, 0.872, 0.95, 0.047);
-    box(g, 0xffda95, 0, 0.888, 0, 1, 0.093, 0.986, 0.022);
-    if ((x * 3 + y) % 5 === 0) {
-      cyl(g, 0xa84e2a, 0, 1, 0, 0.21, 0.22, "y", 10);
-      cyl(g, 0x368651, 0, 1.27, 0, 0.105, 0.48, "y", 9);
-      for (const side of [-1, 1]) {
-        box(g, 0x368651, side * 0.13, 1.23, 0, 0.25, 0.095, 0.12, 0.038);
-        cyl(g, 0x368651, side * 0.21, 1.31, 0, 0.064, 0.22, "y", 9);
-      }
-    } else if ((x + y) % 3) {
-      for (let j of [-1, 1])
-        box(g, 0x654029, j * 0.19, 0.334, 0.48, 0.33, 0.655, 0.044);
-      box(g, 0x285a63, 0, 0.71, 0.55, 0.85, 0.08, 0.29).rotation.x = 0.22;
-    } else {
-      for (let side of [-1, 1])
-        box(g, clay, side * 0.33, 1.018, 0, 0.248, 0.237, 0.918, 0.02);
-    }
+function server(g, x, y) {
+  box(g, 0x172539, 0, 0.584, 0, 0.86, 1.17, 0.8, 0.045);
+  box(g, 0x2e4253, 0, 1.18, 0, 0.9, 0.065, 0.84, 0.024);
+  for (let i = 0; i < 5; i++) {
+    box(g, 0x405165, 0, 0.176 + i * 0.207, 0.409, 0.72, 0.154, 0.03);
+    box(g, 0x111d2c, -0.094, 0.176 + i * 0.207, 0.434, 0.453, 0.077, 0.018);
+    box(
+      g,
+      (i + x + y) % 3 ? 0x47ffff : 0xffb218,
+      0.245,
+      0.176 + i * 0.207,
+      0.434,
+      0.08,
+      0.055,
+      0.02,
+    );
+  }
+  for (let j of [-1, 1])
+    box(g, 0x47ffff, j * 0.429, 0.59, 0.29, 0.029, 1.06, 0.042);
+}
+
+function diner(g, x, y) {
+  box(g, 0xe64227, 0, 0.33, 0, 0.89, 0.66, 0.84, 0.059);
+  box(g, 0xffcf42, 0, 0.51, 0, 0.92, 0.104, 0.87);
+  box(g, 0xfff1dc, 0, 0.687, 0, 0.982, 0.111, 0.963, 0.03);
+  if ((x + y) % 2) burger(g, 0.75);
+  else {
+    cyl(g, 0xd12223, 0, 0.914, 0, 0.139, 0.334);
+    cyl(g, 0xfff4dc, 0, 1.092, 0, 0.16, 0.033);
+    cyl(g, 0xe63617, 0, 1.19, 0, 0.029, 0.22);
   }
 }
-export function scenery(world, theme) {
-  const server = theme === "server",
-    desert = theme === "desert";
-  box(world, floorColors[theme][0], 0, -0.06, 0, 22, 0.12, 24);
-  for (let z = -4; z <= 3; z++)
-    for (let j of [-1, 1]) {
-      const g = group(world, j * 2.7, 0, z * 1.91);
-      g.rotation.y = (-j * Math.PI) / 2;
-      g.scale.setScalar(2);
-      prop(g, theme, z + 6, 1);
-      if (desert && z % 2 === 0) {
-        const roof = group(g, 0, 0.94, 0);
-        prop(roof, theme, 1, 0);
+
+function desert(g, x, y) {
+  const clay = (x + y) % 2 ? 0xc77542 : 0xd9985f;
+  box(g, clay, 0, 0.436, 0, 0.966, 0.872, 0.95, 0.047);
+  box(g, 0xffda95, 0, 0.888, 0, 1, 0.093, 0.986, 0.022);
+  if ((x * 3 + y) % 5 === 0) {
+    cyl(g, 0xa84e2a, 0, 1, 0, 0.21, 0.22, "y", 10);
+    cyl(g, 0x368651, 0, 1.27, 0, 0.105, 0.48, "y", 9);
+    for (const side of [-1, 1]) {
+      box(g, 0x368651, side * 0.13, 1.23, 0, 0.25, 0.095, 0.12, 0.038);
+      cyl(g, 0x368651, side * 0.21, 1.31, 0, 0.064, 0.22, "y", 9);
+    }
+  } else if ((x + y) % 3) {
+    for (let j of [-1, 1])
+      box(g, 0x654029, j * 0.19, 0.334, 0.48, 0.33, 0.655, 0.044);
+    box(g, 0x285a63, 0, 0.71, 0.55, 0.85, 0.08, 0.29).rotation.x = 0.22;
+  } else {
+    for (let side of [-1, 1])
+      box(g, clay, side * 0.33, 1.018, 0, 0.248, 0.237, 0.918, 0.02);
+  }
+}
+
+function warehouseBackdrop(world) {
+  box(world, 0x93999c, 0, -0.1, 0, 24, 0.2, 24);
+  box(world, 0x60676e, 0, 3, -7, 24, 6, 0.2);
+  for (let i = -9; i < 10; i++) box(world, 0x444e56, i, 3, -6.86, 0.08, 6, 0.1);
+  box(world, 0x232931, 0, 1.6, -6.6, 4, 3.2, 0.3);
+  for (let i = 0; i < 12; i++)
+    box(world, 0xb8bdba, 0, 1.7 + i * 0.13, -6.4, 3.65, 0.11, 0.16);
+  for (let j of [-1, 1]) {
+    box(world, 0xffb322, 1.6 * j, 0.01, 0, 0.12, 0.02, 14);
+    for (let z = -5; z <= 6; z += 2) {
+      for (let x of [2.6, 4.6])
+        box(world, 0x263d50, x * j, 2.5, z, 0.13, 5, 0.13);
+      for (let y = 0; y < 5; y += 1.5) {
+        box(world, 0xf46719, j * 3.6, y + 0.1, z, 2.19, 0.18, 2);
+        for (let i = 0; i < 2; i++)
+          for (let k = 0; k < 2; k++)
+            carton(world, j * (3 + i), y + 0.2, z - 0.45 + k * 0.91, 0.86);
       }
     }
-  if (theme === "office" || theme === "city") skyline(world, theme);
-  else if (server) {
-    for (const j of [-1, 1])
-      box(world, 0x47ffff, j * 1.38, 0.012, 0, 0.058, 0.02, 22);
-  } else if (desert) {
-    for (let i = 0; i < 4; i++)
-      box(world, 0xb37543, i * 2 - 4, 1, -10, 2, 3 + (i % 2), 1);
-  } else {
-    const logo = group(world, 0.88, 0.01, -2);
-    logo.scale.setScalar(5);
-    burger(logo, 0);
-    for (let i = -6; i <= 6; i++)
-      box(world, i % 2 ? 0xfff5dd : 0xf44024, i * 0.66, 3, -4, 0.66, 1.4, 1);
   }
+  for (let x = -8; x <= 8; x += 2)
+    box(world, 0xbfc9ce, x, 5.4, 0, 0.14, 0.24, 16);
+  for (let z = -6; z <= 6; z += 3)
+    box(world, 0xffffff, 0, 5.2, z, 2.1, 0.09, 0.49);
+  carton(world, 1.18, 0, -1);
+  carton(world, 1.92, 0, -1);
+  carton(world, 1.55, 0.72, -1);
+}
+
+function serverBackdrop(world) {
+  for (const j of [-1, 1])
+    box(world, 0x47ffff, j * 1.38, 0.012, 0, 0.058, 0.02, 22);
+}
+
+function desertBackdrop(world) {
+  for (let i = 0; i < 4; i++)
+    box(world, 0xb37543, i * 2 - 4, 1, -10, 2, 3 + (i % 2), 1);
+}
+
+function dinerBackdrop(world) {
+  const logo = group(world, 0.88, 0.01, -2);
+  logo.scale.setScalar(5);
+  burger(logo, 0);
+  for (let i = -6; i <= 6; i++)
+    box(world, i % 2 ? 0xfff5dd : 0xf44024, i * 0.66, 3, -4, 0.66, 1.4, 1);
 }
 
 function leaves(g, x, y, z) {
@@ -269,4 +285,41 @@ function skyline(g, theme) {
     }
     box(g, 0xdf8240, 0, 0.019, -1, 2.48, 0.039, 15);
   }
+}
+
+// Every registered theme needs a solid one-tile prop and a setup banner.
+const art = {
+  warehouse: {
+    prop: (g) => carton(g, 0, 0, 0, 0.89),
+    backdrop: warehouseBackdrop,
+  },
+  server: { prop: server, backdrop: serverBackdrop },
+  diner: { prop: diner, backdrop: dinerBackdrop },
+  desert: { prop: desert, backdrop: desertBackdrop },
+  office: { prop: office, backdrop: (g) => skyline(g, "office") },
+  city: { prop: city, backdrop: (g) => skyline(g, "city") },
+  cyberpunk,
+  space,
+  forest,
+};
+
+export function prop(g, theme, x, y, deck = 0) {
+  art[theme].prop(g, x, y, deck);
+}
+
+// The corridor behind a stage name: cover on both sides, then the view.
+export function scenery(world, theme) {
+  if (theme !== "warehouse") {
+    box(world, themes[theme].floor[0], 0, -0.06, 0, 22, 0.12, 24);
+    for (let z = -4; z <= 3; z++)
+      for (const j of [-1, 1]) {
+        const g = group(world, j * 2.7, 0, z * 1.91);
+        g.rotation.y = (-j * Math.PI) / 2;
+        g.scale.setScalar(2);
+        prop(g, theme, z + 6, 1);
+        if (theme === "desert" && z % 2 === 0)
+          prop(group(g, 0, 0.94, 0), theme, 1, 0);
+      }
+  }
+  art[theme].backdrop(world);
 }

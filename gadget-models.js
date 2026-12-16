@@ -1,3 +1,4 @@
+import { Box3, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from "three";
 import {
   box,
   cyl,
@@ -187,3 +188,70 @@ export const gadgetModels = {
   Double: twin,
   Forklift: lift,
 };
+
+export const slimeColors = [0x7be02a, 0xb6ff4d, 0x4fb522];
+
+// How much there is to cover, in the coordinates of the piece's own tile.
+export function buildOf(node, tile) {
+  tile.updateWorldMatrix(true, true);
+  const low = new Vector3().setFromMatrixPosition(tile.matrixWorld);
+  const { min, max } = new Box3().setFromObject(node);
+  // A raised arm or sign should not widen the coat.
+  const half = Math.min(max.x - min.x, max.z - min.z) / 2;
+  return { height: max.y - low.y, reach: half * 0.86 };
+}
+// A dollop on the head, drips of uneven length down the sides and a puddle to
+// stand in. Faces and team colours stay readable through the gaps.
+export function slimeCoat(g, { height = 1, reach = 0.33 } = {}) {
+  const [green, shine, deep] = slimeColors;
+  const top = Math.max(0.5, Math.min(1.25, height));
+  const r = Math.max(0.28, Math.min(0.42, reach));
+  cyl(g, deep, 0.02, 0.135, 0, 0.56, 0.05, "y", 11);
+  cyl(g, green, -0.03, 0.15, 0.03, 0.5, 0.06, "y", 9);
+  for (const [x, z, size] of [
+    [0.52, 0.2, 0.15],
+    [-0.46, 0.34, 0.19],
+    [0.1, -0.56, 0.16],
+  ])
+    cyl(g, green, x, 0.145, z, size, 0.055, "y", 9);
+  box(g, green, 0, top - 0.02, 0, r * 2.15, 0.2, r * 2.05, 0.095);
+  box(g, green, 0.03, top + 0.11, -0.02, 0.46, 0.18, 0.44, 0.085);
+  box(g, shine, -0.1, top + 0.18, 0.08, 0.2, 0.1, 0.17, 0.045);
+  for (let i = 0; i < 9; i++) {
+    const turn = i * 0.698 + 0.2,
+      drop = top * [0.62, 0.3, 0.46, 0.74, 0.34, 0.55, 0.28, 0.68, 0.42][i];
+    const x = Math.cos(turn) * r,
+      z = Math.sin(turn) * r;
+    box(g, i % 3 ? green : deep, x, top - drop / 2, z, 0.15, drop, 0.15, 0.07);
+    box(g, i % 2 ? green : shine, x, top - drop, z, 0.19, 0.17, 0.19, 0.08);
+  }
+  // Strands holding both sides to the floor.
+  for (const d of sides)
+    box(g, deep, d * 0.4, 0.27, d * 0.16, 0.11, 0.34, 0.11, 0.05).rotation.z =
+      d * 0.4;
+  return g;
+}
+
+const film = new SphereGeometry(0.68, 24, 16);
+const skin = new MeshBasicMaterial({
+  color: 0x15ccff,
+  transparent: true,
+  opacity: 0.3,
+  depthWrite: false,
+});
+// The shield around a courier, with two highlights so it reads as a bubble.
+export function bubbleShell(parent) {
+  const g = group(parent);
+  const shell = new Mesh(film, skin);
+  shell.position.y = 0.53;
+  g.add(shell);
+  for (const [x, y, z, w, h] of [
+    [-0.3, 1, 0.34, 0.2, 0.07],
+    [-0.45, 0.82, 0.34, 0.07, 0.12],
+    [0.42, 0.2, 0.4, 0.1, 0.06],
+  ]) {
+    const glint = box(g, 0xffffff, x, y, z, w, h, 0.06, 0.025);
+    glint.castShadow = glint.receiveShadow = false;
+  }
+  return g;
+}

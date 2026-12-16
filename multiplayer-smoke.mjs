@@ -462,6 +462,248 @@ async function mixed() {
     "Side reversal, seek past timeout and close shared recording back to Community",
   );
 }
+// Nothing may push a page sideways, including six badges on one floor.
+async function fits(p, name) {
+  const wide = await p.evaluate(() => {
+    const limit = document.documentElement.clientWidth + 1;
+    const box = (q) => document.querySelector(q)?.getBoundingClientRect();
+    const floors = box("#mp-floors"),
+      camera = box(".mp-camera");
+    return {
+      page: document.documentElement.scrollWidth > limit,
+      outside: [
+        ...document.querySelectorAll(
+          ".ready-panel *, .match-ticker *, #mp-roster *, #mp-floors *",
+        ),
+      ]
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width && (r.right > limit || r.left < -1);
+        })
+        .map((el) => el.className || el.id || el.tagName),
+      overlap:
+        !!floors &&
+        floors.right > camera.left &&
+        floors.bottom > camera.top &&
+        floors.top < camera.bottom,
+    };
+  });
+  assert.deepEqual(wide, { page: false, outside: [], overlap: false }, name);
+}
+// Two browser seats and four MCP clients, from the format picker to a replay.
+async function sixes() {
+  const phone = await page(390);
+  await host.goto(base + "/multiplayer");
+  await host.click("#format-3");
+  assert.ok(await host.locator("#create-arena").isDisabled());
+  await host.getByText("3v3 needs a large map.").waitFor();
+  await screenshot(host, "3v3-needs-map");
+  await host.click("#use-large");
+  await host.locator("#create-arena:enabled").waitFor();
+  assert.equal(await host.locator(".assignment [data-seat]").count(), 6);
+  for (const id of ["A2", "B2", "A3", "B3"])
+    await host.selectOption("[data-seat=" + id + "]", "Agent");
+  await host.selectOption("#opener", "A");
+  await fits(host, "3v3 setup");
+  await screenshot(host, "3v3-format");
+  await phone.goto(base + "/multiplayer");
+  await phone.click("#format-3");
+  await phone.locator("#use-large").waitFor();
+  await fits(phone, "3v3 phone notice");
+  await phone.locator(".format-picker").evaluate((el) => el.scrollIntoView());
+  await screenshot(phone, "3v3-phone-needs-map");
+  await phone.click("#use-large");
+  await fits(phone, "3v3 phone setup");
+  await phone.locator(".format-picker").evaluate((el) => el.scrollIntoView());
+  await screenshot(phone, "3v3-phone-format");
+  await host.click("#create-arena");
+  await host.click("#invite-players");
+  assert.equal(await host.locator("[data-copy-invite]").count(), 6);
+  await screenshot(host, "3v3-invitations");
+  const [id, key] = new URL(host.url()).hash.slice(1).split("/");
+  const call = actor({ id, key }, "host");
+  const join = await host.inputValue("#invite-B1");
+  const watch = await host.inputValue("#invite-watch");
+  const clients = {};
+  for (const seat of ["A2", "B2", "A3", "B3"])
+    clients[seat] = await agent(await host.inputValue("#invite-" + seat));
+  await phone.goto(host.url());
+  await phone.click("#invite-players");
+  await phone
+    .locator("[data-copy-invite=B3]")
+    .evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await phone.locator("[data-copy-invite=B3]").click();
+  await screenshot(phone, "3v3-phone-invitations");
+  await host.click("#close");
+  await blue.goto(join);
+  const bots = { A2: "Stampede", B2: "Faxwell", A3: "Biscuit", B3: "Otto" };
+  for (const [seat, client] of Object.entries(clients)) {
+    let v = check(await client("observe"));
+    assert.equal(v.selfSeat, seat);
+    assert.equal(v.teamSize, 3);
+    v = check(
+      await client("set_name", {
+        revision: v.revision,
+        name: "Overnight Mailroom WWWWW".slice(0, 21) + " " + seat,
+      }),
+    );
+    v = check(
+      await client("loadout", {
+        revision: v.revision,
+        bot: bots[seat],
+        weapon: "Glock",
+        utility: "Bubble",
+      }),
+    );
+    check(await client("ready", { revision: v.revision, ready: true }));
+  }
+  for (const [call, name] of [
+    [actor({ id, key }, "host"), "Overnight Mailroom WW A1"],
+    [
+      actor({ id, key: join.split("/").at(-1) }, "host"),
+      "Overnight Mailroom WW B1",
+    ],
+  ]) {
+    const { revision } = check(await call("observe"));
+    check(await call("set_name", { revision, displayName: name }));
+  }
+  await blue.locator(".seat-strip").getByText("WW A1").waitFor();
+  await blue.locator(".seat-strip").getByText("WW B1").waitFor();
+  await host.locator(".seat-strip").getByText("WW B1").waitFor();
+  // A browser readies with the revision it last polled.
+  await blue.locator(".ready-dot.checked").nth(3).waitFor();
+  await blue.click("#ready-seat");
+  await host.locator(".ready-dot.checked").nth(4).waitFor();
+  await host.click("#ready-seat");
+  await host.locator("#start-match:enabled").waitFor();
+  assert.equal(await host.locator(".seat-strip").count(), 6);
+  await fits(host, "3v3 ready room");
+  await screenshot(host, "3v3-ready");
+  await phone.goto(watch);
+  await phone.locator(".seat-strip").nth(5).waitFor();
+  await fits(phone, "3v3 phone ready room");
+  await phone.locator(".ready-panel").evaluate((el) => el.scrollIntoView());
+  await screenshot(phone, "3v3-phone-ready");
+  await host.click("#start-match");
+  await host.locator("#mp-route").waitFor();
+  await phone.goto("about:blank");
+  await phone.goto(watch);
+  await phone.locator("#mp-board canvas").waitFor();
+  await fits(phone, "3v3 phone opening");
+  await screenshot(phone, "3v3-phone-opening");
+  const browsers = { A1: host, B1: blue };
+  const acted = new Set();
+  let v = check(await call("observe"));
+  while (v.phase === "playing") {
+    const seat = v.activeSeat;
+    const before = v.turnIndex;
+    acted.add(seat);
+    if (browsers[seat]) {
+      const p = browsers[seat];
+      await p.locator('[data-do="wait"]').waitFor();
+      if (v.round < 4) {
+        await p.locator("#mp-route").focus();
+        await p.keyboard.press("ArrowRight");
+        await p.keyboard.press("Enter");
+        await until(async () => (await call("observe")).seq > v.seq);
+      }
+      // A click during the previous request is ignored, as it is for a player.
+      await until(async () => {
+        const now = check(await call("observe"));
+        if (now.turnIndex !== before || now.phase === "ended") return true;
+        await p
+          .locator('[data-do="wait"]')
+          .click({ timeout: 500 })
+          .catch(() => {});
+      });
+    } else {
+      const c = clients[seat];
+      let view = check(await c("observe", { boardHash: v.boardHash }));
+      const goal = view.field.objectives.find(
+        (g) => g.kind === "active" && g.walk > 0,
+      );
+      const play = goal?.route
+        ? {
+            action: "move_path",
+            steps: goal.route.steps,
+            allowSprint: goal.route.allowSprint,
+          }
+        : { action: "wait" };
+      view = check(
+        await c("play", {
+          revision: view.revision,
+          ...play,
+          ...(v.round === 2 && {
+            teamCall: seat + " has the meeting room.",
+            quip: seat + " would like this in writing.",
+            note: "Heading for the meeting.",
+          }),
+        }),
+      );
+      if (view.phase === "playing" && view.turnIndex === before)
+        check(await c("play", { revision: view.revision, action: "wait" }));
+    }
+    v = await until(async () => {
+      const next = check(await call("observe"));
+      return (next.turnIndex !== before || next.phase === "ended") && next;
+    });
+    if (v.round === 4 && v.turnIndex % 6 === 1) {
+      await blue.locator(".match-roster .member").nth(5).waitFor();
+      await new Promise((done) => setTimeout(done, 900));
+      await fits(host, "3v3 live");
+      await fits(phone, "3v3 phone live");
+      await screenshot(host, "3v3-live");
+      await screenshot(phone, "3v3-phone-live");
+      for (const width of [360, 540, 760, 860, 1000]) {
+        await phone.setViewportSize({ width, height: 940 });
+        await fits(phone, "3v3 live at " + width);
+        await screenshot(phone, "3v3-live-" + width);
+      }
+      await phone.setViewportSize({ width: 390, height: 940 });
+      await phone.locator("#mp-roster").evaluate((el) => el.scrollIntoView());
+      await screenshot(phone, "3v3-phone-roster");
+    }
+  }
+  assert.equal(acted.size, 6);
+  const tape = normalizeMatchTape(check(await call("replay")));
+  const frames = Array.from(matchFrames(tape));
+  assert.equal(frames[0].seats.length, 6);
+  assert.deepEqual(frames.at(-1).score, v.score);
+  assert.deepEqual(frames.at(-1).seats, v.seats);
+  assert.equal(tape.public.length, 8);
+  const step = tape.public[0].seq;
+  const { path, record } = await share("replay", tape, "GLHF test 3v3", step);
+  assert.deepEqual(record.data, tape);
+  await host.locator('[data-match-tool="watch"]').click();
+  await host.locator("#mp-seek").waitFor();
+  for (const p of [blue, phone]) {
+    await p.goto(base + path + "?at=" + step);
+    await p.locator("#mp-seek").waitFor();
+    assert.equal(await p.inputValue("#mp-seek"), String(step));
+    await new Promise((done) => setTimeout(done, 600));
+    await fits(p, "3v3 replay");
+    await screenshot(p, p === blue ? "3v3-replay" : "3v3-phone-replay");
+  }
+  await blue.click("#show-log");
+  assert.equal(
+    await blue.locator('[aria-label="Filter by player"] option').count(),
+    7,
+  );
+  await blue.selectOption('[aria-label="Filter by player"]', "B3");
+  assert.equal(
+    await blue.locator('#match-log [data-frame][data-player="A3"]').count(),
+    0,
+  );
+  await screenshot(blue, "3v3-transcript");
+  await phone.close();
+  console.log(
+    "3v3 hill with two browsers and four MCP clients",
+    frames.length + " frames",
+    JSON.stringify(v.score),
+    "R" + v.round,
+    JSON.stringify(tape).length + " bytes",
+  );
+}
 async function automated(board, commands = []) {
   const allAgents = board.mode !== "dom";
   const ids = board.mode === "escort" ? ["A1", "A2"] : ["A1", "A2", "B1", "B2"];
@@ -622,6 +864,7 @@ async function foundry() {
 try {
   if (!process.argv[3] || process.argv[3] === "solo") await soloRoutes();
   if (!process.argv[3] || process.argv[3] === "mixed") await mixed();
+  if (!process.argv[3] || process.argv[3] === "sixes") await sixes();
   if (!process.argv[3] || process.argv[3] === "overlays") await overlays();
   if (!process.argv[3] || process.argv[3] === "foundry") await foundry();
   if (!process.argv[3] || process.argv[3] === "limits") await sizeLimits();

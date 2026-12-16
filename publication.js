@@ -48,12 +48,13 @@ const agentTitle = (s) => {
     value.length > length
       ? value.slice(0, length - 1).replace(/[\uD800-\uDBFF]$/, "") + "…"
       : value;
-  const cap = s.seats.length === 4 ? 8 : 15;
-  const team = (t) =>
-    s.seats
-      .filter((a) => a.team === t)
-      .map((a) => clip(label(a), cap))
-      .join(" + ");
+  // Six names leave four characters each. Lead with one and count the rest.
+  const team = (t) => {
+    const names = s.seats.filter((a) => a.team === t).map(label);
+    if (names.length > 2) return clip(names[0], 14) + " +" + (names.length - 1);
+    const cap = s.seats.length === 4 ? 8 : 15;
+    return names.map((name) => clip(name, cap)).join(" + ");
+  };
   return (
     (s.mode === "escort" ? team("A") : team("A") + " vs " + team("B")) +
     " · " +

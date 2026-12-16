@@ -5,6 +5,7 @@ import { maxBoothPairs } from "./broadcast.js";
 import { bots, weapons, utilities } from "./catalog.js";
 import { lineText } from "./match-view.js";
 import { recordedProfile } from "./ladder.js";
+import { formatProblem, rosterFor, teamSizes } from "./roster.js";
 import { agentGraceMs, turnBudget, turnMs } from "./turn-clock.js";
 
 // Geometry is immutable. Store just the fields that changed and individual
@@ -165,7 +166,7 @@ const nested = new Set(
     [...utilities, ...weapons].join(" ")
   ).split(" "),
 );
-function bounded(x, depth = 0) {
+function bounded(x, tiles, depth = 0) {
   check(depth <= 6);
   if (
     x == null ||
@@ -177,18 +178,18 @@ function bounded(x, depth = 0) {
     check(x.length <= 500);
     return x;
   }
-  if (array(x, 1320)) return x.map((y) => bounded(y, depth + 1));
+  if (array(x, tiles)) return x.map((y) => bounded(y, tiles, depth + 1));
   check(typeof x === "object" && !Array.isArray(x));
   return Object.fromEntries(
     Object.entries(x)
       .filter(([k]) => nested.has(k))
-      .map(([k, y]) => [k, bounded(y, depth + 1)]),
+      .map(([k, y]) => [k, bounded(y, tiles, depth + 1)]),
   );
 }
-function clean(keys, x) {
+function clean(keys, x, tiles) {
   check(x && typeof x === "object" && !Array.isArray(x));
   return Object.fromEntries(
-    Object.entries(select(keys, x)).map(([k, v]) => [k, bounded(v)]),
+    Object.entries(select(keys, x)).map(([k, v]) => [k, bounded(v, tiles)]),
   );
 }
 export function normalizeMatchTape(raw) {
@@ -198,8 +199,7 @@ export function normalizeMatchTape(raw) {
       /^[0-9a-f]{32}$/.test(raw.id) &&
       array(raw.events, 4096) &&
       array(raw.deltas, 4097) &&
-      raw.deltas.length === raw.events.length + 1 &&
-      array(raw.public, raw.initial?.broadcast === true ? 360 : 180),
+      raw.deltas.length === raw.events.length + 1,
   );
   check(
     raw.initial?.clock === turnMs &&
@@ -210,18 +210,22 @@ export function normalizeMatchTape(raw) {
   );
   const board = normalizeArena(raw.initial.board);
   const point = (p) => inside(board, p);
-  const duel =
-    board.mode === "hill" &&
-    board.recipe === "packing" &&
-    board.size === "compact" &&
-    Object.keys(raw.deltas[0]?.seats ?? {}).length === 2;
-  const ids =
-    board.mode === "escort"
-      ? ["A1", "A2"]
-      : duel
-        ? ["A1", "B1"]
-        : ["A1", "A2", "B1", "B2"];
-  check(Object.keys(raw.deltas[0]?.seats ?? {}).length === ids.length);
+  // No layer can list more tiles than both floors hold.
+  const tiles = board.width * board.height * board.floors;
+  // A recording carries no format field. Its first frame lists every seat.
+  const count = Object.keys(raw.deltas[0]?.seats ?? {}).length;
+  const teamSize = board.mode === "escort" ? 2 : count / 2;
+  const ids = rosterFor(board.mode, teamSize);
+  check(
+    teamSizes.includes(teamSize) &&
+      ids.length === count &&
+      !formatProblem(board, teamSize),
+  );
+  // One All line per seat each round, plus a Team line and a ping when the
+  // spectator feed is recorded. Never lower the original allowance.
+  const broadcast = raw.initial.broadcast === true;
+  const lines = ids.length * board.roundCap * (broadcast ? 3 : 1);
+  check(array(raw.public, Math.max(broadcast ? 360 : 180, lines)));
   const tape = {
     version: 4,
     id: raw.id,
@@ -278,7 +282,7 @@ export function normalizeMatchTape(raw) {
       };
     }),
     events: raw.events.map((e, i) => {
-      const event = clean(eventFields, e);
+      const event = clean(eventFields, e, tiles);
       check(
         ids.includes(event.seat) &&
           event.seq === i + 1 &&
@@ -306,12 +310,12 @@ export function normalizeMatchTape(raw) {
       return event;
     }),
     deltas: raw.deltas.map((d, i) => {
-      const delta = clean(fields, d);
+      const delta = clean(fields, d, tiles);
       if (d.seats)
         delta.seats = Object.fromEntries(
           Object.entries(d.seats).map(([k, v]) => {
-            check(/^[0-3]$/.test(k) && Number(k) < ids.length);
-            const seat = clean(seatFields, v);
+            check(/^[0-5]$/.test(k) && Number(k) < ids.length);
+            const seat = clean(seatFields, v, tiles);
             if (!i) Object.assign(seat, publicModel(v));
             return [k, seat];
           }),
@@ -353,7 +357,7 @@ export function normalizeMatchTape(raw) {
     check(
       num(s.score?.A) &&
         num(s.score.B) &&
-        array(s.nextSeats, 3) &&
+        array(s.nextSeats, Math.max(3, ids.length - 1)) &&
         s.nextSeats.every((id) => ids.includes(id)),
     );
     check(new Set(s.seats.map((a) => a.id)).size === ids.length);
@@ -388,7 +392,8 @@ export function normalizeMatchTape(raw) {
     }
     for (const k of ["workers", "patrol", "doubles", "marks", "fires"])
       check(
-        array(s[k], 48) &&
+        // Flamer can keep nine tiles per seat burning.
+        array(s[k], Math.max(48, ids.length * 9)) &&
           s[k].every(
             (u) =>
               u &&
@@ -397,7 +402,7 @@ export function normalizeMatchTape(raw) {
           ),
       );
     for (const k of ["crates", "repairs", "boosts", "ammoPacks", "pickups"])
-      check(array(s[k], 1320) && s[k].every(point));
+      check(array(s[k], tiles) && s[k].every(point));
     check(
       (s.patrolReport == null || typeof s.patrolReport === "string") &&
         s.patrol.every(

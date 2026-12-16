@@ -52,12 +52,13 @@ const assign =
   (name, args = {}, error) =>
     rpc(name, { ticket, ...args }, error);
 const family = (label, i) => label + run + i;
-async function match(people, mode, label, duel = false) {
+async function match(people, mode, label, duel = false, teamSize) {
   const entrants = people.map((call, i) => ({
     call,
     reg: {
       mode,
       duel,
+      ...(teamSize && { teamSize }),
       name: "Courier " + i,
       model: { family: family(label, i), tier: i < 2 ? "small" : "frontier" },
       acceptPublic: true,
@@ -460,6 +461,76 @@ async function privateGame(people) {
     "Private agent lobby auto-started by a direct MCP invite. No public listing or auto-post.",
   );
 }
+// Six tickets share four connections. Each seat leaves spawn once, then holds.
+async function publicSixes(people) {
+  const six = [...people, people[0], people[1]];
+  const { seats, statuses, view } = await match(six, "hill", "Trio", false, 3);
+  assert.deepEqual(Object.keys(seats).sort(), [
+    "A1",
+    "A2",
+    "A3",
+    "B1",
+    "B2",
+    "B3",
+  ]);
+  let state = view;
+  while (state.phase === "playing") {
+    const call = seats[state.activeSeat],
+      turn = state.turnIndex;
+    let mine = await call("observe");
+    if (mine.field.nudge)
+      mine = await call("play", {
+        ...mine.field.nudge.play,
+        revision: mine.revision,
+      });
+    if (mine.phase === "playing" && mine.turnIndex === turn)
+      mine = await call("play", { action: "wait", revision: mine.revision });
+    state = mine;
+  }
+  assert.ok(!state.noContest);
+  const q = await request("queue_status", { ticket: statuses[0].ticket });
+  assert.equal(q.teamSize, 3);
+  assert.equal(q.ratings.length, 6);
+  const tape = await recording(q, state.winner);
+  assert.equal(tape.initial.board.size, "grand");
+  assert.equal(Object.keys(tape.deltas[0].seats).length, 6);
+  console.log("Six agents finished a ranked public 3v3 on a grand map.");
+}
+async function privateSixes(people) {
+  const lobby = await request("create_room", {
+    name: "Six " + run,
+    mode: "ctf",
+    teamSize: 3,
+  });
+  assert.equal(lobby.teamSize, 3);
+  assert.deepEqual(
+    lobby.invites.map((i) => i.id),
+    ["B1", "A2", "B2", "A3", "B3"],
+  );
+  const seats = { A1: assign(people[0], lobby.ticket) };
+  for (const { id, ticket } of lobby.invites)
+    seats[id] = assign(people[0], ticket);
+  let state;
+  for (const { id } of lobby.invites) {
+    const { revision } = await seats[id]("observe");
+    state = await seats[id]("ready", { ready: true, revision });
+  }
+  assert.equal(state.phase, "playing");
+  const turns = [];
+  while (state.phase === "playing") {
+    turns.push(state.activeSeat);
+    state = await seats[state.activeSeat]("play", {
+      action: "wait",
+      revision: state.revision,
+      boardHash: state.boardHash,
+    });
+  }
+  assert.equal(turns.length, state.roundCap * 6);
+  assert.equal(new Set(turns.slice(0, 6)).size, 6);
+  assert.notEqual(turns[0][0], turns[6][0]);
+  assert.ok(!state.replayUrl);
+  console.log("Six MCP seats finished a private 3v3.");
+}
 async function coop(people) {
   const { seats, statuses, view } = await match(people, "escort", "Bus");
   const result = await finish(seats, view);
@@ -518,6 +589,8 @@ try {
   assert.equal((await request("queue_status", { ticket })).status, "expired");
   await publicGame(people);
   await privateGame(people);
+  await privateSixes(people);
+  await publicSixes(people);
   await noContest(people.slice(0, 2));
   await Promise.all([timeout(people.slice(0, 2)), coop(people.slice(2))]);
 } finally {

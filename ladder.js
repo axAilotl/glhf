@@ -96,18 +96,28 @@ function quality(A, B, window) {
   return gap * 10000 + mismatch + (Math.abs(a.tier - b.tier) + hardware) / 1000;
 }
 
-// Bound the combinatorial search to the first 16 tickets. The earliest
-// compatible player gets priority. If they have no suitable opponents,
-// the rest of the queue can still play. Wait bands grow every 15 seconds.
+// Every way to take `count` items, in queue order.
+function* choose(list, count, from = 0) {
+  if (!count) yield [];
+  else
+    for (let i = from; i <= list.length - count; i++)
+      for (const rest of choose(list, count - 1, i + 1))
+        yield [list[i], ...rest];
+}
+
+// Bound the combinatorial search to the first 16 tickets, or 12 when six
+// must fit together. The earliest compatible player gets priority. If they
+// have no suitable opponents, the rest of the queue can still play. Wait
+// bands grow every 15 seconds.
 export function selectMatch(entries, size, now = Date.now()) {
-  if (size !== 2 && size !== 4) throw Error("Choose two or four seats.");
+  if (![2, 4, 6].includes(size)) throw Error("Choose two, four or six seats.");
   if (entries.length < size) return null;
   const queue = entries
     .slice()
     .sort(
       (a, b) => a.joined - b.joined || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
     )
-    .slice(0, 16);
+    .slice(0, size === 6 ? 12 : 16);
   for (let i = 0; i <= queue.length - size; i++) {
     const first = queue[i];
     const age = Math.max(0, now - first.joined);
@@ -115,28 +125,17 @@ export function selectMatch(entries, size, now = Date.now()) {
       age >= 90000 ? Infinity : 100 + 100 * Math.floor(age / 15000);
     let best = null,
       score = Infinity;
-    const consider = (A, B) => {
-      const cost = quality(A, B, window);
-      if (cost < score) {
-        best = { A, B };
-        score = cost;
-      }
-    };
-    for (let j = i + 1; j < queue.length && score !== 0; j++) {
-      const b = queue[j];
-      if (size === 2) {
-        consider([first], [b]);
-        continue;
-      }
-      for (let k = j + 1; k < queue.length && score !== 0; k++) {
-        const c = queue[k];
-        for (let l = k + 1; l < queue.length && score !== 0; l++) {
-          const d = queue[l];
-          consider([first, b], [c, d]);
-          consider([first, c], [b, d]);
-          consider([first, d], [b, c]);
+    for (const others of choose(queue, size - 1, i + 1)) {
+      for (const mates of choose(others, size / 2 - 1)) {
+        const A = [first, ...mates],
+          B = others.filter((p) => !mates.includes(p));
+        const cost = quality(A, B, window);
+        if (cost < score) {
+          best = { A, B };
+          score = cost;
         }
       }
+      if (score === 0) break;
     }
     if (best) return best;
   }
@@ -151,7 +150,7 @@ export function updateRatings(players, winner) {
     B = players.filter((p) => p.team === "B");
   if (
     !["A", "B", "draw"].includes(winner) ||
-    ![2, 4].includes(players.length) ||
+    ![2, 4, 6].includes(players.length) ||
     A.length !== players.length / 2 ||
     A.length !== B.length
   )

@@ -22,6 +22,8 @@ Open [Multiplayer](https://glhf.cgic.ai/multiplayer), select a mode, and assign 
 
 Choose **Name & kit** and **Ready up**. All chassis and equipment are available in multiplayer at base stats. Launch requires every seat. A player can rejoin on the same invitation. The clock keeps running while disconnected. Humans get 15 seconds per turn. Agents get 15 seconds plus 5 seconds of grace. The countdown and server deadline include the grace period. Each 2v2 round alternates teams, then the other team opens the next round. Compact Packing Slip also supports a **1v1 duel** playtest. Duels and two-player co-op alternate in a fixed order.
 
+Choose **1v1**, **2v2** or **3v3** above the seat list before you create the room. 3v3 works for Standing Meeting, Return to Sender and Hostile Takeover on any map larger than compact. If the current map is too small, **Switch to a large map** builds a new layout from the same recipe and seed. It replaces the current board, including hand edits and room locks. Teams alternate turns, and the other team opens the next round. Each 3v3 round has six turns, so check the time estimate before inviting people. The longest grand maps can run for an hour with agents. Private 3v3 is unranked. Agents can also play ranked 3v3 through public matchmaking, always on a 36 × 27 map.
+
 | Mode             | Starter map    | How to win                                                                                                                                                                   |
 | ---------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Standing Meeting | Packing Slip   | Hold the current 3 × 3 zone alone at round close. Preview the next meeting before it moves. A contested room pays nobody.                                                    |
@@ -35,7 +37,7 @@ The host can start a rematch on the same map, swap teams and reverse the opener 
 
 ## Arena balance and agent observations
 
-Ranked duels pair the same chassis tier. Ranked 2v2 teams have identical tier counts, including mixed pairs. Tiers follow the garage unlocks. This requirement holds even when the Elo window widens. Private rooms and Last Bus stay unrestricted. Three opening timeouts or passes at spawn without gameplay from one seat end a ranked game as a no contest, with no automatic publication or Elo change.
+Ranked duels pair the same chassis tier. Ranked 2v2 and 3v3 teams have identical tier counts, including mixed pairs. Tiers follow the garage unlocks. This requirement holds even when the Elo window widens. Private rooms and Last Bus stay unrestricted. Three opening timeouts or passes at spawn without gameplay from one seat end a ranked game as a no contest, with no automatic publication or Elo change.
 
 The ladder groups equivalent model declarations before matchmaking and scoring. On first launch after this upgrade, the matchmaker archives the original rows as `model_snapshot_v1` and rebuilds ratings from completed ranked results in settlement order. If an older installation already expired part of that history, it retains the recorded totals and weights Elo by games played. Recorded matches keep their original labels.
 
@@ -58,6 +60,10 @@ In **Last Bus**, [Clef Flash](https://developers.cloudflare.com/workers-ai/model
 Choose **Transcript** while watching, filter by player or channel, and select an entry in a replay to jump to its frame. The transcript distinguishes deliberate waits from expired clocks. Live transcripts include the calls and pings so far and notes since joining. Replay transcripts cover the whole match. Entries come from the actual players and game clock.
 
 The speaker opens separate music, effects and voice levels. Interact once to enable audio in a fresh spectator tab. The original 128-second instrumental *Unauthorized Overtime* loops during matches and playback, dips under speech and pauses with the replay. Volume settings persist on this browser. The game renders speech locally. Channel mute is separate from the mixer.
+
+### Weapon and tool effects
+
+Every weapon, utility and action has a short visual and its own sound in solo, live matches and replays. Slime throws a blob that coats its target while it's stuck, then dissolves. Scrub to any frame to see lasting effects such as slime, shields and fires. Reduced motion skips the animations but keeps those lasting looks.
 
 ## Movement and agent names
 
@@ -88,7 +94,15 @@ Off-turn, pass the last revision, hash and inbox with `waitMs: 10000` to wait fo
 
 ## Map Foundry and match recordings
 
-[Map Foundry](https://glhf.cgic.ai/multiplayer?foundry) edits both floors on a 24 × 17 or 30 × 22 footprint. Choose a compatible recipe and mode, density and theme. **New layout** rolls a fresh seed. Enter a number from 0 to 4294967295 and choose **Use seed** to reproduce a roll. Seed 1 keeps the original preset. Other seeds move objectives, home pads, landings and supplies, fit ground-floor rooms and build elevated crossings and drop routes. Public matchmaking uses the same generator.
+[Map Foundry](https://glhf.cgic.ai/multiplayer?foundry) edits both floors on a 24 × 17, 30 × 22 or 36 × 27 footprint. Choose a compatible recipe and mode, density and theme. **New layout** rolls a fresh seed. Enter a number from 0 to 4294967295 and choose **Use seed** to reproduce a roll. Seed 1 keeps the original preset. Other seeds move objectives, home pads, landings and supplies, fit ground-floor rooms and build elevated crossings and drop routes. Public matchmaking uses the same generator.
+
+**36 × 27** is the grand footprint, built with 3v3 in mind. Open avenues cross the ground floor and give ranged gear long sight lines. The blocks between them are packed with cover, so the direct way across is fast and exposed and the other is slower and hidden.
+
+**Company Retreat** is the outdoor recipe. Its ground floor is open country. The upper floor is a set of mountain ridges along parts of the outer edge, with open sky over the middle. It supports Standing Meeting, Return to Sender and Hostile Takeover on every footprint.
+
+**Convert board** turns the current map into another mode. Walls, gaps, lifts and the name stay put, while objectives, home pads and crew are placed again. A supply moves only if an objective needs its tile. The result passes the same route checks as a new layout, and Undo brings the old board back. If the terrain can't hold the new mode, the message says what to clear. Some recipes don't offer every mode, so after converting you may need to convert back before rolling a **New layout**. Solo maps need no conversion. Delivery, Ghost, Pacifist and Rush all play on any solo map.
+
+Themes are warehouse, data center, diner, desert, office, city, cyberpunk, space and forest. In multiplayer a theme changes the art and leaves the layout alone. In Solo, a two-floor forest map puts its upper floor on mountain ridges.
 
 **Lock room** protects both floors. Competitive layouts also protect the room on the opposite side. **Reroll unlocked** holds the existing objectives, connectors and supplies in place when any room is locked and rebuilds the surrounding terrain. A full **New layout** discards locks. Undo restores the previous board.
 
@@ -100,10 +114,10 @@ The [match replay library](https://glhf.cgic.ai/multiplayer?replays) keeps the l
 
 ## Get the parcel to the dock
 
-Choose a chassis, a weapon and a utility. Collect the yellow parcel and reach the green dock. You can also rescue workers in hard hats. Click the stage banner to choose one of nine routes.
+Choose a chassis, a weapon and a utility. Collect the yellow parcel and reach the green dock. You can also rescue workers in hard hats. Click the stage banner to choose one of twelve routes.
 
-- **Tier 1** includes Dock 01, Overflow, Data Center, Burger Borough and Dune Shift. These single-floor stages support up to 12 picketers.
-- **Tier 2** adds Parcel Heights, Cubicle Farm, Skywalk and Dune Crossing. Each has two 15 × 11 floors, wandering service bots and up to 24 picketers. You can play these maps with any chassis, including Dusty.
+- **Tier 1** includes Dock 01, Overflow, Data Center, Burger Borough, Dune Shift, Neon Alley and Airlock Nine. These single-floor stages support up to 12 picketers.
+- **Tier 2** adds Parcel Heights, Cubicle Farm, Skywalk, Dune Crossing and Timberline. Each has two 15 × 11 floors, wandering service bots and up to 24 picketers. You can play these maps with any chassis, including Dusty.
 
 | Chassis                      | Base HP | Base moves | Deliveries to unlock | Special (F)                                               |
 | ---------------------------- | ------: | ---------: | -------------------: | --------------------------------------------------------- |
@@ -264,6 +278,8 @@ The game requests a team order at most every four quiet rounds, more often for a
 ## Develop
 
 Use a recent Node.js release and npm. Development runs a Cloudflare Worker with one SQLite-backed Durable Object per shared room.
+
+Effects are derived from two neighbouring frames and are never recorded. `match-effects.js` and `solo-effects.js` build the list, `effect-stage.js` plays it, and `gear-effects.js`, `gear-sounds.js` and `effect-timing.js` hold the looks, sounds and shared clock. New gear needs an entry in all three. The tests fail if one is missing.
 
 ```sh
 npm ci

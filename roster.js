@@ -1,0 +1,57 @@
+// Every seat list, format label and turn order comes from here. Seat lists
+// alternate teams because stored rooms and recordings key seats by index.
+export const teamSizes = [1, 2, 3];
+export const seatShapes = {
+  A1: "●",
+  B1: "■",
+  A2: "◆",
+  B2: "▲",
+  A3: "★",
+  B3: "✚",
+};
+const rival = (team) => (team === "A" ? "B" : "A");
+
+function alternate(first, teamSize) {
+  return teamSizes
+    .slice(0, teamSize)
+    .flatMap((n) => [first + n, rival(first) + n]);
+}
+export function rosterFor(mode, teamSize = 2) {
+  return mode === "escort" ? ["A1", "A2"] : alternate("A", teamSize);
+}
+// Teams swap the opening activation each round, except in fixed-order duels
+// and co-op.
+export function turnOrder(mode, seats, opener, round) {
+  if (mode === "escort") return opener === "A" ? ["A1", "A2"] : ["A2", "A1"];
+  const swap = seats > 2 && round % 2 === 0;
+  return alternate(swap ? rival(opener) : opener, seats / 2);
+}
+
+// Accepts a teamSize, the original duel flag, or both when they agree. Rooms
+// stored before teamSize existed carry only the flag.
+export function teamSizeOf({ teamSize, duel } = {}) {
+  if (teamSize == null) return duel === true ? 1 : 2;
+  if (!teamSizes.includes(teamSize))
+    throw Error("Choose a teamSize of 1, 2 or 3.");
+  if (duel != null && (duel === true) !== (teamSize === 1))
+    throw Error("Use either teamSize or duel.");
+  return teamSize;
+}
+// Explains why this board can't host the format. Null means it can.
+export function formatProblem(board, teamSize) {
+  if (teamSize === 2) return null;
+  if (teamSize === 1)
+    return board.mode === "hill" &&
+      board.size === "compact" &&
+      board.recipe === "packing"
+      ? null
+      : "Duels use compact Packing Slip meetings.";
+  if (board.mode === "escort")
+    return "Last Bus is for two players. Choose another mode for 3v3.";
+  return board.size === "compact"
+    ? "3v3 needs a large map. Choose a bigger footprint or play 2v2."
+    : null;
+}
+export function formatName(mode, teamSize = 2) {
+  return mode === "escort" ? "Co-op" : teamSize + "v" + teamSize;
+}

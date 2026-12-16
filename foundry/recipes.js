@@ -1,13 +1,10 @@
 import { LAYERS, atFloor } from "../board.js";
-export const themes = [
-  "warehouse",
-  "office",
-  "desert",
-  "city",
-  "server",
-  "diner",
-];
-export const sizes = { compact: [24, 17], large: [30, 22] };
+import { themeIds } from "../themes.js";
+export const themes = themeIds;
+export const sizes = { compact: [24, 17], large: [30, 22], grand: [36, 27] };
+export const sizeTitles = Object.fromEntries(
+  Object.entries(sizes).map(([k, [w, h]]) => [k, w + " × " + h]),
+);
 export const modes = {
   hill: "Standing Meeting",
   ctf: "Return to Sender",
@@ -51,6 +48,15 @@ export const recipes = {
     rooms: ["Food Court", "Payroll", "Bus Stop"],
     prop: "Bus",
   },
+  ridge: {
+    salt: 0x3d7e,
+    title: "Company Retreat",
+    theme: "forest",
+    size: "large",
+    modes: ["hill", "dom", "ctf"],
+    rooms: ["Campfire Sync", "Trust Fall", "Quiet Reflection"],
+    prop: "Moose",
+  },
 };
 export const defaultRecipe = {
   hill: "packing",
@@ -58,7 +64,28 @@ export const defaultRecipe = {
   ctf: "merger",
   escort: "bus",
 };
+// Which layouts a recipe can roll. A locked reroll keeps the base's objectives,
+// so a board converted to a mode its recipe never rolls can still refit rooms.
 export function optionsFor(o = {}) {
+  const spec = settingsFor(o);
+  const r = recipes[spec.recipe];
+  const held =
+    spec.locks.length &&
+    o.base?.recipe === spec.recipe &&
+    o.base.mode === spec.mode;
+  if (!r.modes.includes(spec.mode) && !held)
+    throw Error(
+      r.title +
+        " does not support that mode as a new layout. Convert a board to " +
+        modes[spec.mode] +
+        " in Map Foundry, or choose another recipe.",
+    );
+  return spec;
+}
+
+// What a finished board may declare. The recipe records whose terrain it is.
+// Any mode is allowed, since normalizeArena still has to prove the routes.
+export function settingsFor(o = {}) {
   if (!o || typeof o !== "object" || Array.isArray(o))
     throw Error("Choose a Foundry recipe.");
   for (const key of ["mode", "recipe", "size", "theme", "density"]) {
@@ -76,8 +103,7 @@ export function optionsFor(o = {}) {
       seed = 1,
       locks = [],
     } = o;
-  if (!r.modes.includes(mode))
-    throw Error(r.title + " does not support that mode.");
+  if (!Object.hasOwn(modes, mode)) throw Error("Choose a Foundry mode.");
   if (
     !Object.hasOwn(sizes, size) ||
     !themes.includes(theme) ||
@@ -86,16 +112,12 @@ export function optionsFor(o = {}) {
     throw Error("Choose a Foundry size, theme and density.");
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
     throw Error("Seed must be an unsigned 32-bit integer.");
-  const [width, height] = sizes[size];
+  const [width, height] = sizes[size],
+    rooms = (width / 6) * Math.floor(height / 5);
   if (
     !Array.isArray(locks) ||
-    locks.length > 20 ||
-    locks.some(
-      (n) =>
-        !Number.isInteger(n) ||
-        n < 0 ||
-        n >= (width / 6) * Math.floor(height / 5),
-    )
+    locks.length > Math.max(20, rooms) ||
+    locks.some((n) => !Number.isInteger(n) || n < 0 || n >= rooms)
   )
     throw Error("Invalid room lock.");
   return {
@@ -148,6 +170,10 @@ export const axes = (b) => [
   b.dock,
 ];
 
+// Seed 1 keeps the four authored starter plans on the original footprints.
+export const starter = (b) =>
+  b.seed === 1 && !b.locks.length && b.size !== "grand" && b.recipe !== "ridge";
+
 export function skeleton(options) {
   const spec = optionsFor(options);
   const { width: w, height: h, recipe, mode } = spec,
@@ -170,7 +196,7 @@ export function skeleton(options) {
     landmarks: [],
     props: [],
   };
-  if (spec.seed !== 1 || spec.locks.length) return b;
+  if (!starter(spec)) return b;
   const landmark = (name, at) => b.landmarks.push({ name, at });
   const pair = (px, py, z = 0) => [
     atFloor([px, py], z),

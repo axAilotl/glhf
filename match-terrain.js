@@ -1,11 +1,13 @@
 import { Group } from "three";
-import { atFloor, connectorAt, floorOf, same } from "./board.js";
+import { atFloor, connectorAt, floorOf, has, same } from "./board.js";
 import { box, group, cyl, robot } from "./models.js";
-import { floorColors, prop } from "./environments.js";
+import { floorDetail, prop } from "./environments.js";
+import { floorColor, themes } from "./themes.js";
 import { pickup, worker, picketer, carton, breakable } from "./pieces.js";
-import { carriedPiece } from "./gadget-layers.js";
-import { connector, clearance } from "./decks.js";
-import { markTile } from "./route-layer.js";
+import { alarmTile, carriedPiece, hologram, sauce } from "./gadget-layers.js";
+import { bubbleShell, buildOf, slimeCoat } from "./gadget-models.js";
+import { slimed } from "./slime-coat.js";
+import { cliff, connector, clearance, directions } from "./decks.js";
 
 const teams = { A: 0x0082dc, B: 0xe84627 };
 const tileGroup = (g, p) => group(g, p[0], 0, p[1]);
@@ -64,6 +66,22 @@ function landmark(tile, name) {
       for (const side of [-1, 1])
         cyl(tile, ink, d * 0.42, 0.16, side * 0.29, 0.154, 0.1, "x", 12);
     }
+  } else if (name === "Moose") {
+    // Head of People. Wears the lanyard outdoors.
+    const hide = 0x7a4a2b,
+      antler = 0xf0d9a8;
+    box(tile, hide, 0, 0.55, -0.08, 0.46, 0.4, 0.74, 0.09);
+    box(tile, hide, 0, 0.84, 0.27, 0.27, 0.4, 0.24, 0.07);
+    box(tile, 0x996441, 0, 0.98, 0.42, 0.24, 0.22, 0.34, 0.07);
+    box(tile, teams.A, 0, 0.69, 0.36, 0.3, 0.07, 0.15);
+    box(tile, white, 0, 0.55, 0.32, 0.17, 0.2, 0.05);
+    for (const d of [-1, 1]) {
+      for (const z of [-0.33, 0.18])
+        box(tile, ink, d * 0.15, 0.19, z, 0.11, 0.38, 0.11);
+      box(tile, ink, d * 0.125, 1.04, 0.45, 0.03, 0.07, 0.07);
+      box(tile, antler, d * 0.27, 1.17, 0.27, 0.31, 0.07, 0.1);
+      box(tile, antler, d * 0.4, 1.27, 0.27, 0.08, 0.25, 0.31, 0.03);
+    }
   }
 }
 
@@ -71,29 +89,29 @@ export function terrainLayer(b, deck) {
   const g = new Group();
   const holes = stamp(b.voids),
     walls = stamp(b.walls);
+  const palette = themes[b.theme].deck,
+    [below, belowWall] = palette.matchBelow;
   const props = new Map(b.props.map((p) => [String(p.at), p.name]));
   for (let x = 0; x < b.width; x++)
     for (let y = 0; y < b.height; y++) {
       const p = atFloor([x, y], deck),
         key = String(p);
       if (deck && !holes.has(String([x, y]))) {
-        box(g, 0x8394a4, x, -clearance, y, 0.977, 0.08, 0.977);
+        box(g, below, x, -clearance, y, 0.977, 0.08, 0.977);
         if (walls.has(String([x, y])))
-          box(g, 0x647280, x, -clearance + 0.2, y, 0.84, 0.36, 0.84);
+          box(g, belowWall, x, -clearance + 0.2, y, 0.84, 0.36, 0.84);
       }
       if (holes.has(key)) continue;
       const tile = tileGroup(g, p);
-      box(tile, deck ? 0x177a91 : 0x383f4a, 0, -0.19, 0, 1, 0.32, 1);
-      box(
-        tile,
-        floorColors[b.theme][(x + y) % 2],
-        0,
-        -0.035,
-        0,
-        0.964,
-        0.07,
-        0.964,
-      );
+      box(tile, deck ? palette.slab : palette.ground, 0, -0.19, 0, 1, 0.32, 1);
+      box(tile, floorColor(b.theme, p), 0, -0.035, 0, 0.964, 0.07, 0.964);
+      if (deck && palette.cliff)
+        for (const d of directions) {
+          const [u, v] = [x + d[0], y + d[1]];
+          const inside = u >= 0 && v >= 0 && u < b.width && v < b.height;
+          if (!inside || holes.has(String(atFloor([u, v], deck))))
+            cliff(tile, p, d, palette.cliff);
+        }
       if (walls.has(key)) {
         const name = props.get(key);
         if (name) landmark(tile, name);
@@ -101,9 +119,9 @@ export function terrainLayer(b, deck) {
         else {
           const wall = group(tile);
           wall.scale.y = 0.72;
-          prop(wall, b.theme, x, y);
+          prop(wall, b.theme, x, y, deck);
         }
-      }
+      } else floorDetail(tile, b.theme, p);
       const link = connectorAt(b, p);
       if (link) connector(tile, link, p, false, false, false);
     }
@@ -168,35 +186,37 @@ export function piecesLayer(s, deck, pins) {
   ])
     for (const p of s[key]?.filter(visible) ?? [])
       pickup(tileGroup(g, p), kind, false);
-  for (const w of s.workers)
-    if (visible(w.pos)) worker(tileGroup(g, w.pos), w.hp);
-  for (const u of s.doubles)
-    if (visible(u.pos)) {
-      const d = tileGroup(g, u.pos);
-      cyl(d, 0x00c4ce, 0, 0.4, 0, 0.32, 0.8, "y", 6);
-      box(d, 0x47ffff, 0, 0.62, 0.31, 0.45, 0.18, 0.09);
-    }
-  for (const { at } of s.fires)
-    if (visible(at)) {
-      const flame = tileGroup(g, at);
-      cyl(flame, 0xff490c, 0, 0.05, 0, 0.45, 0.09);
-      for (const d of [-1, 0, 1])
-        box(
-          flame,
-          d ? 0xed3b09 : gold,
-          0.17 * d,
-          0.19,
-          0,
-          0.11,
-          d ? 0.4 : 0.62,
-          0.11,
-        ).rotation.z = -0.2;
-    }
+  // Leave the middle of an occupied tile to whoever is standing on it.
+  const busy = (p) =>
+    has(s.crates, p) ||
+    [...s.seats, ...s.patrol, ...s.workers, ...s.doubles].some((u) =>
+      same(u.pos, p),
+    );
+  for (const { at, remaining } of s.fires)
+    if (visible(at)) sauce(tileGroup(g, at), busy(at), remaining);
   for (const { at } of s.marks)
-    if (visible(at)) markTile(tileGroup(g, at), "target", 0, 0, 0.13);
+    if (visible(at)) alarmTile(tileGroup(g, at), busy(at));
   return g;
 }
-export function patrolModel(parent, unit) {
+// Workers and decoys stay out of the terrain batch, so they can be carried,
+// thrown, swapped and walked along.
+export function workerModel(parent, unit) {
+  const body = tileGroup(parent, unit.pos);
+  worker(body, unit.hp);
+  return { body };
+}
+export function doubleModel(parent, unit, s) {
+  const body = tileGroup(parent, unit.pos);
+  const { bot, gear } = s.seats.find((a) => a.id === unit.owner);
+  hologram(body, { bot, gear, remaining: unit.steps.length });
+  return { body };
+}
+// Slime is drawn from the frame itself, so scrubbing to a stuck turn shows it.
+function coated(body, model) {
+  const build = buildOf(model, body);
+  return { goo: slimeCoat(group(body), build), build };
+}
+export function patrolModel(parent, unit, s) {
   const body = tileGroup(parent, unit.pos);
   const ring = unit.stun ? 0x47ffff : 0xf02e20;
   cyl(body, ring, 0, 0.075, 0, 0.49, 0.075, "y", 8);
@@ -211,7 +231,12 @@ export function patrolModel(parent, unit) {
   // Health faces the camera even as the person turns a corner.
   body.add(bar);
   bar.position.y += person.position.y;
-  return { body, model: person, bar };
+  return {
+    body,
+    model: person,
+    bar,
+    ...(slimed(s, unit) ? coated(body, person.children[0]) : {}),
+  };
 }
 export function courierModel(parent, a) {
   const body = group(parent);
@@ -224,7 +249,7 @@ export function courierModel(parent, a) {
     0.51,
     0.115,
     "y",
-    a.id[1] === "1" ? 24 : 4,
+    { 1: 24, 2: 4, 3: 3 }[a.id[1]],
   );
   if (a.cover) carton(body, 0, 0.1, 0, 0.8);
   const model = a.cover ? null : robot(body, a.bot, a.gear);
@@ -233,19 +258,13 @@ export function courierModel(parent, a) {
     model.position.y = 0.096;
     model.rotation.y = a.team === "A" ? Math.PI / 2 : -Math.PI / 2;
   }
-  if (a.carry) carriedPiece(body, { ...a.carry, unit: a.carry });
-  if (a.parcel || a.flag) cargo(group(body, -0.31, 0.79, 0), a.flag);
-  if (a.shield)
-    for (let i = 0; i < 5; i++)
-      cyl(
-        body,
-        0x47ffff,
-        0.51 * Math.cos(1.257 * i),
-        0.44,
-        0.51 * Math.sin(1.257 * i),
-        0.04,
-        0.77,
-      );
+  const cargoSeat = a.carry
+    ? carriedPiece(body, { ...a.carry, unit: a.carry })
+    : null;
+  const held = a.parcel || a.flag ? group(body, -0.31, 0.79, 0) : null;
+  if (held) cargo(held, a.flag);
+  const bubble = a.shield ? bubbleShell(body) : null;
+  const slime = a.stun && a.hp ? coated(body, model ?? body) : {};
   if (!a.hp) body.scale.y = 0.26;
-  return { body, model };
+  return { body, model, cargo: cargoSeat, held, bubble, ...slime };
 }

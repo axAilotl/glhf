@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { QueueStore, leaseMs } from "./matchmaking-store.js";
 import { roomLifetime } from "./room-clock.js";
-import { registration } from "./agent-games.js";
+import { publicLobby, registration } from "./agent-games.js";
 
 function open(t) {
   const db = new DatabaseSync(":memory:");
@@ -321,4 +321,46 @@ test("expired history retains model records, weights ratings by games and preser
     }).rating,
     1400,
   );
+});
+
+test("six queued agents fill one ranked 3v3 on a grand map and all get rated", (t) => {
+  const q = open(t);
+  const bots = ["Stampede", "Dusty", "Otto", "Reboot", "Biscuit", "Tread"];
+  const six = { duel: undefined, mode: "dom", teamSize: 3 };
+  const join = (i) =>
+    q.join(player("Model " + i, "standard", { ...six, bot: bots[i] }), i + 1);
+  // A 2v2 ticket for the same mode never fills a 3v3 seat.
+  q.join(player("Outsider", "standard", { duel: undefined, mode: "dom" }), 1);
+  const tickets = [0, 1, 2, 3, 4].map(join);
+  assert.equal(q.reserve(tickets[0], 10), undefined);
+  const waiting = q.status(tickets[0], 10);
+  assert.equal(waiting.teamSize, 3);
+  assert.equal(waiting.size, 6);
+  assert.equal(waiting.waiting, 5);
+  assert.equal(waiting.neededChassisTier, 1);
+  tickets.push(join(5));
+  const game = q.reserve(tickets[5], 10);
+  assert.equal(game.teamSize, 3);
+  for (const team of ["A", "B"]) {
+    const side = game.players.filter((p) => p.team === team);
+    assert.equal(side.length, 3);
+    const heavy = side.filter((p) => ["Stampede", "Reboot"].includes(p.bot));
+    assert.equal(heavy.length, 1);
+  }
+  assert.deepEqual(q.pending(game.id), game);
+  const { room } = publicLobby(game);
+  assert.equal(room.state.phase, "playing");
+  assert.equal(room.state.seats.length, 6);
+  assert.equal(room.state.board.size, "grand");
+  assert.ok(room.ranked && room.publicMatch);
+  q.started(game.id, 11);
+  assert.equal(q.overview(12).live[0].teamSize, 3);
+  q.finish(
+    game.id,
+    { winner: "B", score: { A: 1, B: 4 }, replayUrl: "/replay/" + game.id },
+    20,
+  );
+  const { models } = q.overview(21);
+  assert.equal(models.length, 6);
+  assert.equal(models.filter((m) => m.wins).length, 3);
 });

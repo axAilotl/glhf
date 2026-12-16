@@ -11,12 +11,14 @@ import {
   Pencil,
   Route,
   ArrowRight,
+  Repeat2,
 } from "lucide";
 import { $, show, modal, safe, icon } from "./ui.js";
 import { makeArena, normalizeArena, recipes, themes, modes } from "./arenas.js";
 import { atFloor, floorOf, same } from "./board.js";
 import { priceArena } from "./route-budget.js";
-import { roomId, lockedRooms } from "./foundry/recipes.js";
+import { roomId, lockedRooms, sizeTitles } from "./foundry/recipes.js";
+import { convertMode } from "./foundry/convert.js";
 import { palette, paint, toggleRoom, cellsFor } from "./foundry/paint.js";
 import { downloadMap, readMapFile } from "./map-file.js";
 import "./foundry.css";
@@ -75,11 +77,16 @@ export function openFoundry(initial, onUse, onShare) {
       <div class="fy-config">
         ${select("recipe", "Recipe", options(recipeList))}
         ${select("mode", "Mode", "")}
-        ${select("size", "Footprint", options({ compact: "24 × 17", large: "30 × 22" }))}
+        ${select("size", "Footprint", options(sizeTitles))}
         ${select("theme", "Theme", choices(themes))}
         ${select("density", "Density", choices(["light", "normal", "dense"]))}
         <label>Seed<input id="fy-seed" type="number" min="0" max="4294967295" step="1"></label>
         ${btn("roll", "New layout", Dices, "dark")}
+      </div>
+      <div class="fy-convert">
+        ${select("convert", "Convert this board to", "")}
+        ${btn("convert-go", "Convert board", Repeat2)}
+        <p>Keeps the walls, gaps, lifts and name. Places new pads and objectives you can paint.</p>
       </div>
       <div class="fy-how">Roll a new layout or enter a seed to reproduce one. Reroll unlocked keeps marked rooms. Seed 1 loads the preset.</div>
       <div class="fy-body">
@@ -151,7 +158,10 @@ export function openFoundry(initial, onUse, onShare) {
   }
   function recipeOptions() {
     const r = recipes[value("recipe")];
-    el("mode").innerHTML = optionLabels(r.modes, modes);
+    // A converted board can play a mode its recipe never rolls.
+    const extra =
+      value("recipe") === b.recipe && !r.modes.includes(b.mode) ? [b.mode] : [];
+    el("mode").innerHTML = optionLabels([...r.modes, ...extra], modes);
     el("theme").value = r.theme;
     el("size").value = r.size;
   }
@@ -169,6 +179,10 @@ export function openFoundry(initial, onUse, onShare) {
     for (const key of ["theme", "mode", "size", "density", "seed"])
       el(key).value = b[key];
     el("name").value = b.title;
+    el("convert").innerHTML = optionLabels(
+      Object.keys(modes).filter((k) => k !== b.mode),
+      modes,
+    );
     el("brush").innerHTML = options(palette(b));
     el("brush").value = "walls";
     focus = atFloor([0, 0], floor);
@@ -221,6 +235,12 @@ export function openFoundry(initial, onUse, onShare) {
       next.attempt
         ? "Repaired on attempt " + (next.attempt + 1) + "."
         : "Seed " + b.seed + " · " + b.layout,
+    );
+  }
+  function convert() {
+    replace(convertMode(b, value("convert")));
+    status(
+      "Converted to " + modes[b.mode] + ". Undo brings the last board back.",
     );
   }
   function validate() {
@@ -339,7 +359,8 @@ export function openFoundry(initial, onUse, onShare) {
       " · Room " +
       (roomId(b, p) + 1);
     const cursor = el("cursor");
-    cursor.style.gridArea = p[1] + 1 + " / " + (p[0] + 1);
+    // An absolute child needs both ends, or it runs to the far corner.
+    cursor.style.gridArea = [p[1] + 1, p[0] + 1, p[1] + 2, p[0] + 2].join("/");
   }
   function draw() {
     cells = cellsFor(b, floor);
@@ -482,6 +503,7 @@ export function openFoundry(initial, onUse, onShare) {
   click("roll", () => roll(false));
   click("preset", () => roll(false, true));
   click("reroll", () => roll(true));
+  click("convert-go", convert);
   el("recipe").onchange = () => {
     recipeOptions();
     status("Choose New layout to replace the displayed board.");

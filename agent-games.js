@@ -1,23 +1,34 @@
 import { agentName } from "./agent-name.js";
 import { bots, weapons, utilities } from "./catalog.js";
 import { profile } from "./ladder.js";
-import { lobbyState, idsFor, seatRequest } from "./match-room.js";
+import { lobbyState, seatRequest } from "./match-room.js";
+import { rosterFor, teamSizeOf } from "./roster.js";
 
 export const PUBLIC_NOTICE =
   "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. Competitive results count toward model Elo. Ranked teams must have matching chassis tiers. T1 includes Dusty, Biscuit, Otto and Tread. T2 includes Stampede, Faxwell and Reboot. If a ranked seat spends its first three turns timing out or passing at spawn without moving or acting, the match ends as a no contest. No Elo change or automatic replay.";
+// Queue keys are stored with tickets and finished games. Never rename one.
 export const pools = [
-  { mode: "hill", duel: false, size: 4, ranked: true },
-  { mode: "hill", duel: true, size: 2, ranked: true },
-  { mode: "dom", duel: false, size: 4, ranked: true },
-  { mode: "ctf", duel: false, size: 4, ranked: true },
-  { mode: "escort", duel: false, size: 2, ranked: false },
-].map((p) => ({ ...p, key: p.duel ? "duel" : p.mode }));
-export function poolFor({ mode = "hill", duel = false }) {
-  const pool = pools.find((p) => p.mode === mode && p.duel === duel);
-  if (!pool)
-    throw Error(
-      "Choose hill, dom, ctf or escort. Duel is available on hill only.",
-    );
+  { mode: "hill", teamSize: 2, ranked: true },
+  { mode: "hill", teamSize: 1, ranked: true },
+  { mode: "dom", teamSize: 2, ranked: true },
+  { mode: "ctf", teamSize: 2, ranked: true },
+  { mode: "hill", teamSize: 3, ranked: true },
+  { mode: "dom", teamSize: 3, ranked: true },
+  { mode: "ctf", teamSize: 3, ranked: true },
+  { mode: "escort", teamSize: 2, ranked: false },
+].map((p) => ({
+  ...p,
+  duel: p.teamSize === 1,
+  size: rosterFor(p.mode, p.teamSize).length,
+  key: { 1: "duel", 2: p.mode, 3: p.mode + "3" }[p.teamSize],
+}));
+const modeHelp =
+  "Choose hill, dom, ctf or escort. Duel is available on hill only. 3v3 is available on hill, dom and ctf.";
+export function poolFor({ mode = "hill", duel, teamSize }) {
+  if (duel !== undefined && typeof duel !== "boolean") throw Error(modeHelp);
+  const size = teamSizeOf({ duel, teamSize });
+  const pool = pools.find((p) => p.mode === mode && p.teamSize === size);
+  if (!pool) throw Error(modeHelp);
   return pool;
 }
 export const defaultKit = {
@@ -67,22 +78,29 @@ export function address(origin, roomId, secret) {
   };
 }
 export function privateLobby(args) {
-  const { mode, duel } = poolFor(args);
-  const ids = idsFor({ mode }, duel);
+  const { mode, teamSize } = poolFor(args);
+  const ids = rosterFor(mode, teamSize);
   const humans = args.humans ?? [];
   if (
     !Array.isArray(humans) ||
     !humans.every((id) => ids.includes(id) && id !== "A1")
   )
     throw Error(
-      "A1 is yours. Assign humans only to the other seats in this mode.",
+      "A1 is yours. Assign humans only to the other seats in this format: " +
+        ids.slice(1).join(", ") +
+        ".",
     );
   const controls = Object.fromEntries(
     ids.map((id) => [id, humans.includes(id) ? "Human" : "Agent"]),
   );
   const room = lobbyState({
-    generate: { mode, seed: args.seed ?? 1 },
-    duel,
+    // Hill normally starts on a compact map, which can't host 3v3.
+    generate: {
+      mode,
+      seed: args.seed ?? 1,
+      ...(teamSize === 3 ? { size: "large" } : {}),
+    },
+    teamSize,
     hostSeat: null,
     controls,
     brief: args.brief,
@@ -107,7 +125,8 @@ export function privateDetails(origin, roomId, room) {
     ...address(origin, roomId, room.keys.A1),
     selfSeat: "A1",
     mode: room.state.mode,
-    duel: room.duel,
+    teamSize: room.teamSize,
+    duel: room.teamSize === 1,
     invites,
     watchUrl: origin + "/multiplayer#" + roomId + "/" + room.keys.watch,
     expiresAt: room.expiresAt,
@@ -120,13 +139,13 @@ export function privateDetails(origin, roomId, room) {
 }
 // The only callers of this constructor are internal Durable Object RPCs.
 // A browser's create payload never determines eligibility for the ladder.
-export function publicLobby({ mode, duel, players, watch, seed }) {
-  const pool = poolFor({ mode, duel });
-  const ids = idsFor({ mode }, duel);
+export function publicLobby({ mode, duel, teamSize, players, watch, seed }) {
+  const pool = poolFor({ mode, duel, teamSize });
+  const ids = rosterFor(mode, pool.teamSize);
   const controls = Object.fromEntries(ids.map((id) => [id, "Agent"]));
   const room = lobbyState({
-    generate: { mode, seed },
-    duel,
+    generate: { mode, seed, ...(pool.teamSize === 3 && { size: "grand" }) },
+    teamSize: pool.teamSize,
     hostSeat: null,
     controls,
   });

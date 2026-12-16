@@ -2,6 +2,7 @@ import { replayLog } from "./match-log.js";
 import { spokenLine } from "./match-radio.js";
 import { music } from "./mixer.js";
 import { matchEffects } from "./match-sound.js";
+import { coatFrames, coatMatch } from "./slime-coat.js";
 import { History, Download, Trash2, Play, Link2 } from "lucide";
 import { show, icon, toast, safe, modal, $ } from "./ui.js";
 import { matchFrames, normalizeMatchTape } from "./match-tape.js";
@@ -125,7 +126,7 @@ function frameMs({ lastEvent: e }) {
 }
 
 export function watchMatch(tape, exit, { url, step = 0 } = {}) {
-  const frames = Array.from(matchFrames(tape));
+  const frames = coatFrames(matchFrames(tape), coatMatch);
   let timer;
   const replay = {
     index: 0,
@@ -141,6 +142,12 @@ export function watchMatch(tape, exit, { url, step = 0 } = {}) {
       this.focusSeat = id;
       draw(i);
       delete this.focusSeat;
+    },
+    // One step forward shows the play itself. Steps back and seeks don't.
+    step(by) {
+      this.playing = false;
+      const next = Math.max(0, Math.min(this.total, this.index + by));
+      draw(next, next === this.index + 1);
     },
     toggle() {
       this.playing = !this.playing;
@@ -174,8 +181,10 @@ export function watchMatch(tape, exit, { url, step = 0 } = {}) {
     );
     const frame = frames[replay.index];
     if (advance) matchEffects(frames[replay.index - 1], frame);
-    replay.finished = advance && replay.index === replay.total;
+    replay.finished =
+      advance && replay.playing && replay.index === replay.total;
     if (replay.index === replay.total) replay.playing = false;
+    replay.animated = advance || replay.playing;
     music(replay.playing);
     renderMatch(frame, controls);
     if (!replay.playing) return;
