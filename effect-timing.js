@@ -1,5 +1,7 @@
 // Milliseconds at normal speed: how long each effect lasts and when it lands.
-// Pictures, sounds and follow-up effects all read the same clock.
+// Pictures, sounds and follow-up effects all read the same clock, so `tempo`
+// slows every one of them together.
+const tempo = 1.5;
 const clock = {
   Glock: [420, 120],
   Chainsword: [500, 160],
@@ -15,11 +17,12 @@ const clock = {
   Forklift: [440, 360],
   Magnet: [520, 420],
   Portal: [480, 240],
-  Jetpack: [640, 560],
-  Grapple: [560, 480],
+  Jetpack: [900, 760],
+  Grapple: [860, 780],
   Bubble: [520, 260],
   special: [700, 300],
-  trample: [480, 280],
+  trample: [640, 300],
+  heal: [860, 0],
   shove: [380, 90],
   throw: [520, 416],
   ask: [680, 120],
@@ -38,5 +41,5 @@ const clock = {
   won: [950, 0],
 };
 export const effectKinds = Object.keys(clock);
-export const lengthOf = (kind) => clock[kind][0];
-export const landsAt = (kind) => clock[kind]?.[1] ?? 0;
+export const lengthOf = (kind) => clock[kind][0] * tempo;
+export const landsAt = (kind) => (clock[kind]?.[1] ?? 0) * tempo;

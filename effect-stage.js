@@ -73,9 +73,16 @@ export function createStage() {
 
   // `find(id)` returns a drawn piece and `ghost(id, parent)` rebuilds one from
   // the frame before, for a target that is already off the board.
-  function play(effects, parent, { deck, find, ghost, facing, start = 0 }) {
+  // `grow` enlarges whatever the effect adds, never the pieces it borrows. A
+  // board seen from further away needs more of it to read at all.
+  function play(
+    effects,
+    parent,
+    { deck, find, ghost, facing, start = 0, grow = 1.4 },
+  ) {
     if (!root.parent) parent.add(root);
-    const driven = new Set();
+    // Who each effect moves, and from when.
+    const driven = new Map();
     for (const effect of effects) {
       const scene = new T.Group();
       const actors = new Set();
@@ -85,8 +92,10 @@ export function createStage() {
         actors.add(actor);
         return actor;
       };
+      const props = [];
       const kit = {
         scene,
+        grow,
         deck,
         facing,
         shown: (p) => floorOf(p) === deck,
@@ -98,14 +107,27 @@ export function createStage() {
           parent.add(g);
           return g;
         },
+        // A group whose contents are enlarged around its own origin.
+        prop(at) {
+          const g = kit.group(scene, at);
+          props.push(g);
+          return g;
+        },
         add: (shape, color, size, at, opacity, parent = scene) =>
-          add(parent, shape, color, size, at, opacity),
+          add(
+            parent,
+            shape,
+            color,
+            parent === scene ? size.map((v) => v * grow) : size,
+            at,
+            opacity,
+          ),
         actor: borrow,
         // Move a piece only if this effect leaves it where the board has it.
         drive(id, last) {
           const actor = borrow(id);
           if (!actor || (last && !same(actor.at, last))) return;
-          driven.add(id);
+          driven.set(id, start + effect.wait);
           return actor;
         },
         ghost(id, parent = scene) {
@@ -117,6 +139,11 @@ export function createStage() {
       };
       const step = choreography[effect.kind]?.(kit, effect);
       if (!step) continue;
+      for (const { children } of props)
+        for (const part of children) {
+          part.position.multiplyScalar(grow);
+          part.scale.multiplyScalar(grow);
+        }
       // The shadow map is baked before effects move. Leave no shadows behind.
       scene.traverse((o) => {
         o.castShadow = o.receiveShadow = false;

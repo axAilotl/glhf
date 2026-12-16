@@ -192,6 +192,11 @@ export const recipes = {
     play("sine", 900, 1900, 0.05, 0.12);
     play("noise", 4200, 2400, 0.05, 0.14, 0.03);
   },
+  // Three rising notes over a soft hum.
+  heal(play) {
+    play("sine", 262, 392, 0.7, 0.07);
+    notes(play, [523, 659, 784, 1047], { gap: 0.12, long: 0.34, volume: 0.1 });
+  },
   fizzle(play) {
     play("square", 880, 110, 0.18, 0.03);
     play("noise", 5000, 900, 0.16, 0.1);

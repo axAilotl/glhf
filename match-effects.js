@@ -255,6 +255,11 @@ export function matchGear(before, after) {
   for (const u of before.doubles)
     if (u.pos && !find(after, u.id)?.pos)
       add("fizzle", { id: u.id, at: u.pos }, late);
+  for (const u of everyone(before)) {
+    const next = find(after, u.id);
+    if (u.hp > 0 && !out(u.id) && next?.pos && next.hp > u.hp)
+      add("heal", { id: u.id, at: next.pos });
+  }
   if (e.stop === "pickup") add("pickup", { at: e.to });
   return effects;
 }

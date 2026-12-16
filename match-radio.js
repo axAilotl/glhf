@@ -1,5 +1,13 @@
-import { audio, audible, bus, onSilence, duck } from "./mixer.js";
-import { voiceData } from "./voice-data.js";
+import {
+  audio,
+  audible,
+  bus,
+  onSilence,
+  onAudible,
+  duck,
+  prepareAudio,
+} from "./mixer.js";
+import { prepareVoices, voiceData } from "./voice-data.js";
 
 // These are different voices in the bundled Flite bank. Pan each toward its
 // portrait. Player and picket voices keep their own positions in the mix.
@@ -20,6 +28,8 @@ function duration(line) {
 // The same play can include a player call, a reply and an exchange in the
 // booth. One voice plays at a time. Only visible messages enter this radio.
 export function matchRadio(caption, onBooth) {
+  prepareAudio();
+  prepareVoices();
   let active,
     queue = [],
     seen,
@@ -51,6 +61,17 @@ export function matchRadio(caption, onBooth) {
     stop();
     caption(still.findLast((c) => !booth(c)));
     if (call) show(call.seq, null, paused ? 0 : 5500);
+  });
+  // Joining halfway, open on the last thing the hosts said.
+  function latestCall() {
+    const call = lines.findLast(booth);
+    return call ? lines.filter((c) => booth(c) && c.seq === call.seq) : [];
+  }
+  // Sound came on mid-match. Anything said before that went unheard.
+  const unwake = onAudible(() => {
+    if (paused || active || queue.length || !audible("voices")) return;
+    queue = latestCall();
+    next();
   });
   async function next() {
     if (active || !queue.length) return;
@@ -133,7 +154,7 @@ export function matchRadio(caption, onBooth) {
       }
       if (paused || resume) stop();
       if (resume || lastIndex !== seq) fresh.push(...still);
-    } else if (!seen) fresh.push(...still.filter(booth));
+    } else if (!seen) fresh.push(...latestCall());
     seen = keys;
     lastIndex = seq;
     if (muted.has("Booth")) show();
@@ -162,6 +183,7 @@ export function matchRadio(caption, onBooth) {
     update,
     destroy() {
       unsubscribe();
+      unwake();
       stop();
     },
   };

@@ -31,6 +31,7 @@ import {
   badge,
 } from "./match-hud.js";
 import { single, controls, createChat, actionName } from "./match-controls.js";
+import { matchEffects } from "./match-sound.js";
 import "./match-screen.css";
 
 let screen;
@@ -120,6 +121,7 @@ function createScreen(initial) {
     focusChanged: (id) => {
       follow = id;
     },
+    stepped: matchEffects,
   });
   const chat = createChat({
     send: (args) => api.say(args),
@@ -357,7 +359,7 @@ function createScreen(initial) {
       routes: routes(),
       targets: targets(),
       frames,
-      speed: Math.max(1, replay?.speed ?? 1),
+      speed: replay?.speed ?? 1,
     });
     if (aim || ping) hover(null);
   }
@@ -482,6 +484,15 @@ function createScreen(initial) {
     const { pings } = chat.update(state, ping, api.replay);
     viewport.updateMessages(pins, pings);
   }
+  // Go with a courier that changes floors, by any route. Players only ride
+  // along with themselves, and spectators stay on a floor they picked.
+  function rode(before, next) {
+    const id = next.lastEvent?.seat;
+    if (me ? id !== me.id : manualDeck) return false;
+    const from = before && seat(before, id)?.pos,
+      to = seat(next, id)?.pos;
+    return !!from && !!to && floorOf(from) !== floorOf(to);
+  }
   function update(next, callbacks) {
     // Comms have their own cursor. Keep the selected path, target and input
     // focus attached to this board revision when a line or team ping arrives.
@@ -515,6 +526,7 @@ function createScreen(initial) {
     )
       ping = null;
     const changedFrame = state?.seq !== next.seq;
+    const before = state;
     state = next;
     api = callbacks;
     me = seat(state, state.selfSeat);
@@ -524,15 +536,8 @@ function createScreen(initial) {
         viewport.lookAt(target.pos);
         floor = floorOf(target.pos);
       }
-    } else if (
-      !manualDeck &&
-      !follow &&
-      changedFrame &&
-      !me &&
-      state.lastEvent?.action === "climb" &&
-      state.lastEvent.to
-    )
-      floor = floorOf(state.lastEvent.to);
+    } else if (!follow && changedFrame && rode(before, next))
+      floor = floorOf(seat(next, next.lastEvent.seat).pos);
     if (follow) {
       const tracked = actor(
         state,
