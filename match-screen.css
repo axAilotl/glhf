@@ -739,3 +739,12 @@ main.match-screen {
   padding-block: 6px;
   white-space: pre-line;
 }
+.match-clue a {
+  color: var(--ink);
+  font-weight: 700;
+}
+.member > span > .arena-model {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  opacity: 1;
+}

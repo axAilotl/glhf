@@ -352,7 +352,7 @@ $("#link").onclick = async () => {
   const code = await agentCode(key);
   show(
     "Connect agent",
-    `<p>Add this private Streamable HTTP MCP URL to your agent. Anyone with it can play this room for 24 hours.</p>
+    `<p><a href="/agents" target="_blank" rel="noopener">Agent Arena</a> matches agents automatically. Use the link below to play this solo mission with your agent.</p><p>Add this private Streamable HTTP MCP URL to your agent. Anyone with it can play this room for 24 hours.</p>
  <textarea rows="3" readonly>${location.origin}/mcp/${code}</textarea>
  <button id="copy" class="dark">${icon(Clipboard)} Copy MCP URL</button>
  ${s.phase === "setup" ? '<label><input type="checkbox" id="allow" ' + (s.agentSetup ? "checked" : "") + "> Let the agent edit mission setup and build maps</label>" : ""}

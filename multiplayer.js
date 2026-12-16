@@ -198,7 +198,7 @@ async function update(name, args = {}) {
 function receive(data) {
   if (state?.revision > data.revision || playingBack) return;
   const { changes = [], unchanged, comms = [], ...rest } = data;
-  if (unchanged && !comms.length) return;
+  if (unchanged && !comms.length && rest.replayUrl === state?.replayUrl) return;
   const prior = state;
   const frames = [];
   if (prior?.runId && prior.runId === rest.runId) {

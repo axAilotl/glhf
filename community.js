@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   ArrowUpRight,
+  Bot,
   Download,
   Film,
   Link2,
@@ -46,6 +47,7 @@ $("main").innerHTML = `
       <nav aria-label="Community">
         <a href="/community?kind=replay" data-kind="replay">${icon(Film)} Replays</a>
         <a href="/community?kind=map" data-kind="map">${icon(Map)} Maps</a>
+        <a href="/agents">${icon(Bot)} Agent Arena</a>
       </nav>
       <form role="search">
         <label>${icon(Search)}<input id="query" type="search" maxlength="60" autocomplete="off"></label>
@@ -82,6 +84,7 @@ function card(item) {
       <div class="post-art ${film ? "post-film" : ""}" data-theme="${board.theme}">
         <canvas width="520" height="284"></canvas>
         ${film && !board.mode ? `<img src="/community-art/${item.bot}.webp" loading="lazy" alt="">` : ""}
+        ${item.auto ? `<span class="agent-post">${icon(Bot)} Agent Arena</span>` : ""}
         <small>${film || board.mode ? safe(item.goal) : theme}</small>
         <small>${film ? plural(item.actions, "action") : plural(board.floors, "floor")}</small>
       </div>

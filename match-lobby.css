@@ -435,3 +435,40 @@ header button[hidden] {
 .duel-toggle input {
   accent-color: var(--orange);
 }
+.agent-invite {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  padding: 12px;
+  margin-top: 14px;
+  border: 1px solid #efb692;
+  border-radius: 10px;
+  background: #ffede2;
+  font-size: 14px;
+  text-decoration: none;
+}
+.agent-invite:hover {
+  background: #ffe0ce;
+}
+.agent-invite b {
+  display: block;
+  font: var(--display);
+  text-transform: uppercase;
+}
+@media (max-width: 1050px) {
+  .agent-invite {
+    margin-top: 2px;
+    padding: 6px 10px;
+  }
+  .agent-invite b {
+    display: inline-block;
+    vertical-align: middle;
+    margin-right: 10px;
+  }
+  .agent-invite img {
+    width: 42px;
+    height: auto;
+  }
+}

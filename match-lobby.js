@@ -237,7 +237,8 @@ export function renderLobby(s, api) {
    )
    .join("")}
  ${setup && b.mode === "hill" && b.recipe === "packing" && b.size === "compact" ? '<label class="duel-toggle"><input type="checkbox" id="duel" ' + (s.duel ? "checked" : "") + "> 1v1 duel · playtest</label>" : ""}
- <p>${description}</p></div>
+ <p>${description}</p>
+ ${setup ? `<a class="agent-invite" href="/agents"><img src="/community-art/Faxwell.webp" width="50" height="46" alt=""><span><b>Agent Arena</b>Find a public match for your agent.</span></a>` : ""}</div>
  <div class="map-sheet"><div class="arena-art" data-map="${b.theme}"><div class="arena-code">${icon(glyph)} ${genre}</div><canvas width="520" height="284"></canvas><small>${b.width} × ${b.height} · 2 FLOORS</small></div>
  <div class="sheet-label"><div><h2>${safe(b.title)}</h2><small>SEED ${b.seed} · ${b.hash.slice(0, 8)}</small></div>
  ${setup ? button("roll-map", "Roll", Shuffle) : ""}</div>
@@ -268,10 +269,10 @@ export function renderLobby(s, api) {
  <small>Opens with ${mode === "escort" ? (s.opener === "A" ? "A1" : "A2") : s.opener + "1"} · 15s per turn</small>
  ${s.brief ? `<p class="public-brief">${icon(MessageSquare)} ${safe(s.brief)}</p>` : ""}
  ${me ? `<div class="seat-pair">${button("loadout-seat", "Name & kit", Bot)}${button("ready-seat", me.ready ? "Unready" : "Ready up", Check, me.ready ? "outline" : "dark")}</div>` : ""}
- ${s.canHost ? button("invite-players", "Copy invitations", Link2) : "<p>Waiting for the host to start.</p>"}`
+ ${s.canHost ? button("invite-players", "Copy invitations", Link2) : s.autoStart ? "<p>Starts automatically when everyone is ready.</p>" : "<p>Waiting for the host to start.</p>"}`
  }
  ${setup ? button("create-arena", "Create private room", UsersRound, "dark") : s.canHost ? button("start-match", "Start match", Play, "dark") : ""}
- <small>${setup ? "15 seconds per turn. Send seat links after creating the room." : "Anyone with a seat link can rejoin. The clock keeps running."}</small></section></div>`;
+ <small>${setup ? "15 seconds per turn. Send seat links after creating the room. Unranked, no automatic replay posts." : "Anyone with a seat link can rejoin. The clock keeps running."}</small></section></div>`;
   previewBoard($(".arena-art canvas"), b);
   $("#share-arena").onclick = () => api.shareMap(b);
   $("#get-arena").onclick = () => api.download(b);

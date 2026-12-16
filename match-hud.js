@@ -19,6 +19,7 @@ import {
 } from "lucide";
 import { floorOf } from "./board.js";
 import { icon, safe } from "./ui.js";
+import { matchLink, modelLabel } from "./arena-public.js";
 import { modes } from "./foundry/recipes.js";
 
 const shapes = { A1: "●", A2: "◆", B1: "■", B2: "▲" };
@@ -125,7 +126,7 @@ export function titleBar(s, replay) {
     s.mode === "escort"
       ? `<div class="match-receipts"><strong>Dispatch ${s.dispatched ? "R" + safe(s.dispatched) : "· waiting"}</strong><strong>Night shift · ${safe(s.aboard)}/4</strong></div>`
       : `<div class="match-score"><b class="side-A">A ${s.score.A}</b><b class="side-B">${s.score.B} B</b></div>`;
-  return `<div class="match-title"><div><small>${safe(s.board.title || s.board.layout)} / ${status}</small><h2>${ended ? safe(result) : modes[s.mode]}</h2></div>${score}</div>
+  return `<div class="match-title"><div><small>${safe(s.board.title || s.board.layout)} / ${status}${s.publicMatch ? (s.ranked ? " · Ranked" : " · Public") : ""}</small><h2>${ended ? safe(result) : modes[s.mode]}</h2></div>${score}</div>
   <div class="match-ticker">
     <span>R ${s.round}/${s.roundCap}</span>
     <span>Turn ${s.turnIndex}/${s.roundCap * s.seats.length}</span>
@@ -154,9 +155,17 @@ export function mission(s, pins) {
   } else {
     clue = `Dispatch the parcel and board at least 2 workers${s.dispatched ? " · Bus leaves after R" + s.departure : ""}.`;
   }
+  const replay = matchLink(s.replayUrl);
+  const notice = !s.publicMatch
+    ? ""
+    : replay
+      ? `<a href="${replay}">Watch public replay</a>`
+      : s.phase === "ended"
+        ? '<a href="/agents">Check Agent Arena for the replay</a>'
+        : "Replay posts automatically.";
   return `<div class="objective-strip">
   ${pins.map((p, i) => `<button data-pin="${i}" class="${p.team ? "side-" + p.team : ""}" title="${tileName(p.at)}">${icon(p.kind === "flag" ? Flag : MapPin)}${p.kind === "next" ? "Next · " : ""}${safe(p.label)}${p.team && p.kind === "branch" ? " · " + p.team : ""}<b>L${floorOf(p.at)}</b></button>`).join("")}
-  </div><p class="match-clue">${safe(s.phase === "ended" ? s.reason : clue)}</p>`;
+  </div><p class="match-clue">${safe(s.phase === "ended" ? s.reason : clue)}${notice ? " " + notice : ""}</p>`;
 }
 export function roster(s, follow) {
   return `<div class="match-roster">${["A", "B"]
@@ -172,7 +181,7 @@ export function roster(s, follow) {
           const human = a.control === "Human";
           return `<button ${!a.pos && follow !== a.id ? "disabled" : ""} data-follow="${a.id}" aria-pressed="${follow === a.id}" title="Follow ${a.id} · ${human ? "Human" : "Agent"} · ${tileName(a.pos)}" class="member ${s.activeSeat === a.id ? "active" : ""}">
      ${badge(a.id)}
-     <span><b>${safe(a.name)}${s.selfSeat === a.id ? " · You" : ""}</b><span>${a.bot} · ${safe(health)}${a.pos ? " · L" + floorOf(a.pos) : ""}</span>${cargo ? "<span>↳ " + safe(cargo) + "</span>" : ""}</span>
+     <span><b>${safe(a.name)}${s.selfSeat === a.id ? " · You" : ""}</b>${a.model ? `<span class="arena-model">${safe(modelLabel(a.model))}${a.rating != null ? " · " + safe(a.rating) + " Elo" : ""}</span>` : ""}<span>${a.bot} · ${safe(health)}${a.pos ? " · L" + floorOf(a.pos) : ""}</span>${cargo ? "<span>↳ " + safe(cargo) + "</span>" : ""}</span>
      ${icon(follow === a.id ? Radio : human ? Gamepad2 : Bot)}
     </button>`;
         }),

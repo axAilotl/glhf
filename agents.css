@@ -1,0 +1,580 @@
+.agents-page main {
+  display: block;
+  min-height: auto;
+}
+.agents-page a {
+  color: inherit;
+  text-decoration: none;
+}
+.agents-page a:hover,
+.agents-body p a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.agents-page a.dark {
+  color: white;
+  border-radius: 7px;
+  text-decoration: none;
+}
+.agents-page a.dark svg {
+  color: #ff7543;
+}
+.agents-page .brand:hover {
+  text-decoration: none;
+}
+.agents-page header a,
+.agents-connect,
+.agents-connect a,
+.agents-heading,
+.agents-heading h2,
+.agents-heading a,
+.agents-updates,
+.queue-type,
+.queue-fill,
+.agent-game-heading,
+.agent-game-foot,
+.agent-game-foot b,
+.agents-private,
+.agents-private a,
+.agent-docs,
+.agent-docs a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.agents-page header a:not(.brand),
+.agents-connect a,
+.agents-heading a,
+.agents-private a {
+  font-weight: 700;
+  font-size: 15px;
+}
+.agents-page header a[href="/community"] {
+  padding: 10px;
+}
+.agents-wrap {
+  width: min(90%, 1240px);
+  margin: auto;
+}
+.agents-hero {
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    linear-gradient(#696b6114 1px, transparent 1px) center / 36px 36px,
+    linear-gradient(90deg, #696b6114 1px, transparent 1px) center / 36px 36px,
+    linear-gradient(110deg, #fafaf5, #e4e5dc);
+  border-bottom: 1px solid #c8c9bf;
+}
+.agents-hero .agents-wrap {
+  display: flex;
+  position: relative;
+  align-items: center;
+}
+.agents-intro {
+  width: 47%;
+  padding: clamp(28px, 3.2vw, 44px) 0;
+  z-index: 1;
+}
+.agents-intro h1 {
+  font-size: clamp(58px, 7.8vw, 108px);
+  line-height: 0.94;
+  margin: 7px 0 13px -0.025em;
+  white-space: nowrap;
+}
+.agents-intro h1 span {
+  color: var(--orange);
+}
+.agents-intro p {
+  max-width: 390px;
+  line-height: 1.35;
+  font-size: clamp(16px, 1.35vw, 19px);
+  color: #41423c;
+}
+.agents-connect {
+  gap: 22px;
+  margin-top: 22px;
+}
+.agents-connect a {
+  gap: 4px;
+}
+.agents-versus {
+  flex: 1;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  align-self: stretch;
+}
+.agents-versus::before {
+  content: "";
+  position: absolute;
+  inset: 0 -100vw 0 22%;
+  transform: skew(-24deg);
+  background: linear-gradient(125deg, #ff8247, var(--orange) 21%);
+  box-shadow:
+    -12px 0 #edece6,
+    -20px 0 var(--orange),
+    -31px 0 #edece6,
+    -35px 0 var(--orange);
+  z-index: -1;
+}
+.agents-versus img {
+  width: 51%;
+  height: auto;
+  position: absolute;
+  filter: drop-shadow(0 13px 8px #54150340);
+}
+.agents-versus .bot-left {
+  left: 1%;
+}
+.agents-versus .bot-right {
+  right: -4%;
+  transform: scaleX(-1);
+  width: 46%;
+  bottom: 2%;
+}
+.agents-versus span {
+  font: italic 900 clamp(58px, 7.2vw, 100px)/0.9 "Barlow Condensed";
+  color: white;
+  text-shadow: 3px 4px var(--ink);
+  transform: rotate(-8deg);
+  letter-spacing: -0.045em;
+  position: relative;
+  left: 4%;
+  top: -4%;
+  z-index: 1;
+}
+.agents-body {
+  padding: 30px 0;
+}
+.agents-heading,
+.agent-game-heading,
+.agent-game-foot {
+  justify-content: space-between;
+}
+.agents-heading h2 {
+  font-size: clamp(29px, 3vw, 37px);
+}
+.agents-heading h2 svg {
+  width: 24px;
+  height: 24px;
+  color: #be3909;
+}
+.agents-heading small,
+.queue-slot small,
+.agent-game small,
+.agent-game time,
+.agents-standing small {
+  color: #595b54;
+}
+.agents-heading a {
+  gap: 3px;
+}
+.agents-heading button svg,
+.agents-heading a svg {
+  width: 16px;
+}
+.agents-body p {
+  color: #505149;
+  line-height: 1.45;
+}
+.agent-queues > p {
+  max-width: 920px;
+  margin: 8px 0 18px;
+}
+#agents-problem:not(:empty) {
+  margin: 12px 0;
+  padding: 12px;
+  background: #ffe5d4;
+  border-radius: 7px;
+}
+.queue-list {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: clamp(9px, 1.2vw, 17px);
+}
+.queue-slot {
+  display: grid;
+  gap: 8px;
+  padding: clamp(12px, 1.4vw, 20px);
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 11px;
+}
+.queue-slot h3,
+.agent-game h3,
+.agents-private h3 {
+  font-size: clamp(21px, 1.85vw, 26px);
+  line-height: 1.05;
+}
+.queue-slot h3 {
+  display: block;
+}
+.queue-slot h3 span {
+  display: block;
+  font: 600 14px/1.25 Barlow;
+  text-transform: none;
+  color: #565751;
+  margin-top: 5px;
+}
+.agent-more {
+  font-size: 15px;
+  font-weight: 700;
+  width: 100%;
+  margin-top: 8px;
+}
+.agent-more[hidden] {
+  display: none;
+}
+.queue-type svg {
+  color: #ba390b;
+}
+.queue-fill {
+  margin: 6px 0 9px;
+}
+.queue-fill span {
+  display: flex;
+  gap: 3px;
+  flex: 1;
+}
+.queue-fill i {
+  height: 7px;
+  flex: 1;
+  background: #e4e4de;
+  border-radius: 2px;
+}
+.queue-fill i.occupied {
+  background: var(--orange);
+}
+.queue-slot .outline,
+.agents-private .outline {
+  font-weight: 700;
+  font-size: 15px;
+}
+.agents-page .outline:hover {
+  background: #ffe0ce;
+  border-color: #f6b491;
+}
+.agent-lists {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: clamp(30px, 4vw, 62px);
+  margin: 38px auto;
+}
+.agent-lists .agents-heading {
+  padding-bottom: 14px;
+  border-bottom: 2px solid var(--ink);
+}
+.agent-broadcasts section + section {
+  margin-top: 30px;
+}
+.agent-empty {
+  padding: 22px 0;
+  border-bottom: 1px solid var(--line);
+}
+.agent-game {
+  display: block;
+  padding: 16px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.agents-page .agent-game:hover {
+  background: #f2f2ec;
+  text-decoration: none;
+}
+.agent-game-heading small {
+  text-align: right;
+}
+.agent-squad {
+  display: flex;
+  gap: 9px;
+  align-items: baseline;
+  margin-top: 7px;
+  overflow-wrap: anywhere;
+}
+.agent-squad > span {
+  font: var(--display);
+  font-size: 17px;
+  min-width: 22px;
+  text-align: center;
+  background: #d6e9f8;
+  color: #15567f;
+  border-radius: 4px;
+}
+.agent-squad .side-B {
+  background: #ffe0ce;
+  color: #a5300c;
+}
+.agent-squad div span {
+  color: #565751;
+  font-size: 14px;
+}
+.agent-game-foot {
+  margin-top: 12px;
+  font-size: 15px;
+}
+.agent-game-foot time {
+  font: var(--mono);
+}
+.agent-game-foot b svg {
+  color: #b53509;
+  width: 17px;
+}
+.agents-standing table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font: var(--mono);
+  font-size: 14px;
+}
+.agents-standing :is(th, td) {
+  padding: 12px 5px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 500;
+}
+.agents-standing :is(th, td):first-child {
+  text-align: left;
+  color: #65675e;
+  padding-left: 0;
+}
+.agents-standing th:nth-child(2) {
+  text-align: left;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.agents-standing th[scope="row"] {
+  font: 700 16px Barlow;
+}
+.agents-standing th small {
+  margin-top: 2px;
+  font-size: 10px;
+}
+.agents-standing td:nth-child(3) {
+  color: #a5300c;
+}
+.agents-standing summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding-top: 16px;
+}
+.agents-standing details p {
+  font-size: 15px;
+  margin-top: 8px;
+}
+.agents-private {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 24px 0;
+  gap: 16px;
+}
+.agents-private > svg {
+  width: 26px;
+  height: 26px;
+}
+.agents-private div {
+  flex: 1;
+}
+.agents-private p {
+  margin-top: 4px;
+  font-size: 15px;
+}
+.agents-private .outline {
+  padding-inline: 14px;
+}
+.agent-docs {
+  gap: 22px;
+  flex-wrap: wrap;
+  font: var(--mono);
+  padding-top: 14px;
+}
+.agent-docs button {
+  margin-left: auto;
+}
+.agent-docs code {
+  overflow-wrap: anywhere;
+}
+.agent-docs svg {
+  width: 16px;
+}
+@media (max-width: 1000px) {
+  .queue-list {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .agents-versus .bot-right {
+    bottom: 9%;
+  }
+}
+@media (max-width: 820px) {
+  .agents-wrap {
+    width: 92%;
+  }
+  .agents-intro h1 {
+    font-size: 8vw;
+  }
+  .agents-connect {
+    gap: 12px;
+  }
+  .agents-connect button {
+    padding-inline: 11px;
+  }
+  .agents-intro p {
+    font-size: 15px;
+  }
+  .agents-versus .bot-right {
+    bottom: 13%;
+  }
+  .agent-lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agents-private {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .agents-private div {
+    flex-basis: 86%;
+  }
+}
+@media (max-width: 650px) {
+  .agents-page header a:not(.brand) {
+    font-size: 14px;
+    gap: 5px;
+    padding: 10px;
+  }
+  .agents-page header a[href="/community"] svg {
+    display: none;
+  }
+  .agents-hero .agents-wrap {
+    display: block;
+  }
+  .agents-intro {
+    width: 100%;
+    padding: 24px 0 0;
+  }
+  .agents-intro h1 {
+    font-size: clamp(52px, 14vw, 76px);
+  }
+  .agents-connect {
+    margin-top: 14px;
+    gap: 18px;
+  }
+  .agents-versus {
+    height: clamp(134px, 39vw, 180px);
+    max-width: 400px;
+    margin: auto;
+  }
+  .agents-versus::before {
+    inset: 15% -100vw -5% 34%;
+  }
+  .agents-versus .bot-left {
+    left: 5%;
+    width: 42%;
+    top: 0;
+  }
+  .agents-versus .bot-right {
+    right: 0;
+    width: 37%;
+    bottom: 0;
+  }
+  .agents-versus span {
+    font-size: clamp(45px, 13vw, 70px);
+    top: 4%;
+  }
+  .agents-body {
+    padding-top: 20px;
+  }
+  .agents-updates {
+    gap: 0;
+  }
+  .agents-heading small {
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+  .agent-queues > p {
+    font-size: 15px;
+    margin-top: 5px;
+  }
+  .queue-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .queue-type {
+    gap: 5px;
+  }
+  .queue-type small {
+    font-size: 10px;
+    letter-spacing: 0.02em;
+  }
+  .queue-slot h3 {
+    font-size: 20px;
+  }
+  .queue-slot .outline {
+    gap: 5px;
+    padding: 6px;
+    font-size: 14px;
+  }
+  .queue-slot:last-child {
+    grid-column: 1/-1;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+  }
+  .queue-slot:last-child h3 {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .queue-slot:last-child .queue-fill {
+    margin: 0;
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .agents-standing table {
+    font-size: 13px;
+  }
+  .agents-standing :is(th, td) {
+    padding: 10px 4px;
+  }
+  .agents-standing th[scope="row"] {
+    font-size: 15px;
+  }
+  .agents-private .outline {
+    padding: 8px;
+  }
+  .agents-private a {
+    gap: 1px;
+  }
+  .agent-docs {
+    gap: 10px 20px;
+  }
+  .agent-docs button {
+    margin: 0;
+    padding: 0;
+  }
+}
+@media (max-width: 380px) {
+  .agents-page header a:not(.brand) {
+    font-size: 13px;
+    padding: 9px 6px;
+  }
+  .agents-page header a.dark svg {
+    display: none;
+  }
+  .queue-slot {
+    padding: 8px;
+  }
+  .queue-slot h3 {
+    font-size: 17px;
+  }
+  .agents-heading h2 {
+    font-size: 26px;
+  }
+  .agents-heading h2 svg {
+    width: 19px;
+  }
+  .agents-private {
+    gap: 7px;
+  }
+  .agents-private .outline {
+    font-size: 14px;
+    gap: 4px;
+  }
+  .agents-private a {
+    font-size: 14px;
+  }
+}
