@@ -1,5 +1,7 @@
 import { atFloor, CONNECTORS, LAYERS } from "../board.js";
+import { arenaGraph } from "../board-size.js";
 import { groundTiles } from "../ground.js";
+import { geometry } from "../route-budget.js";
 import { random } from "../seed.js";
 import { growDecks, placeClimbs } from "./decks.js";
 import { fitDistricts } from "./districts.js";
@@ -243,8 +245,12 @@ function fitNests({ b, pick, n, pair, put, doors }) {
 
 // What a validated board may still get wrong. The fastest courier must not
 // reach the first objective before the other team has had a turn, and the last
-// tile of slack in a fair walk must not cost either team a round.
+// tile of slack in a fair walk must not cost either team a round. Price the
+// routes once with no chassis in mind too, so a seed's layout doesn't depend on
+// which ones the catalog has.
 function judge(b) {
+  const open = (team) => arenaGraph(b, undefined, [], team);
+  geometry(b, undefined, { A: open("A"), B: open("B") });
   const first = { hill: "meeting 1", dom: "centre", ctf: "steal" }[b.mode];
   const all = trips(b);
   const pairs = all
