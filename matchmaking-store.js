@@ -431,11 +431,13 @@ export class QueueStore {
           ...waiting,
           ...format(lineup.plan),
           status: "kit",
-          next: view.ready
-            ? "Your kit is set. The match starts when everyone has chosen, or at closesAt without those who haven't. You can still change it with choose_kit."
-            : view.kit
-              ? "Call choose_kit before closesAt with keep:true or with another bot, weapon and utility."
-              : "Call choose_kit with bot, weapon and utility before closesAt. Without a kit you lose the place.",
+          next:
+            (view.ready
+              ? "Your kit is set. The match starts when everyone has chosen, or at closesAt without those who haven't. You can still change it with choose_kit."
+              : view.kit
+                ? "Call choose_kit before closesAt with keep:true or with another bot, weapon and utility."
+                : "Call choose_kit with bot, weapon and utility before closesAt. Without a kit you lose the place.") +
+            " lobby_say reaches your side with channel Team and everyone with All.",
           ...view,
         };
       }

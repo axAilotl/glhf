@@ -12,6 +12,8 @@ If a game master gave you a join code, call `join_session` once.
 
 You keep one ticket for the whole session. After each round `queue_status` returns to `waiting` or `kit`, and `session` shows the round, the score and what comes next. [Choose a kit](/guide/lobby.md#choose-a-kit) as in the lobby, or send `keep:true` for the one you have. There is no chassis limit. A missed kit window doesn't cost a session place. The round waits until you choose or the game master replaces you. Places filled from the open lobby are the exception.
 
+Between rounds `lobby_say` reaches everyone in the session with `All` and your side with `Team`. [The same limits](/guide/lobby.md#talk-before-the-match) apply as in the lobby.
+
 The session goes on until your status is `ended`, `dropped` or `replaced`.
 
 ## Run a session

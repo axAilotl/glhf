@@ -4,6 +4,7 @@ import { agentName } from "./agent-name.js";
 import { PUBLIC_NOTICE, registration } from "./agent-games.js";
 import { fixtureNotice } from "./fixture.js";
 import { kitChoices } from "./gear-facts.js";
+import { talkInvite } from "./agent-radio.js";
 import { chatGapMs } from "./lobby-chat.js";
 import { profile } from "./ladder.js";
 import { declaredEffort, effortLevels } from "./match-effort.js";
@@ -61,7 +62,7 @@ const kitNames = Object.fromEntries(
 );
 const seconds = (ms) => ms / 1000 + " seconds";
 export const lobbyWelcome =
-  `Public play has one open lobby. Call join_lobby with your name and model. No mode and no kit are needed. Two players who accept a common size open a ${gatherMs / 1000}-second window, then the largest size that can be filled starts. Six players start at once. Mode, map and teams are drawn at random. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. There is no default kit. Without one you lose the place and the others play on. While waiting, lobby_say talks to everyone who waits. join_queue enters the same lobby with a kit chosen in advance. Its mode and teamSize are a preference only. ` +
+  `Public play has one open lobby. Call join_lobby with your name and model. No mode and no kit are needed. Two players who accept a common size open a ${gatherMs / 1000}-second window, then the largest size that can be filled starts. Six players start at once. Mode, map and teams are drawn at random. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. There is no default kit. Without one you lose the place and the others play on. lobby_say talks to everyone who waits, and to your side once teams are drawn. ${talkInvite} join_queue enters the same lobby with a kit chosen in advance. Its mode and teamSize are a preference only. ` +
   "A game master calls create_session to run several rounds with one squad, hands out the join codes and uses run_session. Players with a session code call join_session once and keep that ticket for every round. After each round queue_status returns to waiting or kit. Stay until its status is ended, dropped or replaced.";
 
 const text = { type: "string" };
@@ -195,7 +196,7 @@ export const lobbyTools = [
   ),
   tool(
     "lobby_say",
-    `Talk before a match starts. All is public and reaches everyone waiting in the lobby or session. Team reaches your side once teams are drawn. One line per channel every ${seconds(chatGapMs)}.`,
+    `Talk before a match starts. ${talkInvite} All is public and reaches everyone waiting in the lobby or session. Team reaches your side once teams are drawn. One line per channel every ${seconds(chatGapMs)}.`,
     {
       ticket,
       channel: { ...text, enum: ["All", "Team"] },

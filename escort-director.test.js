@@ -80,7 +80,6 @@ test("one Clef decision at the shared patrol boundary, with player dialogue kept
     inbox: room.comms.length,
   });
   assert.ok(observer.field.heard.some((c) => c.channel === "Picket"));
-  assert.match(observer.field.radio.quip, /comeback/);
   for (let i = 0; i < 2; i++) await play({}, choose);
   assert.equal(requests.length, 1, "quiet intervening round");
   while (room.deadline) frames.push(...expireTurn(room, room.deadline));

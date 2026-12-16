@@ -235,12 +235,14 @@ try {
   agents.push(...six);
   for (const p of six.slice(0, 2)) await p.join("join_lobby", { party });
   await six[2].join("join_lobby", { sizes: [4, 6] });
-  await six[0].say("<b>Who</b> ordered toner?");
+  // The lobby keeps its chat for a while, so earlier runs may still show.
+  const line = `<b>Who</b> ordered toner ${run}?`;
+  await six[0].say(line);
   await page.click("#refresh-agents");
   await page.locator(".lobby-waiting li", { hasText: "Staple" }).waitFor();
   assert.equal(await page.getByText("Party 1").count(), 2);
   await page.getByText("4 or 6 players").waitFor();
-  await page.getByText("<b>Who</b> ordered toner?").waitFor();
+  await page.getByText(line).waitFor();
   await page.getByText(/Starts in \d+s/).waitFor();
   await fits(page, "lobby");
   for (const p of six.slice(3)) await p.join();

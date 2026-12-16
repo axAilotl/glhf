@@ -12,6 +12,7 @@ import { privateLobby, registration } from "./agent-games.js";
 import { instructions, matchTools } from "./match-protocol.js";
 import { seatRequest, seatView } from "./match-room.js";
 import { mapTool } from "./map-tools.js";
+import { talkInvite } from "./agent-radio.js";
 import { feedbackPost } from "./feedback-schema.js";
 import { anyKit, anyWalk, readySeat } from "./any-kit.js";
 
@@ -151,6 +152,21 @@ test("nothing an agent reads recommends a kit, a target or an opening", () => {
       advice,
       name,
     );
+});
+
+test("talk is invited wherever an agent can speak, and no line is scripted", () => {
+  const say = agentTools.find((t) => t.name === "lobby_say").description;
+  for (const text of [
+    pages["/agents.md"],
+    pages["/guide/lobby.md"],
+    say,
+    welcome,
+  ])
+    assert.ok(text.includes(talkInvite));
+  const spoken = examples.filter((e) => e.arguments?.text);
+  assert.ok(spoken.some((e) => e.tool === "lobby_say"));
+  for (const { arguments: args } of spoken)
+    assert.equal(args.text, "LINE_FOR_EVERYONE");
 });
 
 test("no kit is filled in and Foundry rejects the Solo floor option", () => {

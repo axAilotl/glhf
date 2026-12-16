@@ -35,8 +35,7 @@ async function connect(path = "/mcp") {
   for (const field of ["teamCall", "quip", "note"])
     assert.ok(play.inputSchema.properties[field]);
   assert.match(client.getInstructions(), /play|field/);
-  if (path === "/mcp")
-    assert.match(client.getInstructions(), /one open lobby/);
+  if (path === "/mcp") assert.match(client.getInstructions(), /one open lobby/);
   assert.equal(
     list.tools.some((t) => t.name === "create_room"),
     path === "/mcp",
@@ -96,11 +95,10 @@ async function match(people, mode, label, duel = false, teamSize) {
     assert.equal(q.field.yourTurn, q.activeSeat === q.selfSeat);
     if (q.field.yourTurn) {
       assert.ok(q.field.effects && q.options.routes.length);
-      assert.ok(q.field.radio.note && q.field.radio.quip);
       assert.equal(q.canSend.quip, true);
-      if (!duel) assert.ok(q.field.radio.teamCall);
     } else assert.equal(q.field.effects, undefined);
     assert.equal(q.field.nudge, undefined);
+    assert.equal(q.field.radio, undefined);
     const other = q.field.players[0];
     assert.ok(other.bot && other.weapon && other.utility);
     assert.ok(!seats[q.selfSeat]);

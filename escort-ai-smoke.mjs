@@ -33,11 +33,7 @@ const lobby = await request("A2", "loadout", {
 });
 const launched = await request("A2", "ready", { revision: lobby.revision });
 const start = await request(launched.activeSeat);
-assert.ok(
-  start.field.radio.quip &&
-    start.field.radio.note &&
-    start.field.radio.teamCall,
-);
+assert.equal(start.field.radio, undefined);
 const first = await request(start.selfSeat, "play", {
   revision: start.revision,
   action: "wait",
@@ -47,7 +43,6 @@ const first = await request(start.selfSeat, "play", {
 });
 const partner = await request(first.activeSeat);
 assert.equal(partner.field.heard.length, 2);
-assert.match(partner.field.radio.teamCall, /Answer/);
 const t0 = Date.now();
 const after = await request(partner.selfSeat, "play", {
   revision: partner.revision,
@@ -63,7 +58,6 @@ assert.ok(
     (c) => c.channel === "Picket" && c.text === callout.text,
   ),
 );
-assert.match(current.field.radio.quip, /comeback/);
 assert.ok(current.field.msLeft > 15000);
 assert.equal(current.revision, start.revision + 2);
 assert.ok(callout.text.startsWith("Overtime! "));
@@ -73,7 +67,6 @@ console.log({
   order: callout.order,
   source: callout.source,
   text: callout.text,
-  replyCue: current.field.radio.quip,
   milliseconds: Date.now() - t0,
   turnBudget: current.field.msLeft,
 });
