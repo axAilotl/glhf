@@ -143,6 +143,7 @@ export function openFoundry(initial, onUse, onShare) {
       </div>
     </div>`,
   );
+  el("generator").value = generator;
   const status = (msg = "") => {
     el("status").textContent = msg;
   };

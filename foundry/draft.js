@@ -46,8 +46,9 @@ function styleFor(b, attempt) {
   if (!style.rival && !style.rubble && !style.belts && !style.trench)
     style.rubble = true;
   // A plan that keeps failing gives up its rarest demands first.
-  if (attempt > 11) style.hostile = false;
-  if (attempt > 21) style.rival = style.split = false;
+  if (attempt > 7) style.hostile = false;
+  if (attempt > 11) style.rival = style.split = false;
+  if (attempt > 17) style.turn = false;
   return style;
 }
 

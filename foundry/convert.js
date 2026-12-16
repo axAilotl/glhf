@@ -471,11 +471,12 @@ function ctf(site) {
     sample(list, count, site.rng).flatMap((p) =>
       opposite(site, p, open, 3).map((q) => [p, q]),
     );
-  const loft = west.filter(floorOf),
+  const lower = west.filter((p) => !floorOf(p)),
+    loft = west.filter(floorOf),
     deep = loft.filter((p) => p[0] < half - 3);
-  const upper = deep.length || !site.bothFloors ? deep : loft;
-  const lower = west.filter((p) => !floorOf(p));
-  const flags = pairs(upper.length ? upper : lower, 28);
+  // Parcels sit well back upstairs, then anywhere upstairs, then on any floor.
+  const shelves = !site.bothFloors ? west : deep.length ? deep : loft;
+  const flags = pairs(shelves.length ? shelves : lower, 28);
   // A parcel upstairs comes home to the ground, so the run uses both floors.
   const chutes = pairs(lower, 36);
   const pads = homes(site, 24);

@@ -171,9 +171,8 @@ export function digTrench(plan) {
 // Belts run along a walk, through a gap in the walls, or off a ledge. Keep the
 // one that saves the slower couriers the most rounds.
 export function layBelts(plan) {
-  const { b, pick, n, rng, style } = plan;
-  const wanted =
-    { compact: 1, large: 2, grand: 2 }[b.size] + Number(style.belts > 1);
+  const { b, pick, n, rng } = plan;
+  const wanted = { compact: 1, large: 2, grand: 3 }[b.size];
   const pace = [2, 3];
   const rounds = (belts) => {
     const tests = walks(b);

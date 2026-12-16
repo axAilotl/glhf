@@ -30,7 +30,7 @@ export const recipes = {
       ["factory", "warehouse"],
       ["warehouse", "server", "diner"],
     ],
-    leans: { turn: 0.65, rival: 0.35, rubble: 0.5, belts: 0.4, trench: 0.3 },
+    leans: { turn: 0.65, rival: 0.35, rubble: 0.5, belts: 0.6, trench: 0.3 },
   },
   merger: {
     salt: 0x48d4,
@@ -44,7 +44,7 @@ export const recipes = {
       ["lab", "factory"],
       ["office", "lab", "cyberpunk"],
     ],
-    leans: { turn: 0.7, rival: 0.65, rubble: 0.25, belts: 0.25, trench: 0.45 },
+    leans: { turn: 0.7, rival: 0.65, rubble: 0.25, belts: 0.4, trench: 0.45 },
   },
   duty: {
     salt: 0x62bb,
@@ -55,7 +55,7 @@ export const recipes = {
     rooms: ["Oversize", "Passport", "Arrivals"],
     prop: "Duck",
     themes: [["airport"], ["desert", "airport", "city", "space"]],
-    leans: { turn: 0.7, rival: 0.4, rubble: 0.65, belts: 0.3, trench: 0.3 },
+    leans: { turn: 0.7, rival: 0.4, rubble: 0.65, belts: 0.5, trench: 0.3 },
   },
   bus: {
     salt: 0x52c0,
