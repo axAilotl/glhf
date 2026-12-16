@@ -1,0 +1,585 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createMatch, playMatch, matchOptions } from "./match.js";
+import { LAYERS } from "./board.js";
+import { makeArena } from "./arenas.js";
+
+function fixture(
+  mode = "hill",
+  fields = {},
+  bot = "Dusty",
+  utility = "Forklift",
+) {
+  const board = {
+    ...Object.fromEntries(LAYERS.map((k) => [k, []])),
+    width: 30,
+    height: 22,
+    floors: 2,
+    mode,
+    roundCap: 15,
+    pads: {
+      A: [
+        [1, 1],
+        [1, 2],
+        [1, 3],
+      ],
+      B: [
+        [28, 1],
+        [28, 2],
+        [28, 3],
+      ],
+    },
+    zones: [
+      {
+        name: "A",
+        tiles: [
+          [8, 1],
+          [8, 2],
+        ],
+      },
+      {
+        name: "B",
+        tiles: [
+          [9, 2],
+          [10, 2],
+        ],
+      },
+      {
+        name: "C",
+        tiles: [
+          [11, 2],
+          [12, 2],
+        ],
+      },
+    ],
+    schedule: [
+      { start: 1, end: 5, notice: 1 },
+      { start: 6, end: 10, notice: 4 },
+      { start: 11, end: 15, notice: 9 },
+    ],
+    flags: { A: [2, 2], B: [6, 1] },
+    chutes: { A: [2, 1], B: [26, 1] },
+    packageAt: [4, 1],
+    dock: [8, 1],
+    workers:
+      mode === "escort"
+        ? [
+            [1, 0],
+            [2, 0],
+            [9, 1],
+            [7, 2],
+          ]
+        : [],
+    bus: [[6, 1]],
+    ...fields,
+  };
+  return createMatch(
+    board,
+    (mode === "escort" ? ["A1", "A2"] : ["A1", "B1", "A2", "B2"]).map(
+      (id, i) => ({
+        id,
+        team: id[0],
+        name: id,
+        bot,
+        weapon: "Glock",
+        utility,
+        control: i % 2 ? "Agent" : "Human",
+      }),
+    ),
+  );
+}
+const command = (s, action, target) => playMatch(s, { action, target }).at(-1);
+const path = (s, ...steps) =>
+  playMatch(s, { action: "move_path", steps, allowSprint: true });
+const east = (s, n) => path(s, ...Array(n).fill("east"));
+function pass(s, n) {
+  while (n--) s = command(s, "wait");
+  return s;
+}
+
+test("a six-step sprint spends only at step five and passes once", () => {
+  const s = fixture(),
+    before = structuredClone(s);
+  const preview = matchOptions(s, "A1").routes.find(
+    (r) => String(r.to) === "7,1",
+  );
+  assert.equal(preview.cost, 6);
+  assert.equal(preview.sprint, true);
+  const moves = east(s, 6);
+  assert.deepEqual(
+    moves.map((m) => m.lastEvent.sprint),
+    [false, false, false, false, true, false],
+  );
+  assert.deepEqual(
+    moves.map((m) => m.seats[0].pos),
+    preview.path,
+  );
+  assert.equal(moves.at(-1).activeSeat, "B1");
+  assert.equal(moves.at(-1).turnIndex, 2);
+  assert.deepEqual(s, before);
+  assert.throws(() =>
+    playMatch(s, { action: "move_path", steps: preview.steps }),
+  );
+  assert.throws(() => playMatch(s, { seat: "B1", action: "east" }));
+  assert.throws(() =>
+    playMatch(s, { action: "move_path", steps: ["east", "swap"] }),
+  );
+  assert.equal(matchOptions(s, "B1").routes.length, 0);
+});
+
+test("a blocked prefix, a pickup, a legal climb and a spent action respect step boundaries", () => {
+  const blocked = east(fixture("hill", { walls: [[6, 1]] }), 6);
+  assert.equal(blocked.length, 4);
+  assert.equal(blocked.at(-1).seats[0].actionsLeft, 1);
+  assert.match(blocked.at(-1).lastEvent.stop, /block/i);
+  for (const [x, moves, actions] of [
+    [4, 1, 1],
+    [6, 0, 0],
+  ]) {
+    const states = east(
+      fixture("escort", { packageAt: [x, 1], bus: [[11, 2]] }),
+      6,
+    );
+    assert.equal(states.length, x - 1);
+    const a = states.at(-1).seats[0];
+    assert.equal(a.parcel, true);
+    assert.deepEqual(
+      [a.movesLeft, a.actionsLeft, a.sprintLeft],
+      [moves, actions, 0],
+    );
+  }
+  const stairs = fixture("hill", { stairs: [[2, 1]] });
+  assert.equal(path(stairs, "east", "climb").length, 1);
+  const lift = fixture("hill", { elevators: [[2, 1]] });
+  assert.deepEqual(path(lift, "east", "climb").at(-1).seats[0].pos, [2, 1, 1]);
+  const bubble = command(
+    command(fixture("hill", {}, "Dusty", "Bubble"), "swap"),
+    "use",
+  );
+  assert.throws(() => east(bubble, 5));
+});
+
+test("rounds alternate the first pair and score a single meeting only after the last seat", () => {
+  let s = fixture();
+  s.seats[0].pos = [8, 1];
+  s.seats[2].pos = [8, 2];
+  let order = [];
+  for (let i = 0; i < 8; i++) {
+    order.push(s.activeSeat);
+    s = pass(s, 1);
+    assert.equal(s.score.A, Math.floor((i + 1) / 4));
+  }
+  assert.deepEqual(order, ["A1", "B1", "A2", "B2", "B1", "A1", "B2", "A2"]);
+  s.seats[2].pos = [7, 2];
+  s.seats[1].pos = [8, 2];
+  s = pass(s, 4);
+  assert.equal(s.round, 4);
+  assert.equal(s.score.A, 2);
+  assert.equal(s.nextZoneIndex, 1);
+  s = pass(s, 8);
+  assert.equal(s.zoneIndex, 1);
+  assert.equal(s.nextZoneIndex, null);
+  s = pass(s, 12);
+  assert.equal(s.nextZoneIndex, 2);
+  s = pass(s, 8);
+  assert.equal(s.zoneIndex, 2);
+});
+
+test("domination keeps empty branches, freezes contested income and permits a six-point comeback", () => {
+  let s = fixture("dom", { roundCap: 20 });
+  s.seats[0].pos = [8, 1];
+  s = pass(s, 4);
+  assert.equal(s.owners[0], "A");
+  s.seats[0].pos = [7, 1];
+  s = pass(s, 4);
+  assert.equal(s.score.A, 2);
+  s.seats[0].pos = [8, 1];
+  s.seats[1].pos = [8, 2];
+  s = pass(s, 4);
+  assert.equal(s.score.A, 2);
+  s.round = 18;
+  s.turnIndex = 69;
+  for (const lead of [6, 7]) {
+    s.score.A = lead;
+    const next = pass(s, 4);
+    assert.equal(next.winner, lead === 6 ? null : "A");
+  }
+});
+
+test("a pickup consumes the sprint extension, a shove drops the flag and unclaimed flags return in two full rounds", () => {
+  let s = east(fixture("ctf"), 6).at(-1);
+  assert.equal(s.activeSeat, "B1");
+  assert.equal(s.seats[0].flag, "B");
+  assert.equal(s.flags.B.at, null);
+  s.seats[1].pos = [6, 2];
+  s = command(s, "shove", [6, 1]);
+  assert.deepEqual(s.seats[0].pos, [6, 0]);
+  assert.equal(s.seats[0].flag, null);
+  assert.equal(s.flags.B.dropRound, 1);
+  assert.deepEqual(s.flags.B.at, [6, 1]);
+  // Move the loose flag off its home tile so an automatic return is visible.
+  s.flags.B.at = [5, 1];
+  s = pass(s, 7);
+  assert.equal(s.round, 3);
+  assert.deepEqual(s.flags.B.at, [5, 1]);
+  s = pass(s, 4);
+  assert.deepEqual(s.flags.B.at, [6, 1]);
+  assert.equal(s.flags.B.dropRound, null);
+});
+
+test("handoff pre-accept is off turn, once per parcel per round and scoring is deferred", () => {
+  let s = fixture("ctf", {
+    flags: { A: [26, 2], B: [2, 1] },
+    chutes: { A: [2, 2], B: [26, 1] },
+  });
+  s.seats[2].pos = [2, 2];
+  s = command(s, "east");
+  assert.equal(matchOptions(s).targets.handoff, undefined);
+  assert.equal(matchOptions(s).sprintReason, "Flag aboard");
+  s = playMatch(s, { seat: "A2", action: "accept", accept: true })[0];
+  assert.equal(s.activeSeat, "A1");
+  s = command(s, "handoff", [2, 2]);
+  assert.equal(s.seats[2].flag, "B");
+  assert.equal(s.score.A, 0);
+  s = pass(s, 2);
+  assert.equal(s.activeSeat, "A2");
+  assert.equal(matchOptions(s).targets.handoff, undefined);
+  assert.equal(s.score.A, 0);
+  s = pass(s, 5);
+  assert.equal(s.activeSeat, "A2");
+  assert.equal(s.score.A, 1);
+  assert.equal(s.phase, "playing");
+  s = pass(s, 1);
+  assert.equal(s.phase, "ended");
+  assert.equal(s.winner, "A");
+});
+
+test("opposing flag couriers can answer each other before the round ends", () => {
+  let s = fixture("ctf", {
+    flags: { A: [27, 1], B: [2, 1] },
+    chutes: { A: [3, 1], B: [26, 1] },
+  });
+  s = command(command(s, "east"), "east");
+  assert.equal(s.score.A, 1);
+  s = pass(s, 1);
+  s = command(command(s, "west"), "west");
+  assert.equal(s.score.B, 1);
+  s = pass(s, 3);
+  assert.equal(s.round, 2);
+  assert.equal(s.phase, "playing");
+  assert.equal(s.flags.A.carrier, null);
+  assert.equal(s.flags.B.carrier, null);
+  assert.deepEqual(s.flags.A.at, s.board.flags.A);
+  assert.deepEqual(s.flags.B.at, s.board.flags.B);
+});
+
+test("an NPC passenger can board by Forklift and a disabling hit leaves a partner eligible for one restart", () => {
+  let s = fixture("escort", { bus: [[2, 1]], packageAt: [8, 0] });
+  s = command(command(s, "swap"), "use", [1, 0]);
+  assert.equal(s.seats[0].carry.name, "Mo");
+  assert.equal(s.workers[0].pos, null);
+  assert.match(matchOptions(s).sprintReason, /Mo/);
+  s = command(s, "east");
+  assert.equal(s.aboard, 1);
+  assert.equal(s.seats[0].carry, null);
+  s.seats[0].hp = 1;
+  s.fires.push({ at: [2, 2], remaining: 2 });
+  s = command(s, "south");
+  assert.equal(s.seats[0].hp, 0);
+  assert.equal(s.activeSeat, "A2");
+  s = command(s, "restart", [2, 2]);
+  assert.equal(s.seats[0].hp, 1);
+  assert.equal(s.seats[0].restarted, true);
+  s.seats[0].hp = 0;
+  s.seats[1].actionsLeft = 1;
+  assert.equal(matchOptions(s).targets.restart, undefined);
+});
+
+test("linked workers turn a corner, split, follow and cross a lift one link at a time", () => {
+  let s = fixture("escort", {
+    elevators: [[2, 1]],
+    packageAt: [8, 0],
+    bus: [[9, 2]],
+  });
+  s = command(s, "help", [1, 0]);
+  s = pass(s, 2);
+  s = command(s, "help", [2, 0]);
+  assert.equal(s.workers[1].leader, "A1");
+  const preview = matchOptions(s).routes.find((r) => String(r.to) === "3,1,1");
+  const pathStates = path(s, "east", "climb", "east");
+  s = pathStates.at(-1);
+  assert.deepEqual(
+    s.workers.slice(0, 2).map((w) => w.pos),
+    [
+      [2, 1, 1],
+      [2, 1],
+    ],
+  );
+  assert.deepEqual(
+    preview.tail,
+    s.workers.slice(0, 2).map((w) => w.pos),
+  );
+  s = pass(s, 2);
+  s = command(s, "stay", [2, 1, 1]);
+  assert.deepEqual(
+    s.workers.slice(0, 2).map((w) => w.group),
+    ["W1", "W1"],
+  );
+  s = pass(s, 2);
+  s = command(s, "follow", [2, 1, 1]);
+  assert.deepEqual(
+    s.workers.slice(0, 2).map((w) => w.leader),
+    ["A1", "A1"],
+  );
+});
+
+test("two walking followers board on successive steps without teleporting the tail", () => {
+  let s = fixture("escort", { packageAt: [9, 0], bus: [[3, 1]] });
+  s = command(s, "help", [1, 0]);
+  s = pass(s, 2);
+  s = command(s, "help", [2, 0]);
+  s = pass(s, 2);
+  s = east(s, 6).at(-1);
+  assert.deepEqual(s.seats[0].pos, [4, 1]);
+  assert.equal(s.aboard, 1);
+  assert.deepEqual(s.workers[1].pos, [2, 1]);
+  s = command(s, "east");
+  assert.equal(s.aboard, 2);
+  assert.ok(s.workers.slice(0, 2).every((w) => w.aboard && w.pos === null));
+});
+
+test("dispatch starts a bounded countdown. One rescue loses, two win, four end at round close", () => {
+  for (const cap of [30, 45])
+    for (const n of [1, 2, 4]) {
+      let s = fixture("escort", {
+        roundCap: cap,
+        packageAt: [2, 1],
+        dock: [3, 1],
+      });
+      s.round = cap - 1;
+      s.turnIndex = 2 * (cap - 2) + 1;
+      for (const w of s.workers.slice(0, n)) {
+        w.aboard = true;
+        w.pos = null;
+        s.aboard++;
+      }
+      s = east(s, 3).at(-1);
+      s = command(s, "east");
+      assert.equal(s.dispatched, null);
+      assert.equal(matchOptions(s).dispatch.departure, cap);
+      s = command(s, "dispatch");
+      assert.equal(s.dispatched, cap - 1);
+      assert.equal(s.departure, cap);
+      s = pass(s, n === 4 ? 2 : 4);
+      assert.equal(s.phase, "ended");
+      assert.equal(s.round, n === 4 ? cap - 1 : cap);
+      assert.equal(s.winner, n === 1 ? "loss" : "A");
+    }
+});
+
+test("an enemy can move and bump in the one patrol phase. A disabled PvP player respawns without an action", () => {
+  let s = fixture("escort", {
+    spawns: [[3, 1]],
+    workers: [
+      [8, 2],
+      [9, 3],
+      [8, 4],
+      [8, 5],
+    ],
+  });
+  s = command(s, "wait");
+  assert.deepEqual(s.patrol[0].pos, [3, 1]);
+  s = command(s, "wait");
+  assert.deepEqual(s.patrol[0].pos, [2, 1]);
+  assert.equal(s.seats[0].hp, 1);
+  assert.deepEqual(s.seats[0].pos, [0, 1]);
+  s = fixture();
+  s.seats[1].pos = [2, 1];
+  s.seats[1].hp = 1;
+  s.seats[3].pos = [28, 1];
+  s = command(s, "use", [2, 1]);
+  assert.equal(s.seats[1].pos, null);
+  s = command(s, "wait");
+  assert.equal(s.activeSeat, "B1");
+  assert.deepEqual(s.seats[1].pos, [28, 2]);
+  assert.equal(s.seats[1].actionsLeft, 0);
+  assert.equal(s.seats[1].movesLeft, 4);
+  assert.throws(() => east(s, 5));
+  assert.deepEqual(s.score, { A: 0, B: 0 });
+});
+
+test("large board geometry is local to each map, including jets, portals and line of sight", () => {
+  for (const utility of ["Jetpack", "Portal"]) {
+    let s = fixture("hill", { walls: [[23, 20]] }, "Otto", utility);
+    s.seats[0].pos = [22, 20];
+    s.seats[1].pos = [24, 20];
+    assert.throws(() => command(s, "use", [24, 20]));
+    s.seats[1].pos = [22, 21];
+    const hit = command(s, "use", [22, 21]);
+    assert.equal(hit.seats[1].hp, 3);
+    s = command(s, "swap");
+    if (utility === "Portal")
+      assert.deepEqual(
+        command(s, "use", [22, 20, 1]).seats[0].pos,
+        [22, 20, 1],
+      );
+    else {
+      assert.throws(() => command(s, "use", [22, 20, 1]));
+      s.board.voids.push([22, 19, 1]);
+      assert.deepEqual(
+        command(s, "use", [22, 20, 1]).seats[0].pos,
+        [22, 20, 1],
+      );
+    }
+  }
+});
+
+test("prepaid steps stay visible, a charge only happens once and a boost retains the remaining budget", () => {
+  const s = east(fixture(), 5).at(-1);
+  assert.equal(s.seats[0].sprintLeft, 1);
+  assert.ok(matchOptions(s).routes.every((r) => r.sprint));
+  const done = command(s, "east");
+  assert.equal(done.activeSeat, "B1");
+  assert.equal(done.lastEvent.sprint, false);
+  const boosted = east(fixture("hill", { boosts: [[6, 1]] }), 6);
+  assert.equal(boosted.length, 5);
+  const a = boosted.at(-1).seats[0];
+  assert.deepEqual([a.movesLeft, a.sprintLeft, a.actionsLeft], [2, 1, 0]);
+  assert.equal(east(boosted.at(-1), 3).at(-1).activeSeat, "B1");
+});
+
+test("a carried picketer cannot sprint, a player cannot ride on the forks and Stampede cannot be shoved", () => {
+  let s = fixture("escort", { spawns: [[2, 1]] });
+  s = command(command(s, "swap"), "use", [2, 1]);
+  assert.equal(s.seats[0].carry.id, "P0");
+  assert.equal(s.seats[0].carry.tier, 1);
+  assert.equal(s.patrol[0].pos, null);
+  s = pass(s, 2);
+  assert.throws(() => east(s, 5));
+  const thrown = command(s, "throw", [4, 1]);
+  assert.deepEqual(thrown.patrol[0].pos, [4, 1]);
+  const versus = fixture();
+  versus.seats[1].pos = [2, 1];
+  versus.seats[1].bot = "Stampede";
+  const forklift = command(versus, "swap");
+  assert.throws(() => command(forklift, "use", [2, 1]));
+  assert.throws(() => command(forklift, "shove", [2, 1]));
+});
+
+test("a jump parks the convoy. An impact in a boarding tile resolves before rescue", () => {
+  let s = fixture("escort", {}, "Otto", "Portal");
+  s = command(s, "help", [1, 0]);
+  s = command(s, "swap");
+  s = pass(s, 2);
+  s = command(s, "use", [3, 1]);
+  assert.deepEqual(s.workers[0].pos, [1, 0]);
+  assert.equal(s.workers[0].group, "W1");
+  s = fixture("escort", { bus: [[2, 1]] });
+  s.workers[0].hp = 1;
+  s = command(command(s, "swap"), "use", [1, 0]);
+  s = pass(s, 2);
+  s.fires.push({ at: [2, 1], remaining: 1 });
+  s = command(s, "throw", [2, 1]);
+  assert.equal(s.workers[0].hp, 0);
+  assert.equal(s.aboard, 0);
+});
+
+test("a delayed marker only ticks at round close and item cooldowns count owner activations", () => {
+  let s = fixture("hill", {}, "Reboot", "Bubble");
+  s.seats[0].weapon = s.seats[0].gear = "Mortar";
+  s.seats[1].pos = [3, 1];
+  s = command(s, "use", [3, 1]);
+  assert.equal(s.marks[0].remaining, 2);
+  s = pass(s, 3);
+  assert.equal(s.marks[0].remaining, 2);
+  s = pass(s, 1);
+  assert.equal(s.marks[0].remaining, 1);
+  s = pass(s, 4);
+  assert.equal(s.seats[1].hp, 3);
+  assert.deepEqual(s.marks, []);
+  s = command(command(s, "swap"), "use");
+  assert.equal(s.seats[0].cooldowns.Bubble, 3);
+  s = pass(s, 4);
+  assert.equal(s.seats[0].cooldowns.Bubble, 3);
+  s = pass(s, 1);
+  assert.equal(s.seats[0].cooldowns.Bubble, 2);
+});
+
+test("each previewed destination can be played verbatim against either a large deck or a convoy", () => {
+  for (const s of [
+    fixture("hill", {
+      elevators: [[2, 1]],
+      voids: [[4, 1, 1]],
+      boosts: [[5, 1]],
+      crates: [[3, 1]],
+    }),
+    pass(command(fixture("escort"), "help", [1, 0]), 2),
+  ]) {
+    for (const r of matchOptions(s).routes) {
+      const frames = playMatch(s, {
+        action: "move_path",
+        steps: r.steps,
+        allowSprint: r.sprint,
+      });
+      assert.deepEqual(
+        frames.map((f) => f.lastEvent.to),
+        r.path,
+      );
+      assert.deepEqual(frames.at(-1).seats[0].pos, r.to);
+      assert.equal(frames.at(-1).lastEvent.stop, r.stop);
+    }
+  }
+});
+
+test("a lookout follows the observed lift landing, without seeing through the ceiling", () => {
+  let s = fixture("escort", {
+    elevators: [[1, 1]],
+    spawns: [[2, 1]],
+    workers: [
+      [18, 3],
+      [18, 4],
+      [18, 5],
+      [18, 6],
+    ],
+  });
+  s.patrol[0].tier = 2;
+  s.seats[1].pos = [17, 18];
+  s = command(s, "climb");
+  assert.deepEqual(s.patrol[0].memory.target, [1, 1, 1]);
+  s = command(s, "east");
+  assert.deepEqual(s.patrol[0].memory.target, [1, 1, 1]);
+  s = pass(s, 2);
+  assert.deepEqual(s.patrol[0].pos, [1, 1]);
+  s = pass(s, 2);
+  assert.deepEqual(s.patrol[0].pos, [1, 1, 1]);
+});
+
+test("Packing Slip duels alternate fixed seats, score once per pair and finish by the thirtieth activation", () => {
+  const board = makeArena({
+    recipe: "packing",
+    mode: "hill",
+    size: "compact",
+    seed: 1,
+  });
+  assert.equal(board.roundCap, 15);
+  const seats = fixture().seats.filter((a) => a.id.endsWith("1"));
+  for (const opener of ["A", "B"]) {
+    let s = createMatch(board, seats, opener);
+    const lead = opener + "1",
+      response = opener === "A" ? "B1" : "A1";
+    for (let i = 1; i <= 30; i++) {
+      assert.equal(s.turnIndex, i);
+      assert.equal(s.round, Math.ceil(i / 2));
+      assert.equal(s.activeSeat, i % 2 ? lead : response);
+      assert.deepEqual(s.nextSeats, i === 30 ? [] : [i % 2 ? response : lead]);
+      s = command(s, "wait");
+    }
+    assert.equal(s.winner, "draw");
+    assert.equal(s.phase, "ended");
+    const contested = createMatch(board, seats, opener);
+    contested.seats.find((a) => a.id === lead).pos = board.zones[0].tiles[0];
+    const first = command(contested, "wait");
+    assert.equal(first.score[opener], 0);
+    assert.equal(command(first, "wait").score[opener], 1);
+  }
+});

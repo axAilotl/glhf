@@ -1,0 +1,252 @@
+import { LAYERS, atFloor } from "../board.js";
+export const themes = [
+  "warehouse",
+  "office",
+  "desert",
+  "city",
+  "server",
+  "diner",
+];
+export const sizes = { compact: [24, 17], large: [30, 22] };
+export const modes = {
+  hill: "Standing Meeting",
+  ctf: "Return to Sender",
+  dom: "Hostile Takeover",
+  escort: "Last Bus",
+};
+export const recipes = {
+  packing: {
+    title: "Packing Slip",
+    theme: "warehouse",
+    size: "compact",
+    modes: ["hill", "dom"],
+    rooms: ["Returns", "Mezzanine", "Email square"],
+    prop: "Sofa",
+  },
+  merger: {
+    title: "Hostile Merger",
+    theme: "office",
+    size: "large",
+    modes: ["ctf", "dom", "hill"],
+    rooms: ["Ball Pit", "Handshake", "West Atrium"],
+    prop: "Handshake",
+  },
+  duty: {
+    title: "Duty Free",
+    theme: "desert",
+    size: "large",
+    modes: ["dom", "ctf", "hill"],
+    rooms: ["Oversize", "Passport", "Arrivals"],
+    prop: "Duck",
+  },
+  bus: {
+    title: "Last Bus",
+    theme: "city",
+    size: "large",
+    modes: ["escort"],
+    rooms: ["Food Court", "Payroll", "Bus Stop"],
+    prop: "Bus",
+  },
+};
+export const defaultRecipe = {
+  hill: "packing",
+  dom: "duty",
+  ctf: "merger",
+  escort: "bus",
+};
+export function optionsFor(o = {}) {
+  if (!o || typeof o !== "object" || Array.isArray(o))
+    throw Error("Choose a Foundry recipe.");
+  for (const key of ["mode", "recipe", "size", "theme", "density"]) {
+    if (o[key] !== undefined && typeof o[key] !== "string")
+      throw Error("Invalid " + key + ".");
+  }
+  const recipe = o.recipe ?? defaultRecipe[o.mode ?? "hill"];
+  if (!Object.hasOwn(recipes, recipe)) throw Error("Choose a Foundry recipe.");
+  const r = recipes[recipe],
+    {
+      mode = r.modes[0],
+      size = r.size,
+      theme = r.theme,
+      density = "normal",
+      seed = 1,
+      locks = [],
+    } = o;
+  if (!r.modes.includes(mode))
+    throw Error(r.title + " does not support that mode.");
+  if (
+    !Object.hasOwn(sizes, size) ||
+    !themes.includes(theme) ||
+    !["light", "normal", "dense"].includes(density)
+  )
+    throw Error("Choose a Foundry size, theme and density.");
+  if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
+    throw Error("Seed must be an unsigned 32-bit integer.");
+  const [width, height] = sizes[size];
+  if (
+    !Array.isArray(locks) ||
+    locks.length > 20 ||
+    locks.some(
+      (n) =>
+        !Number.isInteger(n) ||
+        n < 0 ||
+        n >= (width / 6) * Math.floor(height / 5),
+    )
+  )
+    throw Error("Invalid room lock.");
+  return {
+    mode,
+    recipe,
+    size,
+    width,
+    height,
+    floors: 2,
+    theme,
+    density,
+    seed,
+    locks: [...new Set(locks)].sort((a, b) => a - b),
+  };
+}
+export function roomId(b, p) {
+  return (
+    (Math.min(Math.floor(b.height / 5) - 1, Math.floor(p[1] / 5)) * b.width) /
+      6 +
+    Math.floor(p[0] / 6)
+  );
+}
+
+function square(name, x, y, z) {
+  const tiles = [];
+  for (let i = -1; i <= 1; i++)
+    for (let j = -1; j <= 1; j++) tiles.push(atFloor([x + i, y + j], z));
+  return { name, tiles };
+}
+
+export function skeleton(options) {
+  const spec = optionsFor(options);
+  const { width: w, height: h, recipe, mode } = spec,
+    r = recipes[recipe];
+  const x = w / 2,
+    y = Math.floor(h / 2),
+    east = w - 1;
+  const b = {
+    ...spec,
+    layout: r.title,
+    title: r.title,
+    generatorVersion: 1,
+    movementVersion: 1,
+    ...Object.fromEntries(LAYERS.map((k) => [k, []])),
+    pads: { A: [], B: [] },
+    zones: [],
+    flags: {},
+    chutes: {},
+    bus: [],
+    landmarks: [],
+    props: [],
+  };
+  const landmark = (name, at) => b.landmarks.push({ name, at });
+  const pair = (px, py, z = 0) => [
+    atFloor([px, py], z),
+    atFloor([east - px, py], z),
+  ];
+  const home = (px, py, z = 0) => {
+    for (const yy of [py, py + 1, py - 1]) {
+      const [a, c] = pair(px, yy, z);
+      b.pads.A.push(a);
+      if (mode !== "escort") b.pads.B.push(c);
+    }
+  };
+  if (mode === "escort") {
+    home(x - 9, y);
+    b.packageAt = [x - 3, y - 4, 1];
+    b.dock = [x + 8, y - 2, 1];
+    b.bus = [-1, 0, 1].map((d) => [x + 8, y + 3 + d]);
+    b.workers = [
+      [x - 6, y + 2],
+      [x, y + 4],
+      [x + 1, y + 4],
+      [x + 4, y - 4, 1],
+    ];
+    b.spawns = [
+      [x, y - 6],
+      [x + 4, y + 6],
+      [x + 9, y - 5, 1],
+      [x - 8, y + 5],
+    ];
+    b.elevators = [
+      [x - 6, y - 2],
+      [x + 5, y - 1],
+    ];
+    b.ramps = [
+      [x - 4, y + 1],
+      [x + 3, y + 2],
+    ];
+    b.stairs = [[x + 6, y - 3]];
+    b.ladders = [[x - 2, y]];
+    landmark("Food Court", [x - 5, y + 2]);
+    landmark("Payroll", b.workers[3]);
+    landmark("Bus Stop", b.bus[1]);
+    landmark("Loading", b.dock);
+  } else if (mode === "ctf") {
+    home(x - 7, y - 1, 1);
+    [b.flags.A, b.flags.B] = pair(x - 9, y - 1, 1);
+    [b.chutes.A, b.chutes.B] = pair(x - 6, y + 1);
+    b.elevators = [...pair(x - 7, y + 2), ...pair(x - 4, y - 3)];
+    b.ramps = pair(x - 4, y + 1);
+    b.stairs = pair(x - 2, y - 2);
+    b.ladders = pair(x - 8, y - 2);
+    landmark(r.rooms[0], [x, y + 2]);
+    landmark(r.rooms[1], [x, y - 1, 1]);
+    landmark(r.rooms[2], [x - 9, y + 1, 1]);
+  } else if (mode === "dom") {
+    home(x - 7, y - 2);
+    b.zones = [
+      square(r.rooms[0], x - 6, y + 3, 0),
+      square(r.rooms[1], x, y - 2, 1),
+      square(r.rooms[2], x + 5, y + 3, 0),
+    ];
+    b.ramps = pair(x - 4, y - 2);
+    b.elevators = pair(x - 5, y + 1);
+    b.stairs = pair(x - 8, y - 1);
+    b.ladders = pair(x - 3, y);
+  } else {
+    const reverse = spec.seed % 3 === 0;
+    home(x - 6, y + (reverse ? 3 : -3));
+    b.zones = [
+      square(r.rooms[0], x, y - 4, 0),
+      square(r.rooms[1], x, y, 1),
+      square(r.rooms[2], x, y + 4, 0),
+    ];
+    if (reverse) b.zones.reverse();
+    b.ramps = [
+      [x - 3, y - 2],
+      [x + 3, y - 2],
+    ];
+    b.elevators = [
+      [x - 3, y + 2],
+      [x + 3, y + 2],
+    ];
+    b.stairs = pair(x - 5, y);
+    b.ladders = pair(x - 4, y + 1);
+  }
+  for (const z of b.zones) landmark(z.name, z.tiles[4]);
+  if (recipe === "merger") landmark("Window Wash", [x - 8, y, 1]);
+  if (recipe === "duty") landmark("Staff corridor", [x, y + 5]);
+  b.start = b.pads.A[0];
+  b.packageAt ??= b.flags.B ?? b.zones[0].tiles[4];
+  b.dock ??= b.chutes.A ?? b.zones[2].tiles[4];
+  // Raised floors are continuous where the routes run. Leave the edges
+  // and the space above the outer loops open for jumps and drops.
+  for (let i = 0; i < w; i++)
+    for (let j = 0; j < h; j++) {
+      const span =
+        mode === "escort"
+          ? j >= y - 6 && j <= y + 2
+          : mode === "ctf"
+            ? j >= y - 4 && j <= y + 3
+            : Math.abs(j - y) <=
+              (recipe === "packing" && mode === "hill" ? 2 : 3);
+      if (!span || i < 2 || i >= w - 2) b.voids.push([i, j, 1]);
+    }
+  return b;
+}
