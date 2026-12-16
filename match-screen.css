@@ -217,6 +217,17 @@ main.match-screen {
 .mp-labels > .mp-picketer::after {
   background: #922633;
 }
+/* Where a hidden unit stands. Its name tag may be pushed aside in a crowd. */
+.mp-covered {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 3px solid var(--team, #922633);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1.5px #fff;
+  z-index: 1;
+}
 .mp-labels .seat-badge {
   border: 1px solid #fff;
   padding: 2px 4px;

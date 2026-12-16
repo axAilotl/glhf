@@ -75,10 +75,20 @@ export function createStage() {
   // the frame before, for a target that is already off the board.
   // `grow` enlarges whatever the effect adds, never the pieces it borrows. A
   // board seen from further away needs more of it to read at all.
+  // `both` shows the two floors together, `gap` apart, measured from `deck`.
   function play(
     effects,
     parent,
-    { deck, find, ghost, facing, start = 0, grow = 1.4 },
+    {
+      deck,
+      both = false,
+      gap = clearance,
+      find,
+      ghost,
+      facing,
+      start = 0,
+      grow = 1.4,
+    },
   ) {
     if (!root.parent) parent.add(root);
     // Who each effect moves, and from when.
@@ -97,10 +107,11 @@ export function createStage() {
         scene,
         grow,
         deck,
+        gap,
         facing,
-        shown: (p) => floorOf(p) === deck,
+        shown: (p) => both || floorOf(p) === deck,
         point: (p, y = 0) =>
-          new T.Vector3(p[0], (floorOf(p) - deck) * clearance + y, p[1]),
+          new T.Vector3(p[0], (floorOf(p) - deck) * gap + y, p[1]),
         group(parent = scene, at = [0, 0, 0]) {
           const g = new T.Group();
           g.position.set(...at);
@@ -197,7 +208,8 @@ export function createStage() {
 }
 
 // Wrap a drawn piece. `place` takes board coordinates whatever its parent is.
-export function stageActor(at, node, parts = {}) {
+// `level` is the height its tile is drawn at.
+export function stageActor(at, node, parts = {}, level = 0) {
   const home = node.position.clone(),
     scale = node.scale.clone();
   let placed = false;
@@ -207,7 +219,11 @@ export function stageActor(at, node, parts = {}) {
     ...parts,
     place(x, y, z) {
       placed = true;
-      node.position.set(home.x + x - at[0], home.y + y, home.z + z - at[1]);
+      node.position.set(
+        home.x + x - at[0],
+        home.y + y - level,
+        home.z + z - at[1],
+      );
     },
     size(k, y = k) {
       node.scale.set(scale.x * k, scale.y * y, scale.z * k);

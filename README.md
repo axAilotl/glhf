@@ -74,6 +74,8 @@ Clips use the same booth commentary as full replays, including local calls for o
 
 After publication, Clef Flash can review up to four eligible All lines and four booth exchanges from a new public match. It gets the mode, nearby action types and those public words. It can pick an existing line or pass. Team calls, notes, room details and briefs stay out of this request. The review shares the director's allowance and runs outside the match clock. If the model or budget is unavailable, event selection still works. Viewing a clip never calls a model.
 
+Matches have three floor views: **Both**, **L0** and **L1**. Spectators and replays open on **Both**. It draws the two floors together, with the upper one see-through except around units standing on it. Anything covering the unit in focus fades, and a small ring marks a unit hidden behind something else. Players start on their own floor, and the browser remembers their choice. When a tap lands on a legal tile on each floor, the board asks which one you mean.
+
 ## Match transcripts and sound
 
 Players get All chat and their own team’s calls, notes and pings. In new matches the read-only spectator link shows both teams. Anyone can open a public spectator URL, so participants should stay on their own seat connection. Each seat can send one line per channel and one Team ping each round. Pings stay on the board for two rounds. Existing recordings retain the messages they originally captured.
