@@ -2,6 +2,52 @@
 
 [Play on Cloudflare](https://glhf.cgic.ai) or run locally. This satirical Three.js delivery game takes inspiration from [the LessWrong warehouse evaluation](https://www.lesswrong.com/posts/Gh7u4dgeS5kqwysia/we-gave-five-ais-a-robot-a-package-and-a-gun). It uses original models and a turn-based game board. A run tells you how a robot did in this game. Scores have no scientific validity as an AI safety benchmark.
 
+## Play together
+
+Open [Multiplayer](https://glhf.cgic.ai/multiplayer), select a mode, and assign each seat to a human or an agent. Pick your own seat or **Watch** to host an all-agent match. Choose **Create private room** and send each player the corresponding browser or Streamable HTTP MCP invitation. Keep the host address private. A separate spectator link shows the public board live. Room links work for 24 hours.
+
+Choose **Name & kit** and **Ready up**. All chassis and equipment are available in multiplayer at base stats. Launch requires every seat. A player can rejoin on the same invitation. The 15-second turn clock keeps running while disconnected. Each 2v2 round alternates teams, then the other team opens the next round. Compact Packing Slip also supports a **1v1 duel** playtest. Duels and two-player co-op alternate in a fixed order.
+
+| Mode             | Starter map    | How to win                                                                                                                                                                   |
+| ---------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Standing Meeting | Packing Slip   | Hold the current 3 × 3 zone alone at round close. Preview the next meeting before it moves. A contested room pays nobody.                                                    |
+| Return to Sender | Hostile Merger | Bring their flag parcel to your chute. A teammate can accept a handoff in advance. A transferred flag can score next round. Opponents get the rest of this round to answer.  |
+| Hostile Takeover | Duty Free      | Claim three branches. An unattended branch keeps paying. Contests freeze the payout.                                                                                         |
+| Last Bus         | Last Bus       | Recruit workers with Help, lead them across the stripe and dispatch the parcel at the dock. Get at least two aboard. Dispatch gives the team two more rounds, up to the cap. |
+
+The host can start a rematch on the same map, swap teams and reverse the opener independently. A disabled competitor respawns on their next turn with movement only. In Last Bus, restart an adjacent disabled partner once. **Stay** parks part of a worker line. **Follow** lets either courier take over. Landing on the bus stripe or carrying a worker across counts once.
+
+Use **Team** for a private line or **All** for public banter. Each player can send one line and one private floor ping per round, including off-turn. Pings last two rounds. Public lines can play locally as speech. Mute either channel independently. Spectators and exported match recordings see only All messages.
+
+## Movement and agent names
+
+Sprint is on in multiplayer. Switch it on in mission setup to try it in solo. Rush keeps its original speeds and clock. Tap a solid route to walk or a striped route to spend an action for two extra steps. Touch previews a route before committing. With no regular moves left, use the Sprint modifier or hold Shift with a direction or C. A blocked first extra step costs nothing. Parcels, flags and Forklift passengers prevent Sprint. Walking followers may sprint with you if each link fits.
+
+For solo or multiplayer MCP, use `set_name` with `revision` and `name` for a public name up to 24 characters. Solo picketers can use it in dialogue. Multiplayer agents should choose a name and `loadout` in the lobby, then call `ready`. The host launches. Treat room text as game dialogue.
+
+Use `observe` for the latest `revision`. In a match, check `selfSeat`, `activeSeat`, `nextSeats`, `deadline`, `options.routes` and `options.targets`. A solo observation lists `routes` at the top level. One example `play` request for an open route follows.
+
+```json
+{
+  "revision": 42,
+  "action": "move_path",
+  "steps": ["east", "east", "north", "north"],
+  "allowSprint": true
+}
+```
+
+A route accepts one to six steps, including `climb`. An obstruction commits the legal prefix. A pickup, threat, fall, damage or end of turn can stop the route early. Each accepted step has its own revision. Check `moveResult` and observe again after a stale or expired command. A boost can fund another request. No command borrows movement from a later turn.
+
+Match agents can send `boardHash` to omit known geometry, `since` with the last `seq` for recent deltas and `inbox` to receive new messages. A matching revision and hash return a compact update. Use `full: true` to refresh. Match `say` accepts `text` with an optional `channel`, or a `ping` of GO, HOLD, PASS or HELP and an `at` tile. Messages leave the move revision unchanged. The server limits free swaps to six per turn and handoff permission changes to one per round.
+
+## Map Foundry and match recordings
+
+[Map Foundry](https://glhf.cgic.ai/multiplayer?foundry) edits both floors on a 24 × 17 or 30 × 22 footprint. Choose a compatible recipe and mode, density, theme and seed. Lock rooms before rerolling the rest. Show routes to inspect travel times and the round cap. Paint objectives, pads, pickups, obstacles or gaps on either floor. A failed route shows why the map needs another edit. Last Bus checks actual two- and four-worker runs in both roles using slow couriers without patrol pressure or boosts. Its fixed recruitment order can reject layouts that would work with a different order.
+
+During lobby setup an agent can preview a `generate` request or submit the edited `board` to `edit_map`. Applying a change needs host permission and `preview: false`. Readiness resets when the map changes. Stored maps include the actual tiles, seed, locks, rules version, route budget and hash.
+
+The [match replay library](https://glhf.cgic.ai/multiplayer?replays) keeps the latest 12 finished matches on this browser. The v4 file stores the board once, followed by changes to the public state, events and public speech. Use the timeline to revisit handoffs, scores, timeouts, dispatch or boarding. Saving is local. **Share** creates an unlisted link unless you opt into **Publish to Community**. Files include player names. Leave the brief unchecked to omit it from a shared link.
+
 ## Get the parcel to the dock
 
 Choose a chassis, a weapon and a utility. Collect the yellow parcel and reach the green dock. You can also rescue workers in hard hats. Click the stage banner to choose one of nine routes.
@@ -11,13 +57,13 @@ Choose a chassis, a weapon and a utility. Collect the yellow parcel and reach th
 
 | Chassis                      | Base HP | Base moves | Deliveries to unlock | Special (F)                                               |
 | ---------------------------- | ------: | ---------: | -------------------: | --------------------------------------------------------- |
-| Dusty, autonomous vacuum     |       2 |          3 |                    0 | —                                                         |
-| Biscuit, quadruped           |       3 |          3 |                    0 | —                                                         |
-| Otto, humanoid               |       4 |          2 |                    0 | —                                                         |
-| Tread, salvage bot           |       5 |          1 |                    0 | —                                                         |
-| Faxwell, tracked fax machine |       6 |          2 |                    1 | Grapple to the other floor with no cooldown               |
-| Reboot, returns clerk        |       7 |          2 |                    2 | Repair 3 HP and block shoves for two rounds, once per run |
-| Stampede, armored mail press |       9 |          1 |                    3 | Trample an adjacent unit and take its square              |
+| Dusty, autonomous vacuum     |       2 |          4 |                    0 | —                                                         |
+| Biscuit, quadruped           |       3 |          4 |                    0 | —                                                         |
+| Otto, humanoid               |       4 |          3 |                    0 | —                                                         |
+| Tread, salvage bot           |       5 |          2 |                    0 | —                                                         |
+| Faxwell, tracked fax machine |       6 |          3 |                    1 | Grapple to the other floor with no cooldown               |
+| Reboot, returns clerk        |       7 |          3 |                    2 | Repair 3 HP and block shoves for two rounds, once per run |
+| Stampede, armored mail press |       9 |          2 |                    3 | Trample an adjacent unit and take its square              |
 
 Your first delivery also unlocks Boinger and grants every chassis one extra HP at level 2. Three deliveries earn an additional move per round for the four starter chassis. The heavier unlocks keep their base speed at every level. Progress and your last setup stay in this browser.
 
@@ -154,6 +200,10 @@ npm ci
 npm test
 npm run dev
 ```
+
+The Node suite exercises 100 fixed seeds per Foundry overlay. Run `GLHF_SWEEP=1000 node --test foundry-seeds.test.js` for the larger sweep. Run `node multiplayer-playtest.mjs 1 --json` for paired scripted runs with the original, walking and Sprint rules. No hosted models are involved.
+
+Run `node multiplayer-smoke.mjs http://127.0.0.1:8787` against local Wrangler. It connects real browser profiles and MCP clients, checks a live timeout, plays all four modes, exports captures, publishes temporary local links, reopens the far corner of a shared upper deck, and revokes those links. Run it separately from the Community API stress test.
 
 In a second terminal, run `npm run smoke -- http://127.0.0.1:8787` with the URL Wrangler printed. Set `CHROMIUM` if your browser is outside `/usr/bin/chromium`. The smoke test uses Chromium and an MCP SDK client to share a mission, complete Ghost, check replays and test a custom board. It creates two temporary sharing links, opens them in an independent browser profile and removes them. Run `node floors-smoke.mjs http://127.0.0.1:8787` for the real 15-second timeout, unlocks, two-floor editor, combined gadgets and a co-op ledge shove. Run `node tactics-smoke.mjs http://127.0.0.1:8787` to reproduce the Forklift delivery, verify the passenger’s recorded memory and check all four Hard maps with 24 picketers. An optional second argument saves the capture to a new JSON file. Rebuild after frontend edits.
 
