@@ -1,4 +1,5 @@
 import "./highlight-controls.css";
+import { matchOutcome } from "./match-outcome.js";
 import { returnRound } from "./modes/ctf.js";
 import { turnsLeft, domination } from "./objective-status.js";
 import { turnBudget } from "./turn-clock.js";
@@ -10,6 +11,7 @@ import {
   Bot,
   Gamepad2,
   ChevronRight,
+  Trophy,
   LogOut,
   Pause,
   Play,
@@ -139,17 +141,7 @@ export function titleBar(s, replay) {
         : s.selfSeat === s.activeSeat
           ? "Your turn"
           : "Waiting";
-  const winner = s.winner;
-  const result =
-    s.noContest || (ended && winner == null)
-      ? "No contest"
-      : s.mode === "escort"
-        ? winner === "A"
-          ? "Made the bus"
-          : "Missed the bus"
-        : winner === "draw"
-          ? "Draw"
-          : "Team " + winner + " wins";
+  const result = ended ? matchOutcome(s).title : "";
   const remaining =
     s.mode === "escort" && s.dispatched && !ended ? turnsLeft(s) : null;
   const score =
@@ -295,6 +287,7 @@ export function shipPreview(s) {
   return `Bus leaves after R${departure}. ${waiting.map((w) => safe(w.name) + (w.pos ? " on L" + floorOf(w.pos) : " on forks")).join(" · ")}`;
 }
 export function endControls({
+  results,
   exit,
   share,
   download,
@@ -304,6 +297,7 @@ export function endControls({
   turnReport,
 }) {
   return `<div class="match-tools">${[
+    ["results", Trophy, "Results", results],
     ["exit", LogOut, "Exit", exit],
     ["watch", History, "Replay", !replay && watch],
     ["turnReport", Timer, "Turn report", turnReport],

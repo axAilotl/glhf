@@ -30,11 +30,14 @@ const blast = { center: offsets[0].damage, around: offsets[1].damage };
 // modes: the only modes in which a target can exist. Omitted means all.
 const foes = ["rival", "decoy", "picketer"];
 const shot = { target: foes, hurts: [], sight: true, floor: "same" };
+// Used on your own tile. It hits `foes` around you.
+const sweep = { ...shot, target: ["self"] };
 export const gearFacts = {
   Glock: { ...shot, effect: "One target." },
   Chainsword: {
-    ...shot,
-    effect: "Hits every legal target beside you. Name any one of them.",
+    ...sweep,
+    effect:
+      "Needs no target. Hits every rival, decoy and picketer in sight on the eight tiles around you, diagonals included. Can be used when nobody is there.",
   },
   Boomer: {
     ...shot,
@@ -46,9 +49,9 @@ export const gearFacts = {
       "One target. If it survives, it is rooted for its next activation. A rooted robot cannot walk, climb or Sprint. It keeps its action and can still fly, swap places or use its special. A second hit does not add time.",
   },
   Bass: {
-    ...shot,
+    ...sweep,
     effect:
-      "Hits every legal target in sight within range. Name any one of them. Does not push.",
+      "Needs no target. Hits every rival, decoy and picketer in sight within range. Can be used when nobody is there. Does not push.",
   },
   Boinger: { ...shot, effect: "One target. Does not push." },
   Flamer: {

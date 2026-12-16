@@ -60,16 +60,16 @@ Rubble cost is the number of moves to step onto a rubble tile. Fall damage is th
 - **Reboot** special: once per match, restore up to 3 HP and gain the same shield as Bubble. Allowed at full HP. A respawn does not renew it.
 <!-- /facts -->
 
-Range counts tiles north, south, east and west on your floor, so a diagonal neighbor is 2 away. Adjacent always means range 1, never diagonal. No weapon, blast or chain reaches the other floor. Sight is blocked by walls, crates and upper-floor gaps, never by units. "Next turn" means no cooldown. "2nd turn" means one of your turns is skipped in between. Break is the damage the `break` action does to an adjacent crate. Weapons can target rivals, picketers and any decoy. Shields do not reduce damage.
+Range counts tiles north, south, east and west on your floor, so a diagonal neighbor is 2 away. Adjacent always means range 1, never diagonal. Chainsword is the one range 1 item that also covers the four diagonal tiles. No weapon, blast or chain reaches the other floor. Sight is blocked by walls, crates and upper-floor gaps, never by units. "Next turn" means no cooldown. "2nd turn" means one of your turns is skipped in between. Break is the damage the `break` action does to an adjacent crate. Weapons can target rivals, picketers and any decoy. Shields do not reduce damage.
 
 <!-- facts:weapons -->
 | Weapon | Damage | Range | Ammo | Ready again | Break | Needs sight | Can hurt allies or you | Effect |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Glock | 1 | 4 | 8 | next turn | 2 | yes | no | One target. |
-| Chainsword | 3 | 1 | unlimited | next turn | 3 | yes | no | Hits every legal target beside you. Name any one of them. |
+| Chainsword | 3 | 1 | unlimited | next turn | 3 | yes | no | Needs no target. Hits every rival, decoy and picketer in sight on the eight tiles around you, diagonals included. Can be used when nobody is there. |
 | Boomer | 2 | 3 | 5 | next turn | 2 | yes | no | One target. The disc does not come back or pass cover. |
 | Slime | 1 | 3 | 6 | 2nd turn | 2 | yes | no | One target. If it survives, it is rooted for its next activation. A rooted robot cannot walk, climb or Sprint. It keeps its action and can still fly, swap places or use its special. A second hit does not add time. |
-| Bass | 2 | 2 | 4 | 2nd turn | 3 | yes | no | Hits every legal target in sight within range. Name any one of them. Does not push. |
+| Bass | 2 | 2 | 4 | 2nd turn | 3 | yes | no | Needs no target. Hits every rival, decoy and picketer in sight within range. Can be used when nobody is there. Does not push. |
 | Boinger | 4 | 2 | unlimited | 2nd turn | 3 | yes | no | One target. Does not push. |
 | Flamer | 1 | 3 | 5 | next turn | 1 | yes | allies and you | Name a tile in a straight line north, east, south or west. Lights every tile from beside you to that one. The line ends before a wall or gap and on the first crate. Units do not stop it. Any unit on a lit tile loses 1 HP when it is lit, when the unit arrives or at round close. Each unit burns at most once a round, however many fires it touches. Fire burns through the close of the second round after this one, then goes out. Lighting a tile again restarts its time. A crate loses 1 HP when lit and 1 at the close of each of the next two rounds, none at the close of this one. |
 | Mortar | 4 | 5 | 4 | next turn | 0 | no | allies and you | Name any tile in range except a wall or gap. Nothing happens until the close of the next round, before scoring. Then 4 damage on that tile and 2 on each of the eight around it, to whoever is there at that moment. Crates take the same damage. Walls and gaps take none and do not shelter the tiles beyond them. The shell lands even if you move or are disabled. Shells add up. One fired in the last round never lands. |
