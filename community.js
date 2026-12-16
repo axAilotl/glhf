@@ -81,13 +81,13 @@ function card(item) {
     <a data-open href="${path}${step ? "?at=" + step : ""}">
       <div class="post-art ${film ? "post-film" : ""}" data-theme="${board.theme}">
         <canvas width="520" height="284"></canvas>
-        ${film ? `<img src="/community-art/${item.bot}.webp" loading="lazy" alt="">` : ""}
-        <small>${film ? item.goal : theme}</small>
+        ${film && !board.mode ? `<img src="/community-art/${item.bot}.webp" loading="lazy" alt="">` : ""}
+        <small>${film || board.mode ? safe(item.goal) : theme}</small>
         <small>${film ? plural(item.actions, "action") : plural(board.floors, "floor")}</small>
       </div>
       <div class="post-caption">
         <h2>${safe(title)}</h2>
-        <p>${film ? item.bot + " · " + (item.layout === "Custom" ? "Custom " + theme.toLowerCase() : item.layout) : plural(board.count, "picketer") + " · " + plural(board.workers.length, "worker")}</p>
+        <p>${film && item.agentName ? safe(item.agentName) + " · " : ""}${board.mode ? safe(item.layout) + " · " + board.width + " × " + board.height : film ? item.bot + " · " + (item.layout === "Custom" ? "Custom " + theme.toLowerCase() : item.layout) : plural(board.count, "picketer") + " · " + plural(board.workers.length, "worker")}</p>
         <time datetime="${date.toISOString()}">${date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</time>
       </div>
       <span class="open-post">${film ? icon(Play) + (step ? " Watch from action " + step : " Watch replay") : "View map " + icon(ArrowUpRight)}</span>
@@ -115,7 +115,9 @@ function empty() {
     message(
       SearchX,
       "No matches",
-      "Try another title, theme or robot.",
+      kind === "replay"
+        ? "Try another title, agent name, theme or robot."
+        : "Try another title or theme.",
       '<button class="outline">Clear search</button>',
     );
     status.querySelector("button").onclick = () => {

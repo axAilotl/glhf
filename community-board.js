@@ -1,11 +1,4 @@
-import {
-  WIDTH,
-  HEIGHT,
-  tileId,
-  atFloor,
-  floorOf,
-  CONNECTORS,
-} from "./board.js";
+import { WIDTH, HEIGHT, atFloor, floorOf, CONNECTORS } from "./board.js";
 
 // Render the starting deck from a listing without loading a replay or WebGL.
 const ink = "#313743";
@@ -19,6 +12,10 @@ const themes = {
 };
 
 export function previewBoard(canvas, board) {
+  const tileId = String,
+    w = board.width ?? WIDTH,
+    h = board.height ?? HEIGHT,
+    scale = (WIDTH + HEIGHT) / (w + h);
   const ctx = canvas.getContext("2d");
   const level = floorOf(board.start);
   const [floor, wall, side] = themes[board.theme];
@@ -39,10 +36,22 @@ export function previewBoard(canvas, board) {
     for (const p of board[key]) cells.set(tileId(atFloor(p, level)), "lift");
   for (const p of board.spawns.slice(0, board.count))
     cells.set(tileId(p), "picket");
-  for (const key of ["start", "dock", "packageAt"])
-    cells.set(tileId(board[key]), key);
+  if (board.mode) {
+    for (const zone of board.zones)
+      for (const p of zone.tiles) cells.set(tileId(p), "zone");
+    for (const p of board.pads.A) cells.set(tileId(p), "start");
+    for (const p of board.pads.B) cells.set(tileId(p), "picket");
+    for (const p of board.bus) cells.set(tileId(p), "dock");
+    for (const p of Object.values(board.chutes)) cells.set(tileId(p), "dock");
+    for (const p of Object.values(board.flags))
+      cells.set(tileId(p), "packageAt");
+  }
+  if (!board.mode || board.mode === "escort")
+    for (const key of ["start", "dock", "packageAt"])
+      cells.set(tileId(board[key]), key);
 
   const colors = {
+    zone: "#f9be18",
     start: "#ff5c14",
     packageAt: "#ffd122",
     dock: "#08c889",
@@ -72,17 +81,17 @@ export function previewBoard(canvas, board) {
     polygon(right, 0, y + depth, size, y, size, z, 0, z + depth);
     polygon(top, -size, z, 0, z - depth, size, z, 0, z + depth);
   }
-  for (let y = 0; y < HEIGHT; y++)
-    for (let x = 0; x < WIDTH; x++) {
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
       const cell = cells.get(tileId(atFloor([x, y], level)));
       if (cell === "voids") continue;
       ctx.setTransform(
-        1,
+        scale,
         0,
         0,
-        1,
-        HEIGHT * 20 + (x - y) * 20,
-        32 + (x + y) * 9.5,
+        scale,
+        (h + x - y) * 20 * scale,
+        32 + (x + y) * 9.5 * scale,
       );
       block(20, 0, 8, floor, "#5e6264", ink);
       if ((x + y) % 2) block(20, 8, 0, "#191a1813");

@@ -9,6 +9,7 @@
   "ai": { "binding": "AI" },
   "durable_objects": {
     "bindings": [
+      { "name": "ARENA", "class_name": "MatchRoom" },
       { "name": "DIRECTOR", "class_name": "PicketDirector" },
       { "name": "ROOM", "class_name": "Room" },
       { "name": "SHARES", "class_name": "Publication" },
@@ -20,6 +21,7 @@
     { "tag": "v2", "new_sqlite_classes": ["Publication"] },
     { "tag": "v3", "new_sqlite_classes": ["PicketDirector"] },
     { "tag": "v4", "new_sqlite_classes": ["CommunityIndex"] },
+    { "tag": "v5", "new_sqlite_classes": ["MatchRoom"] },
   ],
   "ratelimits": [
     {

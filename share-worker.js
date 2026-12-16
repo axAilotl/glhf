@@ -131,7 +131,7 @@ async function page(req, env, kind, post) {
   );
   const html = (await shell.text()).replace(
     /<title>.*?<\/title>/,
-    () => `<title>${title}</title>
+    () => `<title>${title}</title>${preview?.arena ? '<meta name="glhf" content="multiplayer">' : ""}
     <meta property="og:title" content="${title}">
     <meta property="og:description" content="${description}">
     <meta property="og:site_name" content="Good Luck, Have Fun">
@@ -143,7 +143,7 @@ async function page(req, env, kind, post) {
   });
 }
 
-async function readUpload(req, limit = 3000000) {
+export async function readUpload(req, limit = 3000000) {
   if (Number(req.headers.get("content-length")) > limit)
     throw Error("Use a file under 3 MB.");
   const chunks = [];

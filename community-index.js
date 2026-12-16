@@ -1,3 +1,5 @@
+import { modes } from "./arenas.js";
+import { recordedName } from "./agent-name.js";
 import { DurableObject } from "cloudflare:workers";
 import { maps } from "./board.js";
 import { mapThemes, normalizeMap } from "./shared-map.js";
@@ -28,8 +30,31 @@ export function communityQuery(params) {
 export function listing({ kind, title, data }, id, step) {
   const replay = kind === "replay";
   const source = replay ? data.initial : data;
+  const board = replay ? source.board : source;
+  if (board?.mode) {
+    const card = {
+      kind,
+      id,
+      title,
+      board,
+      step: 0,
+      goal: modes[board.mode],
+      layout: board.title,
+    };
+    if (replay) {
+      card.actions = data.events.length;
+      card.agentName = Object.values(data.deltas[0].seats)
+        .map((a) => a.name)
+        .join(" · ");
+      if (Number.isInteger(step) && step > 0 && step <= card.actions)
+        card.step = step;
+    }
+    return card;
+  }
   const card = { kind, id, title, board: normalizeMap(source), step: 0 };
   if (replay) {
+    const name = recordedName(data);
+    if (name) card.agentName = name;
     card.bot = source.bot;
     card.goal = source.goal;
     card.layout = maps.includes(source.layout) ? source.layout : "Custom";
@@ -65,6 +90,7 @@ export class CommunityIndex extends DurableObject {
         card.layout,
         card.goal,
         card.bot,
+        card.agentName,
       ].join(" "),
     );
     this.sql.exec(

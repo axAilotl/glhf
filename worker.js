@@ -1,3 +1,5 @@
+import { routeArena } from "./arena-worker.js";
+export { MatchRoom } from "./arena-worker.js";
 import { agentName, namedBark } from "./agent-name.js";
 import { movePath, movementRoutes } from "./move-path.js";
 import { nameTool, pathHelp, pathFields } from "./path-schema.js";
@@ -173,6 +175,8 @@ function configure(s, name, args) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    const arena = await routeArena(req, env, url);
+    if (arena) return arena;
     const shared = await routeShare(req, env, url);
     if (shared) return shared;
     const match = url.pathname.match(

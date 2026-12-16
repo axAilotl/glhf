@@ -1,0 +1,315 @@
+import { agentName } from "./agent-name.js";
+import { normalizeArena } from "./arenas.js";
+import { inside } from "./board-size.js";
+import { bots, weapons, utilities } from "./catalog.js";
+import { lineText } from "./match-view.js";
+
+// Geometry is immutable. Store just the fields that changed and individual
+// courier patches. No game engine, model or running timer during playback.
+const fields =
+  "phase activeSeat nextSeats round turnIndex score winner reason zoneIndex nextZoneIndex owners flags tiedCaptures parcel dock workers patrol dispatched departure aboard crates crateHP repairs boosts ammoPacks pickups fires marks doubles".split(
+    " ",
+  );
+const seatFields =
+  "id team bot name weapon utility control kind pos hp maxHP maxMoves movesLeft sprintLeft actionsLeft cooldowns gear maxAmmo ammo jetCharges shield stun cover boxes flag accept parcel carry trail resetReady restarted burned".split(
+    " ",
+  );
+const eventFields =
+  "seat action message from to target sprint stop respawn announcement disabled seq round turnIndex remaining revision timeout note".split(
+    " ",
+  );
+function select(keys, value, previous) {
+  const out = {};
+  for (const k of keys)
+    if (
+      value[k] !== undefined &&
+      (!previous || JSON.stringify(value[k]) !== JSON.stringify(previous[k]))
+    )
+      out[k] = value[k];
+  return out;
+}
+export function frameDelta(before, after) {
+  const patch = select(fields, after, before);
+  const seats = {};
+  for (const [i, seat] of after.seats.entries()) {
+    const delta = select(seatFields, seat, before?.seats[i]);
+    if (Object.keys(delta).length) seats[i] = delta;
+  }
+  if (Object.keys(seats).length) patch.seats = seats;
+  return patch;
+}
+export function applyFrame(previous, delta, event) {
+  const { seats, ...rest } = delta;
+  const next = { ...previous, ...rest, lastEvent: event, seq: event?.seq ?? 0 };
+  if (seats)
+    next.seats = previous.seats.map((s, i) =>
+      seats[i] ? { ...s, ...seats[i] } : s,
+    );
+  return next;
+}
+export function matchTape(room, entries) {
+  const { state: s, runId: id, created, brief, opener } = room;
+  return {
+    version: 4,
+    id,
+    created,
+    initial: { board: s.board, brief, opener, clock: 15000, rules: 1 },
+    deltas: entries.map((f) => f.delta),
+    events: entries.slice(1).map((f) => f.event),
+    public: room.comms.filter((c) => c.channel === "All"),
+  };
+}
+export function* matchFrames(tape) {
+  const { board, brief, opener } = tape.initial;
+  const size = Object.keys(tape.deltas[0].seats).length;
+  let frame = {
+    board,
+    brief,
+    mode: board.mode,
+    opener,
+    roundCap: board.roundCap,
+    runId: tape.id,
+    seats: Array.from({ length: size }, () => ({})),
+    selfSeat: null,
+    canHost: false,
+    options: { routes: [], targets: {} },
+    comms: [],
+  };
+  let msg = 0;
+  for (const [i, delta] of tape.deltas.entries()) {
+    frame = applyFrame(frame, delta, tape.events[i - 1] ?? null);
+    while (msg < tape.public.length && tape.public[msg].seq <= i)
+      frame.comms = frame.comms.concat(tape.public[msg++]);
+    yield frame;
+  }
+}
+function check(ok) {
+  if (!ok) throw Error("Invalid multiplayer capture.");
+}
+const num = (n, max = 4096) => Number.isInteger(n) && n >= 0 && n <= max;
+const array = (x, max = 128) => Array.isArray(x) && x.length <= max;
+const nested = new Set(
+  (
+    "A B at queue memory expires fresh burned trample carrier dropRound handoffRound id team leader pos kind name hp maxHP order parked group boarded aboard tier stun turn owner remaining trail index path from to moves steps route age heat source duration target active cooldowns special " +
+    [...utilities, ...weapons].join(" ")
+  ).split(" "),
+);
+function bounded(x, depth = 0) {
+  check(depth <= 6);
+  if (
+    x == null ||
+    typeof x === "boolean" ||
+    (typeof x === "number" && Number.isSafeInteger(x))
+  )
+    return x;
+  if (typeof x === "string") {
+    check(x.length <= 500);
+    return x;
+  }
+  if (array(x, 1320)) return x.map((y) => bounded(y, depth + 1));
+  check(typeof x === "object" && !Array.isArray(x));
+  return Object.fromEntries(
+    Object.entries(x)
+      .filter(([k]) => nested.has(k))
+      .map(([k, y]) => [k, bounded(y, depth + 1)]),
+  );
+}
+function clean(keys, x) {
+  check(x && typeof x === "object" && !Array.isArray(x));
+  return Object.fromEntries(
+    Object.entries(select(keys, x)).map(([k, v]) => [k, bounded(v)]),
+  );
+}
+export function normalizeMatchTape(raw) {
+  check(
+    raw?.version === 4 &&
+      typeof raw.id === "string" &&
+      /^[0-9a-f]{32}$/.test(raw.id) &&
+      array(raw.events, 4096) &&
+      array(raw.deltas, 4097) &&
+      raw.deltas.length === raw.events.length + 1 &&
+      array(raw.public, 180),
+  );
+  check(
+    raw.initial?.clock === 15000 &&
+      raw.initial.rules === 1 &&
+      ["A", "B"].includes(raw.initial.opener),
+  );
+  const board = normalizeArena(raw.initial.board);
+  const point = (p) => inside(board, p);
+  const duel =
+    board.mode === "hill" &&
+    board.recipe === "packing" &&
+    board.size === "compact" &&
+    Object.keys(raw.deltas[0]?.seats ?? {}).length === 2;
+  const ids =
+    board.mode === "escort"
+      ? ["A1", "A2"]
+      : duel
+        ? ["A1", "B1"]
+        : ["A1", "A2", "B1", "B2"];
+  check(Object.keys(raw.deltas[0]?.seats ?? {}).length === ids.length);
+  const tape = {
+    version: 4,
+    id: raw.id,
+    created: new Date(raw.created).toISOString(),
+    initial: {
+      board,
+      brief: lineText(raw.initial.brief ?? "", 400),
+      opener: raw.initial.opener,
+      clock: 15000,
+      rules: 1,
+    },
+    public: raw.public.map((c, i) => {
+      check(
+        c.channel === "All" &&
+          ids.includes(c.seat) &&
+          num(c.seq, raw.events.length) &&
+          (!i || c.seq >= raw.public[i - 1].seq) &&
+          num(c.round, board.roundCap) &&
+          (!c.at || point(c.at)),
+      );
+      return {
+        seat: c.seat,
+        channel: "All",
+        round: c.round,
+        seq: c.seq,
+        at: c.at ?? null,
+        text: lineText(c.text, 160),
+      };
+    }),
+    events: raw.events.map((e, i) => {
+      const event = clean(eventFields, e);
+      check(
+        ids.includes(event.seat) &&
+          event.seq === i + 1 &&
+          num(event.remaining, 15000) &&
+          num(event.round, board.roundCap) &&
+          num(event.turnIndex, board.roundCap * ids.length) &&
+          typeof event.action === "string" &&
+          typeof event.message === "string",
+      );
+      for (const k of ["from", "to", "target"])
+        check(event[k] == null || point(event[k]));
+      if (event.note != null) event.note = lineText(event.note, 180);
+      check(
+        typeof event.sprint === "boolean" &&
+          (event.timeout == null || event.timeout === true),
+      );
+      check(
+        event.announcement == null || typeof event.announcement === "string",
+      );
+      return event;
+    }),
+    deltas: raw.deltas.map((d) => {
+      const delta = clean(fields, d);
+      if (d.seats)
+        delta.seats = Object.fromEntries(
+          Object.entries(d.seats).map(([k, v]) => {
+            check(/^[0-3]$/.test(k) && Number(k) < ids.length);
+            return [k, clean(seatFields, v)];
+          }),
+        );
+      return delta;
+    }),
+  };
+  let last;
+  for (const s of matchFrames(tape)) {
+    check(
+      last?.phase !== "ended" &&
+        num(s.round, board.roundCap) &&
+        s.round > 0 &&
+        num(s.turnIndex, board.roundCap * ids.length) &&
+        s.turnIndex > 0,
+    );
+    check(
+      s.phase === "ended"
+        ? s.activeSeat === null
+        : s.phase === "playing" && ids.includes(s.activeSeat),
+    );
+    check(
+      [null, "A", "B", "loss", "draw"].includes(s.winner) &&
+        (s.reason === null || typeof s.reason === "string"),
+    );
+    check(
+      (s.dispatched === null || num(s.dispatched, board.roundCap)) &&
+        num(s.departure, board.roundCap) &&
+        num(s.aboard, 4),
+    );
+    check(
+      array(s.owners, board.zones.length) &&
+        s.owners.every((t) => [null, "A", "B"].includes(t)),
+    );
+    check((s.parcel == null || point(s.parcel)) && point(s.dock));
+    check(
+      num(s.score?.A) &&
+        num(s.score.B) &&
+        array(s.nextSeats, 3) &&
+        s.nextSeats.every((id) => ids.includes(id)),
+    );
+    check(new Set(s.seats.map((a) => a.id)).size === ids.length);
+    for (const a of s.seats) {
+      check(
+        ids.includes(a.id) &&
+          a.team === a.id[0] &&
+          a.name === agentName(a.name) &&
+          bots.includes(a.bot) &&
+          weapons.includes(a.weapon) &&
+          utilities.includes(a.utility) &&
+          [a.weapon, a.utility].includes(a.gear),
+      );
+      check(
+        ["Human", "Agent"].includes(a.control) &&
+          num(a.maxHP, 10) &&
+          [null, "A", "B"].includes(a.flag),
+      );
+      check(
+        a.carry === null ||
+          (["worker", "picketer"].includes(a.carry?.kind) &&
+            typeof a.carry.name === "string" &&
+            num(a.carry.hp, 10)),
+      );
+      check(
+        (point(a.pos) || (!a.pos && a.hp === 0)) &&
+          num(a.hp, 10) &&
+          num(a.movesLeft, 20) &&
+          num(a.actionsLeft, 1) &&
+          num(a.sprintLeft, 1),
+      );
+    }
+    for (const k of ["workers", "patrol", "doubles", "marks", "fires"])
+      check(
+        array(s[k], 48) &&
+          s[k].every(
+            (u) =>
+              u &&
+              (u.pos == null || point(u.pos)) &&
+              (u.at == null || point(u.at)),
+          ),
+      );
+    for (const k of ["crates", "repairs", "boosts", "ammoPacks", "pickups"])
+      check(array(s[k], 1320) && s[k].every(point));
+    check(
+      s.patrol.every((u) => num(u.tier, 3) && u.tier > 0 && num(u.hp, 5)) &&
+        s.workers.every((u) => typeof u.name === "string" && num(u.hp, 5)),
+    );
+    if (s.mode === "hill")
+      check(
+        num(s.zoneIndex, 2) &&
+          (s.nextZoneIndex == null || num(s.nextZoneIndex, 2)),
+      );
+    if (s.mode === "ctf")
+      for (const t of ["A", "B"])
+        check(
+          s.flags[t] &&
+            ((point(s.flags[t].at) && s.flags[t].carrier == null) ||
+              (s.flags[t].at == null &&
+                (ids.includes(s.flags[t].carrier) ||
+                  (s.flags[t].carrier == null &&
+                    s.score[t === "A" ? "B" : "A"] > s.tiedCaptures)))),
+        );
+    last = s;
+  }
+  check(last?.phase === "ended");
+  return tape;
+}

@@ -1,0 +1,366 @@
+import { agentName } from "./agent-name.js";
+import { makeArena, normalizeArena } from "./arenas.js";
+import { bots, weapons, utilities } from "./catalog.js";
+import { agentTurnMs, roomLifetime } from "./room-clock.js";
+import { addComms, readComms, lineText } from "./match-view.js";
+import { createMatch, playMatch, matchOptions } from "./match.js";
+import { frameDelta } from "./match-tape.js";
+
+export const randomKey = () => crypto.randomUUID().replaceAll("-", "");
+const side = (id) => (id[0] === "A" ? "B" : "A");
+export const idsFor = (board, duel) =>
+  board.mode === "escort"
+    ? ["A1", "A2"]
+    : duel
+      ? ["A1", "B1"]
+      : ["A1", "B1", "A2", "B2"];
+const refresh = (r) => {
+  r.revision++;
+  for (const a of r.state.seats) a.ready = false;
+};
+function configure(r, config) {
+  const board = config.board
+    ? normalizeArena(config.board)
+    : config.generate
+      ? makeArena(config.generate)
+      : (r.state.board ?? makeArena());
+  const duel =
+    (config.duel ?? r.duel) === true &&
+    board.mode === "hill" &&
+    board.size === "compact" &&
+    board.recipe === "packing";
+  if (config.duel === true && !duel)
+    throw Error("Duels use compact Packing Slip meetings.");
+  r.duel = duel;
+  const ids = idsFor(board, duel);
+  const seats = ids.map((id, i) => {
+    const old = r.state.seats.find((x) => x.id === id);
+    const control = config.controls?.[id] ?? old?.control ?? "Human";
+    if (!["Agent", "Human"].includes(control))
+      throw Error("Choose a human or agent for each seat.");
+    if (old?.control === control) return old;
+    r.keys[id] = randomKey();
+    return {
+      id,
+      team: id[0],
+      control,
+      name: id,
+      bot: ["Dusty", "Biscuit", "Stampede", "Reboot"][i],
+      weapon: weapons[0],
+      utility: utilities[0],
+      ready: false,
+    };
+  });
+  const previousHost = r.hostSeat;
+  r.hostSeat = Object.hasOwn(config, "hostSeat") ? config.hostSeat : r.hostSeat;
+  if (
+    r.hostSeat &&
+    !ids.includes(r.hostSeat) &&
+    !Object.hasOwn(config, "hostSeat")
+  )
+    r.hostSeat = null;
+  if (previousHost !== r.hostSeat)
+    for (const id of [previousHost, r.hostSeat])
+      if (id && ids.includes(id)) r.keys[id] = randomKey();
+  if (
+    r.hostSeat &&
+    !seats.some((a) => a.id === r.hostSeat && a.control === "Human")
+  )
+    throw Error("The host can play a human seat or watch.");
+  if (config.brief != null)
+    r.brief = lineText(
+      typeof config.brief === "string"
+        ? config.brief.replace(/[\r\n]+/g, " ")
+        : config.brief,
+      400,
+    );
+  if (config.allowMaps != null) r.allowMaps = config.allowMaps === true;
+  const opener =
+    config.opener ??
+    (r.state.board?.hash === board.hash
+      ? r.opener
+      : board.seed % 2
+        ? "A"
+        : "B");
+  if (!["A", "B"].includes(opener)) throw Error("Select the opening side.");
+  r.opener = opener;
+  r.state = {
+    phase: "lobby",
+    mode: board.mode,
+    board,
+    seats,
+    roundCap: board.roundCap,
+  };
+  for (const id of Object.keys(r.keys))
+    if (!["host", "watch", ...ids].includes(id)) delete r.keys[id];
+  refresh(r);
+}
+export function lobbyState(config = {}) {
+  const r = {
+    keys: { host: randomKey(), watch: randomKey() },
+    hostSeat: "A1",
+    state: { seats: [] },
+    deadline: null,
+    expiresAt: Date.now() + roomLifetime,
+    revision: 0,
+    seq: 0,
+    brief: "",
+    comms: [],
+    allowMaps: false,
+  };
+  configure(r, config);
+  return r;
+}
+const actorId = (r, who) =>
+  who === "host" ? r.hostSeat : who === "watch" ? null : who;
+export function seatView(r, who, args = {}) {
+  const s = r.state,
+    selfSeat = actorId(r, who),
+    team = selfSeat?.[0] ?? null;
+  const same =
+    args.revision === r.revision &&
+    args.boardHash === s.board.hash &&
+    !args.full;
+  const mail = readComms(r.comms, s, team, args.full ? 0 : args.inbox);
+  const header = {
+    revision: r.revision,
+    seq: r.seq,
+    deadline: r.deadline,
+    now: Date.now(),
+    runId: r.runId,
+    boardHash: s.board.hash,
+    ...mail,
+  };
+  if (same) return { ...header, unchanged: true };
+  const { board, ...view } = s;
+  const opts =
+    s.phase === "playing" && selfSeat
+      ? matchOptions(s, selfSeat)
+      : { routes: [], targets: {} };
+  if (r.accepted?.[selfSeat] === s.round) delete opts.targets.accept;
+  if (r.swaps >= 6) delete opts.targets.swap;
+  return {
+    ...view,
+    ...header,
+    duel: r.duel,
+    selfSeat,
+    team,
+    brief: r.brief,
+    opener: r.opener,
+    canHost: who === "host",
+    allowMaps: r.allowMaps,
+    options: opts,
+    ...(args.boardHash === board.hash && !args.full ? {} : { board }),
+    ...(who === "host"
+      ? {
+          invites: Object.fromEntries(
+            Object.entries(r.keys).filter(
+              ([key]) => key !== "host" && key !== selfSeat,
+            ),
+          ),
+        }
+      : {}),
+  };
+}
+function record(r, frames, { timeout = false, note } = {}) {
+  const deltas = [];
+  const before = r.state.turnIndex;
+  for (const [i, s] of frames.entries()) {
+    const event = {
+      ...s.lastEvent,
+      revision: ++r.revision,
+      seq: ++r.seq,
+      round: r.state.round,
+      turnIndex: r.state.turnIndex,
+      remaining: timeout
+        ? 0
+        : Math.max(0, Math.min(agentTurnMs, r.deadline - Date.now())),
+    };
+    if (timeout) {
+      event.timeout = true;
+      event.message = event.seat + " ran out of time.";
+    }
+    if (note && !i) event.note = note;
+    s.lastEvent = event;
+    deltas.push({ event, delta: frameDelta(r.state, s) });
+    r.state = s;
+  }
+  if (r.state.phase !== "playing") r.deadline = null;
+  else if (r.state.turnIndex !== before) {
+    r.deadline = Date.now() + agentTurnMs;
+    r.swaps = 0;
+  }
+  return deltas;
+}
+export function expireTurn(r, now = Date.now()) {
+  if (!r.deadline || r.deadline > now || r.state.phase !== "playing") return [];
+  const frames = playMatch(r.state, {
+    seat: r.state.activeSeat,
+    action: "wait",
+  });
+  const deltas = record(r, frames, { timeout: true });
+  if (r.deadline) r.deadline = Math.max(now, Date.now()) + agentTurnMs;
+  return deltas;
+}
+export function seatRequest(r, who, mcp, name, args) {
+  const s = r.state,
+    host = who === "host" && !mcp,
+    id = actorId(r, who),
+    seat = s.seats.find((a) => a.id === id);
+  if (who === "watch" || (mcp && who === "host"))
+    throw Error("Read-only spectator.");
+  if (
+    !host &&
+    (!seat || id === r.hostSeat || mcp !== (seat.control === "Agent"))
+  )
+    throw Error("Use the assigned seat and client.");
+  if (name === "say") {
+    addComms(r.comms, s, id, args, r.seq);
+    return {};
+  }
+  if (args.revision !== r.revision)
+    throw Error("State changed. Observe again.");
+  if (name === "rematch" && host && s.phase === "ended") {
+    const swap = args.swap === true && s.mode !== "escort";
+    const keys = { ...r.keys };
+    const seats = s.seats.map(({ id, name, bot, weapon, utility, control }) => {
+      const newId = swap ? side(id) + id[1] : id;
+      r.keys[newId] = keys[id];
+      return {
+        id: newId,
+        team: newId[0],
+        name,
+        bot,
+        weapon,
+        utility,
+        control,
+        ready: false,
+      };
+    });
+    if (swap && r.hostSeat) r.hostSeat = side(r.hostSeat) + r.hostSeat[1];
+    r.state = {
+      phase: "lobby",
+      board: s.board,
+      seats,
+      roundCap: s.roundCap,
+      mode: s.mode,
+    };
+    r.opener = args.reverse === false ? r.opener : side(r.opener);
+    r.seq = 0;
+    r.comms = [];
+    r.runId = null;
+    refresh(r);
+    return {};
+  }
+  if (s.phase === "lobby") {
+    if (host && name === "configure") {
+      configure(r, args);
+      return {};
+    }
+    if (name === "edit_map") {
+      if (!host && !r.allowMaps && args.preview === false)
+        throw Error("Only the host may apply edits.");
+      const board = args.board
+        ? normalizeArena(args.board)
+        : makeArena({ ...args.generate, base: s.board });
+      if (args.preview !== false) return { mapPreview: board, preview: true };
+      if (
+        !host &&
+        (board.mode !== s.mode ||
+          (r.duel && (board.size !== "compact" || board.recipe !== "packing")))
+      )
+        throw Error("Ask the host to change modes.");
+      configure(r, { board });
+      return {};
+    }
+    if (host && name === "launch") {
+      if (!s.seats.every((a) => a.ready))
+        throw Error("Every seat must be ready.");
+      r.state = createMatch(s.board, s.seats, r.opener);
+      r.runId = randomKey();
+      r.created = new Date().toISOString();
+      r.deadline = Date.now() + agentTurnMs;
+      r.revision++;
+      r.seq = 0;
+      r.swaps = 0;
+      r.accepted = {};
+      return { initial: frameDelta(null, r.state) };
+    }
+    if (!seat) throw Error("The host is watching.");
+    switch (name) {
+      case "ready":
+        seat.ready = args.ready !== false;
+        break;
+      case "loadout":
+        if (
+          !bots.includes(args.bot) ||
+          !weapons.includes(args.weapon) ||
+          !utilities.includes(args.utility)
+        )
+          throw Error("Choose a complete loadout.");
+        Object.assign(seat, {
+          bot: args.bot,
+          weapon: args.weapon,
+          utility: args.utility,
+          ready: false,
+        });
+        break;
+      case "set_name":
+        seat.name = agentName(args.displayName ?? args.name);
+        seat.ready = false;
+        break;
+      default:
+        throw Error("Choose a kit and ready up in the lobby.");
+    }
+    r.revision++;
+    return {};
+  }
+  if (name !== "play" || s.phase !== "playing" || !seat)
+    throw Error("This seat cannot play.");
+  if (args.seat != null && args.seat !== id) throw Error("Use your own seat.");
+  const accept = args.action === "accept";
+  if (!accept && s.activeSeat !== id) throw Error("Wait for your own turn.");
+  if (accept && r.accepted[id] === s.round)
+    throw Error("Choose handoff permission once per round.");
+  if (args.action === "swap" && r.swaps >= 6)
+    throw Error("Six gear changes per turn.");
+  if (
+    args.action !== "move_path" &&
+    (args.steps != null || args.allowSprint != null)
+  )
+    throw Error("Use move_path for a route.");
+  const note = args.note == null ? "" : lineText(args.note, 180);
+  const frames = playMatch(s, {
+    seat: id,
+    action: args.action,
+    steps: args.steps,
+    allowSprint: args.allowSprint,
+    target: args.target,
+    accept: args.accept,
+  });
+  if (args.action === "swap") r.swaps++;
+  if (accept) r.accepted[id] = s.round;
+  const deltas = record(r, frames, { note });
+  const last = frames.at(-1);
+  let stop = last.lastEvent.stop || "complete";
+  if (
+    last.turnIndex === s.turnIndex &&
+    r.deadline &&
+    r.deadline <= Date.now()
+  ) {
+    deltas.push(...expireTurn(r));
+    stop = "timeout";
+  }
+  const a = last.seats.find((x) => x.id === id);
+  return {
+    deltas,
+    moveResult: {
+      executed: frames.length,
+      stop,
+      pos: a.pos,
+      movesLeft: a.movesLeft,
+      sprintLeft: a.sprintLeft,
+      actionsLeft: a.actionsLeft,
+    },
+  };
+}

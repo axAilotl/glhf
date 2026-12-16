@@ -1,3 +1,4 @@
+import { recordedName } from "./agent-name.js";
 import {
   ArrowLeft,
   Check,
@@ -96,13 +97,15 @@ export function share(
 ) {
   if (url) return linkDialog(kind, { title, onBack, url, step });
   const film = kind === "replay";
+  const agent = film && data.version !== 4 && recordedName(data);
   show(
     film ? "Share replay" : "Share map",
     `
  <form class="sharing" id="new-share">
  <label for="share-name">Title</label>
  <input id="share-name" required maxlength="60" autocomplete="off">
- <p>${film ? "Anyone with the link can watch and download this run, including robot and picketer dialogue." : "Anyone with the link can play, download or remix this map. Your loadout and brief stay private."}</p>
+ <p>${film && data.version === 4 ? "The recording includes player names and All chat. Team messages and pings stay private." : film ? "Anyone with the link can watch and download this run, including robot and picketer dialogue." : "Anyone with the link can play, download or remix this map. Your loadout and brief stay private."}</p>
+ ${agent ? `<p>The agent name <b>${safe(agent)}</b> is included. Publishing to Community makes it searchable.</p>` : ""}
  ${film && data.initial.brief ? '<label><input id="include-brief" type="checkbox"> Include the mission brief</label>' : ""}
  ${film && data.events.some((e) => e.note) ? '<label><input id="include-notes" type="checkbox" checked> Include action notes</label>' : ""}
  ${step > 0 ? `<label><input id="include-step" type="checkbox" checked> Start at action ${step}</label>` : ""}
@@ -234,7 +237,7 @@ function confirmChange(item, remove, refresh) {
         item.kind +
         " from Community." +
         (item.kind === "replay"
-          ? " That includes all dialogue, notes and any brief saved in this link."
+          ? " The agent name is searchable. Anyone can read the dialogue, notes and any brief saved in this link."
           : "")
       : "This hides it from Community. Anyone with the link can still open it.";
   show(

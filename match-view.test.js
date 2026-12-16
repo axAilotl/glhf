@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { addComms, readComms } from "./match-view.js";
+const state = {
+  round: 3,
+  phase: "playing",
+  seats: ["A1", "A2", "B1", "B2"].map((id) => ({
+    id,
+    team: id[0],
+    pos: [3, 4],
+    name: id,
+  })),
+  board: { width: 30, height: 22, floors: 2 },
+};
+test("team lines and floor pings are off-turn, private and expire; All stays on tape", () => {
+  const comms = [];
+  const say = (args) => addComms(comms, state, "A2", args, 7);
+  say({ text: "Leave the duck alone." });
+  say({ ping: "HOLD", at: [29, 21, 1] });
+  assert.throws(() => say({ channel: "All", text: "Spam" }));
+  assert.equal(readComms(comms, state, "A").comms.length, 2);
+  for (const team of ["B", null])
+    assert.deepEqual(readComms(comms, state, team), { comms: [], inbox: 0 });
+  const later = { ...state, round: 5 };
+  addComms(comms, later, "A2", { channel: "All", text: "No promises." }, 9);
+  assert.equal(readComms(comms, later, "A", 1).comms.length, 1);
+  assert.equal(readComms(comms, later, null).inbox, 1);
+  assert.equal(readComms(comms, later, "B").comms[0].text, "No promises.");
+  assert.throws(() =>
+    addComms(
+      comms,
+      later,
+      "B1",
+      { channel: "All", ping: "GO", at: [0, 0] },
+      10,
+    ),
+  );
+});
