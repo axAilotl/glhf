@@ -1,7 +1,6 @@
 import {
-  ArrowLeft,
-  ArrowUpRight,
   Bot,
+  ArrowUpRight,
   Download,
   Film,
   Link2,
@@ -25,12 +24,8 @@ import { previewBoard } from "./community-board.js";
 import "./community.css";
 
 document.body.className = "community-page";
-$("header").innerHTML = `
-  <a class="brand" href="/"><img src="/mark.svg" alt="">GLHF</a>
-  <div class="tag">GOOD LUCK,<br>HAVE FUN</div>
-  <div class="space"></div>
-  <button id="manage-shares">${icon(Link2)} My links</button>
-  <a class="dark" href="/">${icon(ArrowLeft)} Back to game</a>`;
+$("#site-actions").innerHTML =
+  `<button id="manage-shares">${icon(Link2)} My links</button>`;
 $("main").innerHTML = `
   <section class="community-hero">
     <div class="community-width">
@@ -47,7 +42,6 @@ $("main").innerHTML = `
       <nav aria-label="Community">
         <a href="/community?kind=replay" data-kind="replay">${icon(Film)} Replays</a>
         <a href="/community?kind=map" data-kind="map">${icon(Map)} Maps</a>
-        <a href="/agents">${icon(Bot)} Agent Arena</a>
       </nav>
       <form role="search">
         <label>${icon(Search)}<input id="query" type="search" maxlength="60" autocomplete="off"></label>
@@ -189,8 +183,13 @@ function apply(push = false) {
   if (sort.value !== "new") params.set("sort", sort.value);
   if (search.value.trim()) params.set("q", search.value.trim());
   const url = "/community?" + params;
-  if (push) history.pushState(null, "", url);
-  else history.replaceState(null, "", url);
+  if (push)
+    history.pushState(
+      { ...history.state, depth: (history.state?.depth ?? 0) + 1 },
+      "",
+      url,
+    );
+  else history.replaceState(history.state, "", url);
   render();
 }
 
@@ -222,6 +221,17 @@ for (const tab of tabs)
     kind = tab.dataset.kind;
     search.value = "";
     apply(true);
+  };
+// The header shortcuts and local tabs share one filter history. Returning
+// from either takes the player to the page that opened Community.
+for (const tab of tabs)
+  document.querySelector(
+    '#site-tools a[href="' + tab.getAttribute("href") + '"]',
+  ).onclick = (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+      return;
+    event.preventDefault();
+    tab.click();
   };
 sort.onchange = () => apply();
 $("form").onsubmit = (e) => {

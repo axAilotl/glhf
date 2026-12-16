@@ -10,6 +10,7 @@ import {
   inBounds,
   stages,
 } from "./board.js";
+import { generateMission } from "./mission-generator.js";
 import { setup } from "./game.js";
 
 const themes = [...new Set(Object.values(stages).map(({ theme }) => theme))];
@@ -34,6 +35,23 @@ const limits = {
 };
 const properties = {
   revision: { type: "integer", description: "Current revision from observe." },
+  generate: {
+    type: "object",
+    description:
+      "Generate a reproducible delivery. Omit base and put theme and floors inside generate. You can still override layers or count.",
+    properties: {
+      seed: { type: "integer", minimum: 0, maximum: 4294967295 },
+      theme: { type: "string", enum: themes, default: "warehouse" },
+      floors: { type: "integer", enum: [1, 2], default: 1 },
+      density: {
+        type: "string",
+        enum: ["light", "normal", "dense"],
+        default: "normal",
+      },
+    },
+    required: ["seed"],
+    additionalProperties: false,
+  },
   base: {
     type: "string",
     enum: ["current", "blank"],
@@ -76,7 +94,7 @@ properties.dronesAt.description = `Place up to ${MAX_DRONES} neutral service bot
 export const mapTool = {
   name: "edit_map",
   description:
-    "During unlocked setup, build or revise a custom map. Each supplied layer replaces that entire list on both levels. Use [] to clear a layer. One object per tile. Use [x,y] on level 0, [x,y,1] on level 1. Link both with [x,y] in ramps, elevators, stairs or ladders. Every robot can use ramps and elevators. Leave a route for all chassis. Maximum 12 spawns with one level, 24 with two. Keep spawns at least 7 steps, boxes 6 and power-ups 3 from start by Manhattan distance. Leave a walkable route from start to parcel to dock without crossing crates or workers. Theme, anchors and layers default to the base map. Only the host can save and share.",
+    "During unlocked setup, build or revise a custom map. Use generate with a seed for a procedural layout. Each supplied layer replaces that entire list on both levels. Use [] to clear a layer. One object per tile. Use [x,y] on level 0, [x,y,1] on level 1. Link both with [x,y] in ramps, elevators, stairs or ladders. Every robot can use ramps and elevators. Leave a route for all chassis. Maximum 12 spawns with one level, 24 with two. Keep spawns at least 7 steps, boxes 6 and power-ups 3 from start by Manhattan distance. Leave a walkable route from start to parcel to dock without crossing crates or workers. Theme, anchors and layers default to the base map. Only the host can save and share.",
   inputSchema: {
     type: "object",
     properties,
@@ -92,7 +110,30 @@ export function editMap(s, args) {
     if (!Object.hasOwn(properties, key))
       throw Error("Unknown map field. See edit_map for allowed fields.");
   }
-  const { base = "current", theme = s.theme, preview = false } = args;
+  let generated;
+  if (Object.hasOwn(args, "generate")) {
+    const { generate } = args;
+    if (
+      !generate ||
+      typeof generate !== "object" ||
+      Array.isArray(generate) ||
+      !Object.hasOwn(generate, "seed") ||
+      Object.keys(generate).some(
+        (k) => !Object.hasOwn(properties.generate.properties, k),
+      )
+    )
+      throw Error(
+        "Generate needs a seed and optional theme, floors and density.",
+      );
+    if (["base", "theme", "floors"].some((k) => Object.hasOwn(args, k)))
+      throw Error("Omit base and put theme and floors inside generate.");
+    generated = generateMission(generate);
+  }
+  const {
+    base = "current",
+    theme = generated?.theme ?? s.theme,
+    preview = false,
+  } = args;
   if (!properties.base.enum.includes(base))
     throw Error("Use current or blank as the map base.");
   if (!themes.includes(theme))
@@ -101,7 +142,7 @@ export function editMap(s, args) {
     throw Error("Use true or false for preview.");
   const source =
     base === "current"
-      ? s
+      ? (generated ?? s)
       : {
           floors: 1,
           start: [0, HEIGHT - 1],

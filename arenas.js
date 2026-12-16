@@ -1,6 +1,6 @@
 import { generate, canonicalize } from "./foundry/generate.js";
 import { validateShape } from "./foundry/validate.js";
-import { optionsFor, roomId } from "./foundry/recipes.js";
+import { optionsFor } from "./foundry/recipes.js";
 import { priceArena } from "./route-budget.js";
 export { recipes, modes, sizes, themes } from "./foundry/recipes.js";
 
@@ -32,10 +32,8 @@ export function makeArena(options = {}) {
       return normalizeArena(generate({ ...spec, base }, attempt));
     } catch (e) {
       last = e;
-      if (base && e.at && spec.locks.includes(roomId(base, e.at))) {
-        e.message = "Locked room conflict. " + e.message;
-        throw e;
-      }
+      // A failure at a locked landing can still originate in the approach
+      // from a neighbouring room. Give those approaches a chance to refit.
     }
   }
   if (base) last.message = "Locked room conflict. " + last.message;

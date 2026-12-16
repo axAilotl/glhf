@@ -79,7 +79,7 @@ export const matchTools = [
   ]),
   tool(
     "edit_map",
-    "Generate a board with generate, or edit the observed board snapshot and supply board. Preview is read-only. Set preview=false to apply with host permission. Geometry changes reset readiness.",
+    "Pass generate with a seed to reroll the current plan. Locks persist unless you pass locks=[]. Competitive rooms lock in mirrored pairs. Seed 1 with no locks loads a preset. Or submit a complete board. Preview is read-only. Set preview=false to apply with host permission. Geometry changes reset readiness.",
     {
       revision,
       preview: { ...bool, default: true },
@@ -94,7 +94,7 @@ export const matchTools = [
           mode: choice(Object.keys(modes)),
           recipe: choice(Object.keys(recipes)),
           size: choice(["compact", "large"]),
-          seed: integer,
+          seed: { ...integer, minimum: 0, maximum: 4294967295 },
           density: choice(["light", "normal", "dense"]),
           theme: choice(themes),
           locks: { type: "array", items: integer },

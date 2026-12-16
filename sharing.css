@@ -85,46 +85,7 @@
   color: #b2320e;
 }
 
-#history {
-  font-size: 15px;
-  font-weight: 700;
-}
-#history:disabled {
-  display: none;
-}
-@media (max-width: 600px) {
-  #history span {
-    display: none;
-  }
-}
-
-#community {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px;
-  border-radius: 7px;
-  color: var(--ink);
-  font-weight: 700;
-  font-size: 15px;
-  text-decoration: none;
-}
-#community:hover {
-  background: #0000000b;
-}
-#community svg {
-  color: #c23b0e;
-}
-@media (max-width: 600px) {
-  #community {
-    font-size: 14px;
-    padding: 10px 5px;
-  }
-}
 @media (max-width: 495px) {
-  #community svg {
-    display: none;
-  }
   header #link {
     gap: 4px;
     padding-inline: 8px;
@@ -233,53 +194,5 @@
   }
   .sharing {
     gap: 12px;
-  }
-}
-#arena-home {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  text-decoration: none;
-  color: var(--ink);
-  padding: 8px;
-  border-radius: 7px;
-  font-size: 15px;
-  font-weight: 700;
-}
-#arena-home:hover {
-  background: #0001;
-}
-#arena-home svg {
-  color: #c23b0e;
-}
-@media (max-width: 850px) {
-  #arena-home span {
-    display: none;
-  }
-}
-@media (max-width: 590px) {
-  header #community span {
-    display: none;
-  }
-  header #community svg {
-    display: block;
-  }
-  header #arena-home,
-  header #community {
-    padding: 4px;
-  }
-}
-@media (max-width: 440px) {
-  header:has(#arena-home) {
-    gap: 3px;
-  }
-  header:has(#arena-home) .brand {
-    font-size: 25px;
-  }
-  header:has(#arena-home) .brand img {
-    width: 30px;
-  }
-  header:has(#arena-home) button {
-    padding-inline: 6px;
   }
 }

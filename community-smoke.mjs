@@ -98,7 +98,9 @@ async function openFromGallery(kind) {
       buffer,
     };
   }
-  await visitor.goto(href.href);
+  await card.locator("a[data-open]").click();
+  await visitor.waitForURL(href.href);
+  assert.match(await visitor.innerText("#nav-back"), /Back to Community/i);
   await visitor.click('#like-share[aria-pressed="false"]:enabled');
   await visitor.waitForSelector('#like-share[aria-pressed="true"]:enabled');
   await checkIndex(kind, 1);
@@ -164,6 +166,12 @@ try {
   assert.equal(await visitor.locator(".brief").count(), 0);
   await visitor.click("#ff");
   assert.equal(await visitor.inputValue("#seek"), "2");
+  await visitor.click("#exit");
+  await visitor.waitForURL(origin + "/community?kind=replay");
+  await visitor
+    .locator(".community-card")
+    .filter({ hasText: title("replay") })
+    .waitFor();
   console.log(
     "Public replay opened on shared action, played forward and kept brief private",
   );

@@ -1,14 +1,12 @@
+import { keepGameOpen, localTool, returnToPreviousPage } from "./navigation.js";
 import { movePath } from "./move-path.js";
 import {
-  UsersRound,
   ArrowLeft,
   Volume2,
   VolumeX,
   PlugZap,
   Clipboard,
   CircleHelp,
-  History,
-  Globe,
 } from "lucide";
 import { BOX_STEPS } from "./board.js";
 import {
@@ -77,20 +75,15 @@ $("#sound").onclick = () => {
 };
 $("#close").onclick = () => modal.close();
 $("#help").innerHTML = icon(CircleHelp);
-$("#community").insertAdjacentHTML(
-  "beforebegin",
-  '<a href="/multiplayer" id="arena-home" title="Multiplayer and Map Foundry" aria-label="Multiplayer">' +
-    icon(UsersRound) +
-    "<span>Multiplayer</span></a>",
-);
-$("#community").innerHTML = icon(Globe) + "<span>Community</span>";
-$("#history").innerHTML = icon(History) + "<span>Replays</span>";
+localTool("editor", "#edit");
+localTool("maps", "#my-maps");
 $("#history").onclick = () => openLibrary(watch);
 $("#help").onclick = () =>
   show(
     "Employee handbook",
     `
 <p>Find the yellow parcel and carry it to the green dock. Tap adjacent tiles or use WASD. Drag to orbit, scroll or pinch to zoom, and Shift-drag to pan. Directions stay fixed to the grid.</p>
+<p><b>New routes.</b> In setup, choose Edit &amp; roll to generate a mission or start from a template. Use the same seed, theme, floor count and density to play that layout again. Send suggestions to the <a href="/feedback" target="_blank" rel="noreferrer">feedback board</a>.</p>
 <p><b>One move, one tile.</b> Each round gives you movement and one action. Act before, between or after your steps. Using gear, a special, Shove, Help, Ask, Break or Box costs an action. X swaps slots for free. Spend both budgets or press Space to end the round. Your first delivery earns +1 HP. Three deliveries earn +1 move for the four starter bots.</p>
 <p><b>Sprint.</b> Enable it in setup or play multiplayer. Pick a striped destination to trade your action for two more steps. You can also hold Shift with a direction or C after normal moves run out. Picking up the parcel ends a run and cancels any remaining Sprint steps. No sprinting with cargo or passengers.</p>
 <p><b>Upper floors.</b> Inspect either floor using L0 and L1. Press C on a connector. Every chassis uses lifts and ramps. All except Dusty use stairs, and only Otto and Reboot climb ladders. Walking into an upper gap drops you onto clear ground below and costs 1 HP. Tier 2 robots land safely.</p>
@@ -111,17 +104,19 @@ modal.addEventListener("click", (e) => {
 function watch(record, options) {
   if (watching || busy) return;
   watching = true;
-  $("#community").target = "_blank";
+  keepGameOpen(true);
   clearTimeout(drain);
   $("#history").disabled = true;
-  $("#link").title = options?.url ? "Back to GLHF" : "Back to game";
-  $("#link").innerHTML =
-    icon(ArrowLeft) + (options?.url ? "Back to GLHF" : "Back to game");
+  $("#link").title = options?.url ? "Close replay" : "Back to game";
+  $("#link").innerHTML = icon(ArrowLeft) + $("#link").title;
   $("#viewer").classList.add("playing");
   replay(
     record,
     () => {
-      if (options?.url) leaveShare();
+      if (options?.url) {
+        if (returnToPreviousPage()) return;
+        leaveShare();
+      }
       watching = false;
       $("#history").disabled = $("#link").disabled = false;
       paint();
@@ -131,8 +126,7 @@ function watch(record, options) {
   );
 }
 function paint() {
-  $("#arena-home").target = key || s.phase !== "setup" ? "_blank" : "_self";
-  $("#community").target = key || s.phase !== "setup" ? "_blank" : "_self";
+  keepGameOpen(!!key || s.phase !== "setup");
   const action =
     key && !liveSolo
       ? connected
@@ -461,7 +455,7 @@ document.onkeydown = (e) => {
 };
 function leaveShare() {
   if (location.pathname === "/") return;
-  history.replaceState(null, "", "/");
+  history.replaceState(history.state, "", "/");
   document.title = "GLHF — Good Luck, Have Fun";
 }
 async function openLink([, kind, id]) {
@@ -509,7 +503,7 @@ else {
   paint();
   const library = new URLSearchParams(location.search).get("library");
   if (["map", "replay", "editor"].includes(library)) {
-    history.replaceState(null, "", "/");
+    history.replaceState(history.state, "", "/");
     $(
       { map: "#my-maps", replay: "#history", editor: "#edit" }[library],
     ).click();

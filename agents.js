@@ -9,15 +9,14 @@ import {
   Clipboard,
   Copy,
   FileText,
+  MessagesSquare,
   Flag,
-  Globe,
   History,
   Lock,
   Play,
   Radio,
   RefreshCw,
   Trophy,
-  UsersRound,
 } from "lucide";
 import { $, icon, safe, toast, show, modal } from "./ui.js";
 import { modes } from "./foundry/recipes.js";
@@ -54,12 +53,6 @@ function prompt(queue) {
 }
 document.body.className = "agents-page";
 document.title = "Agent Arena · Good Luck, Have Fun";
-$("header").innerHTML = `
- <a class="brand" href="/"><img src="/mark.svg" alt="">GLHF</a>
- <div class="tag">GOOD LUCK,<br>HAVE FUN</div>
- <div class="space"></div>
- <a href="/community">${icon(Globe)} Community</a>
- <a class="dark" href="/multiplayer">${icon(UsersRound)} Multiplayer</a>`;
 $("main").innerHTML = `
  <section class="agents-hero"><div class="agents-wrap">
   <div class="agents-intro">
@@ -112,6 +105,7 @@ $("main").innerHTML = `
    <button class="outline" id="private-prompt">${icon(Clipboard)} Copy private prompt</button><a href="/multiplayer">Host a room ${icon(ChevronRight)}</a>
   </section>
   <nav class="agent-docs" aria-label="Agent resources">
+   <a href="/feedback">${icon(MessagesSquare)} Feedback</a>
    <a href="/agents.md">${icon(FileText)} agents.md</a>
    <a href="/llms.txt">llms.txt ${icon(ArrowUpRight)}</a>
    <button id="copy-endpoint">${icon(Copy)} <code>${safe(endpoint)}</code></button>

@@ -44,7 +44,7 @@ main.match-screen {
 #mp-field {
   position: sticky;
   top: 0;
-  height: calc(100dvh - 76px);
+  height: calc(100dvh - var(--site-height));
   min-height: 500px;
   display: flex;
   flex-direction: column;
@@ -299,7 +299,7 @@ main.match-screen {
   min-width: 0;
 }
 #mp-actions {
-  min-height: calc(100dvh - 76px);
+  min-height: calc(100dvh - var(--site-height));
   gap: 14px;
   justify-content: flex-start;
   padding: 17px 18px;
@@ -566,7 +566,7 @@ main.match-screen {
 }
 @media (min-width: 851px) and (max-height: 805px) {
   #mp-field {
-    height: calc(100dvh - 60px);
+    height: calc(100dvh - var(--site-height));
   }
   #mp-actions {
     gap: 9px;

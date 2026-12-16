@@ -202,7 +202,7 @@ function screen(states, title, shared) {
   </div>
   <div class="timeline">${states.map(entry).join("")}</div>
   <div class="row replay-footer">
-    <button id="exit" class="outline">${icon(ArrowLeft)} ${shared ? "Back to GLHF" : "Return to game"}</button>
+    <button id="exit" class="outline">${icon(ArrowLeft)} ${shared ? "Close replay" : "Return to game"}</button>
     <button id="download" class="textbtn">${icon(Download)} Export</button>
   </div>`;
 }

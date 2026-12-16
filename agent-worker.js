@@ -1,3 +1,4 @@
+import { submitFeedback } from "./feedback-worker.js";
 import { agentTools, welcome } from "./agent-protocol.js";
 import {
   address,
@@ -50,6 +51,7 @@ async function seatCommand(env, origin, seat, name, args) {
 async function command(req, env, origin, name, args) {
   if (!args || typeof args !== "object" || Array.isArray(args))
     throw Error("Use an object for arguments.");
+  if (name === "submit_feedback") return submitFeedback(req, env, args);
   const matchmaker = env.MATCHMAKER.getByName("public");
   if (name === "arena") return matchmaker.overview();
   if (name === "join_queue" || name === "create_room") {

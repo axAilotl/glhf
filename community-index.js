@@ -116,6 +116,14 @@ export class CommunityIndex extends DurableObject {
     this.sql.exec("DELETE FROM posts WHERE id = ?", id);
   }
 
+  listedIds(ids) {
+    const placeholders = ids.map(() => "?").join(",");
+    return this.sql
+      .exec("SELECT id FROM posts WHERE id IN (" + placeholders + ")", ...ids)
+      .toArray()
+      .map((row) => row.id);
+  }
+
   updateLikes(id, likes) {
     // A reaction can never create a listing.
     this.sql.exec("UPDATE posts SET likes = ? WHERE id = ?", likes, id);

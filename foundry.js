@@ -15,7 +15,7 @@ import { $, show, modal, safe, icon } from "./ui.js";
 import { makeArena, normalizeArena, recipes, themes, modes } from "./arenas.js";
 import { atFloor, floorOf, same } from "./board.js";
 import { priceArena } from "./route-budget.js";
-import { roomId } from "./foundry/recipes.js";
+import { roomId, lockedRooms } from "./foundry/recipes.js";
 import { palette, paint, toggleRoom, cellsFor } from "./foundry/paint.js";
 import { downloadMap, readMapFile } from "./map-file.js";
 import "./foundry.css";
@@ -78,8 +78,9 @@ export function openFoundry(initial, onUse, onShare) {
         ${select("theme", "Theme", choices(themes))}
         ${select("density", "Density", choices(["light", "normal", "dense"]))}
         <label>Seed<input id="fy-seed" type="number" min="0" max="4294967295" step="1"></label>
-        ${btn("roll", "Roll", Dices, "dark")}
+        ${btn("roll", "New layout", Dices, "dark")}
       </div>
+      <div class="fy-how">Roll a new layout or enter a seed to reproduce one. Reroll unlocked keeps marked rooms. Seed 1 loads the preset.</div>
       <div class="fy-body">
         <div class="fy-plot">
           <div class="fy-tools">
@@ -153,8 +154,15 @@ export function openFoundry(initial, onUse, onShare) {
     el("theme").value = r.theme;
     el("size").value = r.size;
   }
+  function seedMode(edited) {
+    seedEdited = edited;
+    const label = seedEdited ? "Use seed" : "New layout";
+    const button = el("roll");
+    button.lastChild.textContent = button.title = label;
+    button.setAttribute("aria-label", label);
+  }
   function sync() {
-    seedEdited = false;
+    seedMode(false);
     el("recipe").value = b.recipe;
     recipeOptions();
     for (const key of ["theme", "mode", "size", "density", "seed"])
@@ -243,7 +251,9 @@ export function openFoundry(initial, onUse, onShare) {
     el("brush").hidden = tool !== "paint";
     el("brush-hint").textContent =
       tool === "lock"
-        ? "Select a room to keep both floors on reroll."
+        ? b.mode === "escort"
+          ? "Select a room to keep both floors on reroll."
+          : "Keep both floors and the matching room on the other side."
         : "Click or drag to paint. Right-click to clear.";
     const hint = el("price");
     if (valid) {
@@ -276,7 +286,7 @@ export function openFoundry(initial, onUse, onShare) {
       if (Object.hasOwn(b.price.byBot, bot)) el("bot").value = bot;
       else if (b.mode !== "escort") el("bot").value = "Stampede";
     }
-    el("locks").textContent = b.locks.length + " locked";
+    el("locks").textContent = lockedRooms(b).size + " locked";
     el("legend").textContent = b.landmarks
       .map((l) => l.name + " L" + floorOf(l.at))
       .join("  ·  ");
@@ -337,13 +347,14 @@ export function openFoundry(initial, onUse, onShare) {
     grid.dataset.theme = b.theme;
     grid.dataset.zoom = zoom;
     grid.dataset.tool = tool;
-    const squares = [];
+    const squares = [],
+      locked = lockedRooms(b);
     for (let y = 0; y < b.height; y++)
       for (let x = 0; x < b.width; x++) {
         const p = atFloor([x, y], floor),
           c = cells.get(String(p));
         const cls = [
-          b.locks.includes(roomId(b, p)) ? "locked" : "",
+          locked.has(roomId(b, p)) ? "locked" : "",
           same(issue?.at, p) ? "invalid" : "",
           y % 5 === 0 && y < b.height - 2 ? "room-top" : "",
         ].join(" ");
@@ -368,7 +379,7 @@ export function openFoundry(initial, onUse, onShare) {
       .join("");
     grid.innerHTML =
       squares.join("") +
-      `<svg viewBox="0 0 ${b.width} ${b.height}" fill="none" stroke-width=".2" stroke-linejoin="round" stroke-linecap="round">${line}</svg><i id="fy-cursor"></i>`;
+      `<svg viewBox="0 0 ${b.width} ${b.height}" fill="none" stroke-linejoin="round" stroke-linecap="round">${line}</svg><i id="fy-cursor"></i>`;
     inspect(focus);
   }
   let gesture;
@@ -472,11 +483,14 @@ export function openFoundry(initial, onUse, onShare) {
   click("reroll", () => roll(true));
   el("recipe").onchange = () => {
     recipeOptions();
-    status("Roll to replace the displayed board.");
+    status("Choose New layout to replace the displayed board.");
   };
   for (const key of ["mode", "size", "density", "seed"])
-    el(key).onchange = () => status("Roll to apply these settings.");
-  el("seed").oninput = () => (seedEdited = true);
+    el(key).onchange = () =>
+      status("Choose New layout to apply these settings.");
+  el("seed").oninput = () => {
+    seedMode(!!el("seed").value || el("seed").validity.badInput);
+  };
   el("theme").onchange = () => {
     remember();
     b.theme = value("theme");

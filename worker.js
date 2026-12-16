@@ -1,3 +1,6 @@
+export { FeedbackBoard } from "./feedback-worker.js";
+import { routeFeedback, feedbackReply } from "./feedback-worker.js";
+import { feedbackTool } from "./feedback-schema.js";
 import { routeAgents } from "./agent-worker.js";
 export { Matchmaker } from "./matchmaker.js";
 import { routeArena } from "./arena-worker.js";
@@ -63,6 +66,7 @@ const schema = (properties, optional = []) => ({
 });
 const choice = (values) => ({ type: "string", enum: values });
 const tools = [
+  feedbackTool,
   {
     name: "observe",
     description:
@@ -177,6 +181,8 @@ function configure(s, name, args) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    const feedback = await routeFeedback(req, env, url);
+    if (feedback) return feedback;
     const agents = await routeAgents(req, env, url);
     if (agents) return agents;
     const arena = await routeArena(req, env, url);
@@ -286,6 +292,8 @@ export class Room extends DurableObject {
             error: { code: -32601, message: "Unknown method" },
           });
       }
+      if (mcp && body.params?.name === feedbackTool.name)
+        return reply(await feedbackReply(req, this.env, body.params.arguments));
       const name = mcp ? body.params?.name : body.name;
       const args = mcp ? body.params?.arguments : body;
       let error, moveResult;

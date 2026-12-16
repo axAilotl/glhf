@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { MAP_FIELDS, CONNECTORS } from "./board.js";
 import { setup, launch } from "./game.js";
 import { editMap, mapTool } from "./map-tools.js";
+import { generateMission } from "./mission-generator.js";
 import { normalizeMap } from "./shared-map.js";
 
 function room() {
@@ -260,4 +261,32 @@ test("neutral robots on either floor save independently of the picketer count", 
     assert.throws(() => editMap(edited, { dronesAt: invalid }));
     assert.deepEqual(edited.dronesAt, dronesAt);
   }
+});
+
+test("procedural solo previews use the editor's board and can be patched or applied", () => {
+  const s = room(),
+    snapshot = structuredClone(s);
+  const generate = { seed: 0, theme: "city", floors: 2, density: "dense" };
+  const expected = generateMission(generate);
+  const preview = editMap(s, { generate, preview: true });
+  assert.deepEqual(s, snapshot);
+  assert.deepEqual(
+    normalizeMap(preview),
+    normalizeMap({ ...expected, count: s.count }),
+  );
+  assert.deepEqual(preview, editMap(s, { generate }));
+  const actual = editMap(s, { generate, count: 15, workers: [] });
+  assert.equal(actual.count, 15);
+  assert.deepEqual(actual.workers, []);
+  assert.deepEqual(actual.dock, preview.dock);
+  for (const invalid of [
+    { generate: null },
+    { generate: [] },
+    { generate: {} },
+    { generate: { seed: 4, extra: 1 } },
+    { generate, base: "blank" },
+    { generate, theme: "city" },
+    { generate: { seed: -1 } },
+  ])
+    assert.throws(() => editMap(s, invalid));
 });

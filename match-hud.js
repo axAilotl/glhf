@@ -213,7 +213,9 @@ export function endControls({ exit, share, download, watch, rematch, replay }) {
       ([id, i, text]) =>
         `<button data-match-tool="${id}">${icon(i)}${text}</button>`,
     )
-    .join("")}</div>`;
+    .join(
+      "",
+    )}${watch || replay || rematch ? '<a class="textbtn" href="/feedback" target="_blank" rel="noreferrer">Feedback</a>' : ""}</div>`;
 }
 function playback({ index, total, playing, speed, moments }) {
   return `<div class="match-playback"><div class="row">

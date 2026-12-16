@@ -227,6 +227,7 @@ article:has(.foundry) {
   z-index: 1;
 }
 #fy-grid svg {
+  stroke-width: 0.18;
   position: absolute;
   inset: 0;
   width: 100%;
@@ -285,4 +286,9 @@ article:has(.foundry) {
   .fy-plot .space {
     display: none;
   }
+}
+.fy-how {
+  color: #565b51;
+  font-size: 13px;
+  margin-top: -4px;
 }

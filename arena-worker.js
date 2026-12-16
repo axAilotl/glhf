@@ -1,3 +1,5 @@
+import { feedbackReply } from "./feedback-worker.js";
+import { feedbackTool } from "./feedback-schema.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   randomKey,
@@ -176,7 +178,8 @@ export class MatchRoom extends DurableObject {
           });
         if (body.id === undefined) return new Response(null, { status: 202 });
         if (body.method === "ping") return reply({});
-        if (body.method === "tools/list") return reply({ tools: matchTools });
+        if (body.method === "tools/list")
+          return reply({ tools: [...matchTools, feedbackTool] });
         if (body.method !== "tools/call")
           return json({
             jsonrpc: "2.0",
@@ -184,6 +187,8 @@ export class MatchRoom extends DurableObject {
             error: { code: -32601, message: "Unknown method" },
           });
       }
+      if (mcp && body.params?.name === feedbackTool.name)
+        return reply(await feedbackReply(req, this.env, body.params.arguments));
       const name = mcp ? body.params?.name : body.name;
       const args = mcp ? (body.params?.arguments ?? {}) : body;
       let result = {},

@@ -13,7 +13,7 @@ import {
   LockKeyhole,
   Gauge,
   ChevronsRight,
-  Pencil,
+  Dices,
   Plus,
   Rotate3d,
   Users,
@@ -110,7 +110,7 @@ export function lobby(s, { linked, change, send, unlocked, wins }) {
  )}
  ${choices(s, "utility", "Utility", utilities, Wrench, "Free swap")}
  <p class="explain"><b>${s.gear}</b> · ${kits[s.gear]}</p>
- <section><div class="row"><h3>${icon(Warehouse)}Stage</h3><div class="map-stage-tools"><button class="textbtn" id="my-maps">${icon(FolderOpen)} My maps</button><button class="textbtn" id="edit">${icon(Pencil)} Edit map</button></div></div>
+ <section><div class="row"><h3>${icon(Warehouse)}Stage</h3><div class="map-stage-tools"><button class="textbtn" id="my-maps">${icon(FolderOpen)} My maps</button><button class="textbtn" id="edit">${icon(Dices)} Edit &amp; roll</button></div></div>
  <button class="banner" id="map"><img src="${thumbs[s.theme]}" alt=""><div><small><span>${s.layout}</span> · ${s.floors === 2 ? "Tier 2 / 2 floors" : "Tier 1"}</small>${safe(stages[s.layout]?.title ?? selected?.title ?? "Custom delivery")}</div>${icon(ChevronRight)}</button></section>
  <section class="settings">
  <div class="row"><h3>${icon(Flag)}Eval</h3><button id="brief" class="textbtn">${icon(ClipboardList)}${s.brief ? "Edit brief" : "Add brief"}</button><select aria-label="Evaluation">${goals.map((v) => "<option " + (s.goal === v ? "selected" : "") + ">" + v + "</option>").join("")}</select></div>

@@ -211,7 +211,7 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
   $("aside").innerHTML =
     `<div class="row"><span class="tagline courier-id">${s.agentName ? safe(s.agentName) + " · " : ""}${s.bot} / Lv ${s.level}</span>
  <span class="pill">${icon(HardHat)} ${s.rescued}/${s.initial.workers.length} saved</span></div>
- <div class="row"><h2>${goal}</h2>${!done && s.deadline ? `<small id="turn-clock">${icon(Timer)}<span></span></small>` : ""}</div>
+ <div class="row"><h2>${goal}</h2>${done ? '<a class="textbtn" href="/feedback" target="_blank" rel="noreferrer">Feedback</a>' : ""}${!done && s.deadline ? `<small id="turn-clock">${icon(Timer)}<span></span></small>` : ""}</div>
  <div class="row round"><b>Round ${s.turn} / ${s.limit}</b>${done ? `<b>${s.cleared} cleared</b>` : `<b class="${s.movesLeft ? "can-move" : "used-up"}">${s.movesLeft}${s.movesLeft === 1 ? " move" : " moves"}</b>${s.turnRules === 2 ? `<b class="${outOfActions ? "used-up" : "can-act"}">${s.actionsLeft} ${s.actionsLeft === 1 ? "action" : "actions"}</b>` : ""}`}</div>
  ${status(s, done)}
  ${

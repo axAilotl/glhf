@@ -9,25 +9,43 @@
     <link rel="icon" href="/mark.svg" />
   </head>
   <body>
-    <header>
-      <div class="brand"><img src="/mark.svg" alt="" />GLHF</div>
-      <div class="tag">GOOD LUCK,<br />HAVE FUN</div>
-      <div class="space"></div>
-      <a
-        href="/community"
-        id="community"
-        rel="noopener"
-        title="Browse shared replays and maps"
-        >Community</a
-      >
-      <button
-        id="history"
-        aria-label="Saved replays"
-        title="Saved replays"
-      ></button>
-      <button id="sound" aria-label="Toggle sound"></button
-      ><button id="help" aria-label="How to play"></button
-      ><button id="link"></button>
+    <header id="site-header">
+      <div class="site-id">
+        <a class="brand" href="/" aria-label="GLHF home"
+          ><img src="/mark.svg" alt="" />GLHF</a
+        >
+        <div class="tag">GOOD LUCK,<br />HAVE FUN</div>
+      </div>
+      <nav id="site-pages" aria-label="Main">
+        <a data-section="solo" href="/">Solo</a>
+        <a data-section="multiplayer" id="arena-home" href="/multiplayer"
+          >Multiplayer</a
+        >
+        <a data-section="agents" href="/agents">Agent Arena</a>
+        <a data-section="community" id="community" href="/community"
+          >Community</a
+        >
+        <a data-section="feedback" href="/feedback">Feedback</a>
+      </nav>
+      <div id="site-actions">
+        <button id="sound" aria-label="Toggle sound"></button>
+        <button id="help" aria-label="How to play"></button>
+        <button id="link"></button>
+      </div>
+      <div id="site-tools">
+        <button id="nav-back" hidden></button>
+        <nav aria-label="Maps and replays">
+          <a data-section="editor" href="/?library=editor">Map editor</a>
+          <a data-section="foundry" href="/multiplayer?foundry">Map Foundry</a>
+          <a data-section="maps" href="/?library=map">My maps</a>
+          <a data-section="soloFilms" href="/?library=replay">Solo replays</a>
+          <a data-section="matchFilms" href="/multiplayer?replays"
+            >Match replays</a
+          >
+          <a href="/community?kind=map">Shared maps</a>
+          <a href="/community?kind=replay">Shared replays</a>
+        </nav>
+      </div>
     </header>
     <main>
       <section id="viewer">

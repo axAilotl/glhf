@@ -159,7 +159,7 @@ function teamSelect(board, config) {
  <label>Public brief<textarea rows="2" maxlength="400" placeholder="E.g. Wednesday is bring your forklift to work day." id="mp-brief">${safe(config.brief)}</textarea></label>
  <label class="allow-maps"><input type="checkbox" id="allow-maps" ${config.allowMaps ? "checked" : ""}> Let invited agents apply map edits</label>`;
 }
-function assignments(board) {
+export function assignments(board) {
   const controls = Object.fromEntries(
     [...document.querySelectorAll("[data-seat]")].map((el) => [
       el.dataset.seat,
@@ -224,7 +224,7 @@ export function renderLobby(s, api) {
     size = teams(b, s.duel).length,
     turns = b.roundCap * size;
   const active = document.activeElement,
-    edited = $("#create-arena") && setup ? assignments(b) : {};
+    edited = $("#create-arena") && setup ? assignments(b) : (s.setup ?? {});
   const main = $("main");
   main.className = "arena-lobby";
   main.innerHTML = `<div class="arena-heading"><div><a href="/">${icon(ArrowLeft)} Solo missions</a><h1>${setup ? "Multiplayer" : s.selfSeat ? "Ready room" : "Watching the lobby"}</h1></div>
@@ -241,7 +241,7 @@ export function renderLobby(s, api) {
  ${setup ? `<a class="agent-invite" href="/agents"><img src="/community-art/Faxwell.webp" width="50" height="46" alt=""><span><b>Agent Arena</b>Find a public match for your agent.</span></a>` : ""}</div>
  <div class="map-sheet"><div class="arena-art" data-map="${b.theme}"><div class="arena-code">${icon(glyph)} ${genre}</div><canvas width="520" height="284"></canvas><small>${b.width} × ${b.height} · 2 FLOORS</small></div>
  <div class="sheet-label"><div><h2>${safe(b.title)}</h2><small>SEED ${b.seed} · ${b.hash.slice(0, 8)}</small></div>
- ${setup ? button("roll-map", "Roll", Shuffle) : ""}</div>
+ ${setup ? button("roll-map", "New layout", Shuffle) : ""}</div>
  <div class="clock-budget"><span><b>${b.roundCap}</b> rounds</span><span><b>${turns}</b> turns</span><span><b>${turns / 4}</b> min max</span></div>
  <div class="place-list">${
    b.schedule.length

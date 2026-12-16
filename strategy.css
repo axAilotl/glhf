@@ -212,11 +212,8 @@
   outline: 2px solid var(--orange);
 }
 @media (max-height: 805px) and (min-width: 851px) {
-  header {
-    height: 60px;
-  }
   main {
-    min-height: calc(100dvh - 60px);
+    min-height: calc(100dvh - var(--site-height));
   }
   #viewer:not(.playing) + aside {
     padding-block: 12px;
@@ -287,10 +284,6 @@
   .playing + aside .outline {
     min-height: 38px;
   }
-  header {
-    padding: 0 10px;
-    gap: 2px;
-  }
   header button {
     padding: 7px;
   }
@@ -318,12 +311,6 @@
   }
   .map-title .tagline i {
     display: none;
-  }
-  .brand {
-    font-size: 29px;
-  }
-  .brand img {
-    width: 28px;
   }
   #link {
     padding: 9px;

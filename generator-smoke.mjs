@@ -1,0 +1,156 @@
+// Run with node generator-smoke.mjs http://127.0.0.1:8787 against local Wrangler.
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { generateMission } from "./mission-generator.js";
+import { normalizeMap } from "./shared-map.js";
+import { makeArena } from "./arenas.js";
+
+const base = new URL(process.argv[2] || "http://127.0.0.1:8787");
+assert.ok(
+  ["127.0.0.1", "localhost"].includes(base.hostname),
+  "Run against local Wrangler",
+);
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
+  args: ["--enable-unsafe-swiftshader"],
+});
+const client = new Client({ name: "glhf-generator", version: "1" });
+const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+const errors = [];
+page.on("pageerror", (e) => errors.push(e));
+const click = (selector) => page.click(selector);
+const seeded = { seed: 0xffffffff, theme: "city", floors: 2, density: "dense" };
+
+async function editor() {
+  await page.goto(base.href);
+  await click('#ai[aria-pressed="true"]');
+  await click("#edit");
+  for (const key of ["theme", "floors", "density"])
+    await page.selectOption("#map-" + key, String(seeded[key]));
+  await click("#map-roll");
+  const roll = await page.inputValue("#map-seed");
+  assert.match(roll, /^\d+$/);
+  await page.selectOption("#population", "19");
+  await click("#save-map");
+  await page.setViewportSize({ width: 1400, height: 940 });
+  await page.fill("#map-seed", String(seeded.seed));
+  await click("#map-generate");
+  assert.ok(await page.isHidden("#save-map-copy"), "Roll into a fresh draft");
+  await click("#undo");
+  assert.equal(await page.inputValue("#map-seed"), roll);
+  assert.ok(await page.isVisible("#save-map-copy"));
+  await click("#redo");
+  await click('[data-edit-floor="1"]');
+  await click("#route");
+  await page.waitForSelector(".map-grid .on-route");
+  await click("#save-map");
+  await click("#save");
+  await page.waitForSelector("dialog", { state: "hidden" });
+  const saved = await page.evaluate(() =>
+    JSON.parse(localStorage["glhf-maps-1"]),
+  );
+  assert.equal(saved.length, 2);
+  for (const [i, seed] of [seeded.seed, Number(roll)].entries()) {
+    const map = generateMission({ ...seeded, seed });
+    assert.deepEqual(saved[i].data, normalizeMap({ ...map, count: 19 }));
+  }
+  await page.reload();
+  await page.locator("#map").getByText(saved[0].title).waitFor();
+  return saved[0].data;
+}
+
+async function call(name, args = {}) {
+  const result = await client.callTool({ name, arguments: args });
+  const state = JSON.parse(result.content[0].text);
+  assert.ok(!result.isError, state.error);
+  return state;
+}
+
+async function coOp(saved) {
+  await click("#link");
+  const url = await page
+    .locator("dialog textarea[readonly]")
+    .first()
+    .inputValue();
+  await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+  await Promise.all([
+    page.waitForResponse(
+      (r) =>
+        r.url().includes("/room/") && r.request().method() === "POST" && r.ok(),
+    ),
+    page.check("#allow"),
+  ]);
+  await click("#close");
+  let state = await call("observe");
+  assert.deepEqual(normalizeMap(state), saved);
+  // Downsize to cap 19 active picketers at 12, then keep those 12 on the original map.
+  for (const generate of [
+    { seed: 0, theme: "office", floors: 1, density: "light" },
+    seeded,
+  ]) {
+    const { revision } = state;
+    const edit = { revision, generate };
+    const preview = await call("edit_map", { ...edit, preview: true });
+    const expected = normalizeMap({ ...generateMission(generate), count: 12 });
+    assert.deepEqual(normalizeMap(preview.mapPreview), expected);
+    const observed = await call("observe");
+    assert.equal(observed.revision, revision);
+    assert.deepEqual(normalizeMap(observed), normalizeMap(state));
+    state = await call("edit_map", edit);
+    assert.equal(state.revision, revision + 1);
+    assert.deepEqual(normalizeMap(state), expected);
+  }
+  const run = await call("launch", { revision: state.revision });
+  assert.deepEqual(run.pos, saved.start);
+  const move = run.routes.find((r) => r.cost === 1);
+  const next = await call("play", {
+    revision: run.revision,
+    action: "move_path",
+    steps: move.steps,
+  });
+  assert.deepEqual(next.pos, move.to);
+  await page.waitForFunction(
+    () =>
+      JSON.parse(localStorage.getItem("glhf-film-2") || "[]")[0]?.events[0]
+        ?.actor === "Agent",
+  );
+  await page.waitForSelector('[data-floor-view="1"]');
+  await click("#link");
+  await click("#disconnect");
+  await page.waitForSelector("#go");
+}
+
+async function foundry() {
+  await page.goto(new URL("/multiplayer?foundry", base).href);
+  await page.selectOption("#fy-recipe", "merger");
+  await click("#fy-roll");
+  const random = Number(await page.inputValue("#fy-seed"));
+  const hash = (seed) => makeArena({ mode: "ctf", seed }).hash.slice(0, 8);
+  assert.ok((await page.textContent("#fy-price")).includes(hash(random)));
+  const seed = random === 42 ? 43 : 42;
+  await page.fill("#fy-seed", String(seed));
+  await click("#fy-roll");
+  await click("#fy-upper");
+  await click("#fy-route");
+  await page.waitForSelector('#fy-grid [data-plot="0,0,1"]');
+  await page.waitForSelector('#fy-grid path[d*="L"]', { state: "attached" });
+  await click("#fy-use");
+  assert.equal(
+    await page.textContent(".sheet-label small"),
+    "SEED " + seed + " · " + hash(seed),
+  );
+}
+
+try {
+  await coOp(await editor());
+  await foundry();
+  assert.deepEqual(errors, []);
+  console.log(
+    "Solo rolls, undo, saved seeds, MCP preview, apply and move, Foundry routes and lobby hash passed",
+  );
+} finally {
+  await client.close();
+  await browser.close();
+}

@@ -275,9 +275,19 @@ export function seatRequest(r, who, mcp, name, args) {
     if (name === "edit_map") {
       if (!host && !r.allowMaps && r.agentHost !== id && args.preview === false)
         throw Error("Only the host may apply edits.");
+      const { mode, recipe, theme, density, size, locks } = s.board;
+      const g = args.generate;
+      const samePlan =
+        (!g?.mode || g.mode === mode) && (!g?.recipe || g.recipe === recipe);
       const board = args.board
         ? normalizeArena(args.board)
-        : makeArena({ ...args.generate, base: s.board });
+        : makeArena({
+            ...(samePlan
+              ? { mode, recipe, theme, density, size, locks }
+              : { mode }),
+            ...g,
+            base: s.board,
+          });
       if (args.preview !== false) return { mapPreview: board, preview: true };
       if (
         !host &&

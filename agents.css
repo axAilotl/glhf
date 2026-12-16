@@ -22,7 +22,6 @@
 .agents-page .brand:hover {
   text-decoration: none;
 }
-.agents-page header a,
 .agents-connect,
 .agents-connect a,
 .agents-heading,
@@ -42,15 +41,11 @@
   align-items: center;
   gap: 8px;
 }
-.agents-page header a:not(.brand),
 .agents-connect a,
 .agents-heading a,
 .agents-private a {
   font-weight: 700;
   font-size: 15px;
-}
-.agents-page header a[href="/community"] {
-  padding: 10px;
 }
 .agents-wrap {
   width: min(90%, 1240px);
@@ -434,14 +429,6 @@
   }
 }
 @media (max-width: 650px) {
-  .agents-page header a:not(.brand) {
-    font-size: 14px;
-    gap: 5px;
-    padding: 10px;
-  }
-  .agents-page header a[href="/community"] svg {
-    display: none;
-  }
   .agents-hero .agents-wrap {
     display: block;
   }
@@ -548,13 +535,6 @@
   }
 }
 @media (max-width: 380px) {
-  .agents-page header a:not(.brand) {
-    font-size: 13px;
-    padding: 9px 6px;
-  }
-  .agents-page header a.dark svg {
-    display: none;
-  }
   .queue-slot {
     padding: 8px;
   }

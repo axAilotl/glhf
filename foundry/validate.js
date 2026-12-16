@@ -1,7 +1,6 @@
 import { LAYERS, CONNECTORS, atFloor } from "../board.js";
 import { inside, tileIndex, tilePoint, arenaGraph } from "../board-size.js";
-import { optionsFor, recipes } from "./recipes.js";
-import { axes } from "./generate.js";
+import { optionsFor, recipes, axes } from "./recipes.js";
 
 const label = (text, max = 48) => {
   if (

@@ -433,7 +433,14 @@ async function mixed() {
     () => Number(document.querySelector("#mp-seek").value) > 20,
   );
   await blue.click("#mp-toggle");
-  console.log("Side reversal, reopen shared recording and seek past timeout");
+  await blue.goto(base + "/community?kind=replay");
+  await blue.locator('a[data-open][href^="' + path + '"]').click();
+  await blue.locator("#mp-seek").waitFor();
+  await blue.click('[data-match-tool="exit"]');
+  await blue.waitForURL(base + "/community?kind=replay");
+  console.log(
+    "Side reversal, seek past timeout and close shared recording back to Community",
+  );
 }
 async function automated(board, commands = []) {
   const allAgents = board.mode !== "dom";

@@ -16,6 +16,7 @@ export const modes = {
 };
 export const recipes = {
   packing: {
+    salt: 0x51f9,
     title: "Packing Slip",
     theme: "warehouse",
     size: "compact",
@@ -24,6 +25,7 @@ export const recipes = {
     prop: "Sofa",
   },
   merger: {
+    salt: 0x48d4,
     title: "Hostile Merger",
     theme: "office",
     size: "large",
@@ -32,6 +34,7 @@ export const recipes = {
     prop: "Handshake",
   },
   duty: {
+    salt: 0x62bb,
     title: "Duty Free",
     theme: "desert",
     size: "large",
@@ -40,6 +43,7 @@ export const recipes = {
     prop: "Duck",
   },
   bus: {
+    salt: 0x52c0,
     title: "Last Bus",
     theme: "city",
     size: "large",
@@ -115,12 +119,34 @@ export function roomId(b, p) {
   );
 }
 
-function square(name, x, y, z) {
+// Each competitive room has a partner across the centre line. Keep the
+// pair intact on a reroll, even for an older board with just one lock ID.
+export function lockedRooms(b) {
+  const ids = new Set(b.locks);
+  if (b.mode !== "escort") {
+    const columns = b.width / 6;
+    for (const id of b.locks) ids.add(id + columns - 1 - 2 * (id % columns));
+  }
+  return ids;
+}
+
+export function square(name, x, y, z) {
   const tiles = [];
   for (let i = -1; i <= 1; i++)
     for (let j = -1; j <= 1; j++) tiles.push(atFloor([x + i, y + j], z));
   return { name, tiles };
 }
+
+export const axes = (b) => [
+  ...b.pads.A,
+  ...b.pads.B,
+  ...b.zones.flatMap((z) => z.tiles),
+  ...Object.values(b.flags),
+  ...Object.values(b.chutes),
+  ...b.bus,
+  b.packageAt,
+  b.dock,
+];
 
 export function skeleton(options) {
   const spec = optionsFor(options);
@@ -144,6 +170,7 @@ export function skeleton(options) {
     landmarks: [],
     props: [],
   };
+  if (spec.seed !== 1 || spec.locks.length) return b;
   const landmark = (name, at) => b.landmarks.push({ name, at });
   const pair = (px, py, z = 0) => [
     atFloor([px, py], z),

@@ -16,6 +16,7 @@ import {
   Undo2,
   Redo2,
   Route,
+  Dices,
   Check,
   TriangleAlert,
   Save,
@@ -51,6 +52,7 @@ import {
 import { tierFor, tiers } from "./patrol.js";
 import { icon, show, modal } from "./ui.js";
 import { mapThemes } from "./shared-map.js";
+import { generateMission } from "./mission-generator.js";
 import "./editor.css";
 
 const palette = {
@@ -170,6 +172,16 @@ function route(board) {
 function toolbar() {
   return `
  <div class="map-editor">
+ <form class="map-generator" aria-label="Map generator">
+ <label>Theme<select id="map-theme">${Object.entries(mapThemes)
+   .map(([id, theme]) => `<option value="${id}">${theme}</option>`)
+   .join("")}</select></label>
+ <label>Map height<select id="map-floors"><option value="1">1 level</option><option value="2">2 levels</option></select></label>
+ <label>Density<select id="map-density"><option value="light">Light</option><option value="normal" selected>Normal</option><option value="dense">Dense</option></select></label>
+ <label>Seed<input id="map-seed" type="number" inputmode="numeric" min="0" max="4294967295" step="1" required placeholder="Enter seed"></label>
+ <button id="map-generate" class="outline" title="Generate a map with this seed">Use seed</button>
+ <button type="button" id="map-roll" class="dark" title="Generate a map with a random seed">${icon(Dices)} Roll map</button>
+ </form>
  <div class="map-options" aria-label="Stage templates">
  ${maps.map((layout, i) => `<button data-layout="${layout}" id="${i === 1 ? "extra" : "preset" + i}">${stages[layout].floors === 2 ? icon(Layers) : ""}${layout}</button>`).join("")}
  <button id="clear" title="Remove terrain, items and characters">Clear</button>
@@ -195,11 +207,6 @@ function toolbar() {
  </div>
  </section>
  <section class="map-tools">
- <label class="map-theme">Theme<select id="map-theme">${Object.entries(
-   mapThemes,
- )
-   .map(([id, theme]) => `<option value="${id}">${theme}</option>`)
-   .join("")}</select></label>
  <div class="row"><h3>Paint tiles</h3><small>Tap or drag</small></div>
  <div class="map-palette">
  ${Object.entries(palette)
@@ -244,7 +251,17 @@ export function openEditor(s, { title, record, store, share, use }) {
   const all = (query) => modal.querySelectorAll(query);
   const root = get(".map-editor");
   const name = get("#map-name");
-  name.value = title || "";
+  const seedField = get("#map-seed");
+  const floorsField = get("#map-floors");
+  const densityField = get("#map-density");
+  let draft = { title, record };
+  function showDraft() {
+    name.value = draft.title ?? "";
+    seedField.value = draft.seed ?? "";
+    densityField.value = draft.density ?? "normal";
+    floorsField.value = board.floors;
+  }
+  showDraft();
   const grid = get(".map-grid");
   const cells = [];
   for (let y = 0; y < HEIGHT; y++)
@@ -333,8 +350,8 @@ export function openEditor(s, { title, record, store, share, use }) {
       );
     population.value = String(board.count);
     get("#save-map").innerHTML =
-      icon(Save) + (record ? " Update map" : " Save map");
-    get("#save-map-copy").hidden = !record;
+      icon(Save) + (draft.record ? " Update map" : " Save map");
+    get("#save-map-copy").hidden = !draft.record;
     for (const button of all(".map-actions button"))
       button.disabled = !!problem;
     const status = get("#validation");
@@ -351,15 +368,22 @@ export function openEditor(s, { title, record, store, share, use }) {
           : "Parcel and dock reachable"),
     );
   }
+  // Edits within one draft share its latest save record. Each roll starts
+  // a separate draft, so saving it cannot update the previous map.
+  function snapshot() {
+    draft.title = name.value;
+    return { board: structuredClone(board), floor, draft };
+  }
   function remember() {
-    undo.push({ board: structuredClone(board), floor });
+    undo.push(snapshot());
     if (undo.length > 50) undo.shift();
     redo.length = 0;
   }
   function rewind(from, to) {
     if (!from.length) return;
-    to.push({ board, floor });
-    ({ board, floor } = from.pop());
+    to.push(snapshot());
+    ({ board, floor, draft } = from.pop());
+    showDraft();
     draw();
   }
   function paint(cell) {
@@ -488,7 +512,7 @@ export function openEditor(s, { title, record, store, share, use }) {
     cells[idx + step].focus();
   };
   root.onkeydown = (e) => {
-    if (e.target === name) return;
+    if (e.target === name || e.target === seedField) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       get(e.shiftKey ? "#redo" : "#undo")?.click();
@@ -513,6 +537,7 @@ export function openEditor(s, { title, record, store, share, use }) {
     remember();
     floor = 1;
     board.floors = 2;
+    floorsField.value = board.floors;
     board.layout = "Custom";
     selectTool("elevators");
     draw();
@@ -534,39 +559,49 @@ export function openEditor(s, { title, record, store, share, use }) {
         : board[key].filter((p) => !floorOf(p));
     board.count = Math.min(board.count, board.spawns.length);
     board.floors = 1;
+    floorsField.value = board.floors;
     board.layout = "Custom";
     floor = 0;
     draw("Level 1 removed. Undo to restore it.", true);
   };
-  all("[data-layout]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        remember();
-        const stage = preset(b.dataset.layout);
-        board = {
-          ...stage,
-          floors: stage.floors ?? 1,
-          count: Math.min(
-            stage.spawns.length,
-            board.spawns.length ? board.count : s.count,
-          ),
-        };
-        floor = floorOf(board.start);
-        draw();
-      }),
-  );
-  get("#clear").onclick = () => {
+  function replaceBoard(stage, nextDraft) {
     remember();
-    floor = 0;
-    board = {
-      ...preset("Dock 01"),
-      floors: 1,
-      theme: board.theme,
-      layout: "Custom",
-      count: 0,
-    };
-    for (const key of LAYERS) board[key] = [];
-    draw();
+    const count = board.spawns.length ? board.count : s.count;
+    board = { ...stage, count: Math.min(stage.spawns.length, count) };
+    floor = floorOf(board.start);
+    if (nextDraft || draft.seed !== undefined) draft = nextDraft ?? {};
+    showDraft();
+    draw(
+      nextDraft && "Generated " + nextDraft.title + ". Undo to restore.",
+      true,
+    );
+  }
+  function generate(seed) {
+    const density = densityField.value;
+    try {
+      const { title, ...stage } = generateMission({
+        theme: board.theme,
+        floors: Number(floorsField.value),
+        density,
+        seed,
+      });
+      replaceBoard(stage, { title, seed, density });
+    } catch (error) {
+      draw(error.message);
+    }
+  }
+  get(".map-generator").onsubmit = (event) => {
+    event.preventDefault();
+    generate(seedField.valueAsNumber);
+  };
+  get("#map-roll").onclick = () =>
+    generate(crypto.getRandomValues(new Uint32Array(1))[0]);
+  for (const button of all("[data-layout]"))
+    button.onclick = () => replaceBoard(preset(button.dataset.layout));
+  get("#clear").onclick = () => {
+    const blank = preset("Dock 01");
+    for (const key of LAYERS) blank[key] = [];
+    replaceBoard({ ...blank, layout: "Custom", theme: board.theme });
   };
   get("#population").onchange = (e) => {
     remember();
@@ -581,14 +616,14 @@ export function openEditor(s, { title, record, store, share, use }) {
   get("#redo").onclick = () => rewind(redo, undo);
   function persist(previous) {
     try {
-      record = store(board, name.value, previous);
-      name.value = record.title;
+      draft.record = store(board, name.value, previous);
+      name.value = draft.record.title;
       draw("Saved to My maps on this browser.", true);
     } catch (error) {
       draw(error.message);
     }
   }
-  get("#save-map").onclick = () => persist(record);
+  get("#save-map").onclick = () => persist(draft.record);
   get("#save-map-copy").onclick = () => persist(null);
   get("#share-map").onclick = () => {
     // Keep the draft, selected brush and undo stack while the link dialog is open.
@@ -602,8 +637,8 @@ export function openEditor(s, { title, record, store, share, use }) {
   get("#save").onclick = async () => {
     if (validateMap(board)) return;
     const applied = await use(
-      record ? { ...board, layout: "Custom" } : board,
-      record,
+      draft.record ? { ...board, layout: "Custom" } : board,
+      draft.record,
     );
     if (!root.isConnected) return;
     if (applied) modal.close();

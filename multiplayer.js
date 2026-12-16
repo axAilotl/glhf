@@ -1,14 +1,7 @@
-import {
-  History,
-  Globe,
-  CircleHelp,
-  Link2,
-  Volume2,
-  VolumeX,
-  ArrowLeft,
-} from "lucide";
+import { keepGameOpen, localTool, returnToPreviousPage } from "./navigation.js";
+import { CircleHelp, Link2, Volume2, VolumeX } from "lucide";
 import { icon, show, toast, modal, $ } from "./ui.js";
-import { renderLobby, invitePanel } from "./match-lobby.js";
+import { renderLobby, invitePanel, assignments } from "./match-lobby.js";
 import { makeArena, normalizeArena } from "./arenas.js";
 import { openFoundry } from "./foundry.js";
 import { share } from "./sharing.js";
@@ -38,17 +31,11 @@ const query = new URLSearchParams(location.search);
 const shared = location.pathname.match(/^\/(map|replay)\/([a-f0-9]{32})\/?$/);
 const key = location.hash.match(/^#([a-f0-9]{32})\/([a-f0-9]{32})$/);
 const home = () => location.assign("/multiplayer");
+localTool("foundry", "#open-foundry");
 $("#close").onclick = () => modal.close();
 modal.addEventListener("click", (e) => {
   if (e.target === modal) modal.close();
 });
-$(".brand").onclick = () => {
-  location.href = "/";
-};
-$(".brand").style.cursor = "pointer";
-$("#history").innerHTML = icon(History) + "<span>Replays</span>";
-$("#community").innerHTML = icon(Globe) + "<span>Community</span>";
-$("#community").target = "_blank";
 $("#help").innerHTML = icon(CircleHelp);
 $("#help").onclick = () =>
   show(
@@ -59,8 +46,6 @@ $("#help").onclick = () =>
 <p>Team chat and pings are private. Everyone can read All chat. Only public lines go into replays. One line and one ping per player each round.</p>
 <p>Stand alone on the Hill to score. In Domination an unoccupied branch keeps paying its owner. Take a rival flag to your own chute to score. In Last Bus, recruit with Help, walk workers across the bus stripe, and Dispatch at the dock. Get two aboard before the bus leaves.</p>`,
   );
-$("#link").onclick = () =>
-  state?.canHost && !playingBack ? api.invites() : home();
 function soundButton() {
   $("#sound").innerHTML = icon(localStorage.mute === "yes" ? VolumeX : Volume2);
 }
@@ -90,14 +75,11 @@ function sound(turn) {
 }
 function header() {
   const host = state?.canHost && !playingBack;
-  $("#link").hidden = !!playingBack;
-  $("#link").innerHTML =
-    icon(host ? Link2 : ArrowLeft) + (host ? "Invites" : "Solo");
-  $("#link").onclick = host
-    ? api.invites
-    : () => {
-        location.href = "/";
-      };
+  keepGameOpen(playingBack || state?.phase === "playing");
+  $("#link").hidden = !host;
+  $("#link").setAttribute("aria-label", "Invites");
+  $("#link").innerHTML = icon(Link2) + "Invites";
+  $("#link").onclick = api.invites;
   $("#history").disabled = playingBack || state?.phase === "playing";
 }
 function watch(tape, opts) {
@@ -106,6 +88,7 @@ function watch(tape, opts) {
   watchMatch(
     tape,
     () => {
+      if (shared && returnToPreviousPage()) return;
       playingBack = false;
       if (shared || query.has("import")) return home();
       render();
@@ -158,7 +141,11 @@ const api = {
     try {
       const { id, key, ...data } = await request(config);
       room = { id, key };
-      history.replaceState(null, "", "/multiplayer#" + id + "/" + key);
+      history.replaceState(
+        { ...history.state, lobby: undefined },
+        "",
+        "/multiplayer#" + id + "/" + key,
+      );
       publicLink = null;
       $("#like-share")?.remove();
       receive(data);
@@ -318,7 +305,7 @@ async function start() {
       );
       if (!res.ok) throw Error("This shared link is unavailable.");
       item = await res.json();
-      $("#history").before(likeButton());
+      $("#sound").before(likeButton());
     } else {
       item = JSON.parse(sessionStorage.glhfArenaImport);
       delete sessionStorage.glhfArenaImport;
@@ -334,11 +321,33 @@ async function start() {
         step: Number(query.get("at")),
       });
   } else {
+    const previous = history.state?.lobby;
+    if (previous) {
+      state = {
+        board: normalizeArena(previous.board),
+        duel: previous.duel,
+        setup: previous.setup,
+      };
+      render();
+      return;
+    }
     select(makeArena());
     if (query.has("foundry")) api.edit(state.board);
     if (query.has("replays")) library();
   }
 }
+// The Back action can restore a pre-room board even without the browser
+// page cache. Seat invitations remain solely in the room URL fragment.
+addEventListener("pagehide", () => {
+  if (!room && !shared && state?.board && !state.phase && $("#create-arena")) {
+    const lobby = {
+      board: state.board,
+      duel: state.duel,
+      setup: assignments(state.board),
+    };
+    history.replaceState({ ...history.state, lobby }, "");
+  }
+});
 start().catch(problem);
 setInterval(poll, 650);
 document.addEventListener("visibilitychange", poll);

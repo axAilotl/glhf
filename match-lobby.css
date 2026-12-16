@@ -378,9 +378,6 @@ header button[hidden] {
   .mode-list {
     grid-template-columns: 1fr 1fr;
   }
-  header #community span {
-    display: none;
-  }
 }
 @media (max-width: 690px) {
   .arena-grid {
@@ -417,12 +414,6 @@ header button[hidden] {
   }
   .mode-list small {
     font-size: 12px;
-  }
-  .arena-page header {
-    gap: 4px;
-  }
-  .arena-page .brand {
-    font-size: 25px;
   }
 }
 .duel-toggle {

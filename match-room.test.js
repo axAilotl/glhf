@@ -76,3 +76,41 @@ test("compact duels price two seats, alternate, and reopen as a two-seat recordi
     ["A1", "B1", "A1", "B1"],
   );
 });
+
+test("agent seed-only rerolls keep lobby mode and footprint without modifying it in preview", () => {
+  const r = lobbyState({
+    generate: {
+      recipe: "merger",
+      size: "compact",
+      mode: "ctf",
+      theme: "server",
+      density: "dense",
+    },
+  });
+  const before = structuredClone(r);
+  const args = { revision: r.revision, generate: { seed: 42 } };
+  const { mapPreview } = seatRequest(r, "host", false, "edit_map", args);
+  assert.deepEqual(r, before);
+  for (const key of ["recipe", "mode", "theme", "density", "size"])
+    assert.equal(mapPreview[key], before.state.board[key]);
+  seatRequest(r, "host", false, "edit_map", { ...args, preview: false });
+  assert.deepEqual(r.state.board, mapPreview);
+});
+
+test("seed-only edits keep a host's locked rooms unless explicitly released", () => {
+  const r = lobbyState({ generate: { mode: "hill", seed: 2 } });
+  const board = { ...r.state.board, locks: [9] };
+  seatRequest(r, "host", false, "edit_map", {
+    revision: r.revision,
+    board,
+    preview: false,
+  });
+  for (const locks of [undefined, []]) {
+    const generate = { seed: 3, ...(locks ? { locks } : {}) };
+    const { mapPreview } = seatRequest(r, "host", false, "edit_map", {
+      revision: r.revision,
+      generate,
+    });
+    assert.deepEqual(mapPreview.locks, locks ?? [9]);
+  }
+});

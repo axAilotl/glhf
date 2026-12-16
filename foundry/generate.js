@@ -1,27 +1,9 @@
 import { LAYERS, CONNECTORS, atFloor } from "../board.js";
-import { skeleton, roomId, recipes } from "./recipes.js";
+import { skeleton, recipes, axes } from "./recipes.js";
 import { tileIndex } from "../board-size.js";
 
-function random(seed) {
-  let n = seed | 0;
-  return () => {
-    n = (n + 0x6d2b79f5) | 0;
-    let t = n;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-export const axes = (b) => [
-  ...b.pads.A,
-  ...b.pads.B,
-  ...b.zones.flatMap((z) => z.tiles),
-  ...Object.values(b.flags),
-  ...Object.values(b.chutes),
-  ...b.bus,
-  b.packageAt,
-  b.dock,
-];
+import { random } from "../seed.js";
+import { layOut } from "./layout.js";
 
 export function generate(options, attempt = 0) {
   const b = skeleton(options),
@@ -31,21 +13,12 @@ export function generate(options, attempt = 0) {
   const rng = random(b.seed ^ Math.imul(attempt + 1, 0x94d049bb)),
     decor = random(b.seed ^ 0x314159);
   const base = options.base;
-  if (b.locks.length) {
-    for (const k of [
-      "pads",
-      "zones",
-      "flags",
-      "chutes",
-      "bus",
-      "start",
-      "packageAt",
-      "dock",
-      "workers",
-      "spawns",
-    ])
-      b[k] = structuredClone(base[k]);
+  if (b.seed !== 1 || base) {
+    layOut(b, base, attempt, decor);
+    b.attempt = attempt;
+    return b;
   }
+  // Keep the four seed-1 starter boards, including their original hashes.
   const reserve = new Set(
     [
       ...axes(b),
@@ -112,24 +85,6 @@ export function generate(options, attempt = 0) {
     for (const dx of [2, 3]) place("walls", pair(x - dx, y));
   if (b.mode === "dom")
     for (const dx of [3, 4, 5]) place("voids", pair(x - dx, y + 3, 1));
-  // Change the intersections on the way to the objectives independently
-  // of cosmetic props. Both teams get the same obstructed side.
-  const elbow = random(b.seed ^ Math.imul(attempt + 1, 0xfad526));
-  if (b.seed !== 1) {
-    const modules = [
-      [-7, -5],
-      [-5, -4],
-      [-5, 2],
-      [-3, -1],
-      [-7, 4],
-      [-9, -2],
-      [-9, 3],
-    ];
-    for (const [dx, dy] of modules) {
-      if (elbow() < 0.45)
-        place(elbow() < 0.4 ? "crates" : "walls", pair(x + dx, y + dy));
-    }
-  }
   for (const [layer, dx, dy] of [
     ["repairs", 7, 3],
     ["boosts", 6, 1],
@@ -153,17 +108,6 @@ export function generate(options, attempt = 0) {
     }
   for (const at of b.crates)
     if (decor() < 0.35) b.props.push({ name: "Freight", at });
-  if (b.locks.length) {
-    const locked = (p) => b.locks.includes(roomId(b, p));
-    for (const k of LAYERS)
-      if (k !== "workers" && k !== "spawns")
-        b[k] = [...b[k].filter((p) => !locked(p)), ...base[k].filter(locked)];
-    for (const k of ["props", "landmarks"])
-      b[k] = [
-        ...b[k].filter((p) => !locked(p.at)),
-        ...base[k].filter((p) => locked(p.at)),
-      ];
-  }
   b.attempt = attempt;
   return b;
 }
