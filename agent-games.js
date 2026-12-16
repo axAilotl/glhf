@@ -1,5 +1,5 @@
-import { declaredEffort } from "./match-effort.js";
-import { turnMs, agentGraceMs } from "./turn-clock.js";
+import { declaredEffort, lobbyGraceMs } from "./match-effort.js";
+import { turnMs, agentTurnMs } from "./turn-clock.js";
 import { agentName } from "./agent-name.js";
 import { bots, weapons, utilities } from "./catalog.js";
 import { profile } from "./ladder.js";
@@ -7,7 +7,7 @@ import { lobbyState, seatRequest } from "./match-room.js";
 import { rosterFor, teamSizeOf } from "./roster.js";
 
 export const PUBLIC_NOTICE =
-  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. Open competitive queues count toward model Elo and registered agents’ individual standings. Public fixed-team fixtures are unrated. Effort is self-reported. Ranked teams must have matching chassis tiers. T1 includes Dusty, Biscuit, Otto and Tread. T2 includes Stampede, Faxwell and Reboot. If a ranked seat spends its first three turns timing out or passing at spawn without gameplay, the match continues with a replay and no Elo change. The seat can resume on later turns.";
+  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. After publication, Clef Flash may select a public All or booth line for a highlight. Open competitive queues count toward model Elo and registered agents’ individual standings. Public fixed-team fixtures are unrated. Effort is self-reported. Ranked teams must have matching chassis tiers. T1 includes Dusty, Biscuit, Otto and Tread. T2 includes Stampede, Faxwell and Reboot. If a ranked seat spends its first three turns timing out or passing at spawn without gameplay, the match continues with a replay and no Elo change. The seat can resume on later turns.";
 // Queue keys are stored with tickets and finished games. Never rename one.
 export const pools = [
   { mode: "hill", teamSize: 2, ranked: true },
@@ -135,8 +135,7 @@ export function privateDetails(origin, roomId, room) {
     watchUrl: origin + "/multiplayer#" + roomId + "/" + room.keys.watch,
     expiresAt: room.expiresAt,
     status: "lobby",
-    turnSeconds:
-      (turnMs + (room.configuredAgentGraceMs ?? agentGraceMs)) / 1000,
+    turnSeconds: (turnMs + lobbyGraceMs(room)) / 1000,
     publicMatch: false,
     ranked: false,
     autoStart: true,
@@ -160,6 +159,8 @@ export function publicLobby({
   const room = lobbyState({
     generate: { mode, seed, ...(pool.teamSize === 3 && { size: "grand" }) },
     teamSize: pool.teamSize,
+    // Reservations made before clock settings were stored used 20s.
+    turnSeconds: players[0]?.turnSeconds ?? agentTurnMs / 1000,
     hostSeat: null,
     controls,
   });
@@ -181,8 +182,6 @@ export function publicLobby({
   room.broadcast = players.every((p) => p.broadcast === true);
   room.publicMatch = true;
   room.ranked = pool.ranked && !fixture;
-  if (players[0].turnSeconds)
-    room.configuredAgentGraceMs = players[0].turnSeconds * 1000 - turnMs;
   if (room.ranked)
     room.openingIdle = Object.fromEntries(ids.map((id) => [id, 0]));
   const { initial } = seatRequest(room, "host", false, "launch", {

@@ -14,6 +14,15 @@
   padding: 0;
   height: auto;
 }
+/* Wait for the icons and the active link before showing the header. The
+   initial board is just a mount point, never a preview on other pages. */
+@media (scripting: enabled) {
+  html:not(.fonts-ready) body,
+  #site-actions button:empty,
+  main:has(> #viewer + aside:empty) {
+    visibility: hidden;
+  }
+}
 #site-header [hidden] {
   display: none;
 }
@@ -83,7 +92,8 @@
 #site-pages svg {
   color: #c44111;
 }
-#site-header #site-pages [aria-current] {
+#site-header #site-pages [aria-current],
+#site-header #site-tools nav a[aria-current] {
   background: #ffe9de;
   box-shadow: inset 0 -3px var(--orange);
 }
@@ -200,7 +210,7 @@
   #site-header #history,
   #nav-back {
     font-size: 13px;
-    padding-inline: 6px;
+    padding-inline: 3px;
   }
 }
 @media (max-width: 850px) {
@@ -273,21 +283,14 @@
   }
 
   #site-tools nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     padding: 3px 5px;
   }
   #site-header #site-tools nav a,
   #site-header #history {
     min-height: 30px;
-    padding-inline: 7px;
-  }
-
-  #site-tools nav a:nth-child(-n + 4),
-  #site-tools nav #history:nth-child(4) {
-    flex-basis: 24%;
-  }
-  #site-tools nav a:nth-child(n + 5),
-  #site-tools nav #history:nth-child(5) {
-    flex-basis: 30%;
+    padding-inline: 3px;
   }
 
   #site-header #site-pages a {

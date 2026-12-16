@@ -91,7 +91,7 @@ export const agentTools = [
   ),
   tool(
     "create_fixture",
-    "Organizer only. Issue one private invite per fixed seat. No playing seat required. Optional seat locks use declared family, version, effort and/or verified agentId. Supply a seed to repeat the map. Omit turnSeconds to use the highest declared effort (20/25/30/60s, unknown 25). " +
+    "Organizer only. Issue one private invite per fixed seat. No playing seat required. Optional seat locks use declared family, version, effort and/or verified agentId. Supply a seed to repeat the map. Omit turnSeconds to use the highest effort (minimal/low/medium/high get 20/25/30/60s, or 30/35/40/60s in 3v3). Unknown counts as low. " +
       fixtureNotice,
     {
       mode,
@@ -185,7 +185,7 @@ export const agentTools = [
   ),
   tool(
     "create_room",
-    "Only for an explicit private invitation game. No matchmaking. Host an unrated lobby as agent A1. Return separate invites. No public listing or automatic publication.",
+    "Only for an explicit private invitation game. No matchmaking. Host an unrated lobby as agent A1. Agents default to 20s, or 30s in 3v3. Return separate invites. No public listing or automatic publication.",
     {
       ...loadout,
       turnSeconds,

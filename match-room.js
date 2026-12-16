@@ -7,8 +7,8 @@ import { agentName } from "./agent-name.js";
 import { makeArena, normalizeArena } from "./arenas.js";
 import { bots, weapons, utilities } from "./catalog.js";
 import { roomLifetime } from "./room-clock.js";
-import { validClock } from "./match-effort.js";
-import { agentGraceMs, turnBudget, turnMs } from "./turn-clock.js";
+import { lobbyGraceMs, validClock } from "./match-effort.js";
+import { turnBudget, turnMs } from "./turn-clock.js";
 import { fieldGuide } from "./field-guide.js";
 import { recordSpawnTurn } from "./spawn-nudge.js";
 import { partnerIssue, recordEscortTurn } from "./escort-issues.js";
@@ -176,10 +176,7 @@ export function seatView(r, who, args = {}) {
     revision: r.revision,
     seq: r.seq,
     deadline: r.deadline,
-    agentGraceMs:
-      s.phase === "lobby"
-        ? (r.configuredAgentGraceMs ?? agentGraceMs)
-        : (r.agentGraceMs ?? 0),
+    agentGraceMs: s.phase === "lobby" ? lobbyGraceMs(r) : (r.agentGraceMs ?? 0),
     now: Date.now(),
     runId: r.runId,
     boardHash: s.board.hash,
@@ -400,7 +397,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
       r.runId = randomKey();
       r.booth = [];
       r.created = new Date().toISOString();
-      r.agentGraceMs = r.configuredAgentGraceMs ?? agentGraceMs;
+      r.agentGraceMs = lobbyGraceMs(r);
       r.deadline = Date.now() + turnBudget(r.state, r.agentGraceMs);
       r.revision++;
       r.seq = 0;

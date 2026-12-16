@@ -1,4 +1,5 @@
-import { highlights, selectReel } from "./highlight-picks.js";
+import { featureClips } from "./feature-clips.js";
+import { isFeature, selectReel } from "./highlight-picks.js";
 
 // Most days need just the five selected recordings. Score older, unindexed
 // matches three at a time, without retaining a day's worth of large tapes.
@@ -6,7 +7,8 @@ export async function dailyReel(matches, read, progress = () => {}) {
   const rows = matches.map(({ id, picks }) => ({
     id,
     url: "/replay/" + id,
-    picks,
+    picks: picks?.filter(isFeature) ?? null,
+    mic: picks?.find((p) => p.mic)?.mic,
   }));
   const archive = rows.filter((r) => r.picks === null);
   let missing = 0;
@@ -15,7 +17,7 @@ export async function dailyReel(matches, read, progress = () => {}) {
     if (cache.has(row)) return cache.get(row);
     try {
       const tape = await read(row.id);
-      const value = { tape, clips: highlights(tape) };
+      const value = { tape, clips: featureClips(tape, row.mic) };
       cache.set(row, value);
       if (cache.size > 10) cache.delete(cache.keys().next().value);
       return value;

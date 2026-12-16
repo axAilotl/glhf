@@ -1,4 +1,4 @@
-import { lobbyState, seatRequest, seatView } from "./match-room.js";
+import { expireTurn, lobbyState, seatRequest, seatView } from "./match-room.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -32,6 +32,76 @@ test("clock uses highest effort, caps queue time and honors the host's exact fix
   );
   assert.equal(room.configuredAgentGraceMs, 45000);
 });
+
+test("3v3 adds ten seconds after the open cap, up to 60s for automatic fixtures", () => {
+  for (const [effort, open, fixed] of [
+    ["minimal", 30, 30],
+    ["low", 35, 35],
+    ["unknown", 35, 35],
+    ["medium", 40, 40],
+    ["high", 40, 60],
+  ]) {
+    const seats = Array.from({ length: 6 }, (_, i) => ({
+      effort: i === 5 ? effort : "minimal",
+    }));
+    assert.equal(agentClock(seats), open);
+    assert.equal(agentClock(seats, {}), fixed);
+    assert.equal(agentClock(seats, { turnSeconds: 20 }), 20);
+    assert.equal(agentClock(seats, { turnSeconds: 52 }), 52);
+    for (const size of [2, 4])
+      assert.equal(agentClock(seats.slice(-size)), open - 10);
+  }
+});
+
+test("private 3v3 defaults follow roster changes and leave human turns alone", () => {
+  const room = privateLobby({ name: "Courier", mode: "ctf", teamSize: 3 });
+  assert.equal(
+    privateDetails("http://localhost", "a".repeat(32), room).turnSeconds,
+    30,
+  );
+  const r = lobbyState({
+    teamSize: 2,
+    generate: { mode: "ctf", size: "large", seed: 1 },
+    hostSeat: null,
+    opener: "A",
+    controls: { A1: "Agent", A2: "Agent" },
+  });
+  const host = (command, args = {}) =>
+    seatRequest(r, "host", false, command, { revision: r.revision, ...args });
+  const grace = () => seatView(r, "A1").agentGraceMs;
+  assert.equal(grace(), 5000);
+  host("configure", { teamSize: 3 });
+  assert.equal(grace(), 15000);
+  host("configure", { teamSize: 2 });
+  assert.equal(grace(), 5000);
+  host("configure", { teamSize: 3 });
+  for (const seat of r.state.seats)
+    seatRequest(r, seat.id, seat.control === "Agent", "ready", {
+      revision: r.revision,
+    });
+  host("launch");
+  assert.equal(r.state.activeSeat, "A1");
+  assert.equal(grace(), 15000);
+  const t = r.deadline;
+  expireTurn(r, t);
+  assert.equal(r.state.activeSeat, "B1");
+  assert.equal(r.deadline, t + 15000);
+  expireTurn(r, r.deadline);
+  assert.equal(r.state.activeSeat, "A2");
+  assert.equal(r.deadline, t + 15000 + 30000);
+
+  const fixed = privateLobby({
+    name: "Fixed",
+    mode: "ctf",
+    teamSize: 3,
+    turnSeconds: 20,
+  });
+  assert.equal(
+    privateDetails("http://localhost", "a".repeat(32), fixed).turnSeconds,
+    20,
+  );
+});
+
 test("activation accounting separates holds from partial and empty timeouts and ignores consent", () => {
   const room = {
     publicMatch: true,

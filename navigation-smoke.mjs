@@ -1,5 +1,6 @@
 // node navigation-smoke.mjs http://127.0.0.1:8787
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 
 const { origin, hostname } = new URL(
@@ -40,7 +41,11 @@ async function header(page, path) {
   assert.equal(new URL(page.url()).pathname, path);
   await page.evaluate(() => document.fonts.ready);
   assert.ok(await page.isVisible('header a.brand[href="/"]'));
-  for (const href of [...Object.keys(markers), ...Object.keys(libraries)]) {
+  for (const href of [
+    ...Object.keys(markers),
+    ...Object.keys(libraries),
+    "/community?kind=highlight",
+  ]) {
     if (href === localReplay[path] && (await page.isVisible("header #history")))
       continue;
     assert.ok(
@@ -98,6 +103,40 @@ const lobby = (page) =>
     brief: document.querySelector("#mp-brief").value,
   }));
 
+// Give the browser time to paint a half-loaded route. Checking only the
+// finished page misses the wrong board and fallback header font.
+async function coldNavigation() {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  await page.route(/\.(js|woff2)$/, async (route) => {
+    await delay(route.request().resourceType() === "font" ? 400 : 90);
+    await route.continue();
+  });
+  await page.addInitScript(() => {
+    window.paintProblems = [];
+    function inspect() {
+      const viewer = document.querySelector("#viewer");
+      if (viewer?.checkVisibility({ visibilityProperty: true }))
+        window.paintProblems.push("solo board on Community");
+      const bar = document.querySelector("#site-pages");
+      if (
+        bar?.checkVisibility({ visibilityProperty: true }) &&
+        (!bar.querySelector("svg") ||
+          !document.fonts.check("700 15px Barlow") ||
+          !document.fonts.check('italic 900 42px "Barlow Condensed"'))
+      )
+        window.paintProblems.push("unfinished header");
+      requestAnimationFrame(inspect);
+    }
+    requestAnimationFrame(inspect);
+  });
+  await page.goto(origin + "/community");
+  await header(page, "/community");
+  assert.deepEqual(await page.evaluate(() => window.paintProblems), []);
+  await page.close();
+}
+
 async function returnToLobby() {
   const page = await open("/", 1440);
   await go(page, "/multiplayer");
@@ -116,7 +155,12 @@ async function returnToLobby() {
   assert.equal(before.mode, "ctf");
   assert.match(before.seedAndHash, /482 · [a-f0-9]{8}/);
   await go(page, "/community");
+  const highlights = link("/community?kind=highlight");
+  await page.click(highlights);
+  await page.waitForSelector("main [data-kind=highlight][aria-current=page]");
+  assert.equal(await page.getAttribute(highlights, "aria-current"), "page");
   await page.click("main [data-kind=map]");
+  assert.equal(await page.getAttribute(highlights, "aria-current"), null);
   await page.waitForSelector("main [data-kind=map][aria-current=page]");
   await page.selectOption("#sort", "top");
   await page.waitForURL((url) => url.searchParams.get("sort") === "top");
@@ -162,6 +206,7 @@ async function mobile() {
 }
 
 try {
+  await coldNavigation();
   await returnToLobby();
   await mobile();
   assert.deepEqual(errors, []);

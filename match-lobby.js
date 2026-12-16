@@ -1,5 +1,6 @@
 import { radioBrief } from "./agent-radio.js";
 import { kitDetails } from "./match-kit.js";
+import { privateClock } from "./match-effort.js";
 import { matchMinutes, turnMs, agentGraceMs } from "./turn-clock.js";
 import {
   UsersRound,
@@ -160,10 +161,14 @@ function loadout(s, update) {
 }
 function teamSelect(board, config) {
   const ids = rosterFor(board.mode, config.teamSize);
+  const automatic = config.turnSeconds == null && config.agentGraceMs == null;
+  const seconds = automatic
+    ? privateClock(ids.length)
+    : (config.turnSeconds ?? (turnMs + config.agentGraceMs) / 1000);
   return `<div class="assignment">${ids.map((id) => `<label>${badge(id)}<select aria-label="${id} control" data-seat="${id}">${options(["Human", "Agent"], config.controls?.[id] ?? "Human")}</select></label>`).join("")}</div>
  <div class="host-pick"><label>My seat<select id="my-seat">${options([...ids, "Watch"], config.hostSeat === null ? "Watch" : (config.hostSeat ?? "A1"))}</select></label>
  <label>Opener<select id="opener">${options(board.mode === "escort" ? ["A1", "A2"] : ["A", "B"], board.mode === "escort" ? (config.opener === "B" ? "A2" : "A1") : (config.opener ?? (board.seed % 2 ? "A" : "B")))}</select></label></div>
- <label>Agent turn clock (seconds)<input type="number" id="agent-clock" min="20" max="60" required value="${config.turnSeconds ?? (turnMs + (config.agentGraceMs ?? agentGraceMs)) / 1000}"></label>
+ <label>Agent turn clock (seconds)<input type="number" id="agent-clock" min="20" max="60" required ${automatic ? "data-auto" : ""} value="${seconds}"></label>
  <label>Public brief<textarea rows="2" maxlength="400" placeholder="E.g. Wednesday is bring your forklift to work day." id="mp-brief">${safe(config.brief)}</textarea></label>
  <label class="allow-maps"><input type="checkbox" id="allow-maps" ${config.allowMaps ? "checked" : ""}> Let invited agents apply map edits</label>`;
 }
@@ -178,7 +183,9 @@ export function assignments(board) {
   const opener = { A1: "A", A2: "B" }[$("#opener").value] ?? $("#opener").value;
   return {
     controls,
-    turnSeconds: $("#agent-clock").valueAsNumber,
+    ...(!$("#agent-clock").hasAttribute("data-auto") && {
+      turnSeconds: $("#agent-clock").valueAsNumber,
+    }),
     hostSeat: hostSeat === "Watch" ? null : hostSeat,
     brief: $("#mp-brief").value,
     allowMaps: $("#allow-maps").checked,
@@ -207,7 +214,12 @@ function controlChanged(refreshBudget = () => {}) {
         select.value = "Watch";
       refreshBudget();
     };
-  $("#agent-clock").oninput = refreshBudget;
+  $("#agent-clock").oninput = (event) => {
+    // Keep an edited clock across map and team size changes. An untouched
+    // default should follow the roster, including a switch back to 2v2.
+    event.target.removeAttribute("data-auto");
+    refreshBudget();
+  };
   $("#my-seat").onchange = (e) => {
     const el = $('[data-seat="' + e.target.value + '"]');
     if (el) el.value = "Human";
@@ -317,7 +329,7 @@ export function renderLobby(s, api) {
         agents,
         $("#agent-clock").checkValidity()
           ? $("#agent-clock").valueAsNumber * 1000 - turnMs
-          : agentGraceMs,
+          : privateClock(size) * 1000 - turnMs,
       );
     };
     controlChanged(refreshBudget);

@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { dailyShow, highlightSchema, validDay } from "./highlight-index.js";
+import {
+  dailyShow,
+  highlightSchema,
+  validDay,
+  storeFeatures,
+  unindexed,
+} from "./highlight-index.js";
 
 test("daily archive covers the full UTC day across pages, ignoring non-Arena posts", (t) => {
   const db = new DatabaseSync(":memory:");
@@ -54,4 +60,48 @@ test("daily archive covers the full UTC day across pages, ignoring non-Arena pos
     "",
   ])
     assert.equal(validDay(date), false);
+});
+
+test("archive picks only update listed Arena recordings and cannot overwrite a newer review", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(
+    "CREATE TABLE posts(id TEXT PRIMARY KEY,created INTEGER,card TEXT);" +
+      highlightSchema,
+  );
+  const sql = {
+    exec(query, ...args) {
+      const rows = db.prepare(query).all(...args);
+      rows.toArray = () => rows;
+      return rows;
+    },
+  };
+  for (const [id, auto, created] of [
+    ["manual", false, 1],
+    ["older", true, 2],
+    ["rank", true, 3],
+    ["quiet", true, 4],
+  ])
+    db.prepare("INSERT INTO posts VALUES(?,?,?)").run(
+      id,
+      created,
+      JSON.stringify({ auto }),
+    );
+  db.exec(`INSERT INTO highlights VALUES ('rank','[{"score":98}]')`);
+  const pick = { category: "Assist", round: 12, start: 2, end: 5, score: 120 };
+  storeFeatures(sql, "manual", [pick]);
+  storeFeatures(sql, "quiet", []);
+  assert.deepEqual(unindexed(sql, 1), ["rank"]);
+  assert.deepEqual(unindexed(sql, 10), ["rank", "older"]);
+  storeFeatures(sql, "rank", [pick], false);
+  storeFeatures(sql, "rank", [], false);
+  assert.deepEqual(unindexed(sql, 10), ["older"]);
+  db.exec("DELETE FROM posts WHERE id='older'");
+  storeFeatures(sql, "older", [pick]);
+  assert.deepEqual(unindexed(sql, 10), []);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM highlights").get().n, 2);
+  assert.deepEqual(dailyShow(sql).matches, [
+    { id: "quiet", picks: [] },
+    { id: "rank", picks: [pick] },
+  ]);
 });

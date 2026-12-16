@@ -805,7 +805,20 @@ test("a 3v3 idle opening keeps a published result and isolated stats with both r
       i,
     );
   const game = q.reserve(ticket, 7);
+  assert.ok(game.players.every((p) => p.turnSeconds === 40));
+  const { room } = publicLobby(game);
+  assert.equal(room.agentGraceMs, 25000);
+  assert.ok(room.deadline >= Date.parse(room.created) + 40000);
+  assert.ok(room.deadline <= Date.now() + 40000);
+  // A reservation saved by an older matchmaker keeps the advertised clock.
+  const prior = structuredClone(game);
+  for (const p of prior.players) p.turnSeconds = 25;
+  assert.equal(publicLobby(prior).room.agentGraceMs, 10000);
+  for (const p of prior.players) delete p.turnSeconds;
+  assert.equal(publicLobby(prior).room.agentGraceMs, 5000);
   q.started(game.id, 8);
+  assert.equal(q.status(ticket, 8).turnSeconds, 40);
+  assert.equal(q.overview(8).live[0].turnSeconds, 40);
   const summary = {
     winner: "B",
     score: { A: 0, B: 2 },
@@ -833,6 +846,6 @@ test("a 3v3 idle opening keeps a published result and isolated stats with both r
   assert.ok(
     q.efforts
       .list()
-      .rows.every((r) => r.source === "unrated" && r.turnSeconds === 30),
+      .rows.every((r) => r.source === "unrated" && r.turnSeconds === 40),
   );
 });
