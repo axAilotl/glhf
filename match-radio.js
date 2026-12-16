@@ -8,21 +8,21 @@ import {
   prepareAudio,
 } from "./mixer.js";
 import { prepareVoices, voiceData } from "./voice-data.js";
-import { courierVoice } from "./voices.js";
+import { courierVoice, hostVoices } from "./voices.js";
+import { loudness } from "./lip-sync.js";
 
-// These are different voices in the bundled Flite bank. Pan each toward its
-// portrait. Player and picket voices keep their own positions in the mix.
-const hosts = {
-  anchor: { voice: "rms", rate: 1.02, pan: -0.4 },
-  color: { voice: "awb", rate: 1.12, pan: 0.4 },
-};
+// Each host speaks from their own corner. Player and picket voices keep their
+// own positions in the mix.
+const pans = { anchor: -0.4, color: 0.4 };
 export const spokenLine = (c) =>
   c.text && ["Team", "All", "Picket", "Booth"].includes(c.channel);
 const booth = (line) => line.channel === "Booth";
 function duration(line) {
   const n = line.text.length;
   return booth(line)
-    ? Math.min(8400, 400 + n * (line.host === "anchor" ? 69 : 58))
+    ? line.host === "anchor"
+      ? 1350 + n * 55
+      : 400 + n * 56
     : Math.min(5000, 900 + n * 54);
 }
 
@@ -60,18 +60,18 @@ export function matchRadio(caption, onBooth) {
 
   // Two couriers on one chassis still sound a little different.
   function voiceOf(line) {
-    if (hosts[line.host]) return hosts[line.host];
+    if (booth(line)) return hostVoices[line.host];
     if (line.channel === "Picket") return { voice: "kal", rate: 0.86 };
     const speaker = couriers.find((a) => a.id === line.seat);
     const same = couriers.filter((a) => a.bot === speaker?.bot);
     return courierVoice(speaker?.bot, Math.max(0, same.indexOf(speaker)));
   }
 
-  function show(seq, talking = null, hold = 0) {
+  function show(seq, talking = null, hold = 0, level) {
     clearTimeout(fade);
     const pair = lines.filter((c) => booth(c) && c.seq === seq);
     // Leave Hal's setup in view during Pip's reply.
-    onBooth(talking === "anchor" ? pair.slice(0, 1) : pair, talking);
+    onBooth(talking === "anchor" ? pair.slice(0, 1) : pair, talking, level);
     if (hold && pair.length) fade = setTimeout(() => onBooth([], null), hold);
   }
   function stop() {
@@ -108,7 +108,7 @@ export function matchRadio(caption, onBooth) {
     // A seek can resume the exact same line before decoding finishes.
     const job = (active = { line: queue.shift() });
     const { line } = job;
-    const host = hosts[line.host];
+    const host = booth(line);
     const voice = voiceOf(line);
     const finish = () => {
       if (active !== job) return;
@@ -140,14 +140,19 @@ export function matchRadio(caption, onBooth) {
       source.playbackRate.value = voice.rate * (stretch ? 1 : pace);
       const pan = audio.createStereoPanner();
       pan.pan.value =
-        host?.pan ??
+        pans[line.host] ??
         (line.channel === "Picket" ? 0 : line.seat[0] === "A" ? -0.24 : 0.24);
-      const level = audio.createGain();
-      level.gain.value = voice.gain ?? 1;
-      source.connect(pan).connect(level).connect(bus.voices);
+      const gain = audio.createGain();
+      gain.gain.value = voice.gain ?? 1;
+      source.connect(pan).connect(gain).connect(bus.voices);
       source.onended = finish;
-      if (host) show(line.seq, line.host);
-      else caption(line);
+      if (host) {
+        const open = loudness(buffer);
+        const rate = source.playbackRate.value;
+        const begin = audio.currentTime + (audio.outputLatency || 0);
+        const level = () => open((audio.currentTime - begin) * rate);
+        show(line.seq, line.host, 0, level);
+      } else caption(line);
       duck(true);
       source.start();
     } catch {

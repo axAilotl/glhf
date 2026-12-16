@@ -1,7 +1,8 @@
 import { atFloor, same, LAYERS, CONNECTORS } from "../board.js";
 import { inside } from "../board-size.js";
 import { headings } from "../ground.js";
-import { roomId, lockedRooms } from "./recipes.js";
+import { roomId, lockAt } from "./recipes.js";
+import { twin } from "./symmetry.js";
 
 export const brushes = {
   floor: ["Clear tile", "", "#dadbd0"],
@@ -192,8 +193,8 @@ export function cellsFor(b, floor) {
 }
 export function toggleRoom(b, p) {
   const id = roomId(b, p);
-  const group = lockedRooms({ ...b, locks: [id] });
-  b.locks = lockedRooms(b).has(id)
-    ? b.locks.filter((n) => !group.has(n))
+  const group = b.mode === "escort" ? [id] : [id, roomId(b, twin(b, p))];
+  b.locks = lockAt(b)(p)
+    ? b.locks.filter((n) => !group.includes(n))
     : [...b.locks, id];
 }

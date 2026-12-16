@@ -256,7 +256,7 @@ export class OpenLobby {
           mode: lineup.plan.mode,
           title: modeName(lineup.plan.mode),
           teamSize: lineup.plan.teamSize,
-          theme: lineup.plan.map?.theme,
+          theme: kits.board(lineup).theme,
           turnOrder: firstRound(
             lineup.plan.mode,
             lineup.plan.teamSize,

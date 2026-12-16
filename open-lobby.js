@@ -2,7 +2,13 @@
 // in one place, then a size, a mode, a map and two teams are drawn for them.
 import { makeArena } from "./arenas.js";
 import { chassisTier } from "./catalog.js";
-import { modes, recipes, themes } from "./foundry/recipes.js";
+import {
+  defaultRecipe,
+  generator,
+  modes,
+  recipes,
+  themes,
+} from "./foundry/recipes.js";
 import { turnOrder } from "./roster.js";
 
 export const gatherMs = 30_000;
@@ -146,9 +152,16 @@ export function drawTeams({ size, units }, mode, random) {
   );
 }
 
-// What a public room generates. Anything unstated keeps the mode's usual map.
+// What a public room generates. The kit step shows this same board, so every
+// choice is spelled out here. A format keeps its size on every recipe.
 export function publicMap({ mode, teamSize, seed, map }) {
-  return { mode, seed, ...(teamSize === 3 && { size: "grand" }), ...map };
+  return {
+    mode,
+    seed,
+    size: teamSize === 3 ? "grand" : recipes[defaultRecipe[mode]].size,
+    generatorVersion: generator,
+    ...map,
+  };
 }
 export function drawMap(mode, teamSize, random) {
   const names = Object.keys(recipes).filter((name) =>
@@ -161,7 +174,12 @@ export function drawMap(mode, teamSize, random) {
       mode,
       teamSize,
       seed: 1 + Math.floor(random() * 2147483646),
-      map: { recipe: pick(names, random), theme: pick(themes, random) },
+      // Last Bus has a theme of its own unless one is named. Other layouts
+      // come with a theme that suits them.
+      map: {
+        recipe: pick(names, random),
+        ...(mode === "escort" && { theme: pick(themes, random) }),
+      },
     };
     try {
       makeArena(publicMap(plan));

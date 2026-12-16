@@ -8,15 +8,20 @@ export const ink = 0x20232a,
   gold = 0xffbb18,
   cyan = 0x47ffff,
   silver = 0xc9d4e1,
-  brass = 0xf4af45;
+  brass = 0xf4af45,
+  mint = 0x94ffde,
+  lime = 0xd6ff6e,
+  cream = 0xfff7dc;
+// Lamps and screens keep their colour in any light.
+const unlit = new Set([cyan, mint, lime, cream]);
 const mats = new Map(),
   geos = new Map();
-function mesh(parent, key, build, color, x, y, z) {
+export function mesh(parent, key, build, color, x, y, z) {
   if (!geos.has(key)) geos.set(key, build());
   if (!mats.has(color))
     mats.set(
       color,
-      color === cyan
+      unlit.has(color)
         ? new T.MeshBasicMaterial({ color })
         : new T.MeshStandardMaterial({
             color,
@@ -66,5 +71,18 @@ export function cyl(p, c, x, y, z, r, h, axis = "y", n = 48) {
   );
   if (axis === "x") o.rotation.z = Math.PI / 2;
   if (axis === "z") o.rotation.x = Math.PI / 2;
+  return o;
+}
+export function ball(p, c, x, y, z, w, h = w, d = w) {
+  const o = mesh(
+    p,
+    "ball",
+    () => new T.SphereGeometry(0.5, 40, 26),
+    c,
+    x,
+    y,
+    z,
+  );
+  o.scale.set(w, h, d);
   return o;
 }

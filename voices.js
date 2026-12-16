@@ -3,14 +3,14 @@
 // throat: the clip plays at that rate, with its pitch and length corrected to
 // match. The recordings differ in level and natural speed, so `gain` and
 // `pace` only compare within one `voice`.
-// Both hosts (rms, awb) and the picketers (kal, low) stay recognisable, so a
-// courier borrows their recordings only at a very different pitch.
+// Both hosts and the picketers (kal, low) stay recognisable, so a courier
+// borrows their recordings only at a very different pitch.
 const couriers = {
   // Small
   Dusty: { voice: "slt", pitch: 250, pace: 0.65, body: 1.15, gain: 0.5 },
   Biscuit: { voice: "kal16", pitch: 205, pace: 0.91, body: 1.1, gain: 1.8 },
   // A hovering middle manager, brisk and always between meetings.
-  Overhead: { voice: "awb", pitch: 228, pace: 0.83, body: 1.12, gain: 0.73 },
+  Overhead: { voice: "slt", pitch: 193.5, pace: 0.74, body: 1.05, gain: 0.58 },
   // Medium
   Faxwell: { voice: "kal", pitch: 160, pace: 0.94, body: 1.04, gain: 0.82 },
   Reboot: { voice: "slt", pitch: 150, pace: 0.78, body: 0.95, gain: 0.68 },
@@ -43,3 +43,18 @@ export function courierVoice(bot, twin = 0) {
     gain,
   };
 }
+
+// Hal is deep and takes his time. His recording ignores `pitch`, so only a
+// bigger body lowers it. Pip is quick, more than an octave up, and `swing`
+// sends his voice further up and down than any courier's.
+export const hostVoices = {
+  anchor: { voice: "rms", stretch: 0.82, rate: 0.84, gain: 1.21 },
+  color: {
+    voice: "awb",
+    pitch: 162,
+    swing: 46,
+    stretch: 0.97,
+    rate: 1.16,
+    gain: 0.9,
+  },
+};

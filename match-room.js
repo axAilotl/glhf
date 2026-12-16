@@ -4,7 +4,7 @@ import { adjudicateOpening } from "./ranked-opening.js";
 import { formatProblem, rosterFor, teamSizeOf } from "./roster.js";
 import { foundryGeneration } from "./match-protocol.js";
 import { agentName } from "./agent-name.js";
-import { makeArena, normalizeArena } from "./arenas.js";
+import { generator, makeArena, normalizeArena } from "./arenas.js";
 import { weapons, utilities } from "./catalog.js";
 import { requireKit } from "./gear-facts.js";
 import { roomLifetime } from "./room-clock.js";
@@ -53,7 +53,7 @@ function configure(r, config) {
   const board = config.board
     ? normalizeArena(config.board)
     : config.generate
-      ? makeArena(config.generate)
+      ? makeArena({ generatorVersion: generator, ...config.generate })
       : (r.state.board ?? makeArena());
   r.teamSize = chooseTeamSize(r, config, board);
   delete r.duel;
@@ -392,6 +392,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
             ...(samePlan
               ? { mode, recipe, theme, density, size, locks }
               : { mode }),
+            generatorVersion: generator,
             ...g,
             base: s.board,
           });

@@ -27,7 +27,7 @@ import {
   Warehouse,
 } from "lucide";
 import { bots, weapons, utilities } from "./catalog.js";
-import { modes, recipes, makeArena } from "./arenas.js";
+import { generator, modes, recipes, makeArena } from "./arenas.js";
 import {
   formatName,
   formatProblem,
@@ -322,7 +322,15 @@ export function renderLobby(s, api) {
         const { recipe, theme, density, seed } = b;
         try {
           api.select(
-            makeArena({ mode, recipe, theme, density, seed, size: "large" }),
+            makeArena({
+              mode,
+              recipe,
+              theme,
+              density,
+              seed,
+              size: "large",
+              generatorVersion: generator,
+            }),
           );
         } catch (e) {
           toast(e.message);
@@ -339,6 +347,7 @@ export function renderLobby(s, api) {
           api.select(
             makeArena({
               mode: el.dataset.mode,
+              generatorVersion: generator,
               ...(teamSize === 3 ? { size: "large" } : {}),
             }),
           );
@@ -348,6 +357,9 @@ export function renderLobby(s, api) {
         api.select(
           makeArena({
             ...b,
+            // The seed picks a theme to suit its layout, unless rooms stay.
+            theme: b.locks.length ? b.theme : undefined,
+            generatorVersion: generator,
             seed: crypto.getRandomValues(new Uint32Array(1))[0],
             base: b,
           }),
