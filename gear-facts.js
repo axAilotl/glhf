@@ -182,7 +182,7 @@ export const actionFacts = {
   throw:
     "Send a Forklift passenger 1–3 tiles in a straight line. It stops before walls and crates. A unit on the landing tile is pushed on, if there is room",
   shove:
-    "Push an adjacent unit, ally or rival, one tile directly away. Units in line behind it move too. Not into a wall, crate or map edge, and not if any of them is shielded or is Stampede. A pushed robot drops its flag or parcel on the tile it left. Over a gap it lands on the floor below and takes fall damage",
+    "Push an adjacent unit, ally or rival, one tile directly away. Overhead, pushed on its own, can slide a second tile. Units in line behind it move too. Not into a wall, crate or map edge, and not if any of them is shielded or is Stampede. A pushed robot drops its flag or parcel on the tile it left. Over a gap it lands on the floor below and takes fall damage",
   special: "Reboot only. Repair and shield, once per match",
   grapple: "Faxwell only. Change floor like the Grapple utility",
   trample: "Stampede only. Disable an adjacent unit and take its tile",

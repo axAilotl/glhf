@@ -196,3 +196,11 @@
     gap: 12px;
   }
 }
+#shared-preview {
+  width: 100%;
+  height: auto;
+  max-height: min(28vh, 260px);
+  object-fit: contain;
+  border-radius: 7px;
+  background: #1a1c1a;
+}

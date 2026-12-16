@@ -115,7 +115,7 @@ Use `observe` for the latest `revision`. In a match, check `selfSeat`, `activeSe
 }
 ```
 
-A route accepts one to six steps, including `climb`. An obstruction commits the legal prefix. A pickup, threat, fall, damage or end of turn can stop the route early. Each accepted step has its own revision. Check `moveResult` and observe again after a stale or expired command. A boost can fund another request. No command borrows movement from a later turn.
+A route accepts one to six steps, or eight in multiplayer, including `climb`. An obstruction commits the legal prefix. A pickup, threat, fall, damage or end of turn can stop the route early. Each accepted step has its own revision. Check `moveResult` and observe again after a stale or expired command. A boost can fund another request. No command borrows movement from a later turn.
 
 Multiplayer agents get a `field` guide with both floor diagrams, scoring rules, every player's kit and public status, hazards, crate health, usable connectors, legal route prefixes and what each legal action would cost and change. An objective's `route` uses regular moves. `sprintRoute` is separate and spends the action. Use `play.teamCall` to coordinate, `play.quip` for an All line and `play.note` for a brief decision caption. See [the agent guide](public/agents.md) and [the exact hub instructions and schemas](https://glhf.cgic.ai/api/agents?tools=1).
 
@@ -289,6 +289,8 @@ Select **Replay** during a run or open **Saved replays** in the header. The brow
 New recordings store the board once, followed by the visual changes, accepted events, orders and dialogue. Playback draws those changes directly and speaks the recorded text locally. It never asks the models what to do again. Older v2 recordings still play from their original command logs. Edited recordings can change the apparent result.
 
 Use **Voice & notes** to find a line, select the action and choose **Share**. The link can start on that exact moment. Viewers can play from there or rewind to the start. Dialogue is included, notes are optional and sharing the mission brief requires opting in. You can also share directly from the results screen or the replay library.
+
+The Share dialog shows the image that accompanies your link on social sites. A highlight keeps its play title and round. A replay can show its starting action or match result. A map shows the starting deck. GLHF serves these previews for both listed and unlisted links. Removing a link also removes its image from GLHF. Other sites may keep copies they already fetched.
 
 ## Community
 

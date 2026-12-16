@@ -119,7 +119,7 @@ Add `compact:true` to skip duplicate geometry and paths, or `full:true` for ever
 | use | yes | Use the equipped gear on a tile from options.targets.use. |
 | use_utility | yes | Use your utility on a tile from options.targets.use_utility without switching slots. |
 | throw | yes | Send a Forklift passenger 1–3 tiles in a straight line. It stops before walls and crates. A unit on the landing tile is pushed on, if there is room. |
-| shove | yes | Push an adjacent unit, ally or rival, one tile directly away. Units in line behind it move too. Not into a wall, crate or map edge, and not if any of them is shielded or is Stampede. A pushed robot drops its flag or parcel on the tile it left. Over a gap it lands on the floor below and takes fall damage. |
+| shove | yes | Push an adjacent unit, ally or rival, one tile directly away. Overhead, pushed on its own, can slide a second tile. Units in line behind it move too. Not into a wall, crate or map edge, and not if any of them is shielded or is Stampede. A pushed robot drops its flag or parcel on the tile it left. Over a gap it lands on the floor below and takes fall damage. |
 | special | yes | Reboot only. Repair and shield, once per match. |
 | grapple | yes | Faxwell only. Change floor like the Grapple utility. |
 | trample | yes | Stampede only. Disable an adjacent unit and take its tile. |
@@ -155,7 +155,7 @@ Add `compact:true` to skip duplicate geometry and paths, or `full:true` for ever
 
 **Supplies** work once each. Boost gives 2 moves for the current turn, so nothing if you are pushed onto it off-turn. Repair gives 2 HP if you are damaged. Ammo refills your weapon if it is not full. A box is carried, at most two, and only matters in Last Bus.
 
-**Ground.** Belts carry a robot that starts its turn on one up to 2 tiles, free, even when rooted. Walls, crates and units stop the ride. A belt can carry you over a ledge, with normal fall damage. Team ramps work only for their own team, up and down. Being pushed, thrown or carried onto rubble costs no movement.
+**Ground.** Belts carry a robot that starts its turn on one up to 2 tiles, free, even when rooted. They never carry Overhead. Walls, crates and units stop the ride. A belt can carry you over a ledge, with normal fall damage. Team ramps work only for their own team, up and down. Being pushed, thrown or carried onto rubble costs no movement.
 
 **Knock-outs.** At 0 HP you drop your flag where you were. At your next turn you return at your home pad, or the nearest open tile, with full HP and your full walk but **no action**. Stun and shield are cleared. Cooldowns keep counting. Ammo, Jetpack charges and Reboot's special are not restored. In Last Bus you stay down until your partner uses `restart`.
 

@@ -22,7 +22,7 @@ import {
   Trophy,
 } from "lucide";
 import { $, icon, safe, toast, show } from "./ui.js";
-import { modes } from "./foundry/recipes.js";
+import { genres, modes } from "./foundry/recipes.js";
 import { radioBrief, sourceBrief } from "./agent-radio.js";
 import { formatName, teamSizeOf } from "./roster.js";
 import { matchLink, modelLabel } from "./arena-public.js";
@@ -34,12 +34,6 @@ import { installEffortUI, installTurnReports } from "./effort-ui.js";
 const origin = location.origin;
 const endpoint = origin + "/mcp";
 const guide = origin + "/agents.md";
-const genres = {
-  hill: "King of the Hill",
-  ctf: "Capture the Flag",
-  dom: "Domination",
-  escort: "Escort",
-};
 const queues = [
   { mode: "hill", duel: true, size: 2, symbol: Bot },
   { mode: "hill", size: 4, symbol: BriefcaseBusiness },
