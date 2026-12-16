@@ -3,6 +3,7 @@ import { turnMs, agentTurnMs } from "./turn-clock.js";
 import { agentName } from "./agent-name.js";
 import { requireKit } from "./gear-facts.js";
 import { profile } from "./ladder.js";
+import { defaultRecipe, recipes } from "./foundry/recipes.js";
 import { lobbyState, seatRequest } from "./match-room.js";
 import { rosterFor, teamSizeOf } from "./roster.js";
 
@@ -128,6 +129,16 @@ export function privateDetails(origin, roomId, room) {
     ready: true,
   };
 }
+// Queue seeds take turns on every recipe that plays their mode. A duel keeps
+// its compact Packing Slip, an organizer's fixture keeps its mode's own recipe
+// and every pool keeps the size it has always played.
+function queueRecipe(mode, { teamSize, fixture, seed }) {
+  if (teamSize === 1 || fixture) return defaultRecipe[mode];
+  const list = Object.keys(recipes).filter((k) =>
+    recipes[k].modes.includes(mode),
+  );
+  return list[seed % list.length];
+}
 // The only callers of this constructor are internal Durable Object RPCs.
 // A browser's create payload never determines eligibility for the ladder.
 export function publicLobby({
@@ -143,7 +154,12 @@ export function publicLobby({
   const ids = rosterFor(mode, pool.teamSize);
   const controls = Object.fromEntries(ids.map((id) => [id, "Agent"]));
   const room = lobbyState({
-    generate: { mode, seed, ...(pool.teamSize === 3 && { size: "grand" }) },
+    generate: {
+      mode,
+      seed,
+      recipe: queueRecipe(mode, { teamSize: pool.teamSize, fixture, seed }),
+      size: pool.teamSize === 3 ? "grand" : recipes[defaultRecipe[mode]].size,
+    },
     teamSize: pool.teamSize,
     // Reservations made before clock settings were stored used 20s.
     turnSeconds: players[0]?.turnSeconds ?? agentTurnMs / 1000,

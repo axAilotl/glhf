@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { generateMission } from "./mission-generator.js";
 import { normalizeMap } from "./shared-map.js";
-import { makeArena, normalizeArena } from "./arenas.js";
+import { generator, makeArena, normalizeArena } from "./arenas.js";
 import { convertMode } from "./foundry/convert.js";
 
 const base = new URL(process.argv[2] || "http://127.0.0.1:8787");
@@ -131,7 +131,12 @@ async function convert() {
   await page.fill("#fy-seed", "42");
   await click("#fy-roll");
   const price = () => page.textContent("#fy-price");
-  const board = makeArena({ recipe: "ridge", size: "grand", seed: 42 });
+  const board = makeArena({
+    recipe: "ridge",
+    size: "grand",
+    seed: 42,
+    generatorVersion: generator,
+  });
   assert.ok((await price()).includes(board.hash.slice(0, 8)));
   await page.fill("#fy-name", "Trust issues");
   await page.locator("#fy-name").blur();
@@ -153,11 +158,18 @@ async function foundry() {
   await page.selectOption("#fy-recipe", "merger");
   await click("#fy-roll");
   const random = Number(await page.inputValue("#fy-seed"));
-  const hash = (seed) => makeArena({ mode: "ctf", seed }).hash.slice(0, 8);
+  const hash = (seed, generatorVersion = generator) =>
+    makeArena({ mode: "ctf", seed, generatorVersion }).hash.slice(0, 8);
   assert.ok((await page.textContent("#fy-price")).includes(hash(random)));
   const seed = random === 42 ? 43 : 42;
   await page.fill("#fy-seed", String(seed));
   await click("#fy-roll");
+  // A seed from an older map still builds that map.
+  await page.selectOption("#fy-generator", "2");
+  await page.fill("#fy-seed", String(seed));
+  await click("#fy-roll");
+  assert.ok((await page.textContent("#fy-price")).includes(hash(seed, 2)));
+  await click("#fy-undo");
   await click("#fy-upper");
   await click("#fy-route");
   await page.waitForSelector('#fy-grid [data-plot="0,0,1"]');

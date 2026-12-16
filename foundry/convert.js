@@ -25,7 +25,9 @@ import {
 } from "../route-budget.js";
 import { chassis } from "../catalog.js";
 import { random } from "../seed.js";
-import { modes, recipes, square } from "./recipes.js";
+import { levelled } from "./missions.js";
+import { middleOf, modes, recipes, square } from "./recipes.js";
+import { turned, twin } from "./symmetry.js";
 
 const supplies = ["boosts", "ammoAt", "boxesAt", "repairs"];
 const kinds = [...new Set(Object.keys(chassis).map(kindOf))];
@@ -35,8 +37,8 @@ const finalists = { hill: 24, dom: 24, ctf: 24, escort: 60 };
 // Swap the game on a finished board. Walls, crates, gaps, connectors and props
 // stay exactly where they are. Only the objectives, pads and crew are placed
 // again, and a supply moves only when nothing fits around it. Last Bus has no
-// rubble, belts or team ramps, so those become plain floor. The result is
-// deterministic and has passed the same proof as any generated map.
+// rubble or belts, so those become plain floor, and everyone may climb its team
+// ramps. The result is deterministic and has passed the same proof as any generated map.
 export function convertMode(board, mode) {
   if (!Object.hasOwn(modes, mode)) throw Error("Choose a game mode.");
   if (board.mode === mode) return normalizeArena(board);
@@ -76,7 +78,10 @@ export function convertMode(board, mode) {
 function strip(board, mode) {
   const b = structuredClone(board);
   for (const k of ["roundCap", "price", "schedule", "hash"]) delete b[k];
-  if (mode === "escort") for (const k of GROUND) delete b[k];
+  if (mode === "escort") {
+    b.ramps.push(...Object.values(b.teamRamps ?? {}).flat());
+    for (const k of GROUND) delete b[k];
+  }
   const old = new Set([
     ...recipes[b.recipe].rooms,
     ...recipes.bus.rooms,
@@ -171,7 +176,7 @@ function survey(b, moveSupplies) {
     from,
     steps,
     edges,
-    mirror: (p) => atFloor([b.width - 1 - p[0], p[1]], floorOf(p)),
+    mirror: (p) => twin(b, p),
   };
 }
 
@@ -232,6 +237,12 @@ function opposite(site, p, fits, limit = 6) {
 
 const footprint = ([x, y, z]) => square("", x, y, z).tiles;
 const stand = ([x, y, z]) => [0, 1, -1].map((d) => atFloor([x, y + d], z));
+// Team B's seats in the order that matches team A's. Hill's homes share their
+// first objective, so there both columns run the same way on any board.
+const rivals = (b, p) =>
+  turned(b) && b.mode !== "hill"
+    ? [0, -1, 1].map((d) => atFloor([p[0], p[1] + d], floorOf(p)))
+    : stand(p);
 const isPad = (site) => (p) =>
   stand(p).every(
     (q) => site.free(q) && site.edges[tileIndex(site.b, q)].length > 1,
@@ -373,7 +384,7 @@ function withHomes(site, options, fair, affordable) {
     let used = 0;
     for (const [a, c] of pairs) {
       if (option.stops.some((s) => crowds(a, s) || crowds(c, s))) continue;
-      const rows = stand(a).map((p, i) => [p, stand(c)[i]]);
+      const rows = stand(a).map((p, i) => [p, rivals(site.b, c)[i]]);
       if (!rows.every(([p, q]) => fair(option, p, q))) continue;
       if (!affordable(option, [a, c])) continue;
       plans.push({ ...option, home: [a, c] });
@@ -387,44 +398,56 @@ function withHomes(site, options, fair, affordable) {
   return plans;
 }
 
+const hubTiles = (b, p) =>
+  turned(b) && Math.abs(p[1] - b.height / 2) < 1 && p[0] === b.width / 2
+    ? levelled(b, p)
+    : footprint(p);
 function dom(site) {
+  const { b } = site;
   const { fits, central, all, middle } = zoneSites(site);
   const wings = sample(
     all.filter((p) => p[0] < middle - 2),
     40,
     site.rng,
   ).flatMap((a) => opposite(site, a, fits, 3).map((c) => [a, c]));
-  const centres = central.length
-    ? central
-    : sample(
-        all.filter((p) => Math.abs(p[0] - middle) < 4),
-        20,
-        site.rng,
-      );
+  // Half a turn leaves one spot that belongs to both teams alike.
+  const heart = [0, 1]
+    .map((z) => atFloor([b.width / 2, Math.floor(b.height / 2)], z))
+    .filter((p) => levelled(b, p).every(site.free));
+  const centres =
+    heart.length && turned(b)
+      ? heart
+      : central.length
+        ? central
+        : sample(
+            all.filter((p) => Math.abs(p[0] - middle) < 4),
+            20,
+            site.rng,
+          );
   const options = [];
-  for (const b of centres)
+  for (const hub of centres)
     for (const [a, c] of wings) {
-      if (near(a, b) || near(b, c) || near(a, c)) continue;
-      if (!mixed(site, [a, b, c])) continue;
-      const hub = site.from(footprint(b));
-      const left = site.steps(hub, footprint(a)),
-        right = site.steps(hub, footprint(c)),
+      if (near(a, hub) || near(hub, c) || near(a, c)) continue;
+      if (!mixed(site, [a, hub, c])) continue;
+      const field = site.from(hubTiles(b, hub));
+      const left = site.steps(field, footprint(a)),
+        right = site.steps(field, footprint(c)),
         across = site.steps(site.from(footprint(a)), footprint(c));
       if (![left, right, across].every(reach) || left[0] < 4) continue;
       const rotation = Math.max(...[left, right, across].map(rounds));
       if (!budget("dom", [3, rotation])) continue;
       options.push({
-        plan: { stops: [a, b, c], rotation },
+        plan: { stops: [a, hub, c], rotation },
         score: spread(left[0], 9) + spread(across[0], 14) + 6 * site.rng(),
       });
     }
   const plans = withHomes(
     site,
     ranked(options).slice(0, 600),
-    ({ stops: [a, b, c] }, p, q) => {
-      const hub = site.from(footprint(b));
+    ({ stops: [a, hub, c] }, p, q) => {
+      const field = site.from(hubTiles(b, hub));
       return (
-        even(site.steps(hub, [p], "A"), site.steps(hub, [q], "B")) &&
+        even(site.steps(field, [p], "A"), site.steps(field, [q], "B")) &&
         even(
           site.steps(site.from(footprint(a)), [p], "A"),
           site.steps(site.from(footprint(c)), [q], "B"),
@@ -432,10 +455,10 @@ function dom(site) {
       );
     },
     ({ stops, rotation }, home) => {
-      const hub = site.from(footprint(stops[1]));
+      const field = site.from(hubTiles(b, stops[1]));
       const open = Math.max(
         ...home.flatMap((p) =>
-          stand(p).map((q) => rounds(site.steps(hub, [q]))),
+          stand(p).map((q) => rounds(site.steps(field, [q]))),
         ),
       );
       return open > 1 && budget("dom", [open, rotation]);
@@ -456,16 +479,22 @@ function ctf(site) {
     sample(list, count, site.rng).flatMap((p) =>
       opposite(site, p, open, 3).map((q) => [p, q]),
     );
-  const upper = west.filter((p) => floorOf(p) && p[0] < half - 3);
-  const lower = west.filter((p) => !floorOf(p));
-  const flags = pairs(upper.length ? upper : lower, 28);
+  const lower = west.filter((p) => !floorOf(p)),
+    loft = west.filter(floorOf),
+    deep = loft.filter((p) => p[0] < half - 3);
+  // Parcels sit well back upstairs, then anywhere upstairs, then on any floor.
+  const shelves = !site.bothFloors ? west : deep.length ? deep : loft;
+  const flags = pairs(shelves.length ? shelves : lower, 28);
   // A parcel upstairs comes home to the ground, so the run uses both floors.
   const chutes = pairs(lower, 36);
   const pads = homes(site, 24);
   const options = [];
   const taken = (spots, sites) =>
     spots.flat().some((p) => sites.some((q) => distance(p, q) < 2));
-  const bases = pads.map((home) => ({ home, spots: home.map(stand) }));
+  const bases = pads.map((home) => ({
+    home,
+    spots: [stand(home[0]), rivals(b, home[1])],
+  }));
   for (const flag of flags) {
     if (distance(...flag) < 8) continue;
     const fields = flag.map((p) => site.from([p]));
@@ -603,12 +632,13 @@ function finish(site, plan) {
   const b = structuredClone(site.b);
   const mark = (name, at) => b.landmarks.push({ name, at });
   b.pads.A = stand(plan.home[0]);
-  if (plan.home[1]) b.pads.B = stand(plan.home[1]);
+  if (plan.home[1]) b.pads.B = rivals(b, plan.home[1]);
   if (plan.stops) {
     b.zones = plan.stops.map(([i, j, z], k) =>
       square(site.names[k], i, j, floorOf([i, j, z])),
     );
-    b.zones.forEach((z) => mark(z.name, z.tiles[4]));
+    if (b.mode === "dom") b.zones[1].tiles = hubTiles(b, plan.stops[1]);
+    b.zones.forEach((z) => mark(z.name, middleOf(z)));
   } else if (plan.flag) {
     [b.flags.A, b.flags.B] = plan.flag;
     [b.chutes.A, b.chutes.B] = plan.chute;

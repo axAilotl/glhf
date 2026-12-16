@@ -1,5 +1,6 @@
 import { LAYERS, atFloor } from "../board.js";
 import { themeIds } from "../themes.js";
+import { twin } from "./symmetry.js";
 export const themes = themeIds;
 export const sizes = { compact: [24, 17], large: [30, 22], grand: [36, 27] };
 export const sizeTitles = Object.fromEntries(
@@ -17,6 +18,11 @@ export const modes = {
   dom: "Hostile Takeover",
   escort: "Last Bus",
 };
+// The generator behind new layouts. A board made without a version, or with an
+// older one, keeps the original plans so every published seed still holds.
+export const generator = 3;
+// `themes` and `leans` belong to the current generator. A lean is how often a
+// seed takes that feature. The first theme list is for layouts with belts.
 export const recipes = {
   packing: {
     salt: 0x51f9,
@@ -26,6 +32,11 @@ export const recipes = {
     modes: ["hill", "dom"],
     rooms: ["Returns", "Mezzanine", "Email square"],
     prop: "Sofa",
+    themes: [
+      ["factory", "warehouse"],
+      ["warehouse", "server", "diner"],
+    ],
+    leans: { turn: 0.65, rival: 0.35, rubble: 0.5, belts: 0.6, trench: 0.3 },
   },
   merger: {
     salt: 0x48d4,
@@ -35,6 +46,11 @@ export const recipes = {
     modes: ["ctf", "dom", "hill"],
     rooms: ["Ball Pit", "Handshake", "West Atrium"],
     prop: "Handshake",
+    themes: [
+      ["lab", "factory"],
+      ["office", "lab", "cyberpunk"],
+    ],
+    leans: { turn: 0.7, rival: 0.65, rubble: 0.25, belts: 0.4, trench: 0.45 },
   },
   duty: {
     salt: 0x62bb,
@@ -44,6 +60,8 @@ export const recipes = {
     modes: ["dom", "ctf", "hill"],
     rooms: ["Oversize", "Passport", "Arrivals"],
     prop: "Duck",
+    themes: [["airport"], ["desert", "airport", "city", "space"]],
+    leans: { turn: 0.7, rival: 0.4, rubble: 0.65, belts: 0.5, trench: 0.3 },
   },
   bus: {
     salt: 0x52c0,
@@ -62,6 +80,25 @@ export const recipes = {
     modes: ["hill", "dom", "ctf"],
     rooms: ["Campfire Sync", "Trust Fall", "Quiet Reflection"],
     prop: "Moose",
+    authored: false,
+    themes: [["forest"], ["forest"]],
+    leans: { turn: 0, rival: 0.5, rubble: 0.65, belts: 0, trench: 0 },
+  },
+  carousel: {
+    salt: 0x2b67,
+    title: "Baggage Claim",
+    theme: "airport",
+    size: "large",
+    modes: ["dom", "hill", "ctf"],
+    rooms: ["Carousel", "Customs", "Lost and Found"],
+    prop: "Duck",
+    authored: false,
+    since: 3,
+    themes: [
+      ["airport", "factory"],
+      ["airport", "factory"],
+    ],
+    leans: { turn: 0.75, rival: 0.35, rubble: 0.3, belts: 1, trench: 0.2 },
   },
 };
 export const defaultRecipe = {
@@ -147,17 +184,28 @@ export function roomId(b, p) {
   );
 }
 
-// Each competitive room has a partner across the centre line. Keep the
-// pair intact on a reroll, even for an older board with just one lock ID.
-export function lockedRooms(b) {
+// Each competitive room has a partner on the other team's half. Keep the pair
+// intact on a reroll, even for an older board with just one lock ID. A turned
+// board's rooms don't line up with their partners, so ask about a tile.
+export function lockAt(b) {
   const ids = new Set(b.locks);
-  if (b.mode !== "escort") {
-    const columns = b.width / 6;
-    for (const id of b.locks) ids.add(id + columns - 1 - 2 * (id % columns));
-  }
-  return ids;
+  return (p) =>
+    ids.has(roomId(b, p)) ||
+    (b.mode !== "escort" && ids.has(roomId(b, twin(b, p))));
+}
+export function lockedRooms(b) {
+  const columns = b.width / 6,
+    locked = lockAt(b);
+  return new Set(
+    Array.from({ length: columns * Math.floor(b.height / 5) }, (_, id) => id)
+      // The middle of the room stands for the whole of it.
+      .filter((id) =>
+        locked([(id % columns) * 6 + 2, Math.floor(id / columns) * 5 + 2]),
+      ),
+  );
 }
 
+export const middleOf = ({ tiles }) => tiles[Math.floor(tiles.length / 2)];
 export function square(name, x, y, z) {
   const tiles = [];
   for (let i = -1; i <= 1; i++)
@@ -178,7 +226,10 @@ export const axes = (b) => [
 
 // Seed 1 keeps the four authored starter plans on the original footprints.
 export const starter = (b) =>
-  b.seed === 1 && !b.locks.length && b.size !== "grand" && b.recipe !== "ridge";
+  b.seed === 1 &&
+  !b.locks.length &&
+  b.size !== "grand" &&
+  recipes[b.recipe].authored !== false;
 
 export function skeleton(options) {
   const spec = optionsFor(options);

@@ -25,6 +25,13 @@ export function problem(message, at) {
   throw e;
 }
 
+// Boards mirror left to right unless they say otherwise.
+function symmetry(board) {
+  if (board.symmetry === undefined) return {};
+  if (board.symmetry !== "turn") throw Error("Invalid board symmetry.");
+  return { symmetry: "turn" };
+}
+
 // Never spread submitted board data. Rebuild just the known board fields
 // to strip room state, stale prices, hashes or browser-only metadata.
 export function validateShape(board) {
@@ -54,6 +61,7 @@ export function validateShape(board) {
     generatorVersion,
     movementVersion: 1,
     attempt,
+    ...symmetry(board),
   };
   const point = (p) => {
     if (!inside(b, p)) throw Error("Use an in-bounds [x,y] or [x,y,1] tile.");

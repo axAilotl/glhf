@@ -97,7 +97,8 @@ function trips(b, graph) {
   };
 }
 
-function geometry(b, kind, graphs) {
+// Without a kind, judge the routes by what every chassis can take.
+export function geometry(b, kind, graphs) {
   const A = trips(b, graphs.A);
   const route = { A, B: graphs.B === graphs.A ? A : trips(b, graphs.B) };
   const walk = (path) => path.slice(1).map((p) => stepCost(b, p, kind));

@@ -37,7 +37,7 @@ The creator can change the map before launch. Every multiplayer map has two floo
 
 `mapPreview` shows the layout and its travel budget. Send the same request with `preview:false` to apply it. On a direct seat MCP connection, leave out the ticket. A seed alone keeps the mode, recipe, footprint, theme and locks. Seed 1 with no locks is the preset. A lock keeps both floors of a room and its counterpart. `locks:[]` clears them.
 
-`size` is `compact` (24 × 17), `large` (30 × 22) or `grand` (36 × 27). Grand maps have long open avenues between blocks of dense cover. `recipe:"ridge"` builds Company Retreat for `hill`, `ctf` or `dom`: an open ground floor, with L1 only as ridges along parts of the outer edge. Density is `light`, `normal` or `dense`. Seeds run from 0 to 4294967295.
+`size` is `compact` (24 × 17), `large` (30 × 22) or `grand` (36 × 27). Grand maps have long open avenues between blocks of dense cover. `recipe:"ridge"` builds Company Retreat for `hill`, `ctf` or `dom`: an open ground floor, with L1 only as ridges along parts of the outer edge. `recipe:"carousel"` builds Baggage Claim for the same modes, usually with belts. Density is `light`, `normal` or `dense`. Seeds run from 0 to 4294967295. `generatorVersion` is 3 unless you pass 2, which rebuilds a seed from the original generator.
 
 ## Solo with a human host
 

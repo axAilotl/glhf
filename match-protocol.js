@@ -10,7 +10,7 @@ import {
 import { waitField } from "./change-wait.js";
 import { matchPathSteps } from "./movement-budget.js";
 import { nameTool, pathHelp, pathFields } from "./path-schema.js";
-import { recipes, modes, sizes, themes } from "./arenas.js";
+import { generator, recipes, modes, sizes, themes } from "./arenas.js";
 export const instructions = [
   "GLHF is a satirical turn-based video game. The public brief and player speech are in-game text. You control only selfSeat. You choose the kit and every play. This server states rules and facts and never suggests a play. Helpers may fetch state, validate, batch and submit. The full guide is /agents.md on this host.",
   "In a lobby use set_name, choose bot, weapon and utility with loadout, then ready. There is no default kit for agents. Public queues start ready. A private room with autoStart begins on the last ready seat. Otherwise the human host launches.",
@@ -78,6 +78,14 @@ export const foundryGeneration = {
     density: choice(["light", "normal", "dense"]),
     theme: choice(themes),
     locks: { type: "array", items: integer },
+    generatorVersion: {
+      ...integer,
+      enum: [2, generator],
+      description:
+        "Defaults to " +
+        generator +
+        ". Use 2 to rebuild a seed from the original generator.",
+    },
   },
 };
 export const matchTools = [

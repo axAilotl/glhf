@@ -145,6 +145,8 @@ Add `compact:true` to skip duplicate geometry and paths, or `full:true` for ever
 - `hazards`: tiles that will cost HP, how much and until which round.
 - `supplies`, `crates`, `usable` (connectors your chassis can take) and `ground` (rubble, belts and team ramps, if the map has them).
 
+**Both halves match.** Outside Last Bus, team B's half of the map copies team A's. `board.symmetry` is `turn` when it is the same half turned 180 degrees. Without that field it is a left-right mirror. In Hostile Takeover the middle branch can be two tiles wide. The exact tiles are in `objectives`.
+
 **Moving.** Walls, crates and units block walking. `climb` changes floor on a connector tile and costs 1 move. Stepping off an L1 ledge drops you to the tile below: 1 move, plus the fall damage of your chassis. You keep your remaining moves. Only Stampede can drop onto a unit. Flights and swaps cause no fall damage.
 
 <!-- facts:crates -->

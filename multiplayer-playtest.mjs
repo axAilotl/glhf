@@ -1,7 +1,7 @@
 // Deterministic local pacing experiment. No network, model or real-time waits.
 // Run: node multiplayer-playtest.mjs [seed] [--sizes|--duels] [--json]
 import assert from "node:assert/strict";
-import { makeArena } from "./arenas.js";
+import { generator, makeArena } from "./arenas.js";
 import { distance, has, same } from "./board.js";
 import { arenaGraph, flood, tileIndex } from "./board-size.js";
 import { stats, kitStats } from "./catalog.js";
@@ -314,6 +314,7 @@ if (process.argv.includes("--duels")) {
     mode: "hill",
     size: "compact",
     seed,
+    generatorVersion: generator,
   });
   for (const opener of ["A", "B"])
     for (const a of ["Stampede", "Dusty"])
@@ -328,7 +329,12 @@ if (process.argv.includes("--duels")) {
     : ["hill", "ctf", "dom", "escort"];
   for (const mode of modes)
     for (const size of compareSizes ? ["compact", "large"] : [undefined]) {
-      const board = makeArena({ mode, seed, size });
+      const board = makeArena({
+        mode,
+        seed,
+        size,
+        generatorVersion: generator,
+      });
       for (const rule of compareSizes ? ["sprint"] : ["base", "walk", "sprint"])
         for (const flip of [false, true])
           for (const opener of ["A", "B"])
