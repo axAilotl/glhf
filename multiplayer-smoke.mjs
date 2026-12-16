@@ -250,6 +250,46 @@ async function soloRoutes() {
   );
 }
 
+// The result is shown after the final animations. Its headline depends on
+// who's watching, but every client must agree with the server's decision.
+async function resultPanel(p, winner, team) {
+  const panel = p.locator("#match-result");
+  await panel.waitFor({ timeout: 30000 });
+  const headline =
+    winner === "draw"
+      ? "Draw"
+      : !team
+        ? "Team " + winner + " wins"
+        : team === winner
+          ? "Victory"
+          : "Defeat";
+  assert.equal(await panel.getAttribute("data-winner"), winner);
+  assert.equal(
+    await panel.getAttribute("data-outcome"),
+    team || winner === "draw" ? headline.toLowerCase() : "spectator",
+  );
+  assert.equal((await panel.locator("h2").textContent()).trim(), headline);
+  assert.ok(await panel.locator('[data-result="home"]').isVisible());
+  assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  await panel.screenshot({
+    path: join(
+      out,
+      "final-" + headline + "-" + p.viewportSize().width + ".png",
+    ),
+  });
+}
+
+async function leaveResult(p, action) {
+  await p.click(`#match-result [data-result="${action}"]`);
+  await p.locator("#match-result").waitFor({ state: "hidden" });
+  if (action === "home") {
+    await p.waitForURL(base + "/multiplayer");
+    await p.locator("#create-arena").waitFor();
+  } else {
+    await p.locator("#mp-board canvas").waitFor();
+  }
+}
+
 async function mixed() {
   await host.goto(base + "/multiplayer");
   await host.locator("#create-arena").waitFor();
@@ -404,7 +444,6 @@ async function mixed() {
     .waitFor();
   await spectator.click("#close");
   await screenshot(spectator, "watch");
-  await spectator.close();
   await new Promise((resolve) =>
     setTimeout(resolve, Math.max(0, deadline - Date.now() + 100)),
   );
@@ -430,6 +469,16 @@ async function mixed() {
   // Dusty, Biscuit and Dusty sprint 8, 6 and 8 tiles, then one step runs out.
   assert.equal(frames[7].lastEvent.sprint, true);
   assert.equal(frames[24].lastEvent.timeout, true);
+  await Promise.all([
+    resultPanel(host, v.winner, "A"),
+    resultPanel(blue, v.winner, "B"),
+    resultPanel(spectator, v.winner),
+  ]);
+  await screenshot(host, "result");
+  await leaveResult(spectator, "home");
+  await spectator.close();
+  await leaveResult(blue, "home");
+  await leaveResult(host, "dismiss");
   await host.locator('[data-match-tool="rematch"]').waitFor();
   await host.click('[data-match-tool="rematch"]');
   await host.check("#switch-sides");
@@ -496,6 +545,9 @@ async function fits(p, name) {
 // Two browser seats and four MCP clients, from the format picker to a replay.
 async function sixes() {
   const phone = await page(390);
+  // Cover instant results as well as the animated board on the other player.
+  await host.emulateMedia({ reducedMotion: "reduce" });
+  await phone.emulateMedia({ reducedMotion: "reduce" });
   await host.goto(base + "/multiplayer");
   await host.click("#format-3");
   assert.ok(await host.locator("#create-arena").isDisabled());
@@ -591,7 +643,7 @@ async function sixes() {
   await host.locator("#mp-route").waitFor();
   await phone.goto("about:blank");
   await phone.goto(watch);
-  await phone.locator("#mp-board canvas").waitFor();
+  await phone.locator("#mp-board canvas").waitFor({ timeout: 30000 });
   await fits(phone, "3v3 phone opening");
   await screenshot(phone, "3v3-phone-opening");
   const browsers = { A1: host, B1: blue };
@@ -603,6 +655,12 @@ async function sixes() {
     acted.add(seat);
     if (browsers[seat]) {
       const p = browsers[seat];
+      // Four agents can play an entire rotation before this browser's next poll.
+      // Don't focus a route on the previous turn's still-visible controls.
+      await p
+        .locator(".match-ticker")
+        .getByText("Turn " + before + "/")
+        .waitFor();
       await p.locator('[data-do="wait"]').waitFor();
       if (v.round < 4) {
         await p.locator("#mp-route").focus();
@@ -677,6 +735,14 @@ async function sixes() {
   const step = tape.public[0].seq;
   const { path, record } = await share("replay", tape, "GLHF test 3v3", step);
   assert.deepEqual(record.data, tape);
+  await Promise.all([
+    resultPanel(host, v.winner, "A"),
+    resultPanel(blue, v.winner, "B"),
+    resultPanel(phone, v.winner),
+  ]);
+  await screenshot(phone, "3v3-phone-result");
+  await leaveResult(phone, "home");
+  await leaveResult(host, "dismiss");
   await host.locator('[data-match-tool="watch"]').click();
   await host.locator("#mp-seek").waitFor();
   for (const p of [blue, phone]) {
@@ -699,6 +765,7 @@ async function sixes() {
   );
   await screenshot(blue, "3v3-transcript");
   await phone.close();
+  await host.emulateMedia({ reducedMotion: null });
   console.log(
     "3v3 hill with two browsers and four MCP clients",
     frames.length + " frames",
@@ -790,7 +857,36 @@ async function automated(board, commands = []) {
     }
     assert.equal(v.winner, "A");
   }
-  await replay(call, board.mode);
+  const { path, frames } = await replay(call, board.mode);
+  // This match always has a decisive result. Rejoining a completed room
+  // should identify the winners even when the final animation was missed.
+  if (board.mode === "dom") {
+    for (const seat of ["A1", "B1", "watch"]) {
+      const visitor = await page();
+      await visitor.goto(
+        base + "/multiplayer#" + info.id + "/" + info.invites[seat],
+      );
+      await resultPanel(visitor, v.winner, seat === "watch" ? null : seat[0]);
+      if (seat === "A1") {
+        await leaveResult(visitor, "dismiss");
+        await visitor.click('[data-match-tool="results"]');
+        await visitor.locator("#match-result[open]").waitFor();
+      }
+      await leaveResult(visitor, "home");
+      await visitor.close();
+    }
+    const viewer = await page(390);
+    await viewer.goto(base + path + "?at=" + (frames.length - 1));
+    await viewer.locator("#mp-seek").waitFor();
+    // Scrubbing to the last frame is silent. Playing through it shows results.
+    assert.equal(await viewer.locator("#match-result[open]").count(), 0);
+    await viewer.click('[data-step="-1"]');
+    await viewer.click("#mp-toggle");
+    await resultPanel(viewer, v.winner);
+    await viewer.keyboard.press("Escape");
+    await viewer.locator("#match-result").waitFor({ state: "hidden" });
+    await viewer.close();
+  }
 }
 async function overlays() {
   for (const mode of ["dom", "ctf"]) await automated(makeArena({ mode }));

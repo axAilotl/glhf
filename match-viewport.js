@@ -58,7 +58,7 @@ export const BOTH = "both";
 export function createViewport(
   element,
   board,
-  { inspect, hover, focusChanged, stepped },
+  { inspect, hover, focusChanged, stepped, settled },
 ) {
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
   const canvas = renderer.domElement;
@@ -817,6 +817,7 @@ export function createViewport(
     pan(ms);
     refocus(ms);
     render();
+    if (!run) settled();
   }
   function settle() {
     for (const { a, heading } of [...robots, ...patrol])
@@ -897,6 +898,7 @@ export function createViewport(
       if (still.matches) pan(0);
       refocus(0);
       render();
+      settled();
     }
     if (!still.matches) frame = requestAnimationFrame(loop);
   }
