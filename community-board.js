@@ -31,6 +31,10 @@ export function previewBoard(canvas, board) {
     for (const p of board[key]) cells.set(tileId(p), key);
   for (const key of CONNECTORS)
     for (const p of board[key]) cells.set(tileId(atFloor(p, level)), "lift");
+  for (const p of board.rubble ?? []) cells.set(tileId(p), "rubble");
+  for (const { at } of board.belts ?? []) cells.set(tileId(at), "belt");
+  for (const [team, ramps] of Object.entries(board.teamRamps ?? {}))
+    for (const p of ramps) cells.set(tileId(atFloor(p, level)), "ramp" + team);
   for (const p of board.spawns.slice(0, board.count))
     cells.set(tileId(p), "picket");
   if (board.mode) {
@@ -56,6 +60,9 @@ export function previewBoard(canvas, board) {
     picket: "#e84252",
     dronesAt: "#20bea9",
     lift: "#9f8ceb",
+    belt: "#8fa3b5",
+    rampA: "#0082dc",
+    rampB: "#e84627",
     repairs: "#06c681",
     ammoAt: "#fd71ac",
     boxesAt: "#4997ff",
@@ -98,6 +105,9 @@ export function previewBoard(canvas, board) {
       } else if (cell === "crates" || cell === "packageAt") {
         block(15, 8, 16, colors[cell] || "#ed9b4b", "#cd7736", "#a65722");
         polygon("#fff2b4", -9, -27, -5, -29, 10, -22, 6, -20);
+      } else if (cell === "rubble") {
+        block(17, 8, 3, "#8f8577", "#57514a", "#57514a");
+        block(9, 11, 6, "#b0a594", "#7d7468", "#6f675d");
       } else if (["picket", "workers", "start", "dronesAt"].includes(cell)) {
         const bot = cell === "start" || cell === "dronesAt";
         block(11, 8, 9, colors[cell], ink, ink);
