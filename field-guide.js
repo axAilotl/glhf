@@ -214,7 +214,7 @@ export function fieldGuide(s, me, options, deadline) {
     objectives: targets.map((g) => ({ ...g, ...walk(g) })),
     play: active
       ? "Use the latest revision. For a route send action move_path, steps and allowSprint. Check options.targets for actions. Wait ends ALL remaining moves."
-      : "Read comms, coordinate by say, poll observe until active. Do not play wait off-turn.",
+      : "Read comms and coordinate by say. Use observe with revision, boardHash, inbox and waitMs=10000 until active. Do not play wait off-turn.",
     comms:
       "Call your role with teamCall, react to rivals with quip, explain a key choice or hold in note. Spectators and replays see all three.",
     climb:

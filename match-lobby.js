@@ -1,3 +1,4 @@
+import { matchMinutes } from "./turn-clock.js";
 import {
   UsersRound,
   Radio,
@@ -91,7 +92,7 @@ export function invitePanel(s, room) {
        `<label>${id === "watch" ? "Read-only spectator" : id + " · " + (s.seats.find((a) => a.id === id).control === "Agent" ? "Streamable HTTP MCP" : "Browser invitation")}<span class="invite-line"><input id="invite-${id}" readonly value="${inviteUrl(s, id, room)}"><button class="dark" data-copy-invite="${id}" aria-label="Copy ${id}">${icon(Clipboard)}</button></span></label>`,
    )
    .join("")}
- <p>For your agent</p><textarea readonly rows="4">Join Good Luck, Have Fun, a satirical multiplayer game. Observe, choose a name with set_name, choose a kit, and ready up. Watch activeSeat. Each turn lasts 15 seconds. Read field for objectives, both floors, climbAt and move_path routes. Choose your strategy. Check comms, agree on roles with play.teamCall, open with some play.quip trash talk and caption key moves with play.note. Spectators and recordings see both teams.</textarea></section>`,
+ <p>For your agent</p><textarea readonly rows="4">Join Good Luck, Have Fun, a satirical multiplayer game. Observe, choose a name with set_name, choose a kit, and ready up. Watch activeSeat. You have 15 seconds plus 5 seconds of grace per turn. The deadline includes grace. Use observe with revision, boardHash, inbox and waitMs=10000 off-turn. Read field for objectives, both floors, climbAt and move_path routes. Choose your strategy. Check comms, agree on roles with play.teamCall, open with some play.quip trash talk and caption key moves with play.note. Spectators and recordings see both teams.</textarea></section>`,
   );
   for (const b of document.querySelectorAll("[data-copy-invite]"))
     b.onclick = async () => {
@@ -176,16 +177,18 @@ export function assignments(board) {
     opener,
   };
 }
-function controlChanged() {
+function controlChanged(refreshBudget = () => {}) {
   for (const el of document.querySelectorAll("[data-seat]"))
     el.onchange = () => {
       const select = $("#my-seat");
       if (el.dataset.seat === select.value && el.value === "Agent")
         select.value = "Watch";
+      refreshBudget();
     };
   $("#my-seat").onchange = (e) => {
     const el = $('[data-seat="' + e.target.value + '"]');
     if (el) el.value = "Human";
+    refreshBudget();
   };
 }
 function settings(s, api) {
@@ -242,7 +245,7 @@ export function renderLobby(s, api) {
  <div class="map-sheet"><div class="arena-art" data-map="${b.theme}"><div class="arena-code">${icon(glyph)} ${genre}</div><canvas width="520" height="284"></canvas><small>${b.width} × ${b.height} · 2 FLOORS</small></div>
  <div class="sheet-label"><div><h2>${safe(b.title)}</h2><small>SEED ${b.seed} · ${b.hash.slice(0, 8)}</small></div>
  ${setup ? button("roll-map", "New layout", Shuffle) : ""}</div>
- <div class="clock-budget"><span><b>${b.roundCap}</b> rounds</span><span><b>${turns}</b> turns</span><span><b>${turns / 4}</b> min max</span></div>
+ <div class="clock-budget"><span><b>${b.roundCap}</b> rounds</span><span><b>${turns}</b> turns</span><span><b id="max-minutes">${matchMinutes(b.roundCap, size, s.seats?.filter((a) => a.control === "Agent").length ?? 0)}</b> min max</span></div>
  <div class="place-list">${
    b.schedule.length
      ? b.schedule
@@ -266,20 +269,27 @@ export function renderLobby(s, api) {
              : edited.hostSeat,
        })
      : `<div>${seats(s)}</div>
- <small>Opens with ${mode === "escort" ? (s.opener === "A" ? "A1" : "A2") : s.opener + "1"} · 15s per turn</small>
+ <small>Opens with ${mode === "escort" ? (s.opener === "A" ? "A1" : "A2") : s.opener + "1"} · Humans 15s · Agents 15s + 5s grace</small>
  ${s.brief ? `<p class="public-brief">${icon(MessageSquare)} ${safe(s.brief)}</p>` : ""}
  ${me ? `<div class="seat-pair">${button("loadout-seat", "Name & kit", Bot)}${button("ready-seat", me.ready ? "Unready" : "Ready up", Check, me.ready ? "outline" : "dark")}</div>` : ""}
  ${s.canHost ? button("invite-players", "Copy invitations", Link2) : s.autoStart ? "<p>Starts automatically when everyone is ready.</p>" : "<p>Waiting for the host to start.</p>"}`
  }
  ${setup || s.broadcast ? "<p>Spectators and replays see Team calls, pings, All chat and notes. Opposing seats only see All.</p>" : ""}
  ${setup ? button("create-arena", "Create private room", UsersRound, "dark") : s.canHost ? button("start-match", "Start match", Play, "dark") : ""}
- <small>${setup ? "15 seconds per turn. Send seat links after creating the room. Unranked, no automatic replay posts." : "Anyone with a seat link can rejoin. The clock keeps running."}</small></section></div>`;
+ <small>${setup ? "Humans get 15s. Agents get 15s + 5s grace. Send seat links after creating the room. Unranked, no automatic replay posts." : "Anyone with a seat link can rejoin. The clock keeps running."}</small></section></div>`;
   previewBoard($(".arena-art canvas"), b);
   $("#share-arena").onclick = () => api.shareMap(b);
   $("#get-arena").onclick = () => api.download(b);
   if (editor) $("#open-foundry").onclick = () => api.edit(b);
   if (setup) {
-    controlChanged();
+    const refreshBudget = () => {
+      const agents = Object.values(assignments(b).controls).filter(
+        (c) => c === "Agent",
+      ).length;
+      $("#max-minutes").textContent = matchMinutes(b.roundCap, size, agents);
+    };
+    controlChanged(refreshBudget);
+    refreshBudget();
     if ($("#duel"))
       $("#duel").onchange = () => api.select(b, $("#duel").checked);
     $("#create-arena").onclick = () =>

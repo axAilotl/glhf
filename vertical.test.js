@@ -260,7 +260,9 @@ test("an agent timeout spends leftover moves once. Chat, partial movement and sw
   const passed = passIfLate(partial, 16000);
   assert.equal(passed.turn, 2);
   assert.equal(passed.revision, 5);
-  assert.equal(passed.deadline, 31000);
+  assert.equal(passed.deadline, 36000);
+  assert.equal(passIfLate(passed, 31000), passed);
+  assert.equal(passIfLate(passed, 35999), passed);
   assert.equal(passed.lastEvent.actor, "Clock");
   assert.equal(passed.lastEvent.director, undefined);
   assert.equal(passIfLate(passed, 16000), passed);

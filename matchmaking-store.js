@@ -40,6 +40,7 @@ export class QueueStore {
  );
  CREATE INDEX IF NOT EXISTS waiting ON tickets(pool, room, joined);
  CREATE INDEX IF NOT EXISTS expiration ON tickets(expires);
+ CREATE INDEX IF NOT EXISTS by_room ON tickets(room);
  CREATE TABLE IF NOT EXISTS models (
  id TEXT PRIMARY KEY, data TEXT NOT NULL, rating INTEGER NOT NULL, played INTEGER NOT NULL, updated INTEGER NOT NULL
  );
@@ -186,6 +187,9 @@ export class QueueStore {
       "UPDATE games SET started=? WHERE id=? AND started IS NULL",
       now,
       id,
+    );
+    return this.rows("SELECT id FROM tickets WHERE room=?", id).map(
+      (t) => t.id,
     );
   }
   status(ticket, now) {

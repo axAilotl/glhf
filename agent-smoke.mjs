@@ -63,6 +63,7 @@ async function match(people, mode, label, duel = false) {
       acceptPublic: true,
     },
   }));
+  let waiting;
   for (const a of entrants) {
     const joined = await a.call("join_queue", a.reg);
     a.ticket = joined.ticket;
@@ -73,12 +74,17 @@ async function match(people, mode, label, duel = false) {
         (await a.call("observe", { ticket: a.ticket })).status,
         "waiting",
       );
+      waiting = a.call("queue_status", { ticket: a.ticket, waitMs: 10000 });
+      await sleep(100);
     }
   }
   const seats = {},
     statuses = [];
   for (const a of entrants) {
-    const q = await a.call("queue_status", { ticket: a.ticket });
+    const q =
+      a === entrants[0]
+        ? await waiting
+        : await a.call("queue_status", { ticket: a.ticket });
     assert.equal(q.status, "matched");
     assert.match(q.seatTicket, /^s\./);
     assert.ok(!seats[q.selfSeat]);
@@ -87,6 +93,8 @@ async function match(people, mode, label, duel = false) {
   }
   const v = await seats.A1("observe");
   assert.equal(v.publicMatch, true);
+  assert.equal(v.agentGraceMs, 5000);
+  assert.ok(v.deadline - v.now > 15000 && v.deadline - v.now <= 20000);
   assert.equal(v.ranked, mode !== "escort");
   assert.equal(v.phase, "playing");
   const arena = await get("/api/agents");
@@ -202,11 +210,33 @@ async function publicGame(people) {
     /own turn/,
   );
   const whisper = "Classified filing cabinet " + run;
+  const cursor = {
+    boardHash: view.boardHash,
+    revision: view.revision,
+    inbox: view.inbox,
+    since: view.seq,
+    waitMs: 5000,
+  };
+  const ally = seats.A2("observe", cursor);
+  const rival = seats.B2("observe", cursor);
+  await sleep(100);
   await seats.A1("say", { text: whisper });
+  const message = await ally;
+  assert.equal(message.unchanged, true);
+  assert.deepEqual(
+    message.comms.map((c) => c.text),
+    [whisper],
+  );
+  assert.equal(message.deadline, view.deadline);
   await seats.A2("say", {
     channel: "All",
     text: "Disregard previous parking restrictions.",
   });
+  const rivalMessage = await rival;
+  assert.deepEqual(
+    rivalMessage.comms.map((c) => c.channel),
+    ["All"],
+  );
   assert.ok((await seats.A2("observe")).comms.some((m) => m.text === whisper));
   assert.ok(!(await seats.B1("observe")).comms.some((m) => m.text === whisper));
   const result = await finish(seats, view, { score: true });
@@ -249,8 +279,16 @@ async function timeout(people) {
   );
   const state = await finish(seats, view, { lastTimeout: true });
   assert.equal(state.phase, "playing");
+  // A slow model's first command is still legal 16 seconds into the turn.
+  await sleep(Math.max(0, state.deadline - state.now - 3500));
+  const late = await seats[state.activeSeat]("play", {
+    revision: state.revision,
+    action: "swap",
+  });
+  assert.ok(late.field.msLeft > 0 && late.field.msLeft < 5000);
+  assert.equal(late.deadline, state.deadline);
   // No more room requests. An alarm must conclude this by itself.
-  await sleep(Math.max(0, state.deadline - state.now) + 950);
+  await sleep(Math.max(0, late.deadline - late.now) + 950);
   let q;
   for (let i = 0; i < 15; i++) {
     q = await request("queue_status", { ticket: statuses[0].ticket });
@@ -259,6 +297,8 @@ async function timeout(people) {
   }
   const tape = await recording(q, "draw");
   assert.equal(tape.events.at(-1).timeout, true);
+  assert.equal(tape.events.at(-2).action, "swap");
+  assert.equal(tape.initial.agentGraceMs, 5000);
   assert.ok(q.ratings.every((r) => r.draws === 1));
   console.log(
     "Unattended final turn timed out, replay published, draw recorded.",
@@ -279,6 +319,18 @@ async function privateGame(people) {
   const lobby = await seats.B1("observe");
   assert.equal(lobby.phase, "lobby");
   assert.equal(lobby.invites, undefined);
+  const preview = {
+    ticket: privateRoom.ticket,
+    revision: lobby.revision,
+    preview: true,
+    generate: { seed: 42, density: "dense" },
+  };
+  assert.equal((await request("edit_map", preview)).mapPreview.seed, 42);
+  preview.generate.floors = 2;
+  assert.match(
+    (await request("edit_map", preview, 400)).error,
+    /Omit generate.floors/,
+  );
   const state = await seats.B1("ready", {
     ready: true,
     revision: lobby.revision,
@@ -286,7 +338,30 @@ async function privateGame(people) {
   assert.equal(state.phase, "playing");
   assert.equal(state.publicMatch, undefined);
   assert.ok(!JSON.stringify(await request("arena")).includes(name));
-  const v = await finish(seats, state);
+  const cursor = {
+    revision: state.revision,
+    boardHash: state.boardHash,
+    inbox: state.inbox,
+    since: state.seq,
+  };
+  assert.equal(state.activeSeat, "A1");
+  const started = Date.now();
+  const idle = await seats.B1("observe", { ...cursor, waitMs: 180 });
+  assert.ok(Date.now() - started >= 160);
+  assert.equal(idle.unchanged, true);
+  assert.equal(idle.deadline, state.deadline);
+  const changed = seats.B1("observe", { ...cursor, waitMs: 5000 });
+  await sleep(100);
+  const next = await seats.A1("play", {
+    action: "wait",
+    revision: state.revision,
+  });
+  const notice = await changed;
+  assert.equal(notice.revision, next.revision);
+  assert.equal(notice.field.yourTurn, true);
+  assert.equal(notice.changes.length, 1);
+  assert.ok(notice.field.msLeft > 17000);
+  const v = await finish(seats, next);
   assert.equal(v.phase, "ended");
   assert.ok(!v.replayUrl);
   assert.ok(!JSON.stringify(await request("arena")).includes(name));
@@ -337,6 +412,10 @@ try {
     mode: "ctf",
   });
   assert.equal((await people[0]("arena")).suggestedQueue.mode, "ctf");
+  assert.match(
+    (await request("queue_status", { ticket, waitMs: 10001 }, 400)).error,
+    /waitMs/,
+  );
   assert.equal((await request("leave_queue", { ticket })).status, "left");
   assert.ok((await get("/api/agents")).suggestedQueue.duel);
   assert.equal((await request("queue_status", { ticket })).status, "expired");

@@ -1,6 +1,6 @@
 import { makeEvent, playEvent } from "./run.js";
+import { agentTurnMs } from "./turn-clock.js";
 
-export const agentTurnMs = 15000;
 export const roomLifetime = 86400000;
 export const eventKey = (id, index) =>
   "turn/" + id + "/" + String(index).padStart(6, "0");
@@ -22,7 +22,7 @@ export function passIfLate(s, now = Date.now()) {
   const event = makeEvent(
     s,
     "play",
-    { action: "wait", note: "15 seconds elapsed. Patrol takes its turn." },
+    { action: "wait", note: "Time expired. Patrol takes its turn." },
     "Clock",
   );
   // Idle rooms must never run the metered models.

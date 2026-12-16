@@ -128,7 +128,7 @@ try {
 
   const started = Date.now();
   const launch = await call("launch");
-  assert.ok(launch.deadline);
+  assert.ok(launch.deadline >= started + 20000);
   await visible('[data-floor-view="0"]');
   await click('[data-floor-view="1"]');
   await click('[data-floor-view="0"]');
@@ -141,7 +141,7 @@ try {
     null,
     { timeout: 25000 },
   );
-  assert.ok(Date.now() - started >= 14500, "The clock passed too early");
+  assert.ok(Date.now() - started >= 19500, "The clock passed too early");
   await call("play", { action: "east", revision: launch.revision }, true);
   assert.equal(state.revision, launch.revision + 1);
   assert.equal(state.lastEvent.actor, "Clock");
@@ -201,7 +201,7 @@ try {
   }
   await finish(1);
   console.log(
-    "15-second pass, stale action rejection, human takeover, climb and clock replay passed",
+    "20-second pass, stale action rejection, human takeover, climb and clock replay passed",
   );
 
   // Both equipped and built-in flight must reject an otherwise clear landing

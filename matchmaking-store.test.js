@@ -67,7 +67,7 @@ test("a reserved game resumes unchanged after a restart and its result counts ex
   assert.throws(() => q.leave(a, 46003));
   q = new QueueStore(q.storage);
   assert.deepEqual(q.reserve(a, 46004), game);
-  q.started(game.id, 46005);
+  assert.deepEqual(q.started(game.id, 46005).sort(), [a, b].sort());
   q.started(game.id, 46006);
   const { live } = q.overview(46007);
   assert.equal(live.length, 1);

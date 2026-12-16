@@ -1,7 +1,9 @@
+import { foundryGeneration } from "./match-protocol.js";
 import { agentName } from "./agent-name.js";
 import { makeArena, normalizeArena } from "./arenas.js";
 import { bots, weapons, utilities } from "./catalog.js";
-import { agentTurnMs, roomLifetime } from "./room-clock.js";
+import { roomLifetime } from "./room-clock.js";
+import { agentGraceMs, turnBudget } from "./turn-clock.js";
 import { fieldGuide } from "./field-guide.js";
 import {
   visibleEvent,
@@ -153,6 +155,7 @@ export function seatView(r, who, args = {}) {
     revision: r.revision,
     seq: r.seq,
     deadline: r.deadline,
+    agentGraceMs: s.phase === "lobby" ? agentGraceMs : (r.agentGraceMs ?? 0),
     now: Date.now(),
     runId: r.runId,
     boardHash: s.board.hash,
@@ -197,7 +200,7 @@ export function seatView(r, who, args = {}) {
       : {}),
   };
 }
-function record(r, frames, { timeout = false, note } = {}) {
+function record(r, frames, { timeout = false, note, now = Date.now() } = {}) {
   const deltas = [];
   const before = r.state.turnIndex;
   for (const [i, s] of frames.entries()) {
@@ -209,7 +212,10 @@ function record(r, frames, { timeout = false, note } = {}) {
       turnIndex: r.state.turnIndex,
       remaining: timeout
         ? 0
-        : Math.max(0, Math.min(agentTurnMs, r.deadline - Date.now())),
+        : Math.max(
+            0,
+            Math.min(turnBudget(r.state, r.agentGraceMs), r.deadline - now),
+          ),
     };
     if (timeout) {
       event.timeout = true;
@@ -222,7 +228,8 @@ function record(r, frames, { timeout = false, note } = {}) {
   }
   if (r.state.phase !== "playing") r.deadline = null;
   else if (r.state.turnIndex !== before) {
-    r.deadline = Date.now() + agentTurnMs;
+    r.deadline =
+      Math.max(now, Date.now()) + turnBudget(r.state, r.agentGraceMs);
     r.swaps = 0;
   }
   return deltas;
@@ -233,9 +240,7 @@ export function expireTurn(r, now = Date.now()) {
     seat: r.state.activeSeat,
     action: "wait",
   });
-  const deltas = record(r, frames, { timeout: true });
-  if (r.deadline) r.deadline = Math.max(now, Date.now()) + agentTurnMs;
-  return deltas;
+  return record(r, frames, { timeout: true, now });
 }
 export function seatRequest(r, who, mcp, name, args) {
   const s = r.state,
@@ -308,6 +313,19 @@ export function seatRequest(r, who, mcp, name, args) {
         throw Error("Only the host may apply edits.");
       const { mode, recipe, theme, density, size, locks } = s.board;
       const g = args.generate;
+      if (g !== undefined) {
+        if (!g || typeof g !== "object" || Array.isArray(g))
+          throw Error("Use an object for generate.");
+        if (Object.hasOwn(g, "floors"))
+          throw Error(
+            "Multiplayer Foundry always uses two floors. Omit generate.floors. Only the Solo connection accepts floors.",
+          );
+        const unknown = Object.keys(g).find(
+          (key) => !Object.hasOwn(foundryGeneration.properties, key),
+        );
+        if (unknown !== undefined)
+          throw Error("Unknown Foundry generate field: " + unknown);
+      }
       const samePlan =
         (!g?.mode || g.mode === mode) && (!g?.recipe || g.recipe === recipe);
       const board = args.board
@@ -335,7 +353,8 @@ export function seatRequest(r, who, mcp, name, args) {
       r.state = createMatch(s.board, s.seats, r.opener);
       r.runId = randomKey();
       r.created = new Date().toISOString();
-      r.deadline = Date.now() + agentTurnMs;
+      r.agentGraceMs = agentGraceMs;
+      r.deadline = Date.now() + turnBudget(r.state, r.agentGraceMs);
       r.revision++;
       r.seq = 0;
       r.swaps = 0;

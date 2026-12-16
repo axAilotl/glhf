@@ -213,3 +213,74 @@ test("private links and opaque lobby tickets never reach automatic recordings or
     assert.equal(tape.events[0].note, text);
   }
 });
+
+test("the active seat owns one deadline through swaps and off-turn handoffs, including on replay", () => {
+  const r = lobbyState({
+    hostSeat: null,
+    controls: { A1: "Agent" },
+    opener: "A",
+    generate: { mode: "ctf" },
+  });
+  const call = (id, name, args) =>
+    seatRequest(r, id, id === "A1", name, { revision: r.revision, ...args });
+  for (const seat of r.state.seats) call(seat.id, "ready");
+  const { initial } = call("host", "launch");
+  const entries = [{ delta: initial }];
+  const first = r.deadline;
+  assert.ok(first - Date.parse(r.created) >= 20000);
+  assert.ok(first - Date.now() > 15000);
+  entries.push(...call("A1", "play", { action: "swap" }).deltas);
+  entries.push(
+    ...call("A2", "play", { action: "accept", accept: true }).deltas,
+  );
+  assert.equal(r.deadline, first);
+  assert.ok(entries[2].event.remaining > 15000);
+  assert.deepEqual(expireTurn(r, first - 5000), []);
+  assert.deepEqual(expireTurn(r, first - 1), []);
+  entries.push(...expireTurn(r, first));
+  assert.equal(r.state.activeSeat, "B1");
+  assert.equal(r.deadline, first + 15000);
+  assert.deepEqual(expireTurn(r, first), []);
+  entries.push(
+    ...call("A1", "play", { action: "accept", accept: true }).deltas,
+  );
+  assert.equal(entries.at(-1).event.remaining, 15000);
+  assert.equal(r.deadline, first + 15000);
+  while (r.deadline) entries.push(...expireTurn(r, r.deadline));
+
+  const tape = normalizeMatchTape(matchTape(r, entries));
+  assert.equal(tape.initial.clock, 15000);
+  assert.equal(tape.initial.agentGraceMs, 5000);
+  const frames = Array.from(matchFrames(tape));
+  assert.equal(frames[0].agentGraceMs, 5000);
+  assert.equal(frames[3].lastEvent.timeout, true);
+  tape.events[3].remaining = 15001;
+  assert.throws(() => normalizeMatchTape(tape));
+  tape.events[3].remaining = 15000;
+  tape.events[0].remaining = 20001;
+  assert.throws(() => normalizeMatchTape(tape));
+});
+
+test("legacy runs retain their original clock across alarms, export and playback", () => {
+  const room = lobbyState({
+    hostSeat: null,
+    duel: true,
+    controls: { A1: "Agent", B1: "Agent" },
+  });
+  for (const seat of room.state.seats)
+    seatRequest(room, seat.id, true, "ready", { revision: room.revision });
+  const { initial } = seatRequest(room, "host", false, "launch", {
+    revision: room.revision,
+  });
+  delete room.agentGraceMs;
+  room.deadline = Date.now() + 15000;
+  const start = room.deadline;
+  const entries = [{ delta: initial }, ...expireTurn(room, start)];
+  assert.equal(room.deadline, start + 15000);
+  while (room.deadline) entries.push(...expireTurn(room, room.deadline));
+  const tape = normalizeMatchTape(matchTape(room, entries));
+  assert.equal(tape.initial.agentGraceMs, undefined);
+  assert.equal(matchFrames(tape).next().value.agentGraceMs, 0);
+  tape.events[0].remaining = 15001;
+  assert.throws(() => normalizeMatchTape(tape));
+});

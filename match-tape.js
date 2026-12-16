@@ -4,6 +4,7 @@ import { inside } from "./board-size.js";
 import { bots, weapons, utilities } from "./catalog.js";
 import { lineText } from "./match-view.js";
 import { profile } from "./ladder.js";
+import { agentGraceMs, turnBudget, turnMs } from "./turn-clock.js";
 
 // Geometry is immutable. Store just the fields that changed and individual
 // courier patches. No game engine, model or running timer during playback.
@@ -80,7 +81,8 @@ export function matchTape(room, entries) {
       board: s.board,
       brief,
       opener,
-      clock: 15000,
+      clock: turnMs,
+      ...(room.agentGraceMs ? { agentGraceMs: room.agentGraceMs } : {}),
       rules: 1,
       ...(room.broadcast ? { broadcast: true } : {}),
     },
@@ -98,6 +100,7 @@ export function* matchFrames(tape) {
     board,
     brief,
     broadcast: tape.initial.broadcast === true,
+    agentGraceMs: tape.initial.agentGraceMs ?? 0,
     mode: board.mode,
     opener,
     roundCap: board.roundCap,
@@ -164,7 +167,9 @@ export function normalizeMatchTape(raw) {
       array(raw.public, raw.initial?.broadcast === true ? 360 : 180),
   );
   check(
-    raw.initial?.clock === 15000 &&
+    raw.initial?.clock === turnMs &&
+      (raw.initial.agentGraceMs === undefined ||
+        raw.initial.agentGraceMs === agentGraceMs) &&
       raw.initial.rules === 1 &&
       ["A", "B"].includes(raw.initial.opener),
   );
@@ -190,7 +195,8 @@ export function normalizeMatchTape(raw) {
       board,
       brief: lineText(raw.initial.brief ?? "", 400),
       opener: raw.initial.opener,
-      clock: 15000,
+      clock: turnMs,
+      ...(raw.initial.agentGraceMs ? { agentGraceMs } : {}),
       rules: 1,
       ...(raw.initial.broadcast === true ? { broadcast: true } : {}),
     },
@@ -226,7 +232,6 @@ export function normalizeMatchTape(raw) {
       check(
         ids.includes(event.seat) &&
           event.seq === i + 1 &&
-          num(event.remaining, 15000) &&
           num(event.round, board.roundCap) &&
           num(event.turnIndex, board.roundCap * ids.length) &&
           typeof event.action === "string" &&
@@ -260,6 +265,7 @@ export function normalizeMatchTape(raw) {
   };
   let last;
   for (const s of matchFrames(tape)) {
+    if (last) check(num(s.lastEvent.remaining, turnBudget(last)));
     check(
       last?.phase !== "ended" &&
         num(s.round, board.roundCap) &&

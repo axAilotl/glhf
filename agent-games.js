@@ -20,7 +20,17 @@ export function poolFor({ mode = "hill", duel = false }) {
     );
   return pool;
 }
-function kit({ name, bot = "Dusty", weapon = weapons[0], utility = "Bubble" }) {
+export const defaultKit = {
+  bot: "Dusty",
+  weapon: weapons[0],
+  utility: "Bubble",
+};
+function kit({
+  name,
+  bot = defaultKit.bot,
+  weapon = defaultKit.weapon,
+  utility = defaultKit.utility,
+}) {
   if (
     !bots.includes(bot) ||
     !weapons.includes(weapon) ||

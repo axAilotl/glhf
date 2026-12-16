@@ -1,3 +1,4 @@
+import { turnBudget, turnMs } from "./turn-clock.js";
 import {
   RotateCcw,
   RotateCw,
@@ -45,12 +46,15 @@ export function renderMatch(s, callbacks) {
 function clock(s) {
   const el = $("#match-time");
   if (!el) return;
+  const budget = turnBudget(s);
   const secs = Math.max(
     0,
-    Math.min(15, Math.ceil((s.deadline - Date.now()) / 1000)),
+    Math.ceil(Math.min(budget, s.deadline - Date.now()) / 1000),
   );
+  const grace = secs > 0 && secs * 1000 <= budget - turnMs;
   el.classList.toggle("urgent", secs <= 5);
-  el.querySelector("span").textContent = String(secs).padStart(2, "0") + "s";
+  el.querySelector("span").textContent =
+    (grace ? "Grace " : "") + String(secs).padStart(2, "0") + "s";
 }
 const camera = () =>
   [

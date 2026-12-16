@@ -1,3 +1,4 @@
+import { agentGraceMs } from "./turn-clock.js";
 import {
   ArrowUp,
   ArrowLeft,
@@ -53,9 +54,10 @@ function countdown(deadline) {
   const update = () => {
     if (!el.isConnected) return clearInterval(timer);
     const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-    el.classList.toggle("late", left <= 5);
+    const grace = left * 1000 <= agentGraceMs;
+    el.classList.toggle("late", grace);
     el.querySelector("span").textContent = left
-      ? "Agent · " + left + "s"
+      ? (grace ? "Grace · " : "Agent · ") + left + "s"
       : "Passing…";
   };
   timer = setInterval(update, 200);

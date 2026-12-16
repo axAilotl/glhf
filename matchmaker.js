@@ -1,3 +1,4 @@
+import { ChangeWaiters } from "./change-wait.js";
 import { DurableObject } from "cloudflare:workers";
 import { QueueStore } from "./matchmaking-store.js";
 
@@ -5,6 +6,7 @@ export class Matchmaker extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.queue = new QueueStore(ctx.storage);
+    this.waiters = new ChangeWaiters();
   }
   overview() {
     return this.queue.overview(Date.now());
@@ -13,7 +15,9 @@ export class Matchmaker extends DurableObject {
     return this.queue.finish(id, summary, Date.now());
   }
   leave(ticket) {
-    return this.queue.leave(ticket, Date.now());
+    const status = this.queue.leave(ticket, Date.now());
+    this.waiters.wake(ticket);
+    return status;
   }
   async join(agent) {
     if (!(await this.ctx.storage.getAlarm()))
@@ -21,7 +25,7 @@ export class Matchmaker extends DurableObject {
     const ticket = this.queue.join(agent, Date.now());
     return this.status(ticket);
   }
-  async status(ticket) {
+  async status(ticket, ms = 0) {
     const setup = this.queue.reserve(ticket, Date.now());
     if (setup) {
       try {
@@ -30,12 +34,20 @@ export class Matchmaker extends DurableObject {
         const started = await this.env.ARENA.getByName(setup.id).startPublic(
           setup,
         );
-        this.queue.started(setup.id, started);
+        for (const token of this.queue.started(setup.id, started))
+          this.waiters.wake(token);
       } catch (e) {
         console.error("Arena start will retry on next poll", e.name);
       }
     }
-    return this.queue.status(ticket, Date.now());
+    const row = this.queue.status(ticket, Date.now());
+    if (!ms || !row.pollAfterMs) return row;
+    await this.waiters.wait(
+      ticket,
+      row.status === "starting" ? Math.min(ms, row.pollAfterMs) : ms,
+    );
+    // Re-evaluate rating bands on timeout. A failed start can also retry.
+    return this.status(ticket);
   }
   async alarm() {
     if (this.queue.cleanup(Date.now()))

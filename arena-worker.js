@@ -1,3 +1,4 @@
+import { ChangeWaiters, waitDuration } from "./change-wait.js";
 import { feedbackReply } from "./feedback-worker.js";
 import { feedbackTool } from "./feedback-schema.js";
 import { DurableObject } from "cloudflare:workers";
@@ -84,7 +85,7 @@ async function settle(db, r, env) {
   }
   await save(db, r);
 }
-async function load(db, alarm = false) {
+async function load(db, waiters, alarm = false) {
   const r = await db.get("room");
   if (!r) return;
   if (r.expiresAt <= Date.now()) {
@@ -92,11 +93,15 @@ async function load(db, alarm = false) {
     return;
   }
   const deltas = expireTurn(r);
-  if (deltas.length) await save(db, r, { deltas });
-  else if (alarm) await schedule(db, r);
+  if (deltas.length) {
+    await save(db, r, { deltas });
+    waiters.wakeAll();
+  } else if (alarm) await schedule(db, r);
   return r;
 }
 export class MatchRoom extends DurableObject {
+  #waiters = new ChangeWaiters();
+
   startPublic(setup) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const db = this.ctx.storage;
@@ -127,7 +132,7 @@ export class MatchRoom extends DurableObject {
 
   alarm() {
     return this.ctx.blockConcurrencyWhile(async () => {
-      const r = await load(this.ctx.storage, true);
+      const r = await load(this.ctx.storage, this.#waiters, true);
       if (r) await settle(this.ctx.storage, r, this.env);
     });
   }
@@ -141,9 +146,9 @@ export class MatchRoom extends DurableObject {
     } catch {
       return json({ error: "Invalid room request." }, 400);
     }
-    return this.ctx.blockConcurrencyWhile(async () => {
+    const serve = async (canWait) => {
       const db = this.ctx.storage;
-      let r = await load(db);
+      let r = await load(db, this.#waiters);
       if (!path && !r) {
         try {
           r = lobbyState(body);
@@ -193,6 +198,7 @@ export class MatchRoom extends DurableObject {
       const name = mcp ? body.params?.name : body.name;
       const args = mcp ? (body.params?.arguments ?? {}) : body;
       let result = {},
+        waitMs = 0,
         error;
       try {
         if (!args || typeof args !== "object")
@@ -200,10 +206,15 @@ export class MatchRoom extends DurableObject {
         if (name === "replay" && !mcp && r.state.phase === "ended") {
           return json(await recording(db, r));
         }
+        if (name === "observe" && mcp && canWait)
+          waitMs = waitDuration(args.waitMs);
         if (name !== "observe") {
           result = seatRequest(r, who, mcp, name, args);
           if (!result.preview) {
             await save(db, r, result);
+            const line = name === "say" && r.comms.at(-1);
+            if (line?.channel === "Team") this.#waiters.wake(line.seat[0]);
+            else this.#waiters.wakeAll();
             await settle(db, r, this.env);
           }
         }
@@ -218,6 +229,16 @@ export class MatchRoom extends DurableObject {
         revision:
           name === "observe" || name === "say" ? cursor.revision : undefined,
       });
+      if (
+        waitMs &&
+        view.unchanged &&
+        cursor.inbox === view.inbox &&
+        (cursor.since == null || cursor.since === view.seq) &&
+        (!cursor.runId || cursor.runId === view.runId) &&
+        r.state.phase !== "ended" &&
+        r.state.activeSeat !== who
+      )
+        return { pending: this.#waiters.wait(who[0], waitMs) };
       if (result.moveResult) view.moveResult = result.moveResult;
       if (result.mapPreview) view.mapPreview = result.mapPreview;
       const since = cursor.since;
@@ -252,6 +273,12 @@ export class MatchRoom extends DurableObject {
             isError: !!error,
           })
         : json(view, error ? 409 : 200);
-    });
+    };
+    // Register under the lock so no move can slip between reading and
+    // subscribing. Release it before waiting so players and alarms can act.
+    const response = await this.ctx.blockConcurrencyWhile(() => serve(true));
+    if (!response.pending) return response;
+    await response.pending;
+    return this.ctx.blockConcurrencyWhile(() => serve(false));
   }
 }

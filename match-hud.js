@@ -1,3 +1,4 @@
+import { turnBudget } from "./turn-clock.js";
 import {
   Flag,
   MapPin,
@@ -138,7 +139,7 @@ export function titleBar(s, replay) {
             .map((id) => icon(ChevronRight) + badge(id))
             .join("")}</span>`
     }
-    ${ended ? "" : replay ? `<span class="frame-time" title="Recorded turn clock">${Math.ceil((s.lastEvent?.turnIndex === s.turnIndex ? s.lastEvent.remaining : 15000) / 1000)}s</span>` : `<strong id="match-time">${icon(Timer)}<span></span></strong>`}
+    ${ended ? "" : replay ? `<span class="frame-time" title="Recorded turn clock">${Math.ceil((s.lastEvent?.turnIndex === s.turnIndex ? s.lastEvent.remaining : turnBudget(s)) / 1000)}s</span>` : `<strong id="match-time">${icon(Timer)}<span></span></strong>`}
   </div>`;
 }
 export function mission(s, pins) {

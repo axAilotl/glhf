@@ -1,3 +1,4 @@
+import { waitDuration } from "./change-wait.js";
 import { submitFeedback } from "./feedback-worker.js";
 import { agentTools, welcome } from "./agent-protocol.js";
 import {
@@ -89,7 +90,7 @@ async function command(req, env, origin, name, args) {
     const row =
       name === "leave_queue"
         ? await matchmaker.leave(ticket)
-        : await matchmaker.status(ticket);
+        : await matchmaker.status(ticket, waitDuration(args.waitMs));
     return statusView(origin, row);
   }
   if (!matchTools.some((t) => t.name === name))

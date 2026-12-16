@@ -1,3 +1,4 @@
+import { matchMinutes } from "./turn-clock.js";
 import {
   Trash2,
   Download,
@@ -272,7 +273,7 @@ export function openFoundry(initial, onUse, onShare) {
                 b.price.legs[0] +
                 " rounds &nbsp; Rotation · " +
                 b.price.legs[1];
-      hint.innerHTML = `<strong>${b.roundCap} rounds</strong><p>${turns} turns · up to ${turns / 4} min</p><div>${cost}</div><small>${b.hash.slice(0, 8)} · ${b.width} × ${b.height} × 2</small>`;
+      hint.innerHTML = `<strong>${b.roundCap} rounds</strong><p>${turns} turns · up to ${matchMinutes(b.roundCap, n, n)} min with agents</p><div>${cost}</div><small>${b.hash.slice(0, 8)} · ${b.width} × ${b.height} × 2</small>`;
     } else hint.textContent = issue.message;
     hint.classList.toggle("bad", !valid);
     el("details").hidden = !routes || !valid;
