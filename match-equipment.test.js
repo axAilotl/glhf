@@ -4,7 +4,9 @@ import { privateLobby } from "./agent-games.js";
 import { utilities } from "./catalog.js";
 import { launch, step } from "./game.js";
 import { seatRequest, seatView } from "./match-room.js";
-import { matchOptions, playMatch } from "./match.js";
+import { createMatch, matchOptions, playMatch } from "./match.js";
+import { makeArena } from "./arenas.js";
+import { LAYERS } from "./board.js";
 import { anyKit, readySeat } from "./any-kit.js";
 
 function room(utility, mode = "hill", bot = "Dusty") {
@@ -37,11 +39,13 @@ const act = (r, action, target) =>
 
 test("direct utilities have the same targets and effects as swap, use, swap with an empty weapon", () => {
   for (const utility of utilities) {
-    const escort = ["Forklift", "Magnet"].includes(utility);
+    const escort = ["Forklift", "Magnet", "Hotfix"].includes(utility);
     let s = room(utility, escort ? "escort" : "hill").state;
     if (escort) {
       s.parcel = [6, 9];
       s.workers[0].pos = [7, 11];
+      if (utility === "Hotfix")
+        Object.assign(s.seats[1], { pos: [6, 11], hp: 1 });
     } else s.seats[1].pos = [5, 5];
     if (utility === "Double") s = play(s, "north");
     const me = s.seats[0];
@@ -177,6 +181,7 @@ test("two-step ledge previews agree with actual damage and disabling across chas
     ["Faxwell", 1, 0],
     ["Stampede", 1, 0],
     ["Reboot", 1, 0],
+    ["Overhead", 1, 0],
   ]) {
     const r = room("Bubble", "hill", bot);
     r.state.seats[0].pos = [6, 7, 1];
@@ -214,4 +219,61 @@ test("a rooted seat gets actionable guidance after exhausting free swaps", () =>
       return true;
     },
   );
+});
+
+test("Hotfix mends a hurt living teammate in clear sight on its own floor and nobody else", () => {
+  const board = makeArena({ mode: "hill", seed: 1, size: "large" });
+  const bare = Object.fromEntries(LAYERS.map((k) => [k, []]));
+  const start = (change) => {
+    const s = createMatch(
+      { ...board, ...bare },
+      ["A1", "B1", "A2", "B2"].map((id) => ({
+        id,
+        team: id[0],
+        name: id,
+        bot: "Tread",
+        weapon: "Glock",
+        utility: "Hotfix",
+      })),
+    );
+    const at = { A1: [10, 10], A2: [12, 10], B1: [10, 11], B2: [20, 20] };
+    for (const a of s.seats) Object.assign(a, { pos: at[a.id], hp: 1 });
+    change?.(s, s.seats[2]);
+    return s;
+  };
+  const targets = (s) => matchOptions(s).targets.use_utility;
+  assert.deepEqual(targets(start()), [[12, 10]]);
+  for (const [why, change] of Object.entries({
+    healthy: (s, a) => (a.hp = a.maxHP),
+    disabled: (s, a) => Object.assign(a, { hp: 0, pos: null }),
+    wrecked: (s, a) => (a.hp = 0),
+    far: (s, a) => (a.pos = [13, 10]),
+    upstairs: (s, a) => (a.pos = [11, 10, 1]),
+    crate: (s) => Object.assign(s, { crates: [[11, 10]], crateHP: [3] }),
+    wall: (s) => (s.board.walls = [[11, 10]]),
+  }))
+    assert.equal(targets(start(change)), undefined, why);
+
+  let s = play(start(), "use_utility", [12, 10]);
+  assert.equal(s.seats[2].hp, 4);
+  assert.equal(s.seats[0].hp, 1);
+  assert.equal(s.seats[0].actionsLeft, 0);
+  assert.equal(s.lastEvent.message, "A1 · Hotfix restored 3 HP to A2.");
+  // Never past the maximum, and the log says what it really gave.
+  const topped = play(
+    start((_, a) => (a.hp = 4)),
+    "use_utility",
+    [12, 10],
+  );
+  assert.equal(topped.seats[2].hp, 5);
+  assert.match(topped.lastEvent.message, /restored 1 HP/);
+  // Cooldown 3 skips two of its own turns.
+  const ready = [];
+  for (let turn = 0; turn < 3; turn++) {
+    do s = play(s, "wait");
+    while (s.activeSeat !== "A1");
+    s.seats[2].hp = 1;
+    ready.push(!!targets(s));
+  }
+  assert.deepEqual(ready, [false, false, true]);
 });

@@ -1011,6 +1011,53 @@ export const choreography = {
   Jetpack: (kit, e) => all(jetpack(kit, e), strike(kit, e.hits, stars, 0.85)),
   Grapple: grapple,
   heal,
+  // A strip of tape reels out to a teammate and the patch slaps on. The green
+  // glow that follows is the same one every repair has.
+  Hotfix(kit, e) {
+    if (!kit.shown(e.to)) return;
+    const hit = moment("Hotfix"),
+      [a, b] = aim(kit, e, 0.7);
+    const green = 0x17d374;
+    const strip = kit.add("box", 0xc9d4e1, [0.16, 1, 0.05], [0, 0, 0]);
+    const glow = kit.add("box", 0x37ff8e, [0.34, 1, 0.12], [0, 0, 0], 0.4);
+    const patch = kit.prop();
+    kit.add("box", white, [0.4, 0.4, 0.1], [0, 0, 0], 1, patch);
+    kit.add("box", green, [0.3, 0.1, 0.13], [0, 0, 0], 1, patch);
+    kit.add("box", green, [0.1, 0.3, 0.13], [0, 0, 0], 1, patch);
+    const fly = projectile(patch, a, b, 0.18);
+    const pop = burst(kit, b, {
+      colors: [green, white, 0xc9d4e1],
+      n: 8,
+      speed: 0.4,
+      size: 0.13,
+    });
+    const tail = new Vector3(),
+      tip = new Vector3();
+    const other = kit.actor(e.other);
+    return all(
+      (t) => {
+        const u = ease(clamp(t / hit));
+        fly(u);
+        // Stuck on for a moment, a little larger, before it peels away.
+        patch.visible = t > 0 && t < 0.85;
+        kit.facing?.(patch);
+        patch.scale.setScalar(
+          (0.7 + 0.3 * u + 0.35 * arc(span(t, hit, hit + 0.25))) *
+            (1 - span(t, 0.7, 0.85)) || 0.001,
+        );
+        tip.copy(patch.position);
+        tail.lerpVectors(a, b, span(t, hit, 0.85));
+        for (const mesh of [strip, glow]) {
+          mesh.visible = t > 0 && t < 0.85;
+          beam(mesh, tail, tip);
+        }
+        if (other)
+          other.node.rotation.z =
+            Math.sin(span(t, hit, 1) * Math.PI * 3) * 0.1 * (1 - t);
+      },
+      during(pop, hit, 1),
+    );
+  },
   Bubble(kit, e) {
     if (!kit.shown(e.from)) return;
     const suds = Array.from({ length: 6 }, (_, i) => ({

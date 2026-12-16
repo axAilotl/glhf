@@ -90,6 +90,11 @@ test("every weapon and utility gives its own effect and sound from a real turn",
       (s) => {
         if (escort) put(s, { A1: [5, 5], A2: [1, 1], P0: [6, 5] });
         else put(s, near);
+        // The only seat it works on is a hurt teammate.
+        if (name === "Hotfix") {
+          put(s, { A2: [6, 5], B1: [1, 1] });
+          s.seats.find((a) => a.id === "A2").hp = 1;
+        }
         if (name === "Magnet") s.flags.B.at = [5, 7];
         if (name === "Double") s.seats[0].trail = [[0, 1]];
         // Grapple needs an upper ledge beside an opening.

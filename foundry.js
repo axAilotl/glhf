@@ -311,8 +311,8 @@ export function openFoundry(initial, onUse, onShare) {
       el("bot").innerHTML =
         b.mode === "escort"
           ? options({ all: "Two couriers" })
-          : choices(Object.keys(b.price.byBot));
-      if (Object.hasOwn(b.price.byBot, bot)) el("bot").value = bot;
+          : choices(Object.keys(analysis.byBot));
+      if (Object.hasOwn(analysis.byBot, bot)) el("bot").value = bot;
       else if (b.mode !== "escort") el("bot").value = "Stampede";
     }
     el("locks").textContent = lockedRooms(b).size + " locked";
@@ -324,7 +324,7 @@ export function openFoundry(initial, onUse, onShare) {
   function costAndRoutes() {
     if (!valid || !routes) return [];
     const bot = value("bot"),
-      times = b.price.byBot[bot],
+      times = analysis.byBot[bot],
       all = analysis.routes[bot];
     const side = +swap;
     el("swap").hidden = b.mode === "escort";

@@ -128,6 +128,14 @@ export const recipes = {
     play("sine", 1400, 1750, 0.1, 0.06, 0.2);
     play("sine", 1750, 2100, 0.1, 0.04, 0.28);
   },
+  // Tape off the roll, a slap, and a tap to make sure.
+  Hotfix(play, { hit }) {
+    play("noise", 1600, 4600, 0.3, 0.2);
+    play("sawtooth", 130, 260, 0.28, 0.035);
+    play("noise", 1300, 320, 0.08, 0.36, hit);
+    play("sine", 260, 130, 0.09, 0.2, hit);
+    play("triangle", 880, 880, 0.07, 0.07, hit + 0.12);
+  },
   // Reboot chime.
   special(play) {
     notes(play, [392, 523, 659, 1047], { gap: 0.1, long: 0.26, volume: 0.12 });

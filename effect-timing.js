@@ -20,6 +20,7 @@ const clock = {
   Jetpack: [900, 760],
   Grapple: [860, 780],
   Bubble: [520, 260],
+  Hotfix: [620, 260],
   special: [700, 300],
   trample: [640, 300],
   heal: [860, 0],
@@ -42,6 +43,8 @@ const clock = {
   rescue: [480, 0],
   won: [950, 0],
 };
+// A hover courier crosses each tile of a push at this pace.
+export const slideMs = 260;
 export const effectKinds = Object.keys(clock);
 export const lengthOf = (kind) => clock[kind][0] * tempo;
 export const landsAt = (kind) => (clock[kind]?.[1] ?? 0) * tempo;

@@ -15,14 +15,20 @@ import {
 } from "../board-size.js";
 import { GROUND, groundTiles } from "../ground.js";
 import { normalizeArena } from "../arenas.js";
-import { captureTurns, clockFor, kindOf, roundsFor } from "../route-budget.js";
-import { chassis, stats } from "../catalog.js";
+import {
+  captureTurns,
+  clockBots,
+  clockFor,
+  clockSpeed,
+  kindOf,
+  roundsFor,
+} from "../route-budget.js";
+import { chassis } from "../catalog.js";
 import { random } from "../seed.js";
 import { modes, recipes, square } from "./recipes.js";
 
 const supplies = ["boosts", "ammoAt", "boxesAt", "repairs"];
-const bots = Object.keys(chassis);
-const kinds = [...new Set(bots.map(kindOf))];
+const kinds = [...new Set(Object.keys(chassis).map(kindOf))];
 // Every finalist costs a full validation, and an escort costs a played match.
 const finalists = { hill: 24, dom: 24, ctf: 24, escort: 60 };
 
@@ -245,7 +251,9 @@ const crowds = (pad, zone) =>
 const even = (a, c) => a.every((d, i) => Math.abs(d - c[i]) < 2);
 const rounds = (steps) =>
   Math.max(
-    ...bots.map((bot) => roundsFor(bot, steps[kinds.indexOf(kindOf(bot))])),
+    ...clockBots.map((bot) =>
+      roundsFor(clockSpeed(bot), steps[kinds.indexOf(kindOf(bot))]),
+    ),
   );
 const reach = (steps) => steps.every(Number.isFinite);
 const budget = (mode, legs) => {
@@ -484,10 +492,10 @@ function ctf(site) {
       for (const { home, spots, out } of approaches) {
         if (taken(spots, chute)) continue;
         const leg = Math.max(
-          ...bots.map((bot) => {
+          ...clockBots.map((bot) => {
             const k = kinds.indexOf(kindOf(bot));
             const [o, r] = captureTurns(
-              stats(bot).maxMoves,
+              clockSpeed(bot),
               out[k],
               Math.max(back[0][k], back[1][k]),
             );

@@ -200,6 +200,7 @@ test("a new number on an item or a drive has to be put into words", () => {
     "breakage",
     "splash",
     "stun",
+    "heal",
   ];
   for (const name of gear)
     for (const key of Object.keys(kitStats[name]))
@@ -207,7 +208,7 @@ test("a new number on an item or a drive has to be put into words", () => {
   for (const bot of bots)
     for (const key of Object.keys(drives[driveOf[bot]]))
       assert.ok(
-        ["rubble", "belts"].includes(key),
+        ["rubble", "belts", "climbs", "floats", "slide"].includes(key),
         `${bot}: ${driveOf[bot]}.${key} is not in the guide`,
       );
 });
@@ -501,7 +502,11 @@ test("each chassis walks, rides, climbs, falls and gets pushed as stated", () =>
     );
     if (movers.length) {
       const shoved = play(crowd, "shove", { target: east(1) });
-      assert.deepEqual(courier(shoved, "B1").pos, east(2), bot + " one tile");
+      assert.deepEqual(
+        courier(shoved, "B1").pos,
+        east(1 + (drives[drive].slide ?? 1)),
+        bot + " slides",
+      );
     } else assert.equal(matchOptions(crowd).targets.shove, undefined);
   }
 });

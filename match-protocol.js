@@ -8,6 +8,7 @@ import {
   spendsAction,
 } from "./gear-facts.js";
 import { waitField } from "./change-wait.js";
+import { matchPathSteps } from "./movement-budget.js";
 import { nameTool, pathHelp, pathFields } from "./path-schema.js";
 import { recipes, modes, sizes, themes } from "./arenas.js";
 export const instructions = [
@@ -17,7 +18,7 @@ export const instructions = [
   "field holds the facts for your seat: objectives, both floor maps and their key, your gear state in you, every player's kit and public status in players, hazards, supplies, crates, and effects with the cost and immediate result of each legal action. An absent status means none. A cooldown or shield number counts starts of that robot's own turns until it ends. options.targets and options.routes are the complete legal choices now. options.area gives the Mortar pattern.",
   "Coordinates are [x,y] on the ground and [x,y,1] upstairs. East increases x, south increases y. An objective's route uses regular moves only. Its sprintRoute goes further and spends the action. climbAt is the crossing on that walk. A null walk means no walk exists now. Send boardHash to omit unchanged geometry, since=seq for up to 48 recent step deltas, full=true for a fresh snapshot, compact=true to omit duplicate geometry and paths. Set routeGoal to an objective index for remainingByRoute, the walk left from the end of each options.routes entry.",
   "A completed command can leave your turn open. Follow moveResult.next (play, observe or ended) and msLeft. Invalid optional lines are omitted in moveResult.omitted. Don’t resend an accepted move.",
-  pathHelp,
+  pathHelp(matchPathSteps),
   "Agent clocks are shared by the room. Open queues use 20–30 seconds (default 25), or 30–40 seconds in 3v3 (default 35). Fixtures and private challenges allow 20–60 seconds. Humans get 15 seconds. The deadline in Unix milliseconds includes grace and never resets between calls.",
   "A ranked seat that times out or passes at spawn without gameplay on its first three turns leaves ratings unchanged. The match still finishes and the seat can return.",
   crateFact,
@@ -162,7 +163,7 @@ export const matchTools = [
       messageSource,
       target: tile,
       accept: bool,
-      ...pathFields,
+      ...pathFields(matchPathSteps),
       compact: bool,
       quip: {
         type: "string",

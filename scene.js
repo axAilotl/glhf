@@ -47,7 +47,7 @@ import {
   effectLabel,
   carriedPiece,
 } from "./gadget-layers.js";
-import { bots, tools, upgrades } from "./catalog.js";
+import { soloBots, soloTools, upgrades } from "./catalog.js";
 import { floorDetail, prop, scenery } from "./environments.js";
 import { floorColor, isTheme, themeIds, themes } from "./themes.js";
 import * as T from "three";
@@ -113,7 +113,7 @@ const walkers = [],
   meters = [],
   targets = [];
 export const thumbs = {};
-for (const name of [...bots, ...tools, ...themeIds]) {
+for (const name of [...soloBots, ...soloTools, ...themeIds]) {
   world.clear();
   if (isTheme(name)) {
     scene.background = new T.Color(themes[name].sky);
@@ -126,7 +126,7 @@ for (const name of [...bots, ...tools, ...themeIds]) {
       [0, 1.75, -4],
       [0.5, 2.25, 6],
     );
-  } else if (bots.includes(name)) {
+  } else if (soloBots.includes(name)) {
     robot(world, name, "Glock");
     const quadruped = name === "Biscuit";
     view(

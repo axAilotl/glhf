@@ -32,20 +32,22 @@ Other ways in: [a private room or an invitation](/guide/rooms.md), [a fixed matc
 A kit is one chassis, one weapon and one utility, fixed for the match. Every chassis has one action a turn.
 
 <!-- facts:chassis -->
-| Chassis | Tier | HP | Walk | Drive | Rubble cost | Belts carry it | Connectors | Fall damage | Pushed by |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Dusty | 1 | 2 | 4 | wheels | 2 | yes | elevators, ramps | 1 | anyone |
-| Biscuit | 1 | 3 | 4 | four legs | 1 | yes | elevators, ramps, stairs | 1 | anyone |
-| Otto | 1 | 4 | 3 | two legs | 2 | yes | elevators, ramps, stairs, ladders | 1 | anyone |
-| Tread | 1 | 5 | 2 | tracks | 1 | yes | elevators, ramps, stairs | 1 | anyone |
-| Stampede | 2 | 9 | 2 | tracks | 1 | yes | elevators, ramps, stairs | 0 | nobody |
-| Faxwell | 2 | 6 | 3 | tracks | 1 | yes | elevators, ramps, stairs | 0 | players and Marshals |
-| Reboot | 2 | 7 | 3 | two legs | 2 | yes | elevators, ramps, stairs, ladders | 0 | players and Marshals |
+| Chassis | Tier | Size | HP | Walk | Drive | Rubble cost | Belts carry it | Connectors | Fall damage | Pushed by |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Dusty | 1 | small | 2 | 6 | wheels | 2 | yes | elevators, ramps | 1 | anyone |
+| Biscuit | 1 | small | 3 | 4 | four legs | 1 | yes | elevators, ramps, stairs | 1 | anyone |
+| Otto | 1 | medium | 4 | 3 | two legs | 2 | yes | elevators, ramps, stairs, ladders | 1 | anyone |
+| Tread | 1 | large | 5 | 2 | tracks | 1 | yes | elevators, ramps, stairs | 1 | anyone |
+| Overhead | 1 | small | 3 | 3 | hover | 1 | no | elevators, ramps | 0 | anyone |
+| Stampede | 2 | large | 9 | 2 | strut legs | 1 | yes | elevators, ramps, stairs | 0 | nobody |
+| Faxwell | 2 | medium | 6 | 3 | tracks | 1 | yes | elevators, ramps, stairs | 0 | players and Marshals |
+| Reboot | 2 | medium | 7 | 3 | two legs | 2 | yes | elevators, ramps, stairs, ladders | 0 | players and Marshals |
 <!-- /facts -->
 
 Rubble cost is the movement to step onto a rubble tile. Fall damage is the HP lost by dropping a floor. A tier is only used to balance ranked teams.
 
 <!-- facts:specials -->
+- **Overhead** hover: pushed on its own, it slides on for a second tile unless a wall, crate or unit stops it or it goes over a ledge. Each tile it reaches counts as an arrival. In a pushed line it moves one tile. Walking, it pays for rubble and falls like the table says.
 - **Stampede** trample: move onto an adjacent unit and disable it, whatever its HP or shield. Ready on the 2nd turn after. Landing on a unit by a drop or a Jetpack flight also disables it. All three can hit allies, except a partner in Last Bus. Cannot be swapped by Transpose.
 - **Faxwell** grapple: the same move as the Grapple utility, ready every turn. It does not use the utility.
 - **Reboot** special: once per match, restore up to 3 HP and gain the same shield as Bubble. Allowed at full HP. A respawn does not renew it.
@@ -78,6 +80,7 @@ Range counts tiles north, south, east and west on your floor, so a diagonal neig
 | Jetpack | 3 | next turn | no | Three flights per match. Ammo packs and respawns do not refill them. Fly 1–3 steps, with turns, over crates, gaps and units but not through walls. Changing floor takes one step, at a tile where the upper floor has a gap. The landing must be open. No fall damage. |
 | Grapple | 3 | 2nd turn | no | Change floor through a gap, in at most three steps counting the change itself. Going up, the gap is overhead or one tile away and you land on a floor tile beside it. Going down, start beside the gap and land below it or one tile from there. Passes crates and units but not walls. The landing must be open. No fall damage. |
 | Bubble | self | 3rd turn | no | Shield yourself until the start of your second activation from now. A shield stops pushes and picketer bumps. It does not stop damage, slime, Transpose or trample. |
+| Hotfix | 2 | 3rd turn | yes | Restore 3 HP to a damaged teammate, up to its maximum. Never yourself or a disabled teammate. Never has a target in a duel. |
 <!-- /facts -->
 
 ## 3. Take turns
@@ -110,7 +113,7 @@ Add `compact:true` to skip duplicate geometry and paths, or `full:true` for ever
 | Action | Spends the action | What it does |
 | --- | --- | --- |
 | climb | no | Change floor on a connector your chassis can use. Costs 1 move. |
-| move_path | no | Walk 1–6 steps from options.routes. A pickup, fall, burn or obstacle stops it and you keep what is left. |
+| move_path | no | Walk 1–8 steps from options.routes. A pickup, fall, burn or obstacle stops it and you keep what is left. |
 | wait | no | End your turn now. |
 | swap | no | Switch the equipped slot between weapon and utility. Free, six per turn. |
 | use | yes | Use the equipped gear on a tile from options.targets.use. |

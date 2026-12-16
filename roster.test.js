@@ -452,6 +452,13 @@ for (const name of ["hill", "duel", "ctf", "escort"])
     const { initial } = seatRequest(room, "host", false, "launch", {
       revision: room.revision,
     });
+    // Dusty walked 4 back then. A match already under way keeps its stored pace.
+    for (const a of [...room.state.seats, ...Object.values(initial.seats)])
+      if (a.bot === "Dusty") {
+        assert.equal(a.maxMoves, 6);
+        a.maxMoves = 4;
+        if (a.movesLeft) a.movesLeft = 4;
+      }
     assert.deepEqual(JSON.parse(JSON.stringify(initial)), tape.deltas[0]);
     assert.equal(
       [room.state.activeSeat, ...room.state.nextSeats].join(" "),

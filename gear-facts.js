@@ -8,14 +8,15 @@ import {
   bots,
   chassisTier,
   driveOf,
+  landsSafely,
   resistsPush,
-  stats,
-  upgrades,
+  sizeOf,
   utilities,
   weapons,
 } from "./catalog.js";
 import { drive } from "./ground.js";
-import { kitStats } from "./match-kit.js";
+import { courierStats, kitStats } from "./match-kit.js";
+import { matchPathSteps } from "./movement-budget.js";
 import { targetArea } from "./blast.js";
 
 const { offsets } = targetArea(1);
@@ -129,6 +130,14 @@ export const gearFacts = {
     effect:
       "Change floor through a gap, in at most three steps counting the change itself. Going up, the gap is overhead or one tile away and you land on a floor tile beside it. Going down, start beside the gap and land below it or one tile from there. Passes crates and units but not walls. The landing must be open. No fall damage.",
   },
+  Hotfix: {
+    target: ["ally"],
+    hurts: [],
+    sight: true,
+    floor: "same",
+    modes: ["hill", "dom", "ctf", "escort"],
+    effect: `Restore ${kitStats.Hotfix.heal} HP to a damaged teammate, up to its maximum. Never yourself or a disabled teammate. Never has a target in a duel.`,
+  },
   Bubble: {
     target: ["self"],
     hurts: [],
@@ -142,6 +151,8 @@ export const gearFacts = {
 // What a chassis does beyond its numbers. Every chassis has an entry, null if
 // there is nothing more to say.
 export const specials = {
+  Overhead:
+    "hover: pushed on its own, it slides on for a second tile unless a wall, crate or unit stops it or it goes over a ledge. Each tile it reaches counts as an arrival. In a pushed line it moves one tile. Walking, it pays for rubble and falls like the table says.",
   Dusty: null,
   Biscuit: null,
   Otto: null,
@@ -162,8 +173,7 @@ export const actionFacts = {
   east: step,
   west: step,
   climb: "Change floor on a connector your chassis can use. Costs 1 move",
-  move_path:
-    "Walk 1–6 steps from options.routes. A pickup, fall, burn or obstacle stops it and you keep what is left",
+  move_path: `Walk 1–${matchPathSteps} steps from options.routes. A pickup, fall, burn or obstacle stops it and you keep what is left`,
   wait: "End your turn now",
   swap: "Switch the equipped slot between weapon and utility. Free, six per turn",
   use: "Use the equipped gear on a tile from options.targets.use",
@@ -203,7 +213,7 @@ export const spendsAction = (name) =>
 const ordinal = { 2: "2nd", 3: "3rd" };
 export const readyText = ({ cooldown }) =>
   cooldown ? (ordinal[cooldown] ?? cooldown + "th") + " turn" : "next turn";
-export const fallLoss = (bot) => (upgrades[bot] ? 0 : 1);
+export const fallLoss = (bot) => (landsSafely(bot) ? 0 : 1);
 export const connectorsFor = (bot) =>
   CONNECTORS.filter((kind) => canRide(bot, kind));
 export function pushedBy(bot) {
@@ -218,11 +228,12 @@ const table = (head, rows) =>
 const stepNames = ["north", "south", "east", "west"];
 const yes = (value) => (value ? "yes" : "no");
 function botRow(bot) {
-  const { maxHP, maxMoves } = stats(bot);
+  const { maxHP, maxMoves } = courierStats(bot);
   const { rubble, belts } = drive(bot);
   return [
     bot,
     chassisTier(bot),
+    sizeOf[bot],
     maxHP,
     maxMoves,
     driveOf[bot],
@@ -249,6 +260,7 @@ export const guideTables = {
       [
         "Chassis",
         "Tier",
+        "Size",
         "HP",
         "Walk",
         "Drive",
@@ -318,7 +330,7 @@ export const guideTables = {
 export function botDetails(bot) {
   if (specials[bot] === undefined)
     throw Error(bot + " has no facts. Add it to specials.");
-  const { maxHP, maxMoves } = stats(bot);
+  const { maxHP, maxMoves } = courierStats(bot);
   const { rubble, belts } = drive(bot);
   return (
     `Tier ${chassisTier(bot)}, ${maxHP} HP, walk ${maxMoves}, ${driveOf[bot]}. ` +
