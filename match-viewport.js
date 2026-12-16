@@ -42,7 +42,7 @@ const piece = (s, id) =>
 export function createViewport(
   element,
   board,
-  { inspect, hover, focusChanged, stepped },
+  { inspect, hover, focusChanged, stepped, settled },
 ) {
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
   const canvas = renderer.domElement;
@@ -620,6 +620,7 @@ export function createViewport(
     lightTiles();
     pan(ms);
     render();
+    if (!run) settled();
   }
   function settle() {
     for (const { a, heading } of [...robots, ...patrol])
@@ -699,6 +700,7 @@ export function createViewport(
       lightTiles();
       if (still.matches) pan(0);
       render();
+      settled();
     }
     if (!still.matches) frame = requestAnimationFrame(loop);
   }

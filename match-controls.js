@@ -89,7 +89,7 @@ export function controls(s, { aim, sprint, canMove, replay }) {
   const actions = parts
     .map(
       (k) =>
-        `<button data-do="${k}" aria-pressed="${aim === k}">${targets[k].length > 1 ? icon(Crosshair) : ""}${actionName(a, k)}</button>`,
+        `<button data-do="${k}" ${k === "use" ? 'title="' + safe(kitDetails(a.gear)) + '"' : ""} aria-pressed="${aim === k}">${targets[k].length > 1 ? icon(Crosshair) : ""}${actionName(a, k)}</button>`,
     )
     .join("");
   const buttons = movement

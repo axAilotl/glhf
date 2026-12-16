@@ -1,5 +1,6 @@
 import { sound } from "./mixer.js";
 import { effectSounds } from "./gear-sounds.js";
+import { matchOutcome } from "./match-outcome.js";
 import { matchGear } from "./match-effects.js";
 
 export function footstep(bot, t = 0) {
@@ -80,14 +81,17 @@ export function matchEffects(before, after, t = 0) {
   )
     hit(0.18);
   if (e.disabled?.length) sound("sawtooth", 350, 44, 0.53, 0.072, t + 0.17);
-  if (after.phase === "ended" && before.phase !== "ended")
+  if (after.phase === "ended" && before.phase !== "ended") {
+    const { outcome } = matchOutcome(after);
     chord(
-      after.winner === "loss"
-        ? [440, 349, 294, 220]
-        : [294, 370, 440, 587, 740, 880],
+      outcome === "no-contest" || outcome === "draw"
+        ? [440, 494, 440]
+        : outcome === "defeat" || after.winner === "loss"
+          ? [440, 349, 294, 220]
+          : [294, 370, 440, 587, 740, 880],
       0.18,
     );
-  else if (
+  } else if (
     after.score.A !== before.score.A ||
     after.score.B !== before.score.B ||
     after.aboard !== before.aboard

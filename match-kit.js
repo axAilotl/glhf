@@ -11,14 +11,21 @@ import {
 export const kitStats = {
   ...base,
   Glock: { ...base.Glock, description: "Tag one visible target." },
-  Chainsword: { ...base.Chainsword, description: "Hit all adjacent rivals." },
+  Chainsword: {
+    ...base.Chainsword,
+    description:
+      "Spin without a target. Hit visible rivals in the eight surrounding tiles.",
+  },
   Slime: {
     ...base.Slime,
     stun: 1,
     cooldown: 2,
     description: "Root one target for its next turn. It keeps its action.",
   },
-  Bass: { ...base.Bass, description: "Hit all visible rivals in range." },
+  Bass: {
+    ...base.Bass,
+    description: "Pulse without a target. Hit all visible rivals in range.",
+  },
   Boinger: { ...base.Boinger, description: "Spring punch." },
   Transpose: {
     ...base.Transpose,

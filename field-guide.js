@@ -434,6 +434,7 @@ export function fieldGuide(
     climb:
       "On a usable connector spend one step on climb. Walk estimates exclude gadgets and drops. null means no current walk.",
     targets: options.targets,
+    ...(options.area && { area: options.area }),
     utility: `${me.utility} can be used directly with use_utility when listed. Swap changes equipped gear for free.`,
     usable: Object.fromEntries(
       CONNECTORS.filter((k) => canRide(me.bot, k)).map((k) => [k, s.board[k]]),

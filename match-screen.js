@@ -32,6 +32,7 @@ import {
   badge,
 } from "./match-hud.js";
 import { single, controls, createChat, actionName } from "./match-controls.js";
+import { createResults } from "./match-result.js";
 import { matchEffects } from "./match-sound.js";
 import "./match-screen.css";
 
@@ -118,6 +119,7 @@ function createScreen(initial) {
   let floor = floorOf(
     seat(initial, initial.selfSeat ?? initial.activeSeat)?.pos,
   );
+  const results = createResults();
   const viewport = createViewport($("#mp-board"), initial.board, {
     inspect,
     hover,
@@ -125,6 +127,7 @@ function createScreen(initial) {
       follow = id;
     },
     stepped: matchEffects,
+    settled: () => results.settled(state, api),
   });
   const chat = createChat({
     send: (args) => api.say(args),
@@ -288,7 +291,7 @@ function createScreen(initial) {
         ? ""
         : `<button title="Follow the active seat" id="mp-follow" aria-pressed="${follow === "active"}">${icon(Radio)}${follow ? "Following " + (follow === "active" ? "turn" : safe(actor(state, follow)?.chaser ? "Chaser" : follow)) : "Follow turn"}</button>`;
     if (aim || ping)
-      return `<b>${ping || actionName(me, aim)} · choose a tile</b>
+      return `<b>${ping || actionName(me, aim)} · ${aim === "use" && ["Flamer", "Mortar"].includes(me.gear) ? "choose a tile, occupied or empty" : "choose a tile"}</b>
       ${
         aim
           ? `<select aria-label="Choose target" id="mp-target"><option value="">${targets().length} targets</option>${targets()
@@ -337,7 +340,11 @@ function createScreen(initial) {
     $("#mp-report").innerHTML = report();
     syncPlayback($("#mp-playback"), replay);
     $("#mp-tools").innerHTML = endControls(
-      state.phase === "ended" || replay ? api : { exit: api.exit },
+      state.phase === "ended" && !replay
+        ? { ...api, results: true }
+        : replay
+          ? api
+          : { exit: api.exit },
     );
     const { pings, note } = chat.update(state, ping, replay, frames);
     $("#mp-bottom").innerHTML = bottomBar(note);
@@ -372,6 +379,7 @@ function createScreen(initial) {
     const b = e.target.closest("button");
     if (!b || b.disabled) return;
     const d = b.dataset;
+    if (d.matchTool === "results") return results.show(state, api);
     if (d.matchTool) return api[d.matchTool]();
     if (d.camera != null) {
       if (d.camera === "4") {
@@ -431,6 +439,7 @@ function createScreen(initial) {
     if (
       e.defaultPrevented ||
       modal.open ||
+      results.open ||
       e.repeat ||
       e.ctrlKey ||
       e.metaKey ||
@@ -580,6 +589,7 @@ function createScreen(initial) {
     main.removeEventListener("input", seek);
     document.removeEventListener("keydown", keydown);
     clearInterval(interval);
+    results.destroy();
     viewport.destroy();
     chat.destroy();
     main.classList.remove("match-screen", "watching");

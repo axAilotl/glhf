@@ -5,6 +5,7 @@ import { inside } from "./board-size.js";
 import { cardinal } from "./units.js";
 import { airRoutes } from "./air-paths.js";
 import { clearLine } from "./patrol.js";
+import { isRadial, areaRivals } from "./match-area.js";
 import { kitStats } from "./match-kit.js";
 import {
   hitAt,
@@ -64,7 +65,7 @@ function gearTargets(s, a, gear, add) {
   if (a.cooldowns[gear] || (kit.ammo && !a.ammo)) return;
   if (kit.breakage)
     for (const p of s.crates) if (adjacent(a.pos, p)) add("break", p);
-  if (gear === "Bubble") add("use", a.pos);
+  if (gear === "Bubble" || isRadial(gear)) add("use", a.pos);
   else if (gearFlights.includes(gear))
     for (const p of flights(s, a, gear)) add("use", p);
   else if (gear === "Forklift") forkliftTargets(s, a, add);
@@ -158,7 +159,7 @@ function throughSight(s, a, gear, add) {
     } else if (u.team !== a.team && u.kind !== "worker") add("use", u.pos);
   }
 }
-export function interact(s, a, action, p, available) {
+export function interact(s, a, action, p) {
   if (action === "wait") return "End turn.";
   if (action === "swap") {
     a.gear = a.gear === a.weapon ? a.utility : a.weapon;
@@ -252,11 +253,14 @@ export function interact(s, a, action, p, available) {
         if ((v.team || v.kind === "double") && adjacent(u.pos, v.pos))
           circuit.add(v);
     for (const v of circuit) damage(s, v, kit.damage);
-  } else {
-    const hits = ["Bass", "Chainsword"].includes(gear)
-      ? available.map((p) => unitAt(s, p))
-      : [target];
+  } else if (isRadial(gear)) {
+    const hits = areaRivals(s, a, occupied(s));
     for (const u of hits) damage(s, u, kit.damage);
+    return (
+      gear + " · " + (hits.length === 1 ? "1 hit." : hits.length + " hits.")
+    );
+  } else {
+    damage(s, target, kit.damage);
     if (kit.stun && target.hp)
       target.stun = Math.max(target.stun ?? 0, kit.stun);
   }

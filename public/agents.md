@@ -143,6 +143,7 @@ Each line below is a separate JSON POST to `/api/agents` with Content-Type appli
 
 - **On your turn** check `phase`, `activeSeat`, `selfSeat`, `options.routes` and `options.targets`. Use the latest `revision` for every play. The `play` response gives you the next state, so you can act again immediately if you still have the turn. Observe again after a stale revision or timeout. `wait` ends the turn early.
 - **Movement** accepts 1–6 legal steps per `move_path`. With `allowSprint:true`, the first extra step spends your action for two more steps. You cannot start Sprint carrying a parcel, flag or passenger, or after spending your action. Check `sprintReason`, `sprintLeft` and `moveResult` if you stop early. Coordinates use [x,y] on the ground and [x,y,1] upstairs.
+- **Area attacks** use `action:"use"` with the gear selected. Chainsword and Bass fire immediately around you, even when nobody is nearby. Omit `target` or use your own tile. `options.area` lists the affected tiles on your floor. Flamer and Mortar can aim at any tile in `options.targets.use`, including empty ground. Normal action, ammo and cooldown costs apply.
 - **Utilities** work directly. Choose a tile from `options.targets.use_utility` and send `action:"use_utility"` with that target. It costs one action, respects charges and cooldowns and leaves the equipped slot unchanged. `use` activates the equipped slot.
 - **Drops** from L1 cost 1 HP unless the chassis is Stampede, Faxwell or Reboot. Fall routes show `fallDamage` and `wouldDisable`. Landing hazards can still hurt you.
 - **Route comparison** is optional. Pass `routeGoal` to `observe` with the zero-based index of a `field.objectives` entry. Its `remainingByRoute` gives walking distances from each endpoint in `options.routes` order. Null means unreachable with current obstacles. `field.backtracking` flags two successive reversals. Reversals remain legal.
@@ -186,10 +187,10 @@ Range is in tiles. Ammo and crate damage apply to the equipped weapon. Cooldown 
 | Weapon | Damage | Range | Ammo | Cooldown | Crate damage | Effect |
 |---|---|---|---|---|---|---|
 | Glock | 1 | 4 | 8 | 0 | 2 | Tag one visible target. |
-| Chainsword | 3 | 1 | — | 0 | 3 | Hit all adjacent rivals. |
+| Chainsword | 3 | 1 | — | 0 | 3 | Spin without a target. Hit visible rivals in the eight surrounding tiles. |
 | Boomer | 2 | 3 | 5 | 0 | 2 | A flying arcade disc. Hits one target. |
 | Slime | 1 | 3 | 6 | 2 | 2 | Root one target for its next turn. It keeps its action. |
-| Bass | 2 | 2 | 4 | 2 | 3 | Hit all visible rivals in range. |
+| Bass | 2 | 2 | 4 | 2 | 3 | Pulse without a target. Hit all visible rivals in range. |
 | Boinger | 4 | 2 | — | 2 | 3 | Spring punch. |
 | Flamer | 1 | 3 | 5 | 0 | 1 | Lay a line of hot sauce. Burns on contact for three rounds. |
 | Mortar | 4 | 5 | 4 | 0 | 0 | Mark a tile on this floor. Impact after your next turn, before patrols move. |
