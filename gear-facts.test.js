@@ -180,11 +180,10 @@ test("every chassis, item and action in the game has facts", () => {
   );
   assert.ok(offered.length > 15);
   assert.deepEqual(without(offered, actionFacts), [], "add to actionFacts");
-  assert.deepEqual(
-    matchTools.find((t) => t.name === "play").inputSchema.properties.action
-      .enum,
-    Object.keys(actionFacts),
-  );
+  const { action, steps } = matchTools.find((t) => t.name === "play")
+    .inputSchema.properties;
+  assert.deepEqual(action.enum, Object.keys(actionFacts));
+  assert.ok(actionFacts.move_path.includes(`1–${steps.maxItems} steps`));
 });
 
 test("a new number on an item or a drive has to be put into words", () => {
