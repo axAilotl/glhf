@@ -55,7 +55,7 @@ export const hostVoices = {
   anchor: { voice: "rms", stretch: 0.82, rate: 0.84, gain: 1.21 },
   color: {
     voice: "awb",
-    pitch: 177,
+    pitch: 162,
     swing: 46,
     stretch: 0.97,
     rate: 1.16,
