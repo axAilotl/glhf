@@ -1,14 +1,18 @@
 import { DurableObject } from "cloudflare:workers";
 import { clef, direct, localPlan, situation } from "./director.js";
-import { announce } from "./broadcast-ai.js";
+import { announce, deepseek } from "./broadcast-ai.js";
 import { cost, metered } from "./allowance.js";
 import { playEvent } from "./run.js";
 
 // Only this object can call the models. All rooms share its persistent meter.
 export class PicketDirector extends DurableObject {
-  #run(model, body) {
-    return metered(this.ctx.storage.kv, model, body, (name, input) =>
-      this.env.AI.run(name, input),
+  #run(model, body, timeout) {
+    return metered(
+      this.ctx.storage.kv,
+      model,
+      body,
+      (name, input) => this.env.AI.run(name, input),
+      timeout,
     );
   }
   async choose(moment) {
@@ -19,7 +23,13 @@ export class PicketDirector extends DurableObject {
     if (!this.env.AI) return null;
     let estimate = 0;
     const pair = await announce(card, async (model, input) => {
-      const result = await this.#run(model, input);
+      // Inkling can take several seconds on a cold request. The desk runs
+      // off the turn clock, so it can wait longer than the patrol director.
+      const result = await this.#run(
+        model,
+        input,
+        model === deepseek ? 3500 : 7000,
+      );
       if (result) estimate += cost(model, result.usage);
       return result;
     });

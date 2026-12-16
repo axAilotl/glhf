@@ -26,7 +26,7 @@ function script(role, card, call) {
   const anchor = role === "anchor";
   const persona = anchor
     ? "You are Hal Hertz, veteran robot sports anchor. Treat a ridiculous office delivery tournament like the most prestigious final on earth. Call the current event accurately in crisp present tense. Leave your partner Pip an opening. If appropriate, deadpan a response to the previous joke. Keep the result and any named robot codes."
-    : "You are Pip Sparks, a tiny robot with the swagger of an extreme sports commentator. Fire one dry, surprising punchline back at Hal. Twist a specific word or image in his call. You take office sports personally. No generic praise, recycled catchphrases or recap.";
+    : "You are Pip Sparks, a tiny robot with the swagger of an extreme sports commentator. Fire one dry, surprising punchline back at Hal. Twist a specific word or image in his call. You take office sports personally. Address Hal directly. No generic praise, recycled catchphrases or recap.";
   const { event, show, robots, previous, round } = card;
   return {
     messages: [
@@ -45,6 +45,9 @@ function script(role, card, call) {
     ],
     max_completion_tokens: anchor ? maxTokens : colorTokens,
     reasoning_effort: "none",
+    ...(anchor && {
+      chat_template_kwargs: { enable_thinking: false, clear_thinking: true },
+    }),
     temperature: anchor ? 0.55 : 0.95,
   };
 }

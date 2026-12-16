@@ -54,7 +54,7 @@ async function listen() {
     assert.equal(view.deadline, deadline);
     if (view.booth.length > heard.length) break;
     await delay(300);
-  } while (Date.now() - start < 9500);
+  } while (Date.now() - start < 12000);
   assert.ok(view.booth.length > heard.length);
   heard = view.booth;
   console.log(
