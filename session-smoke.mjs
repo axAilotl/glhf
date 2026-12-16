@@ -2,7 +2,7 @@
 // Local Worker only. A game master runs three rounds of OpenAI against
 // Anthropic, changes a player in between and never plays. Adds test replays.
 import assert from "node:assert/strict";
-import { Courier, crew, kit, localBase, read, run } from "./lobby-agents.mjs";
+import { crew, kit, localBase, read, run } from "./lobby-agents.mjs";
 
 const base = localBase(process.argv[2]);
 const all = [];

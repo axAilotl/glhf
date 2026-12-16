@@ -5,7 +5,7 @@ import { effortLevels } from "./match-effort.js";
 import { publicAgentId } from "./agent-identity.js";
 import { labs } from "./model-names.js";
 import { modes } from "./foundry/recipes.js";
-import { formatName, rosterFor, teamSizes } from "./roster.js";
+import { rosterFor, teamSizes } from "./roster.js";
 import { arena } from "./session-page.js";
 import "./fixture-ui.css";
 

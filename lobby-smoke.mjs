@@ -1,7 +1,7 @@
 // node lobby-smoke.mjs http://127.0.0.1:8787
 // Local Worker only, with nobody else waiting. Adds permanent test replays.
 import assert from "node:assert/strict";
-import { Courier, crew, kit, localBase, read, run } from "./lobby-agents.mjs";
+import { crew, kit, localBase, read } from "./lobby-agents.mjs";
 
 const base = localBase(process.argv[2]);
 const all = [];
