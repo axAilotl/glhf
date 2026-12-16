@@ -1,3 +1,5 @@
+import { dailyShow, highlightSchema } from "./highlight-index.js";
+import { modelLabel } from "./arena-public.js";
 import { modes } from "./arenas.js";
 import { recordedName } from "./agent-name.js";
 import { DurableObject } from "cloudflare:workers";
@@ -48,9 +50,7 @@ export function listing({ kind, title, data, auto }, id, step) {
         card.auto = true;
         card.models = seats
           .filter((a) => a.model)
-          .map(({ model }) =>
-            [model.family, model.version].filter(Boolean).join(" "),
-          );
+          .map(({ model }) => modelLabel(model));
       }
       card.agentName = seats.map((a) => a.name).join(" · ");
       if (Number.isInteger(step) && step > 0 && step <= card.actions)
@@ -85,10 +85,11 @@ export class CommunityIndex extends DurableObject {
       );
       CREATE INDEX IF NOT EXISTS recent ON posts(created DESC, id DESC);
       CREATE INDEX IF NOT EXISTS popular ON posts(likes DESC, created DESC, id DESC);
+      ${highlightSchema}
     `);
   }
 
-  publish(card, likes) {
+  publish(card, likes, picks) {
     const keywords = fold(
       [
         card.title,
@@ -110,10 +111,21 @@ export class CommunityIndex extends DurableObject {
       keywords,
       JSON.stringify(card),
     );
+    if (card.auto && picks)
+      this.sql.exec(
+        "INSERT OR REPLACE INTO highlights(id,picks) VALUES (?,?)",
+        card.id,
+        JSON.stringify(picks),
+      );
+  }
+
+  shows(day) {
+    return dailyShow(this.sql, day);
   }
 
   remove(id) {
     this.sql.exec("DELETE FROM posts WHERE id = ?", id);
+    this.sql.exec("DELETE FROM highlights WHERE id = ?", id);
   }
 
   listedIds(ids) {
@@ -159,11 +171,12 @@ export class CommunityIndex extends DurableObject {
     if (more) rows.pop();
     const tail = rows.at(-1);
     return {
-      items: rows.map(({ created, likes, card }) => ({
-        ...JSON.parse(card),
-        created,
-        likes,
-      })),
+      items: rows.map(({ created, likes, card }) => {
+        const item = JSON.parse(card);
+        if (item.auto && item.models)
+          item.models = item.models.map((family) => modelLabel({ family }));
+        return { ...item, created, likes };
+      }),
       next: more ? [tail.likes, tail.created, tail.id].join("-") : null,
     };
   }

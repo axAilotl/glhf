@@ -1,5 +1,6 @@
 // Rank the captured frames. No turn simulation, inference, re-scoring or
 // audience-submitted text is used to decide who won.
+import { presence } from "./modes/zones.js";
 import { matchFrames } from "./match-tape.js";
 
 const team = (s, id) => s.seats.filter((a) => a.team === id);
@@ -56,6 +57,26 @@ function moment(s, before, call, booth) {
       "Lead change",
       "Team " + lead + " goes ahead · " + A + "–" + B,
     ];
+  // A scoreboard tick can belong to an unrelated player ending a round.
+  // Prefer the exact frame that cleared a contested point when it exists.
+  if (
+    ["hill", "dom"].includes(s.mode) &&
+    ["shove", "trample", "use", "use_utility", "throw"].includes(e.action)
+  ) {
+    const zone = s.board.zones.find(
+      (z, i) =>
+        z.tiles &&
+        (s.mode === "dom" || i === before.zoneIndex) &&
+        presence(before, z) === "contested" &&
+        presence(s, z) === side,
+    );
+    if (zone)
+      return [
+        93,
+        "Point clear",
+        player.name + " clears " + zone.name + " for Team " + side,
+      ];
+  }
   if (Array.isArray(e.disabled) && e.disabled.length)
     return [
       e.disabled.length > 1 ? 90 : 68,
@@ -103,6 +124,7 @@ export function highlights(tape, limit = 4) {
           c.seq > e.seq - 9 &&
           c.text &&
           c.channel === "Team" &&
+          c.messageSource !== "templated" &&
           c.seat[0] === e.seat[0],
       );
       const call = recent.findLast((c) => c.seat !== e.seat);
@@ -121,6 +143,7 @@ export function highlights(tape, limit = 4) {
         const teamwork = !!pair && call.seq >= start && own.seq >= start;
         const [base, category, title] = pick;
         const quote =
+          (category === "On comms" ? own : null) ??
           booth ??
           (teamwork ? own : null) ??
           lines.findLast((c) => c.channel === "All");
@@ -140,7 +163,9 @@ export function highlights(tape, limit = 4) {
             quote: quote?.text,
             speaker:
               quote &&
-              (booth ? "Pip" : s.seats.find((p) => p.id === quote.seat)?.name),
+              (quote === booth
+                ? "Pip"
+                : s.seats.find((p) => p.id === quote.seat)?.name),
           });
       }
     }
@@ -166,10 +191,24 @@ export function reelFor(records, limit = 5) {
   const pool = records.flatMap(({ tape, url }) =>
     highlights(tape).map((clip) => ({ tape, url, clip })),
   );
+  return selectReel(pool, limit);
+}
+
+export function highlightRanks(tape) {
+  return highlights(tape).map(({ category, score, start, end }) => ({
+    category,
+    score,
+    start,
+    end,
+  }));
+}
+
+export function selectReel(candidates, limit = 5) {
+  const pool = candidates.slice();
   const selected = [];
-  const weight = ({ tape, clip }) =>
+  const weight = ({ url, clip }) =>
     clip.score -
-    (selected.some((x) => x.tape.id === tape.id) ? 120 : 0) -
+    (selected.some((x) => x.url === url) ? 120 : 0) -
     (selected.some((x) => x.clip.category === clip.category) ? 40 : 0);
   while (pool.length && selected.length < limit) {
     pool.sort((a, b) => weight(b) - weight(a));

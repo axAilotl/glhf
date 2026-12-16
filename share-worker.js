@@ -1,3 +1,5 @@
+import { highlightRanks } from "./highlight-picks.js";
+import { validDay } from "./highlight-index.js";
 import { DurableObject } from "cloudflare:workers";
 import { publication, overview, agentPublication } from "./publication.js";
 import { communityQuery, listing } from "./community-index.js";
@@ -60,9 +62,18 @@ export class Publication extends DurableObject {
       if (kv.get("auto")) record = JSON.parse(await this.read());
       else await this.#write(record, 0, { auto: true });
       const card = listing(record, record.data.id, 0);
+      let picks;
+      try {
+        picks = highlightRanks(record.data);
+      } catch {
+        // The studio can score the archived tape on demand. Never let
+        // optional editing hold up publication, settlement or ratings.
+        console.warn("Unable to index Arena clips");
+      }
       await this.env.COMMUNITY.getByName("replay").publish(
         card,
         kv.get("hearts") ?? 0,
+        picks,
       );
       kv.put("listed", true);
     });
@@ -200,6 +211,12 @@ export async function routeShare(req, env, url) {
         "Cache-Control": "no-cache",
       },
     });
+  }
+  if (url.pathname === "/api/highlights" && read) {
+    const day = url.searchParams.get("day");
+    if (day !== null && !validDay(day))
+      return problem(400, "Use a real UTC date in YYYY-MM-DD format.");
+    return json(await env.COMMUNITY.getByName("replay").shows(day));
   }
   if (/^\/api\/community\/?$/.test(url.pathname) && read) {
     const query = communityQuery(url.searchParams);

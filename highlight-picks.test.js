@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { highlights, reelFor } from "./highlight-picks.js";
+import { dailyReel } from "./daily-reel.js";
+import { highlightRanks, highlights, reelFor } from "./highlight-picks.js";
 import { playPoint } from "./highlight-camera.js";
 
 // A small capture in the same delta format used for archived matches.
@@ -138,4 +139,73 @@ test("replays show the move's landing deck even when the next seat is upstairs",
   assert.deepEqual(playPoint(frame), [4, 2]);
   frame.seats[0].pos = null;
   assert.deepEqual(playPoint(frame), [3, 2]);
+});
+
+test("daily show finds a play beyond the latest dozen without downloading the whole day", async () => {
+  const records = Array.from({ length: 28 }, (_, i) => {
+    const t = tape(String(i));
+    t.events[3].action = "shove";
+    if (i === 26) t.events[3].action = "handoff";
+    if (i === 24) t.deltas[6] = { aboard: 4 };
+    t.public.push({
+      seq: 3,
+      seat: "A1",
+      channel: "All",
+      text: "Broadcast my joke!",
+    });
+    return { tape: t, url: "/replay/" + i };
+  });
+  const rows = records.map(({ tape }) => ({
+    id: tape.id,
+    picks: highlightRanks(tape),
+  }));
+  assert.doesNotMatch(JSON.stringify(rows), /Broadcast|Player/);
+  let reads = 0;
+  const read = async (id) => {
+    reads++;
+    return records[id].tape;
+  };
+  const { reel, count } = await dailyReel(rows, read);
+  assert.equal(count, 28);
+  assert.deepEqual(reel, reelFor(records));
+  assert.equal(reads, 5);
+  assert.equal(reel[0].tape.id, "24");
+  rows[26].picks = null;
+  const fallback = await dailyReel(rows, async (id) => {
+    if (id === "24") throw Error("Unlisted");
+    return read(id);
+  });
+  assert.equal(fallback.missing, 1);
+  assert.equal(fallback.reel[0].tape.id, "26");
+  assert.equal(fallback.reel.length, 5);
+});
+test("templated calls stay in playback without earning a teamwork bonus", () => {
+  const saved = tape("auto", 4);
+  saved.public = ["A1", "A2"].map((seat) => ({
+    seat,
+    seq: 1,
+    channel: "Team",
+    messageSource: "templated",
+    text: "Copy",
+  }));
+  assert.deepEqual(highlights(saved), []);
+  saved.events[1].action = "handoff";
+  assert.equal(highlights(saved)[0].score, 98);
+});
+
+test("a contested point is clipped when it clears, before the round pays out", () => {
+  const game = tape("objective", 6);
+  game.initial.board.zones[0].tiles = [
+    [0, 2],
+    [1, 2],
+  ];
+  game.deltas[0].zoneIndex = 0;
+  for (const s of Object.values(game.deltas[0].seats)) s.hp = 3;
+  game.events[1].action = "shove";
+  game.deltas[2] = { seats: { 1: { pos: [1, 3] } } };
+  game.deltas[5] = { score: { A: 1, B: 0 } };
+  const [best] = highlights(game);
+  assert.equal(best.category, "Point clear");
+  assert.equal(best.end, 2);
+  assert.match(best.title, /Player A1 clears Terminal for Team A/);
 });

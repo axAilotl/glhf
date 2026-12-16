@@ -116,3 +116,17 @@ main.highlight-studio {
     width: 32px;
   }
 }
+.cut-text > .cut-lineup {
+  font-size: 13px;
+  color: #55584f;
+}
+.cut-controls + .cut-story {
+  border-bottom: 2px solid var(--ink);
+}
+.cut-controls + .cut-story small {
+  color: #ab360d;
+  font-weight: 800;
+}
+.cut-pages {
+  gap: 24px;
+}
