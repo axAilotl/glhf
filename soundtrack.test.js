@@ -6,7 +6,7 @@ import { loopSeconds, notes } from "./soundtrack/arrange.js";
 import { LEAD, tracks, trackFor, trackURL } from "./tracks.js";
 import { themeIds } from "./themes.js";
 import { bots } from "./catalog.js";
-import { courierVoice } from "./voices.js";
+import { courierVoice, hostVoices } from "./voices.js";
 
 const file = (id) => new URL("public" + trackURL(id), import.meta.url);
 
@@ -80,4 +80,20 @@ test("voices run from small and high to large and low, with room between twins",
   );
   assert.ok(small > medium && medium > large);
   assert.deepEqual(courierVoice("Later"), courierVoice("Later", 0, "medium"));
+});
+
+test("the hosts are far apart and share no voice with a courier near their pitch", () => {
+  const { anchor, color } = hostVoices;
+  // Flite's rms speaks at about 98 Hz whatever it is asked.
+  const heard = { anchor: 98 * anchor.rate, color: color.pitch * color.rate };
+  assert.ok(heard.color > heard.anchor * 2);
+  assert.ok(color.stretch / color.rate < anchor.stretch / anchor.rate);
+  for (const bot of bots)
+    for (let twin = 0; twin < 6; twin++) {
+      const v = courierVoice(bot, twin);
+      assert.notEqual(v.voice, anchor.voice);
+      assert.equal(v.swing, undefined);
+      if (v.voice === color.voice)
+        assert.ok(v.pitch * v.rate * 2 < heard.color, bot);
+    }
 });

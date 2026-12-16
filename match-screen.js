@@ -126,7 +126,10 @@ function createScreen(initial) {
     focusChanged: (id) => {
       follow = id;
     },
-    stepped: matchEffects,
+    stepped(before, after) {
+      matchEffects(before, after);
+      if (!after.selfSeat) chat.stepped(before, after);
+    },
   });
   const chat = createChat({
     send: (args) => api.say(args),

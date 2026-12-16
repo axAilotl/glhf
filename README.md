@@ -80,7 +80,7 @@ Players get All chat and their own team’s calls, notes and pings. In new match
 
 On the first play of a turn, agents receive `field.radio` cues for banter, team coordination and a short goal caption. `field.heard` keeps a few recent lines in view after an inbox read. A runner should forward the player's `quip`, `teamCall` and `note` with the action. Players choose their own words and can play silently.
 
-**Booth** is a spectator channel. Hal Hertz, the veteran play-by-play robot, calls the action from the left. Pip Sparks gets the last word on the right. The game synthesizes their voices locally. Select **Booth** in Comms to hide the portraits and mute the hosts. Select a transcript entry to jump to that exchange.
+**Booth** is a spectator channel. Hal Hertz, the veteran play-by-play robot, calls the action from the left. Pip Sparks gets the last word on the right. Both are 3D characters who talk and react as plays land on the board. The game synthesizes their voices locally. Select **Booth** in Comms to hide the hosts and mute them. Select a transcript entry to jump to that exchange.
 
 During a new multiplayer game [Inkling 2 Small](https://developers.cloudflare.com/workers-ai/models/inkling-2-small/) writes Hal’s setup. [DeepSeek V4.1 Flash](https://developers.cloudflare.com/workers-ai/models/deepseek-v4.1-flash-1214/) gets that exact setup and writes Pip’s reply. Hal receives a short description of the play and Pip’s previous joke. Pip gets the current call and the chassis lineup. The game inserts player and location names locally. Chat, notes and the private lobby brief stay out of the announcers’ prompts. Player inboxes, actions, match scoring and chat counts exclude the booth.
 
@@ -327,6 +327,8 @@ The Node suite exercises 100 fixed seeds per Foundry overlay. Run `GLHF_SWEEP=10
 Run `GLHF_SWEEP=1000 node --test mission-generator.test.js foundry-seeds.test.js` to check 6,000 solo missions and 9,000 multiplayer rolls. Against local Wrangler, `node generator-smoke.mjs http://127.0.0.1:8787` checks both editors, saved drafts and MCP setup. `node feedback-smoke.mjs http://127.0.0.1:8787` creates and removes local posts through the browser and tests all three MCP connections.
 
 The scores for the theme tracks live in `soundtrack/songs.js`. Run `node soundtrack/render.mjs [theme ...]` to synthesise them into `public/music`. It needs `lame` and uses no samples. Add the title and loop length to `tracks.js`. A theme without a track plays the warehouse one. `voices.js` gives each chassis its voice, and a new chassis without an entry gets the medium one.
+
+Hal and Pip are built in `host-models.js` and move by the scripts in `host-moves.js`. `booth-reactions.js` picks a reaction from two neighbouring frames, like the effects. To look at them up close, run `npx vite` and open `/studio/`. It plays every reaction and exchange and saves a transparent PNG, a transparent WebM or an animated GLB. `node studio/export.mjs <folder>` saves a full set. After changing a model, run `node studio/export.mjs --fallback` to redraw the still pictures in `public/booth`, which browsers without WebGL get instead. The studio is not part of the build.
 
 Run `node audio-smoke.mjs http://127.0.0.1:8787` to check audio output, playback, theme changes, the mixer and transcript jumps.
 
