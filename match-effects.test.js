@@ -132,6 +132,28 @@ test("every weapon and utility gives its own effect and sound from a real turn",
   assert.equal(voices.size, weapons.length + utilities.length);
 });
 
+test("Overhead's own jump looks and sounds like a flight and hurts nobody", () => {
+  const m = match("hill", { A1: { bot: "Overhead" } }, (s) => {
+    put(s, { A1: [5, 5], B1: [1, 1], A2: [1, 3], B2: [1, 10] });
+    s.board.voids = [[5, 5, 1]];
+    s.board.floors = 2;
+  });
+  for (const target of [
+    [6, 5, 1],
+    [5, 5],
+  ]) {
+    const list = play(m, "jump", target);
+    assert.deepEqual(kinds(list), ["Jetpack"]);
+    assert.deepEqual(list[0].to, target);
+    assert.equal(list[0].path.length, 2);
+    assert.equal(list[0].special, true);
+    const me = m.room.state.seats[0];
+    assert.equal(me.hp, me.maxHP);
+    me.cooldowns = {};
+    me.actionsLeft = 1;
+  }
+});
+
 test("every effect kind except the four with their own sounds has a recipe", () => {
   assert.deepEqual(
     effectKinds.filter((kind) => !recipes[kind]),

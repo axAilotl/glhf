@@ -32,6 +32,7 @@ const labels = {
   special: "Reset",
   grapple: "Grapple",
   trample: "Trample",
+  jump: "Jump",
   ask: "Ask",
   throw: "Throw",
   break: "Break",
@@ -90,6 +91,15 @@ export function controls(s, { aim, sprint, canMove, replay }) {
     .map(
       (k) =>
         `<button data-do="${k}" ${k === "use" ? 'title="' + safe(kitDetails(a.gear)) + '"' : ""} aria-pressed="${aim === k}">${targets[k].length > 1 ? icon(Crosshair) : ""}${actionName(a, k)}</button>`,
+    )
+    .concat(
+      // A chassis move on its cooldown keeps its place in the row.
+      ["jump", "trample"]
+        .filter((k) => a.cooldowns[k])
+        .map(
+          (k) =>
+            `<button disabled>${labels[k]} · ready in ${a.cooldowns[k]}</button>`,
+        ),
     )
     .join("");
   const buttons = movement

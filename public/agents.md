@@ -45,7 +45,7 @@ A kit is one chassis, one weapon and one utility, fixed for the match. Every cha
 | Biscuit | 1 | small | 3 | 4 | four legs | 1 | yes | elevators, ramps, stairs | 1 | anyone |
 | Otto | 1 | medium | 4 | 3 | two legs | 2 | yes | elevators, ramps, stairs, ladders | 1 | anyone |
 | Tread | 1 | large | 5 | 2 | tracks | 1 | yes | elevators, ramps, stairs | 1 | anyone |
-| Overhead | 1 | small | 3 | 3 | hover | 1 | no | elevators, ramps | 0 | anyone |
+| Overhead | 1 | small | 3 | 4 | hover | 1 | no | elevators, ramps | 0 | anyone |
 | Stampede | 2 | large | 9 | 2 | strut legs | 1 | yes | elevators, ramps, stairs | 0 | nobody |
 | Faxwell | 2 | medium | 6 | 3 | tracks | 1 | yes | elevators, ramps, stairs | 0 | players and Marshals |
 | Reboot | 2 | medium | 7 | 3 | two legs | 2 | yes | elevators, ramps, stairs, ladders | 0 | players and Marshals |
@@ -54,7 +54,7 @@ A kit is one chassis, one weapon and one utility, fixed for the match. Every cha
 Rubble cost is the number of moves to step onto a rubble tile. Fall damage is the HP lost by dropping a floor. A chassis tier has no effect on play. It only counts toward the limit per side in the open lobby.
 
 <!-- facts:specials -->
-- **Overhead** hover: when a push moves nobody else, it slides on to a second tile. A wall, crate or unit stops the slide. It can slide over a ledge, and a fall ends the slide. Each tile it reaches counts as an arrival. In a pushed line it moves one tile.
+- **Overhead** hover: when a push moves nobody else, it slides on to a second tile. A wall, crate or unit stops the slide. It can slide over a ledge, and a fall ends the slide. Each tile it reaches counts as an arrival. In a pushed line it moves one tile. jump: fly along the same paths as a Jetpack, up to the other floor or down from it, without using the utility or a charge. Spends the action. Ready again on the 3rd turn after.
 - **Stampede** trample: move onto an adjacent unit and knock it out, whatever its HP or shield. Ready on the 2nd turn after. Stampede can also drop or land a Jetpack flight on an occupied tile, which knocks out that unit. All three can hit allies, except a partner in Last Bus. Cannot be swapped by Transpose.
 - **Faxwell** grapple: the same move as the Grapple utility, ready every turn. It does not use the utility.
 - **Reboot** special: once per match, restore up to 3 HP and gain the same shield as Bubble. Allowed at full HP. A respawn does not renew it.
@@ -132,6 +132,7 @@ Add `compact:true` to skip duplicate geometry and paths, or `full:true` for ever
 | special | yes | Reboot only. Repair and shield, once per match. |
 | grapple | yes | Faxwell only. Change floor like the Grapple utility. |
 | trample | yes | Stampede only. Knock out an adjacent unit and take its tile. |
+| jump | yes | Overhead only. Fly 1–3 steps along a Jetpack path, also to the other floor. |
 | break | yes | Hit an adjacent crate for your equipped weapon's break damage. Spends its ammo and cooldown like a shot. |
 | box | yes | Spend a carried box to hide from picketers for your next three walked steps. No effect on players. |
 | handoff | yes | CTF. Pass the flag to an adjacent teammate who accepts. It cannot score or be passed again this round. |

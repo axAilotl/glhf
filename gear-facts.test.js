@@ -564,6 +564,35 @@ test("Faxwell grapples every turn and Reboot repairs once per match", () => {
   assert.equal(matchOptions(s).targets.special, undefined);
 });
 
+test("Overhead jumps between floors and waits for the 3rd turn after", () => {
+  const hover = (place = {}, extra = {}) =>
+    stage(
+      { bot: "Overhead", utility: "Bubble" },
+      { map: { voids: [east(1, 1)], crates: [east(1)], ...extra }, place },
+    );
+  // Up past a crate, through the gap above it, and back down for nothing.
+  let s = hover();
+  s = play(s, "jump", { target: east(2, 1) });
+  assert.deepEqual(courier(s, "A1").pos, east(2, 1));
+  assert.equal(courier(s, "A1").actionsLeft, 0);
+  assert.equal(courier(s, "A1").cooldowns.Bubble, undefined);
+  for (const ready of [false, false, true]) {
+    s = back(s);
+    assert.equal(!!matchOptions(s).targets.jump, ready);
+  }
+  const { maxHP } = courier(s, "A1");
+  s = play(s, "jump", { target: me });
+  assert.equal(hp(s, "A1"), maxHP, "no fall damage");
+  // Walls, a taken landing and three steps are the limits.
+  const lands = (state, p) =>
+    !!matchOptions(state).targets.jump?.some((q) => same(p, q));
+  assert.ok(lands(hover(), east(3)));
+  assert.ok(!lands(hover(), east(4)));
+  assert.ok(!lands(hover({ B1: east(3) }), east(3)));
+  assert.ok(!lands(hover({}, { walls: [east(1)] }), east(3)));
+  assert.equal(matchOptions(stage({ bot: "Otto" })).targets.jump, undefined);
+});
+
 test("slime, shields, decoys and Transpose last and act as stated", () => {
   let s = stage(
     { weapon: "Slime" },
@@ -659,6 +688,7 @@ test("every action does what it says and spends the action only where stated", (
     special: () => stage({ bot: "Reboot" }),
     grapple: () => stage({ bot: "Faxwell" }, { map: { voids: [east(1, 1)] } }),
     trample: () => stage({ bot: "Stampede" }, { place: { B1: east(1) } }),
+    jump: () => stage({ bot: "Overhead" }),
     break: () => stage({}, { map: { crates: [east(1)] } }),
     box: () => stage({}, { place: { A1: { pos: me, boxes: 1 } } }),
     throw: () => {

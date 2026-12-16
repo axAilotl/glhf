@@ -593,7 +593,9 @@ function createScreen(initial) {
           ? "grapple"
           : me.bot === "Stampede"
             ? "trample"
-            : "special",
+            : me.bot === "Overhead"
+              ? "jump"
+              : "special",
       b: "box",
       r: "break",
     }[key];

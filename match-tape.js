@@ -179,7 +179,7 @@ function boothTrack(lines, events) {
 }
 const nested = new Set(
   (
-    "A B at queue memory expires fresh burned trample carrier dropRound returnRound handoffRound id team leader pos kind name hp maxHP order parked group boarded aboard tier splash hits damage chaser pursuit stun turn owner remaining trail index path from to moves steps route age heat source duration target active cooldowns special " +
+    "A B at queue memory expires fresh burned trample jump carrier dropRound returnRound handoffRound id team leader pos kind name hp maxHP order parked group boarded aboard tier splash hits damage chaser pursuit stun turn owner remaining trail index path from to moves steps route age heat source duration target active cooldowns special " +
     [...utilities, ...weapons].join(" ")
   ).split(" "),
 );

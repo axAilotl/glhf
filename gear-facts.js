@@ -155,7 +155,7 @@ export const gearFacts = {
 // there is nothing more to say.
 export const specials = {
   Overhead:
-    "hover: when a push moves nobody else, it slides on to a second tile. A wall, crate or unit stops the slide. It can slide over a ledge, and a fall ends the slide. Each tile it reaches counts as an arrival. In a pushed line it moves one tile.",
+    "hover: when a push moves nobody else, it slides on to a second tile. A wall, crate or unit stops the slide. It can slide over a ledge, and a fall ends the slide. Each tile it reaches counts as an arrival. In a pushed line it moves one tile. jump: fly along the same paths as a Jetpack, up to the other floor or down from it, without using the utility or a charge. Spends the action. Ready again on the 3rd turn after.",
   Dusty: null,
   Biscuit: null,
   Otto: null,
@@ -189,6 +189,7 @@ export const actionFacts = {
   special: "Reboot only. Repair and shield, once per match",
   grapple: "Faxwell only. Change floor like the Grapple utility",
   trample: "Stampede only. Knock out an adjacent unit and take its tile",
+  jump: "Overhead only. Fly 1–3 steps along a Jetpack path, also to the other floor",
   break:
     "Hit an adjacent crate for your equipped weapon's break damage. Spends its ammo and cooldown like a shot",
   box: "Spend a carried box to hide from picketers for your next three walked steps. No effect on players",
