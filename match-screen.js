@@ -75,6 +75,7 @@ function createScreen(initial) {
      <div id="mp-board"></div>
      <div class="mp-camera">${camera()}</div>
      <div id="mp-floors"></div>
+     <div id="mp-caption" hidden></div>
      <div id="mp-hint" aria-live="polite"></div>
     </div>
     <div id="mp-bottom"></div>
@@ -88,7 +89,18 @@ function createScreen(initial) {
     <section id="mp-chat"></section>
     <div id="mp-tools"></div>
    </aside>`;
-  let state, api, me, pins, canMove, aim, ping, sprint, selected, follow, press;
+  let state,
+    api,
+    me,
+    pins,
+    canMove,
+    aim,
+    ping,
+    sprint,
+    selected,
+    follow,
+    press,
+    manualDeck = false;
   let floor = floorOf(
     seat(initial, initial.selfSeat ?? initial.activeSeat)?.pos,
   );
@@ -316,7 +328,7 @@ function createScreen(initial) {
         const i = e.target.value;
         if (i !== "") submit({ action: aim, target: targets()[Number(i)] });
       };
-    const pings = chat.update(state, ping, replay);
+    const pings = chat.update(state, ping, replay, frames);
     viewport.update(state, {
       floor,
       pins,
@@ -347,6 +359,7 @@ function createScreen(initial) {
     }
     if (d.deck != null) {
       if (follow) viewport.lookAt(null);
+      manualDeck = true;
       floor = Number(d.deck);
       return paint();
     }
@@ -480,9 +493,25 @@ function createScreen(initial) {
       )
     )
       ping = null;
+    const changedFrame = state?.seq !== next.seq;
     state = next;
     api = callbacks;
     me = seat(state, state.selfSeat);
+    if (callbacks.replay?.focusSeat) {
+      const target = seat(state, callbacks.replay.focusSeat);
+      if (target?.pos) {
+        viewport.lookAt(target.pos);
+        floor = floorOf(target.pos);
+      }
+    } else if (
+      !manualDeck &&
+      !follow &&
+      changedFrame &&
+      !me &&
+      state.lastEvent?.action === "climb" &&
+      state.lastEvent.to
+    )
+      floor = floorOf(state.lastEvent.to);
     if (follow) {
       const actor = seat(
         state,

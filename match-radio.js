@@ -1,76 +1,89 @@
-import voiceURL from "@echogarden/flite-wasi/flite.wasm?url";
+import { audio, audible, bus, onSilence, duck } from "./mixer.js";
+import { voiceData } from "./voice-data.js";
 
-// Never speak private lines. Use an on-device voice or the bundled Flite
-// runtime, and supersede an old announcement without delaying a turn.
-let flite;
-export function matchRadio() {
-  let audio,
-    source,
-    serial = 0,
+// Only feed the radio messages visible to this seat. Preserve bursts in
+// arrival order, including several seats speaking on the opening frame.
+export function matchRadio(caption) {
+  let source,
+    active,
+    queue = [],
     seen,
-    wasPlaying = false;
-  const browser = window.speechSynthesis;
-  const silent = () => localStorage.mute === "yes" || document.hidden;
+    wasPlaying = false,
+    lastIndex;
   function stop() {
-    serial++;
-    browser?.cancel();
+    queue = [];
+    active = null;
     source?.stop();
     source = null;
+    duck(false);
+    caption(null);
   }
-  function checkMute() {
-    if (silent()) stop();
-  }
-  document.addEventListener("visibilitychange", checkMute);
-  document.addEventListener("click", checkMute);
-  async function announce(c) {
-    stop();
-    if (silent() || c.channel !== "All" || !c.text) return;
-    const run = serial;
+  const unsubscribe = onSilence(stop);
+  async function next() {
+    if (active || !queue.length) return;
+    if (!audible("voices")) return stop();
+    const line = (active = queue.shift());
+    const finish = () => {
+      if (active !== line) return;
+      source = active = null;
+      caption(null);
+      duck(false);
+      next();
+    };
     try {
-      const voices = browser?.getVoices().filter((v) => v.localService) ?? [];
-      if (voices.length) {
-        const line = new SpeechSynthesisUtterance(c.text);
-        line.voice = voices.find((v) => v.lang.startsWith("en")) ?? voices[0];
-        line.rate = 1.08;
-        line.pitch = c.seat[0] === "A" ? 1.09 : 0.89;
-        browser.speak(line);
-        return;
-      }
-      if (!window.AudioContext) return;
-      audio ??= new AudioContext();
-      if (audio.state !== "running") await audio.resume();
-      flite ??= WebAssembly.compileStreaming(fetch(voiceURL));
-      const { synth } = await import("./speech.js");
-      const module = await flite;
-      if (run !== serial || silent()) return;
-      const buffer = await audio.decodeAudioData(await synth(module, c.text));
-      if (run !== serial || silent()) return;
+      const data = await voiceData(line.text);
+      if (active !== line) return;
+      const buffer = await audio.decodeAudioData(data);
+      if (active !== line) return;
       source = audio.createBufferSource();
       source.buffer = buffer;
-      source.playbackRate.value = c.seat[0] === "A" ? 1.14 : 0.93;
-      source.connect(audio.destination);
+      source.playbackRate.value =
+        { A1: 1.09, A2: 1.19, B1: 0.92, B2: 1.01 }[line.seat] ?? 1;
+      const pan = audio.createStereoPanner();
+      pan.pan.value = line.seat[0] === "A" ? -0.24 : 0.24;
+      source.connect(pan).connect(bus.voices);
+      source.onended = finish;
+      caption(line);
+      duck(true);
       source.start();
     } catch {
-      // The same line remains available in the caption log.
+      finish();
     }
   }
   function update(messages, replay, muted) {
-    const all = messages.filter((c) => c.channel === "All");
-    if (muted || (replay && !replay.playing)) stop();
-    else if (
-      ((seen != null && all.length > seen) ||
-        (replay?.playing && !wasPlaying && replay.index === 0 && all.length)) &&
-      (!replay || replay.playing)
+    const lines = messages.filter(
+      (c) => c.text && ["Team", "All"].includes(c.channel),
+    );
+    const allowed = (c) => !muted.has(c.channel);
+    let fresh = [];
+    if (
+      replay &&
+      ((!replay.playing && !replay.finished) || (replay.playing && !wasPlaying))
     )
-      announce(all.at(-1));
-    seen = all.length;
-    wasPlaying = replay?.playing;
+      stop();
+    if (replay?.playing && !wasPlaying)
+      fresh = lines.filter((c) => c.seq === replay.index);
+    else if (
+      seen != null &&
+      lines.length > seen &&
+      (!replay ||
+        ((replay.playing || replay.finished) && lastIndex !== replay.index))
+    )
+      fresh = lines.slice(seen);
+    seen = lines.length;
+    wasPlaying = !!replay?.playing;
+    lastIndex = replay?.index;
+    const waiting = queue.filter(allowed);
+    if (active && !allowed(active)) stop();
+    if (!audible("voices")) return;
+    queue = waiting.concat(fresh.filter(allowed)).slice(-8);
+    next();
   }
-  function destroy() {
-    stop();
-    document.removeEventListener("visibilitychange", checkMute);
-    document.removeEventListener("click", checkMute);
-    audio?.close();
-  }
-  return { update, destroy };
+  return {
+    update,
+    destroy() {
+      unsubscribe();
+      stop();
+    },
+  };
 }

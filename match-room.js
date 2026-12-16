@@ -2,7 +2,14 @@ import { agentName } from "./agent-name.js";
 import { makeArena, normalizeArena } from "./arenas.js";
 import { bots, weapons, utilities } from "./catalog.js";
 import { agentTurnMs, roomLifetime } from "./room-clock.js";
-import { addComms, readComms, lineText } from "./match-view.js";
+import { fieldGuide } from "./field-guide.js";
+import {
+  visibleEvent,
+  lineAvailable,
+  addComms,
+  readComms,
+  lineText,
+} from "./match-view.js";
 import { createMatch, playMatch, matchOptions } from "./match.js";
 import { frameDelta } from "./match-tape.js";
 
@@ -105,6 +112,7 @@ export function lobbyState(config = {}) {
     revision: 0,
     seq: 0,
     brief: "",
+    broadcast: true,
     comms: [],
     allowMaps: false,
   };
@@ -121,8 +129,27 @@ export function seatView(r, who, args = {}) {
     args.revision === r.revision &&
     args.boardHash === s.board.hash &&
     !args.full;
-  const mail = readComms(r.comms, s, team, args.full ? 0 : args.inbox);
+  const mail = readComms(
+    r.comms,
+    s,
+    team,
+    args.full ? 0 : args.inbox,
+    r.broadcast,
+  );
+  const agent =
+    s.phase === "playing" &&
+    s.seats.find((a) => a.id === selfSeat && a.control === "Agent");
   const header = {
+    broadcast: !!r.broadcast,
+    ...(agent
+      ? {
+          canSend: {
+            quip: lineAvailable(r.comms, s, selfSeat, "All"),
+            teamCall: lineAvailable(r.comms, s, selfSeat, "Team"),
+            ping: lineAvailable(r.comms, s, selfSeat, "ping"),
+          },
+        }
+      : {}),
     revision: r.revision,
     seq: r.seq,
     deadline: r.deadline,
@@ -144,8 +171,12 @@ export function seatView(r, who, args = {}) {
   if (r.accepted?.[selfSeat] === s.round) delete opts.targets.accept;
   if (r.swaps >= 6) delete opts.targets.swap;
   return {
-    ...view,
+    ...(agent
+      ? { revision: r.revision, field: fieldGuide(s, agent, opts, r.deadline) }
+      : {}),
     ...header,
+    ...view,
+    lastEvent: visibleEvent(s.lastEvent, team),
     duel: r.duel,
     selfSeat,
     team,
@@ -219,8 +250,8 @@ export function seatRequest(r, who, mcp, name, args) {
   )
     throw Error("Use the assigned seat and client.");
   if (
-    r.publicMatch &&
-    [args.note, args.text].some(
+    (r.publicMatch || r.broadcast) &&
+    [args.note, args.text, args.quip, args.teamCall].some(
       (v) =>
         typeof v === "string" &&
         /(?:[qs]\.[0-9a-f]{64}|\/(?:mcp|room|arena)\/[0-9a-f]{32,}|multiplayer#[0-9a-f]{32})/i.test(
@@ -365,6 +396,19 @@ export function seatRequest(r, who, mcp, name, args) {
     target: args.target,
     accept: args.accept,
   });
+  // Stage both messages before mutating the room. A route speaks once, on
+  // its first accepted tile, even when the final step starts a new round.
+  const skipped = [],
+    pending = [];
+  for (const [name, channel] of [
+    ["teamCall", "Team"],
+    ["quip", "All"],
+  ]) {
+    if (args[name] == null) continue;
+    if (!lineAvailable(r.comms, s, id, channel)) skipped.push(name);
+    else addComms(pending, s, id, { channel, text: args[name] }, r.seq + 1);
+  }
+  r.comms.push(...pending);
   if (args.action === "swap") r.swaps++;
   if (accept) r.accepted[id] = s.round;
   const deltas = record(r, frames, { note });
@@ -382,6 +426,7 @@ export function seatRequest(r, who, mcp, name, args) {
   return {
     deltas,
     moveResult: {
+      ...(skipped.length ? { alreadySent: skipped } : {}),
       executed: frames.length,
       stop,
       pos: a.pos,

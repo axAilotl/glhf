@@ -76,10 +76,19 @@ export function matchTape(room, entries) {
     version: 4,
     id,
     created,
-    initial: { board: s.board, brief, opener, clock: 15000, rules: 1 },
+    initial: {
+      board: s.board,
+      brief,
+      opener,
+      clock: 15000,
+      rules: 1,
+      ...(room.broadcast ? { broadcast: true } : {}),
+    },
     deltas,
     events: entries.slice(1).map((f) => f.event),
-    public: room.comms.filter((c) => c.channel === "All"),
+    public: room.comms.filter(
+      (c) => c.channel === "All" || (room.broadcast && c.channel === "Team"),
+    ),
   };
 }
 export function* matchFrames(tape) {
@@ -88,6 +97,7 @@ export function* matchFrames(tape) {
   let frame = {
     board,
     brief,
+    broadcast: tape.initial.broadcast === true,
     mode: board.mode,
     opener,
     roundCap: board.roundCap,
@@ -151,7 +161,7 @@ export function normalizeMatchTape(raw) {
       array(raw.events, 4096) &&
       array(raw.deltas, 4097) &&
       raw.deltas.length === raw.events.length + 1 &&
-      array(raw.public, 180),
+      array(raw.public, raw.initial?.broadcast === true ? 360 : 180),
   );
   check(
     raw.initial?.clock === 15000 &&
@@ -182,23 +192,33 @@ export function normalizeMatchTape(raw) {
       opener: raw.initial.opener,
       clock: 15000,
       rules: 1,
+      ...(raw.initial.broadcast === true ? { broadcast: true } : {}),
     },
     public: raw.public.map((c, i) => {
       check(
-        c.channel === "All" &&
+        (c.channel === "All" ||
+          (raw.initial.broadcast === true && c.channel === "Team")) &&
           ids.includes(c.seat) &&
           num(c.seq, raw.events.length) &&
           (!i || c.seq >= raw.public[i - 1].seq) &&
           num(c.round, board.roundCap) &&
           (!c.at || point(c.at)),
       );
+      if (c.ping != null)
+        check(
+          c.channel === "Team" &&
+            ["GO", "HOLD", "PASS", "HELP"].includes(c.ping) &&
+            point(c.at) &&
+            c.text == null,
+        );
+      else check(typeof c.text === "string" && c.text.trim());
       return {
         seat: c.seat,
-        channel: "All",
+        channel: c.channel,
         round: c.round,
         seq: c.seq,
         at: c.at ?? null,
-        text: lineText(c.text, 160),
+        ...(c.ping ? { ping: c.ping } : { text: lineText(c.text, 160) }),
       };
     }),
     events: raw.events.map((e, i) => {

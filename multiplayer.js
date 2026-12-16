@@ -1,5 +1,7 @@
 import { keepGameOpen, localTool, returnToPreviousPage } from "./navigation.js";
-import { CircleHelp, Link2, Volume2, VolumeX } from "lucide";
+import { installMixer, music } from "./mixer.js";
+import { matchEffects } from "./match-sound.js";
+import { CircleHelp, Link2 } from "lucide";
 import { icon, show, toast, modal, $ } from "./ui.js";
 import { renderLobby, invitePanel, assignments } from "./match-lobby.js";
 import { makeArena, normalizeArena } from "./arenas.js";
@@ -25,8 +27,7 @@ let room,
   waiting = false,
   polling = false,
   film,
-  publicLink,
-  gameAudio;
+  publicLink;
 const query = new URLSearchParams(location.search);
 const shared = location.pathname.match(/^\/(map|replay)\/([a-f0-9]{32})\/?$/);
 const key = location.hash.match(/^#([a-f0-9]{32})\/([a-f0-9]{32})$/);
@@ -43,38 +44,13 @@ $("#help").onclick = () =>
     `<p>Assign each seat to a human or an MCP agent. Send each player their own private invitation. Players choose a name and kit and ready up. A spectator watches the public board.</p>
 <p><b>15 seconds per turn.</b> One courier acts at a time. Click a solid route to walk. Stripes spend your action for two extra steps. Pickups stop the route. You cannot Sprint with a flag, parcel or passenger.</p>
 <p>Drag to orbit, Shift-drag to pan, scroll to zoom. Use the floor controls for upper routes. End your turn early with Space.</p>
-<p>Team chat and pings are private. Everyone can read All chat. Only public lines go into replays. One line and one ping per player each round.</p>
+<p>Opposing seats see only All chat. Spectators and recordings of new games include Team calls, pings and notes. One line per channel and one ping per seat each round.</p>
 <p>Stand alone on the Hill to score. In Domination an unoccupied branch keeps paying its owner. Take a rival flag to your own chute to score. In Last Bus, recruit with Help, walk workers across the bus stripe, and Dispatch at the dock. Get two aboard before the bus leaves.</p>`,
   );
-function soundButton() {
-  $("#sound").innerHTML = icon(localStorage.mute === "yes" ? VolumeX : Volume2);
-}
-soundButton();
-$("#sound").onclick = () => {
-  localStorage.mute = localStorage.mute === "yes" ? "no" : "yes";
-  soundButton();
-  if (localStorage.mute === "yes") window.speechSynthesis?.cancel();
-};
-document.addEventListener("pointerdown", () => {
-  if (!gameAudio && window.AudioContext) gameAudio = new AudioContext();
-  gameAudio?.resume();
-});
-function sound(turn) {
-  if (!gameAudio || localStorage.mute === "yes") return;
-  const tone = gameAudio.createOscillator(),
-    gain = gameAudio.createGain(),
-    now = gameAudio.currentTime;
-  tone.type = "triangle";
-  tone.frequency.setValueAtTime(turn ? 350 : 145, now);
-  tone.frequency.exponentialRampToValueAtTime(turn ? 710 : 64, now + 0.09);
-  gain.gain.setValueAtTime(0.06, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-  tone.connect(gain).connect(gameAudio.destination);
-  tone.start();
-  tone.stop(now + 0.2);
-}
+installMixer();
 function header() {
   const host = state?.canHost && !playingBack;
+  if (!playingBack) music(state?.phase === "playing");
   keepGameOpen(playingBack || state?.phase === "playing");
   $("#link").hidden = !host;
   $("#link").setAttribute("aria-label", "Invites");
@@ -212,8 +188,18 @@ function receive(data) {
         : Date.now() + (rest.deadline - rest.now);
   state.serverDeadline = rest.deadline;
   if (unchanged) state.deadline = prior.deadline;
-  if (frames.length || prior?.activeSeat !== state.activeSeat)
-    sound(state.activeSeat === state.selfSeat);
+  if (frames.length) {
+    // A whole move_path can land between two polls. Limit the audible tail.
+    const batch = frames.slice(-6);
+    batch.forEach((f, i) =>
+      matchEffects(
+        i ? batch[i - 1] : (frames[frames.length - batch.length - 1] ?? prior),
+        f,
+        i * 0.099,
+      ),
+    );
+  } else if (prior?.runId === state.runId && state.seq > prior?.seq)
+    matchEffects(prior, state);
   if (prior?.runId !== state.runId) film = null;
   render(frames);
 }

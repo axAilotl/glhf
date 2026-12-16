@@ -8,6 +8,7 @@ import {
   seatView,
   expireTurn,
 } from "./match-room.js";
+import { visibleEvent } from "./match-view.js";
 import { matchTape } from "./match-tape.js";
 import { instructions, matchTools } from "./match-protocol.js";
 import { publicLobby, privateLobby, privateDetails } from "./agent-games.js";
@@ -234,6 +235,16 @@ export class MatchRoom extends DurableObject {
           ).values(),
         );
       } else if (result.deltas) view.changes = result.deltas;
+      if (view.changes) {
+        const team = (
+          who === "host" ? r.hostSeat : who === "watch" ? null : who
+        )?.[0];
+        if (team)
+          view.changes = view.changes.map((f) => ({
+            ...f,
+            event: visibleEvent(f.event, team),
+          }));
+      }
       if (error) view.error = error;
       return mcp
         ? reply({

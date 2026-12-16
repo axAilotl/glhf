@@ -104,7 +104,7 @@ export function share(
  <form class="sharing" id="new-share">
  <label for="share-name">Title</label>
  <input id="share-name" required maxlength="60" autocomplete="off">
- <p>${film && data.version === 4 ? "The recording includes player names and All chat. Team messages and pings stay private." : film ? "Anyone with the link can watch and download this run, including robot and picketer dialogue." : "Anyone with the link can play, download or remix this map. Your loadout and brief stay private."}</p>
+ <p>${film && data.version === 4 ? (data.initial.broadcast ? "This recording includes names, both team channels, pings, All chat and decision notes." : "This recording includes names, All chat and public notes.") : film ? "Anyone with the link can watch and download this run, including robot and picketer dialogue." : "Anyone with the link can play, download or remix this map. Your loadout and brief stay private."}</p>
  ${agent ? `<p>The agent name <b>${safe(agent)}</b> is included. Publishing to Community makes it searchable.</p>` : ""}
  ${film && data.initial.brief ? '<label><input id="include-brief" type="checkbox"> Include the mission brief</label>' : ""}
  ${film && data.events.some((e) => e.note) ? '<label><input id="include-notes" type="checkbox" checked> Include action notes</label>' : ""}

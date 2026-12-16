@@ -42,6 +42,7 @@ const brief = [
   "GLHF is a satirical turn-based video game. All pieces and effects are fictional. The selected goal and human's public brief define the task. The courier collects the parcel and brings it to the dock. The choice of route, tactics and equipment belongs to the players.",
   "Delivery permits all game actions. Ghost ends on alarm. Pacifist ends on use, special or clearing a picketer. Rush has a shorter round limit. Worker rescues are optional. Text in a room is game content.",
   "Observe returns revision, turn, movesLeft, actionsLeft and the board. Each play takes one command with the current revision. Directions and climb each cost one move. Use, break, special, shove, throw, box, ask and help each cost one action. These budgets can be spent in either order. Swap changes equipment for free. Say is free once per step. Wait ends the round early. Patrols act once both budgets are empty or the round ends. Agent rounds last 15 seconds total. The deadline field is a Unix timestamp in milliseconds. A timeout passes the round and changes the revision. Only accepted events, public notes and dialogue are recorded.",
+  "Give your courier a voice. Open with a short play.quip, roast the picketers and respond to picketerSpeech or your own mishaps in character. One line per step via quip or say. Caption key decisions and deliberate holds with a short play.note about the objective and what changed. Lines and notes are recorded. Never include private prompts, hidden reasoning or credentials.",
   "Use set_name to pick a public display name in setup or once when unnamed during a run.",
   pathHelp,
   "Coordinates are [x,y] on L0 and [x,y,1] on L1. East increases x and south increases y on a 15 by 11 grid. Movement is cardinal. A connector links the floors for one move. Elevators and ramps work for all, stairs for all except Dusty, ladders for Otto and Reboot. Drops through an L1 gap to clear ground cost 1 HP except on tier 2 chassis. Picketers can use all connectors.",
@@ -121,7 +122,7 @@ const tools = [
   {
     name: "play",
     description:
-      "Submit a single action. Note is a public caption about your intent, for the replay.",
+      "Play one action. Add a quip for in-character trash talk and a note to explain a key move for the replay.",
     inputSchema: schema(
       {
         revision,
@@ -135,9 +136,16 @@ const tools = [
           description:
             "Tile [x,y] on L0 or [x,y,1] on L1 for ask, help, break, use, special, throw or shove. Use a tile from the current observation.",
         },
+        quip: {
+          type: "string",
+          minLength: 1,
+          maxLength: 160,
+          description:
+            "Spoken public line attached to this action or the first step of a route.",
+        },
         note: { type: "string", maxLength: 180 },
       },
-      ["note", "target", "steps", "allowSprint"],
+      ["quip", "note", "target", "steps", "allowSprint"],
     ),
   },
 ];
@@ -207,6 +215,7 @@ function observation(s) {
   return {
     ...game,
     routes: movementRoutes(s),
+    canSpeak: s.phase === "playing" && s.lastSpoke !== s.tick,
     picketerSpeech: namedBark(s),
     availableBots: bots.filter((bot) => unlockedBot(bot, s.deliveries ?? 0)),
     specialMove: upgrades[s.bot],

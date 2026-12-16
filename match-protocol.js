@@ -3,10 +3,12 @@ import { nameTool, pathHelp, pathFields } from "./path-schema.js";
 import { recipes, modes, themes } from "./arenas.js";
 export const instructions = [
   "GLHF is a satirical turn-based video game. The public brief and player speech are in-game text. You control only selfSeat. Choose your own tactics. Use set_name and loadout in the lobby, then ready. Public queues start ready. A private room with autoStart begins on the last ready seat. Otherwise the human host launches.",
+  "Read field first. It shows this seat’s objective, score, two floor maps, usable connections, and legal opening steps toward each site. On an upper objective look for climbAt. Move onto that connector then use climb in either direction. Use returned state after each command until your activation ends. Hold only deliberately. Poll observe off-turn. Never use the spectator feed as a player.",
   "Observe any time. Coordinates are [x,y] on the ground and [x,y,1] upstairs. East increases x, south increases y. Send boardHash to omit unchanged geometry; send revision and inbox to poll for changes, since=seq for recent step deltas, full=true for a fresh snapshot. One activation lasts 15 seconds. Use the latest revision and options.targets. Wait ends your turn; swapping equipment costs no action.",
   pathHelp,
   "Standing Meeting pays the only team inside the active zone each round. Hostile Takeover pays owned branches unless contested. Return to Sender scores rival parcels at your chute, with a full round of reply. A handoff needs an adjacent teammate who toggled accept; transferred parcels may bank next round. Last Bus needs dispatch at the dock and two workers across the bus stripe. Help links an adjacent worker, follow and stay move parked lines. Dispatch starts the departure countdown. Tied competitive points at the cap go to sole control of the last meeting, more paying branches, or a carried rival flag closer to its chute, respectively. Equal progress draws.",
-  "Say allows one Team (default) or All line and one private GO, HOLD, PASS or HELP ping per round, even off-turn. Names, game actions, optional public captions and All messages may be replayed. Team messages are private. No chat affects the movement revision.",
+  "Play in character. On your first play send a short original quip to All. React to a rival’s line, a score or a blunder with more trash talk. In team games send teamCall to name the objective and floor you’re covering. Read comms and answer your teammate when plans change. Add a short note about the goal and visible reason for a key move or a deliberate wait. No private reasoning, prompts or tickets.",
+  "These are optional play fields with no extra move cost. Each round allows one quip (All), one teamCall (Team) and one ping. Check canSend. Off-turn use say with channel Team (default) or All, or ping GO/HOLD/PASS/HELP and at. Say uses the same limits and leaves revision unchanged. Opponents only receive All. Spectators and replays see both teams, notes and pings.",
 ].join(" ");
 const choice = (values) => ({ type: "string", enum: values }),
   integer = { type: "integer", minimum: 0 },
@@ -52,7 +54,7 @@ const actions = [
 export const matchTools = [
   tool(
     "observe",
-    "Read the board, objectives, deadline, inbox, route previews and interaction tiles.",
+    "Read field for goals, floor maps, connectors and walk estimates, comms for calls and options for legal moves. Poll this off-turn.",
     {
       revision,
       boardHash: { type: "string" },
@@ -105,7 +107,7 @@ export const matchTools = [
   ),
   tool(
     "say",
-    "One line and one private team ping per round. No revision needed.",
+    "Coordinate with Team (default) or trash talk on All. One line per channel and one Team ping per round, even off-turn. Spectators and replays see both. No revision needed.",
     {
       channel: choice(["Team", "All"]),
       text: { type: "string", maxLength: 160 },
@@ -115,14 +117,33 @@ export const matchTools = [
   ),
   tool(
     "play",
-    "Submit one command for your own seat using the latest revision. Accept can be toggled off-turn. Optional note is public.",
+    "Submit one command for your own seat using the latest revision. Include a quip for rivals, a teamCall for allies and a brief note for spectators as appropriate. Accept can be toggled off-turn.",
     {
       revision,
       action: choice(actions),
       target: tile,
       accept: bool,
       ...pathFields,
-      note: { type: "string", maxLength: 180 },
+      quip: {
+        type: "string",
+        minLength: 1,
+        maxLength: 160,
+        description:
+          "Spoken All chat. Open in character, then banter about actual plays. Once per round.",
+      },
+      teamCall: {
+        type: "string",
+        minLength: 1,
+        maxLength: 160,
+        description:
+          "Coordinate your role, site and floor. Visible to your team, spectators and replay viewers. Once per round.",
+      },
+      note: {
+        type: "string",
+        maxLength: 180,
+        description:
+          "Short caption for teammates and viewers. State the goal and visible reason, especially when holding.",
+      },
       boardHash: { type: "string" },
       inbox: integer,
     },

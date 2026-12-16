@@ -14,6 +14,7 @@ import {
   Radio,
 } from "lucide";
 import { icon, safe } from "./ui.js";
+import { speaker, channelName, decision, openLog } from "./match-log.js";
 import { matchRadio } from "./match-radio.js";
 import { same } from "./board.js";
 import { kits } from "./catalog.js";
@@ -110,24 +111,40 @@ export function controls(s, { aim, sprint, canMove, replay }) {
 export function createChat({ send, ping, mute, focus }) {
   const root = document.querySelector("#mp-chat");
   const muted = new Set();
-  const radio = matchRadio();
+  let current, playback;
+  const notes = new Map();
+  const box = document.querySelector("#mp-caption");
+  const radio = matchRadio((c) => {
+    box.hidden = !c;
+    if (c)
+      box.innerHTML =
+        badge(c.seat) +
+        "<span><b>" +
+        safe(seat(current, c.seat)?.name) +
+        " · " +
+        channelName(c) +
+        "</b>" +
+        safe(c.text) +
+        "</span>";
+  });
   let channel = "Team",
     chosen,
     scrollKey;
   root.innerHTML = `<div class="row"><h3>${icon(Radio)}Comms</h3>
-  <div class="mp-channels"></div></div>
+  <div class="mp-channels"></div><button class="outline" id="show-log" hidden>Transcript</button></div>
   <div id="mp-lines" role="log" aria-live="polite"></div>
   <form id="mp-form"><select aria-label="Message channel"><option>Team</option><option>All</option></select>
-  <input aria-label="Message" placeholder="Message your team" maxlength="160" required autocomplete="off"><button aria-label="Send" title="Send one line each round">${icon(Send)}</button></form>
+  <input aria-label="Message" placeholder="Message your team" maxlength="160" required autocomplete="off"><button aria-label="Send" title="One line per channel each round">${icon(Send)}</button></form>
   <div id="mp-pings"></div>`;
   const form = root.querySelector("form"),
     select = form.querySelector("select"),
     field = form.querySelector("input");
   const lines = root.querySelector("#mp-lines");
+  const logButton = root.querySelector("#show-log");
+  logButton.onclick = () => openLog(current, playback, notes.values());
   select.onchange = () => {
     channel = select.value;
-    field.placeholder =
-      channel === "Team" ? "Message your team" : "Everyone can read this";
+    mute();
     field.focus();
   };
   form.onsubmit = async (e) => {
@@ -152,7 +169,15 @@ export function createChat({ send, ping, mute, focus }) {
     if (at) focus(at.split(",").map(Number));
     if (call) ping(chosen === call ? null : call);
   });
-  function update(s, selected, replay) {
+  function update(s, selected, replay, frames = []) {
+    current = s;
+    playback = replay;
+    logButton.hidden = !!s.selfSeat && !replay;
+    if (!replay && !s.selfSeat)
+      for (const frame of [...frames, s]) {
+        const n = decision(frame.lastEvent);
+        if (n) notes.set(n.seq, n);
+      }
     chosen = selected;
     const playing =
       !replay &&
@@ -160,7 +185,7 @@ export function createChat({ send, ping, mute, focus }) {
       s.phase === "playing" &&
       seat(s, s.selfSeat)?.control === "Human";
     form.hidden = !playing;
-    const canReadTeam = !!s.selfSeat && !replay;
+    const canReadTeam = !!s.selfSeat || s.broadcast;
     root.querySelector(".mp-channels").innerHTML = (
       canReadTeam ? ["Team", "All"] : ["All"]
     )
@@ -171,22 +196,25 @@ export function createChat({ send, ping, mute, focus }) {
       .join("");
     const recent = (s.comms ?? []).filter(
       (c) =>
-        c.channel === "All" || (canReadTeam && c.seat[0] === s.selfSeat[0]),
+        c.channel === "All" ||
+        (canReadTeam && (!s.selfSeat || c.seat[0] === s.selfSeat[0])),
     );
-    radio.update(recent, replay, muted.has("All"));
+    radio.update(recent, replay, muted);
     const any = (ping) =>
       recent.some(
         (c) =>
-          c.seat === s.selfSeat && s.round === c.round && !!c.ping === ping,
+          c.seat === s.selfSeat &&
+          s.round === c.round &&
+          !!c.ping === ping &&
+          (ping || c.channel === channel),
       );
-    field.disabled =
-      select.disabled =
-      form.querySelector("button").disabled =
-        any(false);
+    field.disabled = form.querySelector("button").disabled = any(false);
     field.placeholder = field.disabled
-      ? "Line sent this round"
+      ? channel + " sent this round"
       : channel === "Team"
-        ? "Message your team"
+        ? current.broadcast
+          ? "Team · spectators can read"
+          : "Message your team"
         : "Everyone can read this";
     const visible = recent.filter(
       (c) => !muted.has(c.channel) && (!c.ping || s.round - c.round < 2),
@@ -196,7 +224,7 @@ export function createChat({ send, ping, mute, focus }) {
         .slice(-80)
         .map(
           (c) =>
-            `<div>${badge(c.seat)}<span><small>${c.channel} · R${c.round} · ${tileName(c.at)}</small>${c.ping ? `<button data-at="${c.at}">${safe(c.ping)} ${safe(s.board.landmarks.find((l) => same(l.at, c.at))?.name)} ↗</button>` : safe(c.text)}</span></div>`,
+            `<div>${badge(c.seat)}<span><small>${safe(speaker(s, c))} · ${channelName(c)} · R${c.round} · ${tileName(c.at)}</small>${c.ping ? `<button data-at="${c.at}">${safe(c.ping)} ${safe(s.board.landmarks.find((l) => same(l.at, c.at))?.name)} ↗</button>` : safe(c.text)}</span></div>`,
         )
         .join("") || "<p>No messages yet</p>";
     if (log !== scrollKey) {

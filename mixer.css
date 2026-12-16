@@ -1,0 +1,78 @@
+#sound-mix {
+  position: fixed;
+  inset: calc(var(--top-bar) - 3px) 2vw auto auto;
+  width: min(328px, 96vw);
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--paper);
+  border: 1px solid #c9cabf;
+  border-radius: 12px;
+  color: var(--ink);
+  box-shadow: 0 12px 40px #191a1828;
+}
+#sound-mix h3 {
+  font: var(--display);
+  margin: 0 auto 0 0;
+}
+#sound-mix button {
+  padding: 7px;
+  font-size: 14px;
+}
+#mute-all {
+  background: #ebece5;
+}
+#mute-all[aria-pressed="true"] {
+  background: #ffdfce;
+}
+#sound-mix label {
+  display: grid;
+  grid-template-columns: 18px 55px minmax(0, 1fr) 24px;
+  gap: 7px;
+  align-items: center;
+  font-size: 15px;
+  margin: 12px auto;
+}
+#sound-mix input {
+  width: 100%;
+  margin: 0;
+  accent-color: #d33a00;
+  cursor: pointer;
+}
+#sound-mix output {
+  font: var(--mono);
+  text-align: right;
+}
+#sound-mix small {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  color: #58594f;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+#sound-mix small svg {
+  width: 15px;
+  color: #d33a00;
+}
+#sound.needs-gesture {
+  position: relative;
+  color: #b3340b;
+  background: #ffe9de;
+}
+#sound.needs-gesture::after {
+  content: "Tap for sound";
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 8;
+  white-space: nowrap;
+  background: #1b1c18;
+  color: white;
+  font:
+    700 13px Barlow,
+    sans-serif;
+  padding: 7px 10px;
+  border-radius: 6px;
+  pointer-events: none;
+}

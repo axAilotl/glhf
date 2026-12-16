@@ -107,8 +107,13 @@ async function replay(call, mode) {
     "flags",
   ])
     assert.deepEqual(end[key], final[key], key);
-  for (const word of ["private pineapple", "HELP", "/arena/", "invites"])
+  for (const word of ["/arena/", "invites"])
     assert.ok(!JSON.stringify(tape).includes(word));
+  if (mode === "hill")
+    assert.deepEqual(
+      tape.public.map((c) => c.text ?? c.ping),
+      ["HELP", "private pineapple", "We should have emailed."],
+    );
   const { path, record } = await share(
     "replay",
     tape,
@@ -327,7 +332,7 @@ async function mixed() {
   assert.equal(ping.revision, before);
   assert.equal(line.deadline, start);
   assert.equal((await other("observe")).comms.length, 0);
-  assert.equal((await watch("observe")).comms.length, 0);
+  assert.equal((await watch("observe")).comms.length, 2);
   assert.equal((await call("observe")).comms.length, 2);
   assert.ok((await watch("play", { revision: before, action: "wait" })).error);
   assert.ok(
@@ -385,10 +390,15 @@ async function mixed() {
     .first()
     .waitFor();
   assert.ok(
-    !(await spectator.locator("body").innerText()).includes(
-      "private pineapple",
-    ),
+    (await spectator.locator("body").innerText()).includes("private pineapple"),
   );
+  await spectator.click("#show-log");
+  await spectator
+    .locator("#match-log")
+    .getByText(/private pineapple/)
+    .first()
+    .waitFor();
+  await spectator.click("#close");
   await screenshot(spectator, "watch");
   await spectator.close();
   await new Promise((resolve) =>
@@ -427,6 +437,14 @@ async function mixed() {
   await blue.goto(base + path + "?at=20");
   await blue.locator("#mp-seek").waitFor();
   assert.equal(await blue.inputValue("#mp-seek"), "20");
+  await blue.click("#show-log");
+  await blue
+    .locator("#match-log [data-frame]")
+    .filter({ hasText: "private pineapple" })
+    .click();
+  assert.equal(await blue.inputValue("#mp-seek"), "0");
+  await blue.click("#show-log");
+  await blue.locator('#match-log [data-frame="20"]').first().click();
   await screenshot(blue, "replay");
   await blue.click("#mp-toggle");
   await blue.waitForFunction(

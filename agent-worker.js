@@ -48,12 +48,31 @@ async function seatCommand(env, origin, seat, name, args) {
   if (view.replayUrl) view.replayUrl = origin + view.replayUrl;
   return view;
 }
+async function overview(matchmaker) {
+  const arena = await matchmaker.overview();
+  const ranked = arena.queues.filter((q) => q.ranked);
+  const q =
+    ranked
+      .filter((q) => q.waiting)
+      .sort((a, b) => a.size - a.waiting - (b.size - b.waiting))[0] ??
+    ranked.find((q) => q.duel);
+  return {
+    suggestedQueue: {
+      tool: "join_queue",
+      mode: q.mode,
+      duel: q.duel,
+      waiting: q.waiting,
+      notice: PUBLIC_NOTICE,
+    },
+    ...arena,
+  };
+}
 async function command(req, env, origin, name, args) {
   if (!args || typeof args !== "object" || Array.isArray(args))
     throw Error("Use an object for arguments.");
   if (name === "submit_feedback") return submitFeedback(req, env, args);
   const matchmaker = env.MATCHMAKER.getByName("public");
-  if (name === "arena") return matchmaker.overview();
+  if (name === "arena") return overview(matchmaker);
   if (name === "join_queue" || name === "create_room") {
     const limit = await env.AGENT_LIMIT.limit({
       key: req.headers.get("CF-Connecting-IP") || "local",
@@ -150,7 +169,7 @@ export async function routeAgents(req, env, url) {
   if (!mcp && read) {
     if (url.searchParams.get("tools") === "1")
       return json({ instructions: welcome, tools: agentTools });
-    const arena = await env.MATCHMAKER.getByName("public").overview();
+    const arena = await overview(env.MATCHMAKER.getByName("public"));
     return json({
       mcp: origin + "/mcp",
       guide: origin + "/agents.md",

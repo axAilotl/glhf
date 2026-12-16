@@ -6,7 +6,8 @@ import { icon, $, safe, toast, show, modal } from "./ui.js";
 import { openLinks, share } from "./sharing.js";
 import { overlay } from "./play.js";
 import { caption, draw, thumbs } from "./scene.js";
-import { dialogue, feedback } from "./audio.js";
+import { music } from "./mixer.js";
+import { dialogue, feedback, cancelSpeech } from "./audio.js";
 import { tiers } from "./patrol.js";
 import { orderLabels } from "./director.js";
 import {
@@ -35,8 +36,7 @@ function defaultTitle(tape) {
     (layout === "Custom" ? " on a custom map" : " at " + layout)
   );
 }
-const isMoment = (s) =>
-  !!(s.lastEvent?.text || s.lastEvent?.note || namedBark(s));
+const isMoment = (s) => !!(s.speech || s.lastEvent?.note || namedBark(s));
 
 function library() {
   return JSON.parse(localStorage.getItem(libraryKey) || "[]");
@@ -169,6 +169,7 @@ function entry(s, i) {
     <small>${i} · Round ${e?.round ?? 1} · <b>${safe(actorLabel(s) ?? "Setup")}</b> · ${e?.action ?? "Start"}${e?.sprint ? " · Sprint" : ""}${e?.target ? " → " + e.target : ""} · Tile ${s.pos}</small>
     <span class="${s.speech ? "line" : ""}">${safe(describe(s))}</span>
     ${s.carry && (s.phase !== "playing" || s.impact || e?.action === "use") ? `<small>On the forks · ${s.carry.kind}${s.carry.unit.memory ? " · Last sighting " + s.carry.unit.memory.target : ""}</small>` : ""}
+    ${e?.quip ? `<span class="line">“${safe(e.quip)}”</span>` : ""}
     ${e?.note ? "<em>" + safe(e.note) + "</em>" : ""}
     ${plan ? `<small class="director-order">${plan.fallback ? "Local plan" : "Clef"} · ${orderLabels[plan.order]}</small>` : ""}
     ${line ? `<span class="picket-line">${rank} “${safe(line)}”</span>` : ""}
@@ -223,6 +224,7 @@ export function replay(tape, exit, { title, url, step } = {}) {
     filter = $("#moments");
 
   function stop() {
+    music(false);
     clearTimeout(timer);
     timer = null;
     pause.innerHTML = icon(Play) + "Play";
@@ -258,6 +260,7 @@ export function replay(tape, exit, { title, url, step } = {}) {
   }
   function schedule() {
     if (index === last) return stop();
+    music(true);
     const line = dialogue(states[index])?.text;
     const delay = Math.max(
       Number($("#speed").value),
@@ -271,11 +274,15 @@ export function replay(tape, exit, { title, url, step } = {}) {
     schedule();
   }
   pause.onclick = () => {
-    if (timer) return stop();
+    if (timer) {
+      cancelSpeech();
+      return stop();
+    }
+    music(true);
     if (cue) {
       cue = false;
       feedback(states[index], states[index]);
-      if (index === last) return;
+      if (index === last) return stop();
       schedule();
     } else {
       if (index === last) go(0, false);

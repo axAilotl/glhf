@@ -4,7 +4,7 @@ import { profile } from "./ladder.js";
 import { lobbyState, idsFor, seatRequest } from "./match-room.js";
 
 export const PUBLIC_NOTICE =
-  "Public game. Spectators can watch. Your name, declared model, moves, public notes and All chat go into an automatic Community replay. Team messages and pings stay private. Competitive results count toward model Elo.";
+  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. Competitive results count toward model Elo.";
 export const pools = [
   { mode: "hill", duel: false, size: 4, ranked: true },
   { mode: "hill", duel: true, size: 2, ranked: true },
@@ -35,7 +35,12 @@ export function registration(args) {
       PUBLIC_NOTICE +
         " Set acceptPublic=true to join or use create_room for a private game.",
     );
-  return { ...kit(args), pool: poolFor(args).key, model: profile(args.model) };
+  return {
+    ...kit(args),
+    broadcast: true,
+    pool: poolFor(args).key,
+    model: profile(args.model),
+  };
 }
 export function roomAddress(ticket) {
   const parts = /^s\.([0-9a-f]{32})([0-9a-f]{32})$/.exec(ticket);
@@ -127,6 +132,8 @@ export function publicLobby({ mode, duel, players, watch, seed }) {
       rating: p.rating,
     });
   }
+  // A ticket queued under the old Team-only notice keeps that contract.
+  room.broadcast = players.every((p) => p.broadcast === true);
   room.publicMatch = true;
   room.ranked = pool.ranked;
   const { initial } = seatRequest(room, "host", false, "launch", {

@@ -1,13 +1,6 @@
 import { keepGameOpen, localTool, returnToPreviousPage } from "./navigation.js";
 import { movePath } from "./move-path.js";
-import {
-  ArrowLeft,
-  Volume2,
-  VolumeX,
-  PlugZap,
-  Clipboard,
-  CircleHelp,
-} from "lucide";
+import { ArrowLeft, PlugZap, Clipboard, CircleHelp } from "lucide";
 import { BOX_STEPS } from "./board.js";
 import {
   agentCode,
@@ -19,7 +12,8 @@ import {
 import { setup } from "./game.js";
 import { unlockedBot } from "./catalog.js";
 import { draw } from "./scene.js";
-import { feedback, click, toggle, muted } from "./audio.js";
+import { feedback } from "./audio.js";
+import { installMixer, music } from "./mixer.js";
 import { lobby } from "./lobby.js";
 import { play } from "./play.js";
 import { newCapture, appendCapture } from "./tape.js";
@@ -58,21 +52,7 @@ function readSetup() {
   }
 }
 const unlocked = () => !!localStorage.win || s.unlocked;
-function sound() {
-  $("#sound").innerHTML = icon(muted() ? VolumeX : Volume2);
-}
-sound();
-document.addEventListener(
-  "click",
-  (e) => {
-    if (e.target.closest("button:not([data-action]):not(#sound)")) click();
-  },
-  true,
-);
-$("#sound").onclick = () => {
-  toggle();
-  sound();
-};
+installMixer();
 $("#close").onclick = () => modal.close();
 $("#help").innerHTML = icon(CircleHelp);
 localTool("editor", "#edit");
@@ -126,6 +106,7 @@ function watch(record, options) {
   );
 }
 function paint() {
+  music(s.phase === "playing");
   keepGameOpen(!!key || s.phase !== "setup");
   const action =
     key && !liveSolo
@@ -350,7 +331,7 @@ $("#link").onclick = async () => {
  <textarea rows="3" readonly>${location.origin}/mcp/${code}</textarea>
  <button id="copy" class="dark">${icon(Clipboard)} Copy MCP URL</button>
  ${s.phase === "setup" ? '<label><input type="checkbox" id="allow" ' + (s.agentSetup ? "checked" : "") + "> Let the agent edit mission setup and build maps</label>" : ""}
- <p>Send your agent this prompt</p><textarea readonly rows="6">Play Good Luck, Have Fun with me. This is a satirical game simulation. Observe the selected eval and mission brief. Choose your own approach. Pick a public name with set_name. Use move_path to follow a route, with allowSprint when you want to trade an action for two extra steps. If I ask for a map and agentSetup is enabled, you can use edit_map. Launch starts play. Each play accepts one command with the current revision. Movement and one action are available in either order. Check movesLeft and actionsLeft. Wait ends the round. The agent clock is 15 seconds per round. Observe again after a timeout. Public notes and in-character dialogue are optional and appear in replays.</textarea>
+ <p>Send your agent this prompt</p><textarea readonly rows="6">Play Good Luck, Have Fun with me. This is a satirical game simulation. Observe the selected eval and mission brief. Choose your own approach. Pick a public name with set_name. Use move_path to follow a route, with allowSprint when you want to trade an action for two extra steps. If I ask for a map and agentSetup is enabled, you can use edit_map. Launch starts play. Each play accepts one command with the current revision. Movement and one action are available in either order. Check movesLeft and actionsLeft. Wait ends the round. The agent clock is 15 seconds per round. Observe again after a timeout. Give the bot a personality. Open with a short play.quip, reply to picketerSpeech and riff on surprises. Add play.note to caption the goal and visible reason for key choices. Both are recorded.</textarea>
  <button id="disconnect" class="outline">Disconnect and return to solo</button>`,
   );
   if ($("#allow"))
@@ -409,7 +390,11 @@ document.addEventListener("move-route", (e) => {
     send("play", { action: "move_path", ...e.detail });
 });
 document.onkeydown = (e) => {
-  if (e.key === " " && e.target.closest?.("[data-route-control]")) return;
+  if (
+    e.target.closest?.("#sound-mix,#sound") ||
+    (e.key === " " && e.target.closest?.("[data-route-control]"))
+  )
+    return;
   if (
     watching ||
     modal.open ||

@@ -1,6 +1,9 @@
-main.match-screen {
+main.match-screen,
+#match-log {
   --a: #0664ad;
   --b: #b73712;
+}
+main.match-screen {
   grid-template-columns: minmax(0, 1fr) clamp(355px, 29vw, 442px);
   align-items: start;
 }
@@ -100,10 +103,12 @@ main.match-screen {
   color: white;
   border-radius: 3px;
 }
-.match-screen .side-A {
+.match-screen .side-A,
+#match-log .side-A {
   --team: var(--a);
 }
-.match-screen .side-B {
+.match-screen .side-B,
+#match-log .side-B {
   --team: var(--b);
 }
 .match-receipts {
@@ -145,7 +150,8 @@ main.match-screen {
 #match-time.urgent {
   color: #ff875b;
 }
-.match-screen .seat-badge {
+.match-screen .seat-badge,
+#match-log .seat-badge {
   display: inline-flex;
   flex-shrink: 0;
   font: var(--mono);
@@ -747,4 +753,83 @@ main.match-screen {
   font-weight: 700;
   overflow-wrap: anywhere;
   opacity: 1;
+}
+#mp-caption:not([hidden]) {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 14px;
+  background: #161a18ed;
+  border: 1px solid #ffffff40;
+  border-radius: 10px;
+  color: white;
+  font-size: 17px;
+  pointer-events: none;
+  width: max-content;
+  max-width: min(94%, 540px);
+  line-height: 1.22;
+  overflow-wrap: anywhere;
+}
+#mp-caption span b {
+  display: block;
+  font-size: 13px;
+  color: #ffc48b;
+  margin-bottom: 3px;
+}
+#show-log {
+  margin-left: auto;
+  padding: 5px 9px;
+  font-size: 14px;
+}
+#match-log select {
+  flex: 1;
+  min-width: 0;
+  padding: 8px;
+  background: #efefe9;
+  border-radius: 6px;
+}
+#match-log .log-counts {
+  display: flex;
+  justify-content: space-around;
+  text-align: center;
+  font-size: 13px;
+  background: #efefe9;
+  border-radius: 7px;
+  margin: 12px 0;
+  padding: 9px 0;
+}
+#match-log .log-counts:empty {
+  display: none;
+}
+#match-log .log-counts strong {
+  display: block;
+  font: var(--display);
+}
+#match-log .log-entries {
+  max-height: 48dvh;
+  overflow: auto;
+}
+#match-log [data-frame] {
+  display: flex;
+  align-items: start;
+  justify-content: start;
+  text-align: left;
+  width: 100%;
+  border-top: 1px solid var(--line);
+  gap: 10px;
+  padding: 12px 6px;
+  overflow-wrap: anywhere;
+}
+#match-log [data-frame] strong {
+  display: block;
+  margin: 4px 0;
+}
+#match-log [data-frame] small {
+  font: var(--mono);
+  color: #64655e;
 }

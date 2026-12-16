@@ -47,6 +47,15 @@ export function makeEvent(state, name, args, actor) {
     if (args.target != null) event.target = args.target;
     else if (event.action === "throw" && state.throwTargets?.length === 1)
       event.target = state.throwTargets[0];
+    if (args.quip != null && state.lastSpoke !== state.tick) {
+      if (
+        typeof args.quip !== "string" ||
+        !args.quip.trim() ||
+        args.quip.length > 160
+      )
+        throw Error("Use 1–160 characters for a quip.");
+      event.quip = args.quip.trim();
+    }
     if (args.note != null) {
       if (typeof args.note !== "string" || args.note.length > 180)
         throw Error("Keep the public note under 181 characters.");
@@ -87,6 +96,10 @@ export function playEvent(state, event, onPatrol) {
             typeof onPatrol === "function" ? onPatrol : undefined,
             event.sprint === true,
           );
+  if (event.quip) {
+    next.lastSpoke = state.tick;
+    next.speech = { id: event.seq, text: event.quip };
+  }
   return { ...next, seq: event.seq, actor: event.actor, lastEvent: event };
 }
 export function describe(s) {

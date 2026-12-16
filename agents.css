@@ -86,7 +86,8 @@
   color: #41423c;
 }
 .agents-connect {
-  gap: 22px;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-top: 22px;
 }
 .agents-connect a {

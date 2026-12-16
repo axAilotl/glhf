@@ -229,6 +229,10 @@ function cleanEvent(raw, seq, round) {
       );
       e.target = target;
     }
+    if (raw.quip != null) {
+      check(text(raw.quip, 160) && raw.quip.trim());
+      e.quip = raw.quip;
+    }
     if (note != null) {
       check(text(note, 180));
       e.note = note;
@@ -446,6 +450,7 @@ function decode(frame, initial, event) {
       ...(clip === null ? { text: event.director.line } : { clip }),
     };
   }
+  if (event?.quip) s.speech = { id: event.seq, text: event.quip };
   if (event?.action === "say") s.speech = { id: event.seq, text: event.text };
   return s;
 }

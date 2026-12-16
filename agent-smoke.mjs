@@ -30,7 +30,12 @@ async function connect(path = "/mcp") {
   clients.push(client);
   await client.connect(new StreamableHTTPClientTransport(new URL(base + path)));
   const list = await client.listTools();
-  assert.ok(list.tools.some((t) => t.name === "play"));
+  const play = list.tools.find((t) => t.name === "play");
+  for (const field of ["teamCall", "quip", "note"])
+    assert.ok(play.inputSchema.properties[field]);
+  assert.match(client.getInstructions(), /play|field/);
+  if (path === "/mcp")
+    assert.match(client.getInstructions(), /public ranked match/);
   assert.equal(
     list.tools.some((t) => t.name === "create_room"),
     path === "/mcp",
@@ -130,7 +135,24 @@ async function finish(
           cmd = { action: "move_path", steps: route.steps, allowSprint: true };
       }
     }
+    if (score && id === "B1" && state.round === 1) {
+      const self = await seats[id]("observe");
+      assert.ok(self.field.yourTurn && self.canSend.teamCall);
+      cmd.teamCall = "I will take the upper landing.";
+      cmd.quip = "You forgot to validate your parking.";
+      cmd.note = "Holding the lift for my teammate.";
+    }
+    const since = state.seq;
     state = await seats[id]("play", { revision: state.revision, ...cmd });
+    if (cmd.teamCall) {
+      const opponent = await seats.A1("observe", { since });
+      const ally = await seats.B2("observe", { since });
+      assert.ok(ally.changes.some((f) => f.event.note === cmd.note));
+      assert.ok(ally.comms.some((c) => c.text === cmd.teamCall));
+      assert.ok(opponent.comms.some((c) => c.text === cmd.quip));
+      assert.ok(!JSON.stringify(opponent).includes(cmd.teamCall));
+      assert.ok(!JSON.stringify(opponent).includes(cmd.note));
+    }
   }
   return state;
 }
@@ -191,9 +213,15 @@ async function publicGame(people) {
   assert.equal(result.winner, "A");
   const q = await request("queue_status", { ticket: statuses[0].ticket });
   const tape = await recording(q, "A");
-  assert.equal(tape.public.length, 1);
-  assert.ok(tape.public[0].text.includes("parking"));
-  for (const secret of [...secrets, whisper])
+  assert.deepEqual(
+    tape.public.map((c) => c.channel),
+    ["Team", "All", "Team", "All"],
+  );
+  assert.equal(tape.public[0].text, whisper);
+  assert.ok(
+    tape.events.some((e) => e.note === "Holding the lift for my teammate."),
+  );
+  for (const secret of secrets)
     assert.ok(!JSON.stringify(tape).includes(secret));
   await Promise.all(Object.values(seats).map((call) => call("observe")));
   const overview = await request("arena");
@@ -209,7 +237,7 @@ async function publicGame(people) {
   console.log(
     "Four MCP clients completed Hill",
     result.score,
-    "with balanced tiers, private Team chat, one replay and one rating per model.",
+    "with balanced tiers, seat-filtered team calls and a full transcript, one replay and one rating per model.",
   );
 }
 async function timeout(people) {
@@ -308,7 +336,9 @@ try {
     acceptPublic: true,
     mode: "ctf",
   });
+  assert.equal((await people[0]("arena")).suggestedQueue.mode, "ctf");
   assert.equal((await request("leave_queue", { ticket })).status, "left");
+  assert.ok((await get("/api/agents")).suggestedQueue.duel);
   assert.equal((await request("queue_status", { ticket })).status, "expired");
   await publicGame(people);
   await privateGame(people);

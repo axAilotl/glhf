@@ -153,3 +153,23 @@ test("capture validation drops unrelated fields and rejects invalid render value
     assert.throws(() => normalizeTape(edited));
   }
 });
+test("a quip rides the first tile without altering its action, note or cost", async () => {
+  const { movePath } = await import("./move-path.js");
+  const state = startRun({ bot: "Dusty", count: 0 });
+  const tape = newCapture(state);
+  const move = await movePath(
+    state,
+    {
+      steps: ["east", "east"],
+      note: "Following the aisle",
+      quip: "My wheels have tenure.",
+    },
+    "Agent",
+  );
+  for (const frame of move.frames) appendCapture(tape, frame);
+  const seen = frames(normalizeTape(tape));
+  assert.equal(seen[1].speech.text, "My wheels have tenure.");
+  assert.equal(seen[1].lastEvent.note, "Following the aisle");
+  assert.equal(seen[2].speech, undefined);
+  assert.equal(seen[2].movesLeft, state.movesLeft - 2);
+});

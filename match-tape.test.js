@@ -6,7 +6,7 @@ import { agentPublication, publication } from "./publication.js";
 for (const mode of ["hill", "ctf", "dom", "escort"])
   test(
     mode +
-      " recorded steps, score, public chat and final timeout are public-only",
+      " records both channels at their original frame and includes the final timeout",
     () => {
       const r = lobbyState({ hostSeat: null, generate: { mode }, opener: "A" });
       for (const seat of r.state.seats)
@@ -25,8 +25,22 @@ for (const mode of ["hill", "ctf", "dom", "escort"])
       assert.equal(frames.at(-1).lastEvent.timeout, true);
       assert.deepEqual(frames.at(-1).score, r.state.score);
       assert.deepEqual(frames.at(-1).seats, r.state.seats);
-      assert.equal(record.data.public[0].text, "Banana");
-      assert.ok(!JSON.stringify(record).includes("Private"));
+      assert.deepEqual(
+        frames[0].comms.map((c) => [c.channel, c.text]),
+        [
+          ["Team", "Private"],
+          ["All", "Banana"],
+        ],
+      );
+      delete r.broadcast;
+      const legacy = normalizeMatchTape(matchTape(r, entries));
+      assert.deepEqual(
+        legacy.public.map((c) => c.text),
+        ["Banana"],
+      );
+      assert.throws(() =>
+        normalizeMatchTape({ ...legacy, public: record.data.public }),
+      );
       assert.equal(
         publication("map", { title: "Home", data: r.state.board }).data.hash,
         r.state.board.hash,
@@ -115,7 +129,7 @@ function publicDuel() {
   return { room, entries, tape: matchTape(room, entries) };
 }
 
-test("public agent captures retain declared profiles and pregame Elo, never credentials or private chat", () => {
+test("public agent captures retain declared profiles and pregame Elo and both channels, never credentials", () => {
   const { room, tape } = publicDuel();
   const first = Array.from(matchFrames(normalizeMatchTape(tape)))[0];
   assert.equal(first.seats[0].model.family, "Quill");
@@ -129,11 +143,12 @@ test("public agent captures retain declared profiles and pregame Elo, never cred
   assert.match(record.title, /draw/i);
   assert.equal(record.data.id, room.runId);
   assert.equal(record.data.initial.brief, "");
-  assert.equal(record.data.public.length, 1);
-  assert.equal(record.data.public[0].text, "Someone ordered a tie.");
+  assert.deepEqual(
+    record.data.public.map((c) => c.text ?? c.ping),
+    ["private team line", "GO", "Someone ordered a tie."],
+  );
   for (const word of [
     "never include",
-    "private team line",
     "forget me",
     room.keys.watch,
     room.keys.host,

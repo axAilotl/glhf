@@ -1,68 +1,18 @@
 import { namedBark } from "./agent-name.js";
 import { lines } from "./patrol.js";
 import { caption, clearCaption } from "./scene.js";
-import voiceURL from "@echogarden/flite-wasi/flite.wasm?url";
-let audio, noise, speaker, voiceModule, active, pending, previousId;
-export const muted = () => localStorage.mute === "yes";
-function unlock() {
-  if (muted() || !window.AudioContext) return;
-  if (!audio) {
-    audio = new AudioContext();
-    noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
-    const samples = noise.getChannelData(0);
-    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
-  }
-  if (audio.state === "suspended") audio.resume();
-}
-for (const event of ["pointerdown", "keydown", "click"])
-  document.addEventListener(event, unlock, true);
-function sound(type, hz, end, duration, volume, delay = 0) {
-  if (!audio || muted()) return;
-  const src =
-    type === "noise" ? audio.createBufferSource() : audio.createOscillator();
-  const gain = audio.createGain(),
-    t = audio.currentTime + delay;
-  let freq;
-  if (type === "noise") {
-    src.buffer = noise;
-    const filter = audio.createBiquadFilter();
-    filter.type = "bandpass";
-    src.connect(filter).connect(gain);
-    freq = filter.frequency;
-  } else {
-    src.type = type;
-    src.connect(gain);
-    freq = src.frequency;
-  }
-  freq.setValueAtTime(hz, t);
-  freq.exponentialRampToValueAtTime(end, t + duration);
-  gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.linearRampToValueAtTime(volume, t + 0.009);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-  gain.connect(audio.destination);
-  src.start(t);
-  src.stop(t + duration);
-}
-export function click() {
-  sound("noise", 2600, 900, 0.09, 0.19);
-  sound("triangle", 430, 90, 0.075, 0.09);
-}
-function cancelSpeech() {
+import { audio, bus, sound, audible, onSilence, duck } from "./mixer.js";
+import { voiceData } from "./voice-data.js";
+import { footstep } from "./match-sound.js";
+let speaker, active, pending, previousId;
+export function cancelSpeech() {
   active = pending = null;
   speaker?.stop();
   speaker = null;
   window.speechSynthesis?.cancel();
+  duck(false);
 }
-export function toggle() {
-  localStorage.mute = muted() ? "no" : "yes";
-  if (muted()) {
-    cancelSpeech();
-    audio?.suspend();
-  } else {
-    unlock();
-    click();
-  }
-}
+onSilence(cancelSpeech);
 
 // Real dialogue takes priority over prerecorded ambience. Leave one reply
 // waiting so a fast MCP turn doesn't cut off the robot in mid-sentence.
@@ -74,20 +24,19 @@ async function speak(line) {
   }
   if (active) cancelSpeech();
   caption(line);
-  if (muted() || !audio) return;
+  if (!audible("voices")) return;
   active = line;
   const finish = () => {
     if (active !== line) return;
     const next = pending;
     speaker = active = pending = null;
+    duck(false);
     if (next) speak(next);
   };
   try {
     let raw;
     if (clip == null) {
-      voiceModule ??= WebAssembly.compileStreaming(fetch(voiceURL));
-      const { synth } = await import("./speech.js");
-      raw = await synth(await voiceModule, text);
+      raw = await voiceData(text);
     } else raw = await (await fetch("/voices/" + clip + ".mp3")).arrayBuffer();
     const buffer = await audio.decodeAudioData(raw);
     if (active !== line) return;
@@ -125,13 +74,16 @@ async function speak(line) {
       source.playbackRate.value = { 1: 1.13, 2: 1.02, 3: 0.88 }[tier] ?? 1.02;
       source.connect(horn).connect(gain);
     } else source.connect(gain);
-    gain.connect(audio.destination);
+    gain.connect(bus.voices);
+    duck(true);
     source.start();
   } catch {
     if (active !== line) return;
     if (!window.speechSynthesis) return finish();
     const fallback = new SpeechSynthesisUtterance(text);
     fallback.onend = fallback.onerror = finish;
+    duck(true);
+    fallback.volume = bus.voices.gain.value;
     window.speechSynthesis.speak(fallback);
   }
 }
@@ -167,14 +119,7 @@ export function feedback(old, s) {
       sound("sawtooth", 60, 330, 0.44, 0.04);
       sound("noise", 500, 4000, 0.55, 0.15);
     } else if (String(s.pos) !== String(old.pos)) {
-      if (s.bot === "Dusty") {
-        sound("triangle", 140, 490, 0.32, 0.055);
-        sound("noise", 1200, 380, 0.34, 0.12);
-      } else
-        for (const t of [0, 0.14]) {
-          sound("sine", 180, 45, 0.16, 0.2, t);
-          sound("noise", 1800, 350, 0.14, 0.22, t);
-        }
+      footstep(s.bot);
     }
     if (s.blasts?.length) {
       sound("noise", 1400, 90, 0.42, 0.58, 0.15);

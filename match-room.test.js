@@ -114,3 +114,98 @@ test("seed-only edits keep a host's locked rooms unless explicitly released", ()
     assert.deepEqual(mapPreview.locks, locks ?? [9]);
   }
 });
+
+test("attached team call and quip are atomic, share per-channel limits and cannot leak to the other seat", () => {
+  const r = lobbyState({
+    hostSeat: null,
+    opener: "A",
+    controls: { A1: "Agent", A2: "Agent", B1: "Agent", B2: "Agent" },
+  });
+  for (const { id } of r.state.seats)
+    seatRequest(r, id, true, "ready", { revision: r.revision });
+  seatRequest(r, "host", false, "launch", { revision: r.revision });
+  const me = seatView(r, "A1");
+  const route = me.options.routes.find((o) => o.steps.length === 2);
+  const play = {
+    revision: r.revision,
+    action: "move_path",
+    steps: route.steps,
+    teamCall: "Cover the lift",
+    quip: "Your battery is showing.",
+    note: "Need the upper meeting.",
+  };
+  assert.throws(() =>
+    seatRequest(r, "A1", true, "play", { ...play, quip: "x".repeat(161) }),
+  );
+  assert.equal(r.comms.length, 0);
+  const res = seatRequest(r, "A1", true, "play", play);
+  assert.equal(res.deltas.length, 2);
+  assert.deepEqual(
+    r.comms.map((c) => c.seq),
+    [1, 1],
+  );
+  assert.deepEqual(
+    seatView(r, "B2").comms.map((c) => c.channel),
+    ["All"],
+  );
+  assert.equal(seatView(r, "A2").comms.length, 2);
+  assert.equal(seatView(r, "watch").comms.length, 2);
+  assert.throws(() => seatRequest(r, "A1", true, "say", { text: "again" }));
+  assert.deepEqual(seatView(r, "A1").canSend, {
+    quip: false,
+    teamCall: false,
+    ping: true,
+  });
+  const pass = seatRequest(r, "A1", true, "play", {
+    ...play,
+    action: "wait",
+    steps: undefined,
+    revision: r.revision,
+  });
+  assert.deepEqual(pass.moveResult.alreadySent, ["teamCall", "quip"]);
+  assert.equal(r.comms.length, 2);
+  assert.equal(seatView(r, "B1").lastEvent.note, undefined);
+  assert.equal(seatView(r, "watch").lastEvent.note, play.note);
+});
+
+test("an agent can follow objective routes upstairs across turns without an external map", () => {
+  const r = lobbyState({
+    hostSeat: null,
+    generate: { mode: "escort" },
+    controls: { A1: "Agent", A2: "Agent" },
+    opener: "A",
+  });
+  for (const { id } of r.state.seats)
+    seatRequest(r, id, true, "ready", { revision: r.revision });
+  seatRequest(r, "host", false, "launch", { revision: r.revision });
+  const first = seatView(r, "A1");
+  assert.equal(first.field.objectives[0].tiles[0][2], 1);
+  assert.ok(first.field.objectives[0].climbAt);
+  assert.equal(first.field.L1.split("\n").length, first.board.height);
+  let climbed = false;
+  for (let i = 0; i < 30 && r.state.parcel; i++) {
+    const v = seatView(r, r.state.activeSeat, { boardHash: first.boardHash });
+    assert.equal(v.board, undefined);
+    const route =
+      v.selfSeat === "A1" &&
+      v.field.objectives.find((g) => g.name === "Parcel")?.route;
+    if (route) {
+      assert.ok(
+        v.options.routes.some((r) => String(r.steps) === String(route.steps)),
+      );
+      climbed ||= route.steps.includes("climb");
+    }
+    seatRequest(r, v.selfSeat, true, "play", {
+      revision: v.revision,
+      ...(route
+        ? {
+            action: "move_path",
+            steps: route.steps,
+            allowSprint: route.allowSprint,
+          }
+        : { action: "wait" }),
+    });
+  }
+  assert.ok(climbed);
+  assert.ok(r.state.seats[0].parcel);
+});

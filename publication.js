@@ -85,8 +85,12 @@ export function agentPublication(room, tape) {
       e.note ? { ...e, note: clean(e.note) } : e,
     ),
     public: tape.public
-      .filter((c) => c.channel === "All")
-      .map((c) => ({ ...c, text: clean(c.text) })),
+      .filter(
+        (c) =>
+          c.channel === "All" ||
+          (room.broadcast && tape.initial.broadcast && c.channel === "Team"),
+      )
+      .map((c) => (c.ping ? c : { ...c, text: clean(c.text) })),
   };
   const record = publication("replay", { title: agentTitle(s), data });
   const seats = Object.values(record.data.deltas[0].seats);

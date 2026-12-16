@@ -132,6 +132,7 @@ export class QueueStore {
           const { model, rating, name, bot, weapon, utility } = p;
           players.push({
             id: seat,
+            broadcast: p.broadcast === true,
             team,
             model,
             rating,

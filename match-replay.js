@@ -1,3 +1,6 @@
+import { replayLog } from "./match-log.js";
+import { music } from "./mixer.js";
+import { matchEffects } from "./match-sound.js";
 import { History, Download, Trash2, Play, Link2 } from "lucide";
 import { show, icon, toast, safe, modal, $ } from "./ui.js";
 import { matchFrames, normalizeMatchTape } from "./match-tape.js";
@@ -61,7 +64,7 @@ export async function matchLibrary(watch) {
   show(
     "Match replays",
     `<div class="mp-form">
- <p>The last 12 finished matches stay on this browser. Only All chat appears in a recording.</p>
+ <p>The last 12 finished matches stay on this browser. New recordings include both team channels, pings and notes.</p>
  <div class="seat-pair"><button id="match-links" class="outline">${icon(Link2)} My links</button><a class="outline" href="/?library=replay">${icon(History)} Solo runs</a></div>
  ${records.map((t, i) => `<div class="invite-line"><button data-watch-match="${i}" style="flex:1;text-align:left;justify-content:start">${icon(Play)}<span>${safe(title(t))}<small>${t.events.length} actions · ${new Date(t.created).toLocaleString()}</small></span></button><button title="Download" data-save-match="${i}">${icon(Download)}</button><button title="Delete" data-delete-match="${i}">${icon(Trash2)}</button></div>`).join("")}
  <label>Load match replay<input type="file" id="load-match" accept=".json,application/json"></label>
@@ -122,9 +125,12 @@ export function watchMatch(tape, exit, { url, step = 0 } = {}) {
     speed: 1,
     playing: false,
     moments: moments(frames),
-    seek(i) {
+    ...replayLog(tape),
+    seek(i, id) {
       this.playing = false;
+      this.focusSeat = id;
       draw(i);
+      delete this.focusSeat;
     },
     toggle() {
       this.playing = !this.playing;
@@ -144,23 +150,35 @@ export function watchMatch(tape, exit, { url, step = 0 } = {}) {
     },
     exit: () => {
       clearTimeout(timer);
+      music(false);
       closeMatch();
       exit();
     },
   };
-  function draw(i) {
+  function draw(i, advance = false) {
     clearTimeout(timer);
     replay.index = Math.max(
       0,
       Math.min(replay.total, Number.isInteger(i) ? i : 0),
     );
     const frame = frames[replay.index];
+    if (advance) matchEffects(frames[replay.index - 1], frame);
+    replay.finished = advance && replay.index === replay.total;
     if (replay.index === replay.total) replay.playing = false;
+    music(replay.playing);
     renderMatch(frame, controls);
     if (replay.playing)
       timer = setTimeout(
-        () => draw(replay.index + 1),
-        (frame.lastEvent?.from ? 330 : 750) / replay.speed,
+        () => draw(replay.index + 1, true),
+        Math.max(
+          frame.lastEvent?.from ? 330 : 750,
+          frame.comms
+            .filter((c) => c.seq === replay.index && c.text)
+            .reduce(
+              (ms, c) => ms + Math.min(5000, 900 + c.text.length * 54),
+              0,
+            ),
+        ) / replay.speed,
       );
   }
   closeMatch();

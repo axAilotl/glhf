@@ -89,7 +89,10 @@ export async function movePath(s, args, actor, execute = playEvent) {
     const event = makeEvent(
       s,
       "play",
-      { action: dir, note: !frames.length ? args.note : undefined },
+      {
+        action: dir,
+        ...(!frames.length ? { note: args.note, quip: args.quip } : {}),
+      },
       actor,
     );
     event.batch = true;
