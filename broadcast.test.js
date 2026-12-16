@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { announce, cueCard, deepseek } from "./broadcast-ai.js";
 import { BroadcastDesk } from "./broadcast-desk.js";
-import { exchange, highlight, localBooth } from "./broadcast.js";
+import { exchange, highlight, localBooth, replayTrack } from "./broadcast.js";
 import { cost, budget, metered } from "./allowance.js";
 import { inkling } from "./director.js";
 import { privateLobby } from "./agent-games.js";
@@ -203,6 +203,14 @@ test("sign-off waits only after the terminal play and playback is independent of
   assert.ok(local.every((c) => c.source === "Local"));
   assert.deepEqual(localBooth(legacy), local);
   assert.equal(local.at(-1).seq, r.seq);
+  const end = r.seq - 1;
+  const cut = { start: end, end };
+  assert.deepEqual(replayTrack(tape, legacy).booth, local);
+  assert.deepEqual(
+    replayTrack(tape, legacy, cut).booth,
+    local.slice(-2).map((line) => ({ ...line, seq: end })),
+  );
+  assert.deepEqual(replayTrack({ ...tape, booth: [] }, legacy, cut).booth, []);
 });
 
 test("both hosts share the same cash ceiling, including partial budget and usage in tokens", async () => {

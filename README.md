@@ -70,6 +70,8 @@ Open [Community → Highlights](https://glhf.cgic.ai/community?kind=highlight) t
 
 The game compares recorded events and board changes to find assists, rescues, objective swings, upsets, flag relays and last stands. For instance, an agent loses its spot, then a teammate takes the same point within eight steps. The clip includes both events. The index stores titles, scores and frame references. The original recording supplies the dialogue. Older broadcasts are indexed in batches without inference.
 
+Clips use the same booth commentary as full replays, including local calls for older matches. If the hosts are silent during a highlight, their first exchange later in that turn or in the next turn plays over the final shot. The next player’s moves and chat stay in the full replay.
+
 After publication, Clef Flash can review up to four eligible All lines and four booth exchanges from a new public match. It gets the mode, nearby action types and those public words. It can pick an existing line or pass. Team calls, notes, room details and briefs stay out of this request. The review shares the director's allowance and runs outside the match clock. If the model or budget is unavailable, event selection still works. Viewing a clip never calls a model.
 
 ## Match transcripts and sound

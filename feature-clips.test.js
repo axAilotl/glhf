@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chooseMoment } from "./highlight-editor.js";
 import { clipLink, clipKey } from "./clip-link.js";
+import { replayTrack } from "./broadcast.js";
 import { featureClips, featureIndex, linkedClip } from "./feature-clips.js";
 import { dailyReel } from "./daily-reel.js";
 
@@ -20,6 +21,7 @@ function broadcast() {
       ...Array.from({ length: 10 }, () => ({})),
     ],
     events: Array.from({ length: 10 }, (_, i) => ({
+      turnIndex: i < 5 ? 1 : 2,
       seat: "A1",
       action: "move",
       seq: i + 1,
@@ -120,4 +122,49 @@ test("clip links round-trip and the daily show uses the saved selection", async 
   assert.equal(picks.length, 1);
   assert.equal(picks[0].category, "Relay");
   assert.equal(linkedClip(tape, clipKey(picks[0])).quote, clip.quote);
+});
+
+test("a silent clip keeps the next turn’s booth exchange over the last shot only", async () => {
+  const tape = broadcast();
+  tape.events[3].action = "handoff";
+  tape.public.push({ seq: 6, channel: "All", seat: "A1", text: "Next play" });
+  for (const line of tape.booth) line.round = 2;
+  for (const e of tape.events.slice(5)) e.round = 2;
+  const original = structuredClone(tape);
+  const picks = featureIndex(tape);
+  const shared = linkedClip(tape, clipKey(picks[0]));
+  const { reel } = await dailyReel([{ id: tape.id, picks }], async () => tape);
+  for (const clip of [shared, reel[0].clip]) {
+    assert.equal(clip.end, 4);
+    const track = replayTrack(tape, [], clip);
+    assert.deepEqual(
+      track.booth,
+      tape.booth.map((line) => ({ ...line, seq: 4 })),
+    );
+    assert.deepEqual(track.public, tape.public.slice(0, -1));
+    assert.equal(track.events.at(-1).seq, 4);
+  }
+  assert.deepEqual(tape, original);
+});
+
+test("keep in-cut calls, stop at the first follow-up and skip distant or missing hosts", () => {
+  const tape = broadcast();
+  const clip = { start: 2, end: 4 };
+  const pair = tape.booth;
+  const earlier = pair.map((line) => ({ ...line, seq: 3, text: "In cut" }));
+  tape.booth = [...earlier, ...pair];
+  assert.deepEqual(replayTrack(tape, [], clip).booth, earlier);
+  tape.booth = [...earlier.map((line) => ({ ...line, seq: 5 })), ...pair];
+  assert.deepEqual(
+    replayTrack(tape, [], clip).booth,
+    earlier.map((line) => ({ ...line, seq: 4 })),
+  );
+  tape.booth = pair;
+  tape.events[7].turnIndex = 3;
+  assert.deepEqual(replayTrack(tape, [], clip).booth, []);
+  assert.deepEqual(replayTrack(tape, [], { start: 9, end: 10 }).booth, []);
+  tape.booth = [];
+  assert.deepEqual(replayTrack(tape, [], clip).booth, []);
+  delete tape.booth;
+  assert.deepEqual(replayTrack(tape, [], clip).booth, []);
 });

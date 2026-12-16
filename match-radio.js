@@ -38,7 +38,23 @@ export function matchRadio(caption, onBooth) {
     fade,
     speed = 1,
     paused = false,
-    lastIndex;
+    lastIndex,
+    resolveBooth;
+
+  // Only automatic cuts wait, including when a host is queued behind
+  // a team call. Manual navigation can still interrupt either voice.
+  const pendingBooth = () =>
+    (active && booth(active.line)) || queue.some(booth);
+  function waitForBooth() {
+    if (pendingBooth())
+      return new Promise((resolve) => {
+        resolveBooth = resolve;
+      });
+  }
+  function releaseBooth() {
+    resolveBooth?.();
+    resolveBooth = undefined;
+  }
 
   function show(seq, talking = null, hold = 0) {
     clearTimeout(fade);
@@ -48,6 +64,7 @@ export function matchRadio(caption, onBooth) {
     if (hold && pair.length) fade = setTimeout(() => onBooth([], null), hold);
   }
   function stop() {
+    releaseBooth();
     queue = [];
     const prior = active;
     active = null;
@@ -74,6 +91,7 @@ export function matchRadio(caption, onBooth) {
     next();
   });
   async function next() {
+    if (resolveBooth && !pendingBooth()) releaseBooth();
     if (active || !queue.length) return;
     if (!audible("voices")) return stop();
     // A seek can resume the exact same line before decoding finishes.
@@ -147,6 +165,7 @@ export function matchRadio(caption, onBooth) {
       if (!replay && seen && !seen.has(key)) fresh.push(c);
     }
     if (replay) {
+      if (replay.clip) replay.waitForBooth = waitForBooth;
       replay.radioMs = replay.boothMs = 0;
       for (const c of still) {
         if (booth(c)) replay.boothMs += duration(c);

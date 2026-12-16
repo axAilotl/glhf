@@ -140,7 +140,7 @@ export function watchMatch(
   // Render the lead-in frame silently, then animate the first captured move.
   const start = clip ? Math.max(0, clip.start - 1) : 0;
   function playClip(index) {
-    clearTimeout(timer);
+    cancelTimer();
     const record = clips[index];
     watchMatch(record.tape, exit, {
       url: record.url,
@@ -150,21 +150,26 @@ export function watchMatch(
     });
   }
   function full(step) {
-    clearTimeout(timer);
+    cancelTimer();
     watchMatch(tape, exit, { url, step, speed: replay.speed });
   }
   const frames = coatFrames(matchFrames(tape), coatMatch);
-  // Keep transcript counts, captions and audio on the same segment.
-  // Older recordings have no booth track. Don't write one into a clip.
-  const inClip = (row) => row.seq >= clip.start && row.seq <= clip.end;
-  const track = clip
-    ? {
-        events: tape.events.filter(inClip),
-        public: tape.public.filter(inClip),
-        booth: (tape.booth ?? []).filter(inClip),
-      }
-    : tape;
   let timer;
+  function cancelTimer() {
+    clearTimeout(timer);
+    timer = undefined;
+  }
+  function autoCut() {
+    const done = replay.waitForBooth();
+    if (!done) return playClip(position + 1);
+    // The voice rate caps at 1.2× even on a 4× reel. Allow the reply to
+    // finish, with a timeout in case the browser stalls decoding audio.
+    const fallback = setTimeout(() => playClip(position + 1), 20000);
+    timer = fallback;
+    done.then(() => {
+      if (timer === fallback) playClip(position + 1);
+    });
+  }
   const replay = {
     index: 0,
     start,
@@ -177,7 +182,7 @@ export function watchMatch(
     boothMs: 0,
     playing: !!clip,
     moments: clip ? [] : moments(frames),
-    ...replayLog(track, frames),
+    ...replayLog(tape, frames, clip),
     seek(i, id) {
       if (clip && (i < start || i > this.total)) return full(i);
       this.playing = false;
@@ -228,14 +233,14 @@ export function watchMatch(
       );
     },
     exit: () => {
-      clearTimeout(timer);
+      cancelTimer();
       music(false);
       closeMatch();
       exit();
     },
   };
   function draw(i, advance = false) {
-    clearTimeout(timer);
+    cancelTimer();
     replay.index = Math.max(
       start,
       Math.min(replay.total, Number.isInteger(i) ? i : 0),
@@ -258,7 +263,7 @@ export function watchMatch(
       hold = Math.max(1200, hold - frameMs(frames[j - 1], frames[j]));
     }
     timer = setTimeout(
-      () => (cut ? playClip(position + 1) : draw(replay.index + 1, true)),
+      cut ? autoCut : () => draw(replay.index + 1, true),
       Math.max(
         clip && replay.index === start
           ? 650

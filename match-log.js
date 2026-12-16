@@ -2,7 +2,7 @@ import { same } from "./board.js";
 import { $, safe, show, modal } from "./ui.js";
 import { badge, tileName, seat } from "./match-hud.js";
 import { modelLabel } from "./arena-public.js";
-import { hostNames, localBooth } from "./broadcast.js";
+import { hostNames, replayTrack } from "./broadcast.js";
 
 // Keep spectator commentary and the picket line distinct from player speech.
 export function radioBadge(c) {
@@ -62,8 +62,9 @@ export function decision(e) {
     action: e.action,
   };
 }
-export function replayLog(tape, frames = []) {
-  const log = [...tape.public, ...(tape.booth ?? localBooth(frames))],
+export function replayLog(recording, frames = [], clip) {
+  const tape = replayTrack(recording, frames, clip);
+  const log = [...tape.public, ...tape.booth],
     turns = new Map();
   for (const e of tape.events) {
     const key = e.seat + "-" + e.turnIndex;
