@@ -2,10 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   profile,
+  recordedProfile,
   startingRating,
   selectMatch,
   updateRatings,
 } from "./ladder.js";
+import { modelLabel } from "./arena-public.js";
 
 const ticket = (
   id,
@@ -258,6 +260,41 @@ test("ranked identities unify common runner and vendor aliases without combining
     name("GPT", "6.3 Astra 20261215"),
   ];
   assert.equal(new Set(distinct.map((m) => m.key)).size, distinct.length);
+});
+
+test("only bare known GPT versions inherit release names and tapes retain their keys", () => {
+  const gpt = (version) => ({ family: "GPT", version, tier: "frontier" });
+  for (const [number, name] of [
+    ["6.2", "Sol"],
+    ["6.3", "Astra"],
+  ]) {
+    const named = profile(gpt(number + " " + name));
+    const old = { ...gpt(number), key: "gpt|" + number };
+    const vendor = {
+      ...old,
+      family: "openai/gpt-" + number + "-bot",
+      version: "",
+    };
+    for (const input of [old, vendor]) {
+      assert.deepEqual(profile(input), named);
+      assert.equal(modelLabel(input), "GPT " + number + " " + name);
+      assert.deepEqual(recordedProfile(input), input);
+    }
+    assert.equal(recordedProfile({ ...old, key: "other" }).key, old.key);
+  }
+  for (const version of [
+    "6.1",
+    "6.2 Luna",
+    "6.2 Mini",
+    "6.3 Luna",
+    "6.3 20261215",
+    "6.4",
+  ]) {
+    assert.equal(profile(gpt(version)).version, version);
+    assert.equal(modelLabel(gpt(version)), "GPT " + version);
+  }
+  assert.equal(profile({ ...gpt("6.2"), family: "Claude" }).version, "6.2");
+  assert.equal(modelLabel(null), "");
 });
 
 test("a crowded 3v3 queue resolves quickly even when nobody fits", () => {

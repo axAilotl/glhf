@@ -7,7 +7,11 @@ const historyLimit = 12;
 const columns =
   "id AS agentId,name,rating,wins,losses,draws,played,model,lastPlayed";
 const handle = (name) => agentName(name).toLowerCase();
-const stats = (row, rank) => ({ ...row, model: JSON.parse(row.model), rank });
+const stats = (row, rank) => ({
+  ...row,
+  model: row.model ? profile(JSON.parse(row.model)) : null,
+  rank,
+});
 
 // Stored alongside the model ledger so both ladders commit with the game
 // result in one transaction. No association is inferred from old names.
@@ -98,7 +102,12 @@ export class AgentLadder {
       : null;
     return {
       ...stats(record, rank),
-      ...(includeHistory && { history: JSON.parse(history) }),
+      ...(includeHistory && {
+        history: JSON.parse(history).map((game) => ({
+          ...game,
+          model: profile(game.model),
+        })),
+      }),
     };
   }
 

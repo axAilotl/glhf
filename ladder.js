@@ -1,5 +1,5 @@
 import { chassisTier, stats } from "./catalog.js";
-import { normalizeName } from "./model-names.js";
+import { normalizeName, splitName } from "./model-names.js";
 // The declared tier seeds a model's first games. Its public key deliberately
 // excludes tier, so relabelling an existing version cannot reset its rating.
 const seed = { small: 1000, standard: 1200, frontier: 1400 };
@@ -45,21 +45,29 @@ function declaration(input) {
 
 // Preserve the names on the original tape. Only matchmaking and the
 // standings use the normalized identity.
-export function profile(input) {
+function normalizedProfile(input, normalize) {
   const declared = declaration(input);
-  const [family, version] = normalizeName(declared.family, declared.version);
+  const [family, version] = normalize(declared.family, declared.version);
   const key = (
     family + (version ? "|" + version.replace(/ +/g, "-") : "")
   ).toLowerCase();
   return { family, version, tier: declared.tier, key };
 }
 
+export const profile = (input) => normalizedProfile(input, normalizeName);
+// Historic games can predate even the first alias migration, which did
+// not rewrite their model keys. Re-derive the identity v1 scored.
+export const v1ModelKey = (input) => normalizedProfile(input, splitName).key;
+
 export function recordedProfile(input) {
   const declared = declaration(input);
-  const { key } = profile(declared);
-  // A recording may have the literal key used before name normalization.
-  // Accept only either derived key. Keep the originally declared label.
-  return input.key === key ? { ...declared, key } : declared;
+  // Accept only a derived identity. Preserve a recording's original label
+  // and key, including those from before release names were inferred.
+  if (input.key === declared.key) return declared;
+  return input.key === profile(declared).key ||
+    input.key === v1ModelKey(declared)
+    ? { ...declared, key: input.key }
+    : declared;
 }
 
 const ratingOf = (p) => p.rating ?? startingRating(p.model.tier);

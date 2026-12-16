@@ -1,3 +1,5 @@
+import { defaultRelease, splitName } from "./model-names.js";
+
 // Display only same-site public broadcasts and GLHF replay links.
 export function matchLink(url, live = false) {
   if (typeof url !== "string") return null;
@@ -15,5 +17,12 @@ export function matchLink(url, live = false) {
   } catch {}
   return null;
 }
-export const modelLabel = (model) =>
-  [model?.family, model?.version].filter(Boolean).join(" ");
+export function modelLabel(model) {
+  const family = model?.family ?? "";
+  const version = model?.version ?? "";
+  const [name, label] = splitName(family, version);
+  const release = defaultRelease(name, label);
+  return release
+    ? name + " " + release
+    : [family, version].filter(Boolean).join(" ");
+}

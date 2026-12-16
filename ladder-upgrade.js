@@ -1,4 +1,4 @@
-import { profile, updateRatings } from "./ladder.js";
+import { profile, updateRatings, v1ModelKey } from "./ladder.js";
 
 // Re-score completed matches in settlement order, with one result per
 // canonical model. Multiple teammates count once. Opposing aliases draw.
@@ -15,11 +15,15 @@ function rescore(games) {
   return models;
 }
 
-export function rebuildLadder(legacy, games) {
+export function rebuildLadder(
+  legacy,
+  games,
+  previousKey = (model) => model.key,
+) {
   const rows = new Map();
   const coverage = new Map();
   for (const { players } of games) {
-    for (const id of new Set(players.map((p) => p.model.key)))
+    for (const id of new Set(players.map((p) => previousKey(p.model))))
       coverage.set(id, (coverage.get(id) ?? 0) + 1);
   }
   let complete = true;
@@ -59,27 +63,45 @@ export function rebuildLadder(legacy, games) {
 
 export function upgradeLadder(store) {
   const { rows, storage } = store;
-  if (
+  const tables = new Set(
     rows(
-      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='model_snapshot_v1'",
-    ).length
-  )
-    return;
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('model_snapshot_v1','model_snapshot_v2','fixtures')",
+    ).map((r) => r.name),
+  );
+  const v1 = tables.has("model_snapshot_v1");
+  if (v1 && tables.has("model_snapshot_v2")) return;
   storage.transactionSync(() => {
-    // The snapshot is both the pre-migration backup and the completion
-    // marker. A restart cannot apply a partial upgrade or rescore twice.
-    rows("CREATE TABLE model_snapshot_v1 AS SELECT * FROM models");
-    const legacy = rows("SELECT * FROM model_snapshot_v1 ORDER BY updated,id");
+    // Snapshots are both backups and completion markers. Never overwrite
+    // the original pre-v1 backup when adding the release-name migration.
+    if (!v1) rows("CREATE TABLE model_snapshot_v1 AS SELECT * FROM models");
+    rows(
+      "CREATE TABLE IF NOT EXISTS model_snapshot_v2 AS SELECT * FROM models",
+    );
+    const legacy = rows("SELECT * FROM models ORDER BY updated,id");
     if (!legacy.length) return;
+    if (
+      v1 &&
+      !legacy.some(({ id, data }) => id !== profile(JSON.parse(data).model).key)
+    )
+      return;
+    const skipFixtures = tables.has("fixtures")
+      ? " AND NOT EXISTS (SELECT 1 FROM fixtures WHERE room=games.id)"
+      : "";
     const games = rows(
-      "SELECT players,result FROM games WHERE ended IS NOT NULL AND pool!='escort' ORDER BY ended,rowid",
+      "SELECT players,result FROM games WHERE ended IS NOT NULL AND pool!='escort'" +
+        skipFixtures +
+        " ORDER BY ended,rowid",
     )
       .map(({ players, result }) => ({
         players: JSON.parse(players),
-        winner: JSON.parse(result).winner,
+        result: JSON.parse(result),
       }))
-      .filter((g) => g.winner);
-    const ratings = rebuildLadder(legacy, games);
+      .filter(
+        ({ result }) =>
+          result.winner && result.ranked !== false && !result.unratedSeats,
+      )
+      .map(({ players, result }) => ({ players, winner: result.winner }));
+    const ratings = rebuildLadder(legacy, games, v1 ? v1ModelKey : undefined);
     rows("DELETE FROM models");
     for (const { stats, updated } of ratings) store.storeModel(stats, updated);
     for (const row of legacy) {

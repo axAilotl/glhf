@@ -11,7 +11,7 @@ const runner = /(?:[-_ ]+bot)+$/i;
 const alias =
   /^(opus|sonnet|haiku|fable|astra|sol|terra|luna|neon|carbon|hydrogen|flash|pro|mini)[ _-]+(\d+(?:\.\d+)*)(?=$|[ _-])/i;
 
-export function normalizeName(family, version) {
+export function splitName(family, version) {
   const full = [family, version].filter(Boolean).join(" ");
   for (const [name, prefix] of families) {
     if (!prefix.test(full)) continue;
@@ -34,4 +34,17 @@ export function normalizeName(family, version) {
   }
   // Preserve spelling of unknown identifiers, including quantization tags.
   return [family.replace(runner, "") || family, version.replace(runner, "")];
+}
+
+// Only bare versions have a default. Explicit variants, release dates and
+// quantization tags must stay separate on the ladder.
+export function defaultRelease(family, version) {
+  if (family !== "GPT") return;
+  if (version === "6.2") return "6.2 Sol";
+  if (version === "6.3") return "6.3 Astra";
+}
+
+export function normalizeName(family, version) {
+  const [name, label] = splitName(family, version);
+  return [name, defaultRelease(name, label) ?? label];
 }

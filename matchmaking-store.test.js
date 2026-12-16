@@ -234,6 +234,109 @@ test("an existing ladder is backed up and opposing aliases rescore once across r
   }
 });
 
+test("v2 combines bare and named GPT rows once, rescoring only ranked results against the v1 ledger", (t) => {
+  const q = open(t);
+  q.rows("DROP TABLE model_snapshot_v2");
+  const gpt = (version, key = version) => ({
+    family: "GPT",
+    version,
+    tier: "frontier",
+    key: "gpt|" + key,
+  });
+  const bare = gpt("6.3"),
+    astra = gpt("6.3 Astra", "6.3-astra"),
+    sol = gpt("6.2");
+  const seed = (model, rating, wins, losses) =>
+    q.storeModel({ model, rating, wins, losses, draws: 0 }, 3);
+  seed(bare, 1431, 2, 0);
+  seed(astra, 1384, 0, 1);
+  seed(sol, 1385, 0, 1);
+  // Older games kept original spellings through the v1 migration.
+  const record = (id, opponent, result = {}) =>
+    q.rows(
+      "INSERT INTO games VALUES(?,?,?,?,?,?,?,?,?)",
+      String(id),
+      "duel",
+      JSON.stringify([
+        { team: "A", model: bare },
+        { team: "B", model: opponent },
+      ]),
+      "watch",
+      1,
+      1,
+      1,
+      id,
+      JSON.stringify({ winner: "A", ...result }),
+    );
+  record(1, gpt("6.3-astra-bot"));
+  record(2, sol);
+  record(3, sol, { ranked: false, unratedSeats: ["A1"] });
+  record(4, sol);
+  const fixtureId = "fx_" + "a".repeat(32);
+  q.rows(
+    "INSERT INTO fixtures VALUES(?,?,?,?)",
+    fixtureId,
+    JSON.stringify({ fixtureId, teamA: "Left", teamB: "Right" }),
+    100,
+    "4",
+  );
+  const games = q.rows("SELECT * FROM games ORDER BY id");
+  const migrated = new QueueStore(q.storage);
+  const { models } = migrated.overview(5);
+  assert.deepEqual(models, [
+    { model: astra, rating: 1416, wins: 1, losses: 0, draws: 1 },
+    {
+      model: gpt("6.2 Sol", "6.2-sol"),
+      rating: 1384,
+      wins: 0,
+      losses: 1,
+      draws: 0,
+    },
+  ]);
+  assert.deepEqual(migrated.model(bare), models[0]);
+  assert.deepEqual(migrated.rows("SELECT * FROM games ORDER BY id"), games);
+  assert.equal(migrated.rows("SELECT * FROM model_snapshot_v1").length, 0);
+  assert.equal(migrated.rows("SELECT * FROM model_snapshot_v2").length, 3);
+  const next = { ...models[0], rating: 1430, wins: 2 };
+  migrated.storeModel(next, 6);
+  assert.deepEqual(new QueueStore(q.storage).model(bare), next);
+});
+
+test("v2 keeps expired results, named variants and waiting seeds", (t) => {
+  const q = open(t);
+  q.rows("DROP TABLE model_snapshot_v2");
+  const seed = (version, rating, wins) => {
+    const model = {
+      family: "GPT",
+      version,
+      tier: "frontier",
+      key: "gpt|" + version.toLowerCase().replace(" ", "-"),
+    };
+    q.storeModel({ model, rating, wins, losses: 0, draws: 0 }, 1);
+    return model;
+  };
+  const bare = seed("6.2", 1400, 1);
+  const sol = seed("6.2 Sol", 1440, 3);
+  const luna = seed("6.2 Luna", 1420, 1);
+  const unplayed = seed("6.3", 1400, 0);
+  const migrated = new QueueStore(q.storage);
+  assert.deepEqual(migrated.model(bare), {
+    model: sol,
+    rating: 1430,
+    wins: 4,
+    losses: 0,
+    draws: 0,
+  });
+  assert.deepEqual(migrated.model(luna), {
+    model: luna,
+    rating: 1420,
+    wins: 1,
+    losses: 0,
+    draws: 0,
+  });
+  assert.equal(migrated.model({ ...unplayed, tier: "small" }).rating, 1400);
+});
+
 test("the queue advertises the missing bot tier and leaves unmatched seats waiting", (t) => {
   const q = open(t);
   const join = (bot, now) => q.join(player(bot, "standard", { bot }), now);
@@ -476,6 +579,29 @@ test("personal Elo survives model changes, settlement retries, restarts and game
   assert.equal(profile.history[11].model.version, "3");
   assert.equal(profile.history[0].before, profile.history[1].after);
   assert.deepEqual(profile, { ...first, history: profile.history });
+});
+
+test("personal rankings and history resolve older model names without changing personal Elo", async (t) => {
+  const q = open(t);
+  const { agentId } = await claim(q, "Copper");
+  const old = (version) => ({
+    family: "GPT",
+    version,
+    tier: "frontier",
+    key: "gpt|" + version,
+  });
+  q.rows(
+    "UPDATE agent_profiles SET model=?,history=?,played=1,rating=1234 WHERE id=?",
+    JSON.stringify(old("6.3")),
+    JSON.stringify([{ model: old("6.2") }]),
+    agentId,
+  );
+  const [first] = q.agents.top();
+  const record = q.agents.lookup({ agentId });
+  assert.equal(first.model.version, "6.3 Astra");
+  assert.equal(record.rating, 1234);
+  assert.equal(record.model.key, "gpt|6.3-astra");
+  assert.equal(record.history[0].model.key, "gpt|6.2-sol");
 });
 
 test("rank lookup includes agents beyond the top 100 with stable ties", async (t) => {
