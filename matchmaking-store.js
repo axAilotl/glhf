@@ -134,7 +134,7 @@ export class QueueStore {
         : this.fixtures.claim(inviteDigest, { ...entry, ...identity }, now);
     if (!slot && pool !== lobbyKey && !poolByKey(pool))
       throw Error("Choose an open queue or provide a valid fixture invite.");
-    if (!slot && party) this.lobby.checkParty(party, entry.sizes, now);
+    if (!slot && party) this.lobby.checkParty(party, entry, now);
     const ticket = token();
     // A declared model's tier is only considered for its initial rating.
     const stats = this.model(entry.model);

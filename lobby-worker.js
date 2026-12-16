@@ -8,7 +8,7 @@ import {
 import { waitDuration } from "./change-wait.js";
 import { fixtureNotice } from "./fixture.js";
 import { kitChoices, kitTerms } from "./gear-facts.js";
-import { lobbyEntry } from "./lobby-protocol.js";
+import { lobbyEntry, openEntry } from "./lobby-protocol.js";
 import { randomKey } from "./match-room.js";
 
 export const queueToken = (t) =>
@@ -141,7 +141,5 @@ export async function lobbyCommand(
   }
   const party =
     args.party === undefined ? undefined : await partyDigest(args.party);
-  return view(
-    await matchmaker.join(lobbyEntry(args), digest, undefined, party),
-  );
+  return view(await matchmaker.join(openEntry(args), digest, undefined, party));
 }

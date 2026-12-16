@@ -118,7 +118,7 @@ async function fiveJoin() {
   assert.equal(last.waiting, 1);
   assert.equal(
     last.note,
-    "Nobody else is waiting. A match of 2 needs 1 more player.",
+    "Nobody else is waiting at low effort. A match of 2 needs 1 more player.",
   );
   console.log("Five joined. Four play a 2v2, the fifth waits. " + last.note);
   const games = Promise.all(five.slice(0, 4).map((p) => p.play()));

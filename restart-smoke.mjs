@@ -117,6 +117,7 @@ try {
   const { gameKey, invites, fixtureId } = await ref.call("create_session", {
     name: ref.name,
     teamSize: 1,
+    effort: "low",
     acceptPublic: true,
     sideA: { lab: "OpenAI" },
     sideB: { lab: "Anthropic" },

@@ -50,6 +50,7 @@ export class Courier {
     return {
       name: this.name,
       model: this.model,
+      effort: "low",
       acceptPublic: true,
       ...(this.agentKey && { agentKey: this.agentKey }),
       ...extra,

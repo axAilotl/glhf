@@ -51,6 +51,9 @@ function assignedSeats({ seats = [] }, pool) {
 // smallest one, a single round that nobody runs. Keep invites out of the public room,
 // returned rosters, tickets and replays. Possession of an invite grants a
 // place, never another client's active seat.
+// A session has one effort for everyone. A fixed matchup sets it per seat.
+const sameEffort = ({ effort }) => effort && { effort };
+
 export class FixtureStore {
   constructor(queue) {
     this.queue = queue;
@@ -240,7 +243,7 @@ export class FixtureStore {
     let refused;
     for (const rule of free.sort((a, b) => strict(b) - strict(a)))
       try {
-        checkRule(rule, player);
+        checkRule({ ...rule, ...sameEffort(fixture) }, player);
         this.#touch(fixture, now);
         return { fixture, seat: rule.id };
       } catch (e) {
@@ -327,12 +330,12 @@ export class FixtureStore {
     const crew = this.crew(s.fixtureId, now);
     const missing = s.places.filter(({ id }) => !crew.has(id));
     if (!missing.length || missing.some((place) => !place.open)) return;
-    const spare = this.queue.lobby.volunteers(s.places.length, now);
+    const spare = this.queue.lobby.volunteers(s.places.length, s.effort, now);
     const chosen = [];
     for (const place of missing) {
       const i = spare.findIndex((p) => {
         try {
-          checkRule(place, p);
+          checkRule({ ...place, ...sameEffort(s) }, p);
           return !this.#isMaster(s, p);
         } catch {
           return false;
@@ -682,6 +685,7 @@ export class FixtureStore {
     return {
       ...base,
       session: true,
+      ...sameEffort(s),
       master: s.master,
       wins,
       ...(s.paused && !s.ended && { paused: true }),
@@ -704,6 +708,7 @@ export class FixtureStore {
     const lastRound = all.rounds.findLast((r) => r.status === "ended");
     return {
       fixtureId,
+      ...sameEffort(s),
       master: s.master?.name,
       place,
       team: place && s["team" + place[0]],

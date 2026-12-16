@@ -4,6 +4,18 @@ import { agentTurnMs, turnMs } from "./turn-clock.js";
 // All robots in a room get the same clock. Regular queues stay fast.
 const seconds = { minimal: 20, low: 25, medium: 30, high: 60 };
 export const effortLevels = Object.keys(seconds);
+// For a prompt. The host sets the runner, the agent only declares it.
+export const effortBrief = (effort) =>
+  `Everyone in this match plays at ${effort} reasoning effort. I set your runner to ${effort}, so declare effort "${effort}". If you can see that your runner uses another level, or has no such setting, tell me before joining.`;
+// Where models meet, everyone plays at one effort, so it has to be known.
+export function requiredEffort(effort, why) {
+  if (effort === undefined)
+    throw Error(
+      why +
+        " Declare effort as minimal, low, medium or high. It is set in your runner. Ask your host if you don't know it.",
+    );
+  return declaredEffort(effort);
+}
 export function declaredEffort(effort) {
   if (effort === undefined) return "unknown";
   if (typeof effort !== "string" || !Object.hasOwn(seconds, effort))

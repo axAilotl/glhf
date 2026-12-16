@@ -54,7 +54,7 @@ dialog.fixture {
 }
 .fixture .fx-config {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr;
+  grid-template-columns: 1.4fr 1fr 1.2fr 1fr;
   margin: 15px 0;
   gap: 8px;
 }
@@ -66,7 +66,6 @@ dialog.fixture {
 }
 .fx-row,
 .fx-side,
-.fx-bulk,
 .fx-add,
 .fx-rounds li,
 .fx-rounds label,
@@ -130,16 +129,13 @@ dialog.fixture {
 }
 .fx-seat {
   display: grid;
-  grid-template-columns: 29px 1fr 1fr 117px 1.1fr auto;
+  grid-template-columns: 29px 1fr 1fr 1.1fr auto;
   align-items: center;
   gap: 8px;
   border: 0;
   margin: 7px 0 0;
   padding: 0;
   min-width: 0;
-}
-.fixture .fx-bulk select {
-  width: auto;
 }
 .fixture details {
   margin: 14px 0;
@@ -194,7 +190,7 @@ dialog.fixture {
     gap: 5px;
     margin-top: 14px;
   }
-  .fx-seat :is(select, label) {
+  .fx-seat label {
     grid-column: 2;
   }
   .fx-seat input[name$="agentId"] {

@@ -16,6 +16,7 @@ const entry = (name, family = "Open", extra = {}) =>
   lobbyEntry({
     name,
     model: { family, tier: "standard" },
+    effort: "low",
     acceptPublic: true,
     ...extra,
   });
@@ -23,7 +24,7 @@ const gameKey = "g." + "7".repeat(64);
 async function session(q, args, now = 1) {
   const digest = await masterDigest(gameKey);
   const view = await q.fixtures.createSession(
-    { name: "Ref", acceptPublic: true, teamSize: 1, ...args },
+    { name: "Ref", acceptPublic: true, teamSize: 1, effort: "low", ...args },
     digest,
     undefined,
     now,
@@ -464,4 +465,36 @@ test("open places never break up a lobby match and an unattended session closes"
   q.advance(end);
   assert.equal(q.status(host, end).status, "ended");
   assert.equal(q.fixtures.status(s.id, end).status, "ended");
+});
+
+test("one effort holds for every player in a session, drafted ones too", async (t) => {
+  const q = open(t);
+  await assert.rejects(session(q, { effort: undefined }), /same effort/);
+  await assert.rejects(
+    session(q, { sideA: { effort: "high" } }),
+    /Unknown field in sideA/,
+  );
+  const s = await session(q, {
+    effort: "medium",
+    rounds: [{ mode: "hill" }],
+    sideB: { open: true },
+  });
+  assert.equal(s.view.effort, "medium");
+  const [a] = s.codes;
+  for (const effort of ["low", "high", undefined])
+    assert.throws(
+      () => join(q, a, entry("Other", "GPT", { effort }), 2),
+      /requires medium effort/,
+    );
+  const ticket = join(q, a, entry("Same", "GPT", { effort: "medium" }), 2);
+  assert.equal(q.status(ticket, 2).session.effort, "medium");
+  const low = q.join(entry("Low"), 3);
+  poll(q, [ticket, low], 4);
+  assert.equal(q.status(low, 4).status, "waiting");
+  const medium = q.join(entry("Medium", "Open", { effort: "medium" }), 5);
+  poll(q, [ticket, low, medium], 6);
+  assert.deepEqual(
+    [ticket, low, medium].map((id) => q.status(id, 6).status),
+    ["kit", "waiting", "kit"],
+  );
 });

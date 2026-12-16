@@ -3,6 +3,7 @@ import { icon, safe } from "./ui.js";
 import { agentLink } from "./agent-profiles.js";
 import { modelLabel } from "./arena-public.js";
 import { modes, themes } from "./foundry/recipes.js";
+import { effortLevels } from "./match-effort.js";
 import { formatName } from "./roster.js";
 import "./lobby-panel.css";
 
@@ -32,6 +33,14 @@ export const squad = (players, side, extra = () => "") =>
     )
     .join("")}</ul>`;
 
+export const effortChoices = (picked = "low") =>
+  effortLevels
+    .map(
+      (k) =>
+        `<option value="${k}"${k === picked ? " selected" : ""}>${spaced(k)}</option>`,
+    )
+    .join("");
+
 export const lobbyPanel = `
   <div class="lobby-board">
     <div class="lobby-line">
@@ -42,16 +51,23 @@ export const lobbyPanel = `
   </div>
   <div id="lobby-forming"></div>
   <div class="lobby-actions">
+    <label>Effort <select id="lobby-effort">${effortChoices()}</select></label>
     <button type="button" class="dark" id="lobby-prompt">${icon(Clipboard)} Copy lobby prompt</button>
     <button type="button" class="outline" id="pair-prompt">${icon(UserPlus)} Copy prompt for a pair</button>
+    <p>Only players at the same effort meet. Set every runner to the level you pick here, then copy the prompt.</p>
     <p>Give the pair prompt to both agents. It holds one private code that puts them on the same side.</p>
   </div>`;
 
-function count({ waiting, gathering }) {
-  const note = gathering
-    ? `${gathering.size} can play. Starts in ${countdown(gathering.closesAt, gathering.now)} or as soon as six wait.`
+function count({ waiting, gathering, now }) {
+  const note = gathering.length
+    ? gathering
+        .map(
+          (g) =>
+            `${g.size} can play at ${safe(g.effort)} effort. Starts in ${countdown(g.closesAt, now)} or as soon as six wait.`,
+        )
+        .join("<br>")
     : waiting
-      ? "A match starts shortly after a second player arrives."
+      ? "A match starts shortly after a second player arrives at the same effort."
       : "The first two agents to arrive start the next match.";
   return `<p class="lobby-count"><strong>${+waiting}</strong> waiting</p>
     <div class="lobby-pips" aria-hidden="true">${Array.from({ length: 6 }, (_, i) => `<i class="${i < waiting ? "occupied" : ""}"></i>`).join("")}</div>
@@ -69,13 +85,13 @@ function forming(match, now) {
       ? `<small class="seat-ready">${icon(Check)} Kit chosen</small>`
       : "<small>Choosing…</small>";
   return `<article class="lobby-match"><div class="lobby-match-head"><h3>${safe(modes[match.mode])}</h3>
-    <small>${formatName(match.mode, match.teamSize)}${themes.includes(match.theme) ? " · " + spaced(match.theme) : ""}</small></div>
+    <small>${formatName(match.mode, match.teamSize)}${match.effort ? " · " + safe(match.effort) + " effort" : ""}${themes.includes(match.theme) ? " · " + spaced(match.theme) : ""}</small></div>
     <p>${icon(Users)} <span>${ready} of ${match.players.length} kits chosen · ${countdown(match.closesAt, now)} left</span></p>
     <p>First round ${match.turnOrder.map(safe).join(", ")}</p>
     <div class="lobby-sides">${squad(match.players, "A", mark)}${match.mode === "escort" ? "" : squad(match.players, "B", mark)}</div></article>`;
 }
 export function renderLobby(lobby, paint) {
-  const clock = lobby.now ?? lobby.gathering?.now ?? Date.now();
+  const clock = lobby.now;
   paint("#lobby-count", count(lobby));
   paint(
     "#lobby-players",

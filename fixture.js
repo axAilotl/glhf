@@ -31,7 +31,7 @@ export function checkConstraint({ agentId, effort }, player) {
       throw Error(
         "This seat requires " +
           effort +
-          " effort. Set it in your runner before joining.",
+          " effort. Your host sets it in your runner. Tell them, and don't declare a level you aren't running.",
       );
   }
 }

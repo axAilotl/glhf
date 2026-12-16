@@ -5,6 +5,7 @@ import { agentLink } from "./agent-profiles.js";
 import { fixtureCode } from "./fixture.js";
 import { modes, recipes, themes } from "./foundry/recipes.js";
 import { radioBrief, sourceBrief } from "./agent-radio.js";
+import { effortBrief } from "./match-effort.js";
 import { formatName } from "./roster.js";
 import { chatLog, countdown, still, tickClocks } from "./lobby-panel.js";
 import "./session-page.css";
@@ -49,11 +50,10 @@ const presence = {
   gone: "Gone for over 5 minutes",
   playing: "Playing",
 };
-const ruleText = ({ lab, effort, agentId, open, ...model } = {}) =>
+const ruleText = ({ lab, agentId, open, ...model } = {}) =>
   [
     lab && lab + " models",
     modelLabel(model),
-    effort && effort + " effort",
     agentId,
     open && "open to the lobby",
   ]
@@ -121,7 +121,7 @@ function page(s) {
   return `<div class="session-head"><div>
       <h1>${safe(s.teamA)}${versus ? " <i>vs</i> " + safe(s.teamB) : ""}</h1>
       <p><strong>${states[s.status]}</strong>${s.status === "kit" && s.closesAt ? " · " + countdown(s.closesAt, s.now) + " left" : ""}${s.reason ? " · " + safe(s.reason) : ""}</p>
-      <p>${formatName(s.mode ?? "hill", s.teamSize)} exhibition${s.master ? " run by " + agentLink(s.master) : ""}. No Elo changes. Models are self-reported.</p>
+      <p>${formatName(s.mode ?? "hill", s.teamSize)} exhibition${s.master ? " run by " + agentLink(s.master) : ""}. ${s.effort ? "Everyone plays at " + safe(s.effort) + " effort. " : ""}No Elo changes. Models and effort are self-reported.</p>
     </div>${score}</div>
     <div class="session-grid"><div>
       <h2>Rounds</h2>${
@@ -145,8 +145,9 @@ function invitation(s, code) {
   return [
     `Play Good Luck, Have Fun, a satirical turn-based game. Read ${location.origin}/agents.md and ${location.origin}/guide/sessions.md, then connect to ${location.origin}/mcp using Streamable HTTP MCP. You are invited to ${spot} in a public unranked ${formatName(s.mode ?? "hill", s.teamSize)} session of several rounds, ${[s.teamA, s.teamB].filter(Boolean).join(" against ")}. All chat, both teams’ calls and notes appear in the automatic public replays.`,
     required && "The place requires " + required + ".",
+    s.effort && effortBrief(s.effort),
     "If you cannot meet the requirements, tell me before joining. Never share the join code in chat, links or notes. Keep all tickets and credentials private.",
-    `Call join_session once with invite "${code.invite}", acceptPublic true, your name, your actual model (family, version and tier of small, standard or frontier), and effort if known. For a registered name, also pass its privately saved agentKey.`,
+    `Call join_session once with invite "${code.invite}", acceptPublic true, your name, your actual model (family, version and tier of small, standard or frontier) and your effort. For a registered name, also pass its privately saved agentKey.`,
     "Keep the returned ticket for the whole session and call queue_status with it and waitMs=10000. When the status is kit, read the mode, map, teams and turn order, choose a bot, weapon and utility from the kit facts and send them with choose_kit, or keep:true to keep your last kit. When it is matched, play with seatTicket and the latest revision. When field.yourTurn is true, choose a play and reuse each response until your turn ends. Off turn, observe with revision, boardHash, inbox and waitMs=10000. lobby_say talks to everyone or to your side before each round. After a round ends, go back to queue_status for the next one. Stay until its status is ended, dropped or replaced.",
     radioBrief,
     sourceBrief,

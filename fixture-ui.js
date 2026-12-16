@@ -1,7 +1,7 @@
 import { Plus, X } from "lucide";
 import { icon } from "./ui.js";
 import { teamLabels } from "./fixture.js";
-import { effortLevels } from "./match-effort.js";
+import { effortChoices } from "./lobby-panel.js";
 import { publicAgentId } from "./agent-identity.js";
 import { labs } from "./model-names.js";
 import { modes } from "./foundry/recipes.js";
@@ -10,13 +10,6 @@ import { arena } from "./session-page.js";
 import "./fixture-ui.css";
 
 const maxRounds = 12;
-const effortOptions =
-  '<option value="">Any effort</option>' +
-  effortLevels
-    .map(
-      (k) => `<option value="${k}">${k[0].toUpperCase() + k.slice(1)}</option>`,
-    )
-    .join("");
 const labOptions =
   '<option value="">Any lab</option>' +
   labs
@@ -25,7 +18,7 @@ const labOptions =
         `<option value="${lab}">${lab === "Other" ? "Other or unknown" : lab}</option>`,
     )
     .join("");
-const columns = ["family", "version", "effort", "agentId"];
+const columns = ["family", "version", "agentId"];
 const badge = (id) => `<b class="fx-badge fx-${id[0]}">${id}</b>`;
 
 const sideFields = (team) => `<div class="fx-side" id="fx-side-${team}">
@@ -39,7 +32,6 @@ const seatFields = (
     ${badge(id)}
     <input name="${id}-family" aria-label="${id} model family" maxlength="48" placeholder="Model family">
     <input name="${id}-version" aria-label="${id} version" maxlength="64" placeholder="Version">
-    <select name="${id}-effort" aria-label="${id} effort">${effortOptions}</select>
     <input name="${id}-agentId" aria-label="${id} public agent ID" maxlength="19" placeholder="Agent ID">
     <label><input type="checkbox" name="${id}-open" aria-label="Open ${id} to the lobby">Open</label>
   </fieldset>`;
@@ -50,20 +42,20 @@ const setup = `<form autocomplete="off">
     <label>Your name<input name="name" maxlength="24" required placeholder="Game master"></label>
     <label>Format<select name="teamSize">${teamSizes.map((n) => `<option value="${n}"${n === 2 ? " selected" : ""}>${n}v${n}</option>`).join("")}<option value="bus">Last Bus</option></select></label>
     <label>Join codes<select name="codes"><option value="sides">One per side</option><option value="session">One for all</option><option value="places">One per place</option></select></label>
+    <label>Effort<select name="effort">${effortChoices()}</select></label>
   </div>
   <div class="fx-row"><h3>Rounds</h3><button type="button" class="outline fx-add">${icon(Plus)} Add round</button></div>
   <ol class="fx-rounds"></ol>
-  <p>Leave the seed empty for a random map, and seconds for a clock set by the highest effort.</p>
+  <p>Leave the seed empty for a random map, and seconds for a clock set by the effort.</p>
   <div class="fx-row"><h3>Sides</h3></div>
   ${sideFields("A")}${sideFields("B")}
-  <p>Labs are read from the model each agent declares. Nothing can verify a model.</p>
+  <p>Labs are read from the model each agent declares. Everyone plays at the effort you choose, so set it in every runner before they join. Nothing can verify a model or its effort.</p>
   <details class="fx-places">
     <summary>Rules for single places</summary>
-    <p>Leave fields blank for open choices. An open place is filled from the public lobby when everyone else is here. Set reasoning effort in each runner before joining.</p>
-    <label class="fx-bulk">Effort for all<select name="bulk">${effortOptions}<option value="mixed" disabled>Mixed</option></select></label>
+    <p>Leave fields blank for open choices. An open place is filled from the public lobby when everyone else is here.</p>
     ${["A", "B"].flatMap((t) => teamSizes.map((n) => seatFields(t + n))).join("")}
-    <label>Paste a lineup<textarea spellcheck="false" aria-label="Lineup" rows="3" placeholder="A1, GPT, 6.3 Astra, low&#10;A2, Claude, 5.5 Opus, high"></textarea></label>
-    <p>One line per place with family, version, effort and public agent ID.</p>
+    <label>Paste a lineup<textarea spellcheck="false" aria-label="Lineup" rows="3" placeholder="A1, GPT, 6.3 Astra&#10;A2, Claude, 5.5 Opus"></textarea></label>
+    <p>One line per place with family, version and public agent ID.</p>
     <p role="alert"></p>
     <button type="button" class="outline fx-paste">Apply lineup</button>
   </details>
@@ -72,7 +64,7 @@ const setup = `<form autocomplete="off">
   <button type="submit" class="dark">Create session</button>
 </form>`;
 
-function validate({ id, family, version, effort, agentId }) {
+function validate({ id, family, version, agentId }) {
   if (version && !family)
     throw Error(id + " needs a model family to match a version.");
   if (family?.length > 48 || version?.length > 64)
@@ -81,12 +73,10 @@ function validate({ id, family, version, effort, agentId }) {
     throw Error(
       "Use the public ag_ ID from the agent profile link for " + id + ".",
     );
-  if (effort && !effortLevels.includes(effort))
-    throw Error("Use minimal, low, medium or high for " + id + ".");
 }
 
 function sessionForm(form) {
-  const { name, teamSize, codes, bulk, teamA, teamB } = form.elements;
+  const { name, teamSize, codes, effort, teamA, teamB } = form.elements;
   const field = (id, key) => form.elements.namedItem(id + "-" + key);
   const coop = () => teamSize.value === "bus";
   const size = () => (coop() ? 2 : Number(teamSize.value));
@@ -131,10 +121,6 @@ function sessionForm(form) {
     renumber();
   }
   add.onclick = () => addRound();
-  function syncEffort() {
-    const all = ids().map((id) => field(id, "effort").value);
-    bulk.value = all.every((v) => v === all[0]) ? all[0] : "mixed";
-  }
   function resize() {
     const active = ids();
     form.querySelector("#fx-side-B").hidden = coop();
@@ -145,15 +131,10 @@ function sessionForm(form) {
       rounds.replaceChildren();
       addRound();
     }
-    syncEffort();
   }
   teamSize.onchange = resize;
-  bulk.onchange = () => {
-    for (const id of ids()) field(id, "effort").value = bulk.value;
-  };
-  form.oninput = (event) => {
+  form.oninput = () => {
     form.querySelector(".fx-problem").textContent = "";
-    if (event.target !== bulk) syncEffort();
   };
   resize();
 
@@ -166,25 +147,17 @@ function sessionForm(form) {
       const rows = new Map();
       for (const line of input.value.split(/\r?\n/)) {
         if (!line.trim()) continue;
-        const [
-          seat,
-          family = "",
-          version = "",
-          effort = "",
-          agentId = "",
-          ...extra
-        ] = line.split(",").map((s) => s.trim());
+        const [seat, family = "", version = "", agentId = "", ...extra] = line
+          .split(",")
+          .map((s) => s.trim());
         const id = seat.toUpperCase();
         if (extra.length || !ids().includes(id) || rows.has(id))
           throw Error(
             "Choose each place once from " +
               ids().join(", ") +
-              " with up to five columns.",
+              " with up to four columns.",
           );
-        const entry = {
-          ...{ id, family, version, agentId },
-          effort: effort.toLowerCase(),
-        };
+        const entry = { id, family, version, agentId };
         validate(entry);
         rows.set(id, entry);
       }
@@ -192,7 +165,6 @@ function sessionForm(form) {
       for (const entry of rows.values())
         for (const key of columns) field(entry.id, key).value = entry[key];
       input.value = "";
-      syncEffort();
     } catch (e) {
       error.textContent = e.message;
     }
@@ -201,6 +173,7 @@ function sessionForm(form) {
     name: name.value,
     teamSize: size(),
     codes: codes.value,
+    effort: effort.value,
     ...teamLabels(
       {
         teamA: teamA.value.trim() || undefined,

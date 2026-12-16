@@ -27,6 +27,9 @@ const asked = (key) => {
   const pool = pools.find((p) => p.key === key);
   return pool && { mode: pool.mode, size: pool.size, teamSize: pool.teamSize };
 };
+// Each effort level gathers on its own clock, so a match never mixes them.
+const gatherClock = (effort) => "gather:" + effort;
+const levels = (players) => [...new Set(players.map((p) => p.effort))];
 const people = (n) => n + " more " + (n === 1 ? "player" : "players");
 
 // Forms matches from everyone waiting. The gathering window and every seat
@@ -47,27 +50,34 @@ export class OpenLobby {
     if (at == null) this.rows("DELETE FROM clocks WHERE name=?", name);
     else this.rows("INSERT OR REPLACE INTO clocks VALUES(?,?)", name, at);
   }
-  waiting(now) {
+  waiting(now, effort) {
     return this.rows(
       `SELECT t.id AS ticket,t.pool,t.joined,t.agent,e.party,e.partySize,COALESCE(e.ready,1) AS ready
       FROM tickets t LEFT JOIN entries e ON e.ticket=t.id
       WHERE t.room IS NULL AND t.expires>? AND t.pool NOT GLOB 'fx_*' AND t.pool<>'closed' AND e.lineup IS NULL
       ORDER BY t.joined,t.id`,
       now,
-    ).map(({ agent, pool, ...row }) => {
-      const player = JSON.parse(agent);
-      return {
-        ...player,
-        ...row,
-        sizes: acceptedSizes(player.sizes),
-        prefers: asked(pool),
-      };
-    });
+    )
+      .map(({ agent, pool, ...row }) => {
+        const player = JSON.parse(agent);
+        return {
+          ...player,
+          effort: player.effort ?? "unknown",
+          ...row,
+          sizes: acceptedSizes(player.sizes),
+          prefers: asked(pool),
+        };
+      })
+      .filter((p) => effort === undefined || p.effort === effort);
   }
-  checkParty(party, sizes, now) {
+  checkParty(party, { sizes, effort }, now) {
     const mates = this.waiting(now).filter((p) => p.party === party);
     if (mates.length >= partyLimit)
       throw Error("A party holds up to " + partyLimit + " players.");
+    if (mates.length && mates[0].effort !== effort)
+      throw Error(
+        `Your party plays at ${mates[0].effort} effort. Every player in a match uses the same one.`,
+      );
     if (!partySizes([...mates, { sizes }]).length)
       throw Error(
         "Your party accepts no size in common. " +
@@ -77,27 +87,35 @@ export class OpenLobby {
       );
   }
   // The group that would start now. Its players aren't drawn into sessions.
-  gathering(now) {
-    return bestGroup(lobbyUnits(this.waiting(now), now));
+  gathering(now, effort) {
+    return bestGroup(lobbyUnits(this.waiting(now, effort), now));
   }
   form(now) {
+    const present = levels(this.waiting(now));
+    for (const { name } of this.rows("SELECT name FROM clocks"))
+      if (!present.some((effort) => gatherClock(effort) === name))
+        this.setClock(name, null);
+    for (const effort of present) this.#form(effort, now);
+  }
+  #form(effort, now) {
+    const clock = gatherClock(effort);
     for (;;) {
-      const group = this.gathering(now);
-      if (!group) return this.setClock("gather", null);
+      const group = this.gathering(now, effort);
+      if (!group) return this.setClock(clock, null);
       if (!groupIsFull(group)) {
-        const closes = this.clock("gather");
-        if (closes == null) return this.setClock("gather", now + gatherMs);
+        const closes = this.clock(clock);
+        if (closes == null) return this.setClock(clock, now + gatherMs);
         if (closes > now) return;
       }
-      this.setClock("gather", null);
-      this.seat(group, now);
+      this.setClock(clock, null);
+      this.seat(group, effort, now);
     }
   }
-  seat(group, now) {
+  seat(group, effort, now) {
     const { kits } = this.queue;
     const mode = drawMode(group, this.random);
     const teamSize = mode === "escort" ? 2 : group.size / 2;
-    const plan = drawMap(mode, teamSize, this.random);
+    const plan = { ...drawMap(mode, teamSize, this.random), effort };
     const lineup = kits.create(randomKey(), lobbyKey, plan, now);
     for (const [seat, p] of drawTeams(group, mode, this.random)) {
       kits.adopt(p.ticket, null, now);
@@ -110,7 +128,7 @@ export class OpenLobby {
   // their place in line if the seats can't be filled.
   settle(lineup, now) {
     const { kits } = this.queue;
-    const { mode, teamSize } = lineup.plan;
+    const { mode, teamSize, effort } = lineup.plan;
     const roster = rosterFor(mode, teamSize);
     let crew = kits.members(lineup);
     if (lineup.closes <= now && crew.some((p) => !p.ready)) {
@@ -130,7 +148,7 @@ export class OpenLobby {
     }
     const free = roster.filter((id) => !crew.some((p) => p.seat === id));
     if (!free.length) return;
-    const spare = lobbyUnits(this.waiting(now), now).filter(
+    const spare = lobbyUnits(this.waiting(now, effort), now).filter(
       (party) => party.length === 1 && party[0].sizes.includes(roster.length),
     );
     // Prefer someone whose advance kit fits this side's Tier 2 limit.
@@ -163,31 +181,36 @@ export class OpenLobby {
       );
     }
     kits.dissolve(lineup.id);
-    if (crew.length) this.setClock("gather", now);
+    if (crew.length) this.setClock(gatherClock(crew[0].effort), now);
   }
   // Public singles for places a game master left open.
-  volunteers(size, now) {
-    const busy = new Set(this.gathering(now)?.players.map((p) => p.ticket));
-    return lobbyUnits(this.waiting(now), now)
+  volunteers(size, effort, now) {
+    const busy = new Set(
+      this.gathering(now, effort)?.players.map((p) => p.ticket),
+    );
+    return lobbyUnits(this.waiting(now, effort), now)
       .filter((party) => party.length === 1 && party[0].sizes.includes(size))
       .map(([p]) => p)
       .filter((p) => !busy.has(p.ticket));
   }
   nextDeadline(now) {
     const held = new Map();
-    for (const p of this.waiting(now))
+    const players = this.waiting(now);
+    for (const p of players)
       if (p.party) held.set(p.party, [...(held.get(p.party) ?? []), p]);
     return Math.min(
-      this.clock("gather") ?? Infinity,
+      ...levels(players).map((e) => this.clock(gatherClock(e)) ?? Infinity),
       ...[...held.values()].map(heldUntil).filter((at) => at > now),
     );
   }
   status(ticket, now) {
-    const players = this.waiting(now);
-    const me = players.find((p) => p.ticket === ticket);
+    const everyone = this.waiting(now);
+    const me = everyone.find((p) => p.ticket === ticket);
+    const players = everyone.filter((p) => p.effort === me.effort);
+    const elsewhere = everyone.length - players.length;
     const group = bestGroup(lobbyUnits(players, now));
     const seated = group?.players.some((p) => p.ticket === ticket);
-    const closesAt = this.clock("gather");
+    const closesAt = this.clock(gatherClock(me.effort));
     const party = me.party ? players.filter((p) => p.party === me.party) : [me];
     const others = players.length - party.length;
     let note;
@@ -206,10 +229,14 @@ export class OpenLobby {
       ).length;
       const missing = Math.max(1, size - party.length - able);
       note =
-        (others ? "" : "Nobody else is waiting. ") +
-        `A match of ${size} needs ${people(missing)}.`;
+        (others ? "" : `Nobody else is waiting at ${me.effort} effort. `) +
+        `A match of ${size} needs ${people(missing)}.` +
+        (elsewhere
+          ? ` ${elsewhere} waiting at another effort level can't join it.`
+          : "");
     }
     return {
+      effort: me.effort,
       waiting: players.length,
       gathering:
         seated && closesAt
@@ -232,14 +259,17 @@ export class OpenLobby {
   // What anyone can see. Party members share a number, never their code.
   publicView(now) {
     const players = this.waiting(now);
-    const group = bestGroup(lobbyUnits(players, now));
-    const closesAt = this.clock("gather");
+    const gathering = levels(players).flatMap((effort) => {
+      const group = this.gathering(now, effort);
+      const closesAt = this.clock(gatherClock(effort));
+      return group && closesAt ? [{ effort, size: group.size, closesAt }] : [];
+    });
     const parties = [...new Set(players.map((p) => p.party).filter(Boolean))];
     const { kits, chat } = this.queue;
     return {
       now,
       waiting: players.length,
-      gathering: group && closesAt ? { size: group.size, closesAt, now } : null,
+      gathering,
       players: players.slice(0, 24).map((p) => ({
         name: p.name,
         model: p.model,
@@ -256,6 +286,7 @@ export class OpenLobby {
           mode: lineup.plan.mode,
           title: modeName(lineup.plan.mode),
           teamSize: lineup.plan.teamSize,
+          effort: lineup.plan.effort,
           theme: kits.board(lineup).theme,
           turnOrder: firstRound(
             lineup.plan.mode,
