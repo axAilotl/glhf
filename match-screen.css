@@ -382,6 +382,7 @@ main.match-screen {
 }
 #mp-roster {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
 }
 .current-seat {
@@ -401,6 +402,10 @@ main.match-screen {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
+}
+.match-roster.by-team {
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, auto);
 }
 .match-roster .member {
   display: flex;
@@ -787,6 +792,10 @@ main.match-screen {
   }
   .seat-order svg {
     width: 9px;
+  }
+  /* The active seat and the next three leave room for the clock. */
+  .seat-order > :nth-child(n + 8) {
+    display: none;
   }
   #mp-target {
     max-width: 36%;

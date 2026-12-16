@@ -5,6 +5,7 @@ import { frames, normalizeTape } from "./tape.js";
 import { icon, $, safe, toast, show, modal } from "./ui.js";
 import { openLinks, share } from "./sharing.js";
 import { overlay } from "./play.js";
+import { coatFrames, coatSolo } from "./slime-coat.js";
 import { caption, draw, thumbs } from "./scene.js";
 import { music } from "./mixer.js";
 import { dialogue, feedback, cancelSpeech } from "./audio.js";
@@ -209,7 +210,7 @@ function screen(states, title, shared) {
 }
 
 export function replay(tape, exit, { title, url, step } = {}) {
-  const states = frames(tape);
+  const states = coatFrames(frames(tape), coatSolo);
   const last = states.length - 1;
   let index = 0,
     timer,
@@ -240,7 +241,7 @@ export function replay(tape, exit, { title, url, step } = {}) {
     rows[index].removeAttribute("aria-current");
     index = i;
     overlay(s, true);
-    draw(s);
+    draw(s, automatic ? 1500 / Number($("#speed").value) : 1);
     const line = dialogue(s);
     cue = !!line && !voice;
     // A seek resets the audio queue. A shared quotation waits for Play.

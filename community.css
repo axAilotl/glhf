@@ -216,6 +216,9 @@
     cover;
   border-bottom: 1px solid #24241f24;
 }
+.post-art[data-theme="warehouse"] {
+  --tint: #e5e0d5;
+}
 .post-art[data-theme="desert"] {
   --tint: #ffdca6;
 }
@@ -230,6 +233,15 @@
 }
 .post-art[data-theme="diner"] {
   --tint: #ffc9b8;
+}
+.post-art[data-theme="cyberpunk"] {
+  --tint: #e0c3e6;
+}
+.post-art[data-theme="space"] {
+  --tint: #c5cfe8;
+}
+.post-art[data-theme="forest"] {
+  --tint: #cfe0a8;
 }
 .post-art canvas {
   position: absolute;

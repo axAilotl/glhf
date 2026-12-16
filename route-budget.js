@@ -138,6 +138,16 @@ function geometry(b, graph) {
   return { openings, rotations, bypass };
 }
 
+// Couriers that can use the same connectors share one route graph.
+export const kindOf = (bot) =>
+  bot === "Dusty"
+    ? "Dusty"
+    : ["Otto", "Reboot"].includes(bot)
+      ? "Otto"
+      : "Tread";
+export const roundsFor = (bot, steps) =>
+  Math.ceil(steps / movementAllowance(fresh(stats(bot).maxMoves), true));
+
 export function priceArena(b) {
   const all = proveAccess(b);
   if (b.mode === "escort") {
@@ -156,12 +166,7 @@ export function priceArena(b) {
     groups = new Map();
   const legs = [];
   for (const bot of Object.keys(chassis)) {
-    const kind =
-      bot === "Dusty"
-        ? "Dusty"
-        : ["Otto", "Reboot"].includes(bot)
-          ? "Otto"
-          : "Tread";
+    const kind = kindOf(bot);
     if (!groups.has(kind))
       groups.set(
         kind,
@@ -169,8 +174,7 @@ export function priceArena(b) {
       );
     const g = groups.get(kind);
     const speed = stats(bot).maxMoves;
-    const turns = (path) =>
-      Math.ceil(steps(path) / movementAllowance(fresh(speed), true));
+    const turns = (path) => roundsFor(bot, steps(path));
     if (b.mode === "ctf") {
       const totals = g.map(({ outbound, back }) =>
         captureTurns(speed, Math.max(...outbound.map(steps)), steps(back)),

@@ -5,12 +5,21 @@ import {
   terrainLayer,
   piecesLayer,
   courierModel,
+  doubleModel,
   patrolModel,
+  workerModel,
 } from "./match-terrain.js";
+import { createStage, stageActor } from "./effect-stage.js";
+import { matchGear } from "./match-effects.js";
 import { batchTerrain } from "./terrain-batch.js";
 import { drawPath, markTile } from "./route-layer.js";
 import { actor, badge, patrolLabel, seat } from "./match-hud.js";
 import { safe } from "./ui.js";
+
+const piece = (s, id) =>
+  actor(s, id) ??
+  s.workers.find((w) => w.id === id) ??
+  s.doubles.find((d) => d.id === id);
 
 // Only split a patrol phase at a recorded turn in the path. A later courier
 // event may still contain the previous patrol's path, e.g. after a shove.
@@ -91,9 +100,12 @@ export function createViewport(
   const dynamic = new T.Group(),
     overlay = new T.Group(),
     path = new T.Group();
+  const stage = createStage();
+  const facing = (node) => node.quaternion.copy(cam.quaternion);
   const pens = [],
     robots = [],
     patrol = [],
+    extras = [],
     tags = [];
   world.add(dynamic, overlay, path);
   function projectLabels() {
@@ -293,7 +305,63 @@ export function createViewport(
     }
     for (const [z, { group }] of decks) group.visible = z === deck;
   }
-  function animate(old, frames) {
+  // A victim may be gone from the new frame. Build it from the one before.
+  function ghostOf(s) {
+    return (id, parent) => {
+      const unit = piece(s, id);
+      const at = unit?.pos && { ...unit, pos: [0, 0] };
+      if (!at) return false;
+      const build =
+        at.kind === "picketer"
+          ? patrolModel
+          : at.kind === "worker"
+            ? workerModel
+            : at.kind === "double"
+              ? doubleModel
+              : courierModel;
+      const { bar } = build(parent, at, s);
+      if (bar) bar.visible = false;
+      return true;
+    };
+  }
+  // Lend the pieces on this deck to whichever effects need them.
+  function cast(steps, frames, each) {
+    const actors = new Map(
+      [...robots, ...patrol, ...extras].map(
+        ({ a, body, model, goo, bubble, cargo, held, build }) => [
+          a.id,
+          stageActor(a.pos, body, {
+            model,
+            goo,
+            bubble,
+            cargo,
+            held,
+            build: () => build,
+          }),
+        ],
+      ),
+    );
+    const driven = new Map();
+    let before = steps[0];
+    for (const after of frames) {
+      // Play, pause and speed changes hand over the frame already on screen.
+      // Only a step to the very next event has something to show.
+      if (after.seq === before.seq + 1 && after.runId === before.runId) {
+        const at = steps.indexOf(after) - 1;
+        for (const id of stage.play(matchGear(before, after), world, {
+          deck,
+          find: (key) => actors.get(key),
+          ghost: ghostOf(before),
+          facing,
+          start: at * each,
+        }))
+          if (!driven.has(id)) driven.set(id, at);
+      }
+      before = after;
+    }
+    return driven;
+  }
+  function animate(old, frames, speed) {
     if (
       !old ||
       !frames?.length ||
@@ -302,23 +370,28 @@ export function createViewport(
     )
       return render();
     const steps = motionFrames(old, frames);
+    const length = steps.length - 1,
+      each = frames.length === 1 ? (length === 1 ? 195 : 155) : 99;
+    const driven = cast(steps, frames, each);
     const motions = [];
-    for (const { a, model, body } of [...robots, ...patrol]) {
-      const points = steps.map((s) => actor(s, a.id)?.pos);
+    for (const { a, model, body } of [...robots, ...patrol, ...extras]) {
+      // Walk as far as the step whose effect takes over.
+      const until = driven.get(a.id) ?? length;
+      const points = steps.slice(0, until + 1).map((s) => piece(s, a.id)?.pos);
       if (points.some((p) => !p || floorOf(p) !== deck)) continue;
       if (points.some((p, i) => i && distance(p, points[i - 1]) > 1)) continue;
-      if (points.some((p) => !same(p, a.pos)))
-        motions.push({ points, model, body });
+      if (points.length > 1 && points.some((p) => !same(p, a.pos)))
+        motions.push({ points, model, body, until });
     }
-    if (!motions.length) return render();
-    const start = performance.now(),
-      length = steps.length - 1,
-      each = frames.length === 1 ? (length === 1 ? 195 : 155) : 99;
+    if (!motions.length && !stage.busy) return render();
+    const start = performance.now();
     function advance(now) {
-      const u = Math.max(0, Math.min(length, (now - start) / each));
+      const elapsed = Math.max(0, now - start) * speed;
+      const u = Math.min(length, elapsed / each);
       const index = Math.min(length - 1, Math.floor(u)),
         t = u - index;
-      for (const { points, model, body } of motions) {
+      for (const { points, model, body, until } of motions) {
+        if (index >= until) continue;
         const a = points[index],
           b = points[index + 1],
           dx = b[0] - a[0],
@@ -333,14 +406,20 @@ export function createViewport(
           model.userData.stride?.(t);
         }
       }
-      if (u === length) renderer.shadowMap.needsUpdate = true;
+      // Nothing is drawn again once the last piece has come to rest.
+      const more = stage.tick(elapsed) || u < length;
+      if (!more) renderer.shadowMap.needsUpdate = true;
       render();
-      if (u < length) frame = requestAnimationFrame(advance);
+      if (more) frame = requestAnimationFrame(advance);
     }
     advance(start);
   }
-  function update(next, { floor, pins, pings, routes, targets, frames }) {
+  function update(
+    next,
+    { floor, pins, pings, routes, targets, frames, speed = 1 },
+  ) {
     cancelAnimationFrame(frame);
+    stage.clear();
     const old = state;
     state = next;
     deck = floor;
@@ -351,8 +430,7 @@ export function createViewport(
     switchFloor();
     dynamic.clear();
     dispose(pens);
-    robots.length = 0;
-    patrol.length = 0;
+    robots.length = patrol.length = extras.length = 0;
     batchTerrain(piecesLayer(state, deck, pins), dynamic, pens);
     for (const a of state.seats)
       if (a.pos && floorOf(a.pos) === deck) {
@@ -362,10 +440,17 @@ export function createViewport(
       }
     for (const a of state.patrol)
       if (a.pos && floorOf(a.pos) === deck) {
-        const unit = { a, ...patrolModel(dynamic, a) };
+        const unit = { a, ...patrolModel(dynamic, a, state) };
         if (a.chaser) patrol.unshift(unit);
         else patrol.push(unit);
       }
+    for (const [list, build] of [
+      [state.workers, workerModel],
+      [state.doubles, doubleModel],
+    ])
+      for (const a of list)
+        if (a.pos && floorOf(a.pos) === deck)
+          extras.push({ a, ...build(dynamic, a, state) });
     renderTags(pins, pings);
     path.clear();
     preview = null;
@@ -376,7 +461,7 @@ export function createViewport(
     for (const p of targets)
       if (floorOf(p) === deck) markTile(overlay, "target", p[0], p[1], 0.15);
     renderer.shadowMap.needsUpdate = true;
-    animate(old, frames);
+    animate(old, frames, speed);
   }
   function updateMessages(pins, pings) {
     renderTags(pins, pings);
@@ -401,6 +486,7 @@ export function createViewport(
   function destroy() {
     cancelAnimationFrame(frame);
     resize.disconnect();
+    stage.dispose();
     dispose(pens);
     for (const { batches } of decks.values()) dispose(batches);
     light.shadow.dispose();

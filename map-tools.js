@@ -8,12 +8,11 @@ import {
   LAYERS,
   MAP_FIELDS,
   inBounds,
-  stages,
 } from "./board.js";
 import { generateMission } from "./mission-generator.js";
 import { setup } from "./game.js";
+import { themeIds, isTheme } from "./themes.js";
 
-const themes = [...new Set(Object.values(stages).map(({ theme }) => theme))];
 const point = {
   type: "array",
   description: `[x,y] on level 0 or [x,y,1] on level 1. x from 0 to ${WIDTH - 1}, y from 0 to ${HEIGHT - 1}.`,
@@ -41,7 +40,7 @@ const properties = {
       "Generate a reproducible delivery. Omit base and put theme and floors inside generate. You can still override layers or count.",
     properties: {
       seed: { type: "integer", minimum: 0, maximum: 4294967295 },
-      theme: { type: "string", enum: themes, default: "warehouse" },
+      theme: { type: "string", enum: themeIds, default: "warehouse" },
       floors: { type: "integer", enum: [1, 2], default: 1 },
       density: {
         type: "string",
@@ -58,7 +57,7 @@ const properties = {
     description:
       "Defaults to current. A blank board has only start [0,10], packageAt [0,0] and dock [14,0].",
   },
-  theme: { type: "string", enum: themes },
+  theme: { type: "string", enum: themeIds },
   floors: {
     type: "integer",
     enum: [1, 2],
@@ -136,8 +135,8 @@ export function editMap(s, args) {
   } = args;
   if (!properties.base.enum.includes(base))
     throw Error("Use current or blank as the map base.");
-  if (!themes.includes(theme))
-    throw Error("Choose a map theme from " + themes.join(", ") + ".");
+  if (!isTheme(theme))
+    throw Error("Choose a map theme from " + themeIds.join(", ") + ".");
   if (typeof preview !== "boolean")
     throw Error("Use true or false for preview.");
   const source =

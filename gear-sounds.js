@@ -1,0 +1,216 @@
+// One synthesised recipe per effect, shared by solo, live matches and replays.
+// `play` has the mixer's signature: type, from Hz, to Hz, seconds, volume,
+// delay. Landing sounds wait for the picture using the same clock.
+import { landsAt } from "./effect-timing.js";
+
+const notes = (
+  play,
+  pitch,
+  { type = "triangle", gap = 0.07, long = 0.2, volume = 0.1, t = 0 } = {},
+) => pitch.forEach((hz, i) => play(type, hz, hz, long, volume, t + i * gap));
+const squelch = (play, t, volume = 0.16) => {
+  play("sine", 420, 90, 0.16, volume, t);
+  play("noise", 900, 210, 0.2, volume * 1.5, t);
+  play("sine", 160, 310, 0.11, volume * 0.6, t + 0.09);
+};
+const thump = (play, t, volume = 0.4) => {
+  play("sine", 150, 38, 0.26, volume, t);
+  play("noise", 880, 95, 0.2, volume, t);
+};
+
+export const recipes = {
+  // A foam dart: a toy pop, then a soft tap.
+  Glock(play, { hit }) {
+    play("noise", 3400, 700, 0.07, 0.4);
+    play("triangle", 980, 240, 0.09, 0.2);
+    play("sine", 520, 190, 0.08, 0.16, hit);
+  },
+  // A small two-stroke motor, revving up and biting.
+  Chainsword(play, { hit }) {
+    for (let i = 0; i < 6; i++)
+      play("sawtooth", 115 + i * 25, 59, 0.13, 0.09, i * 0.047);
+    play("noise", 3600, 1500, 0.2, 0.24, hit);
+  },
+  // Out, knock, and back to the hand.
+  Boomer(play, { hit }) {
+    play("triangle", 450, 1200, 0.26, 0.1);
+    for (let i = 0; i < 6; i++) play("noise", 1500, 700, 0.05, 0.1, i * 0.09);
+    play("triangle", 660, 220, 0.12, 0.18, hit);
+    play("triangle", 1200, 420, 0.28, 0.09, hit + 0.03);
+  },
+  // Bloop, wobble, splat.
+  Slime(play, { hit }) {
+    play("sine", 130, 520, 0.13, 0.22);
+    for (let i = 0; i < 3; i++)
+      play("sine", 240 + i * 60, 380 + i * 60, 0.07, 0.07, 0.1 + i * 0.06);
+    squelch(play, hit, 0.24);
+  },
+  Bass(play) {
+    for (let i = 0; i < 3; i++) {
+      play("sine", 155, 37, 0.3, 0.3, i * 0.125);
+      play("triangle", 78, 40, 0.2, 0.1, i * 0.125);
+    }
+  },
+  // Wound-up spring, then a comic boing.
+  Boinger(play, { hit }) {
+    play("triangle", 110, 900, 0.17, 0.2);
+    play("sine", 310, 120, 0.11, 0.3, hit);
+    for (let i = 0; i < 4; i++)
+      play(
+        "triangle",
+        520 - i * 70,
+        300 - i * 40,
+        0.08,
+        0.1 - i * 0.02,
+        hit + 0.06 + i * 0.07,
+      );
+  },
+  // Squeeze the bottle, then sizzle along the line.
+  Flamer(play, { hit }) {
+    play("noise", 420, 1600, 0.26, 0.28);
+    play("triangle", 107, 235, 0.24, 0.12);
+    play("noise", 5200, 3600, 0.42, 0.14, hit);
+  },
+  // Thunk out of the tube. The alarm ticks where it lands.
+  Mortar(play, { hit }) {
+    play("sine", 210, 70, 0.14, 0.34);
+    play("triangle", 520, 1040, 0.3, 0.05, 0.06);
+    for (const d of [0, 0.1]) play("sine", 1250, 1100, 0.05, 0.11, hit + d);
+  },
+  Arc(play, { arcs = [] }) {
+    for (let i = 0; i < Math.min(6, arcs.length || 1); i++) {
+      play("sawtooth", 160 + 57 * i, 1250, 0.08, 0.06, 0.05 * i);
+      play("noise", 3800, 440, 0.09, 0.24, 0.05 * i);
+    }
+  },
+  // Two slides crossing in the middle.
+  Transpose(play) {
+    play("sine", 330, 880, 0.3, 0.15);
+    play("sine", 880, 330, 0.3, 0.12);
+    play("triangle", 660, 660, 0.12, 0.08, 0.32);
+  },
+  // A phrase and its quieter echo.
+  Double(play) {
+    notes(play, [523, 784], { volume: 0.13, long: 0.14 });
+    notes(play, [523, 784], { volume: 0.06, long: 0.14, t: 0.2 });
+  },
+  // Hydraulics. Lifting whines up and setting down eases off.
+  Forklift(play, { hit, drop }) {
+    play("sawtooth", drop ? 250 : 80, drop ? 80 : 250, 0.34, 0.05);
+    play("sine", 785, 785, 0.08, 0.06, hit);
+    if (drop) thump(play, hit, 0.2);
+  },
+  Magnet(play, { hit }) {
+    for (let i = 0; i < 4; i++)
+      play("sine", 150, 210 + i * 45, 0.12, 0.14, i * 0.09);
+    play("triangle", 1180, 590, 0.09, 0.2, hit);
+  },
+  Portal(play, { hit }) {
+    play("sine", 275, 990, 0.24, 0.15);
+    play("noise", 500, 2600, 0.24, 0.1);
+    play("sine", 990, 330, 0.24, 0.15, hit);
+  },
+  Jetpack(play, { hit }) {
+    play("noise", 230, 2600, 0.5, 0.32);
+    play("sawtooth", 75, 220, 0.46, 0.04);
+    thump(play, hit, 0.2);
+  },
+  // Cable out, clank, reel in.
+  Grapple(play, { hit }) {
+    play("triangle", 220, 1100, 0.12, 0.1);
+    play("triangle", 1900, 1500, 0.07, 0.12, 0.12);
+    for (let i = 0; i < 5; i++)
+      play("noise", 4200, 2600, 0.03, 0.14, 0.2 + i * 0.055);
+    play("sine", 170, 70, 0.1, 0.2, hit);
+  },
+  Bubble(play) {
+    play("sine", 260, 1150, 0.22, 0.18);
+    play("sine", 1400, 1750, 0.1, 0.06, 0.2);
+    play("sine", 1750, 2100, 0.1, 0.04, 0.28);
+  },
+  // Reboot chime.
+  special(play) {
+    notes(play, [392, 523, 659, 1047], { gap: 0.1, long: 0.26, volume: 0.12 });
+  },
+  trample(play, { hit }) {
+    play("sine", 95, 190, 0.2, 0.16);
+    thump(play, hit, 0.55);
+  },
+  shove(play, { hit }) {
+    play("noise", 700, 2600, 0.1, 0.22);
+    play("sine", 210, 70, 0.14, 0.34, hit);
+    play("noise", 1500, 500, 0.16, 0.16, hit + 0.04);
+  },
+  throw(play, { hit }) {
+    play("sine", 286, 820, 0.14, 0.13);
+    play("noise", 580, 3800, 0.24, 0.24);
+    thump(play, hit, 0.32);
+  },
+  // "Huh?"
+  ask(play) {
+    play("triangle", 330, 300, 0.1, 0.14);
+    play("triangle", 360, 620, 0.2, 0.14, 0.13);
+  },
+  // Cardboard flaps.
+  box(play, { hit }) {
+    play("noise", 3800, 500, 0.16, 0.28);
+    play("noise", 1100, 260, 0.16, 0.34, hit);
+    play("noise", 900, 2400, 0.1, 0.16, hit + 0.1);
+  },
+  handoff(play, { hit }) {
+    play("noise", 900, 2400, 0.18, 0.14);
+    notes(play, [659, 988], { t: hit - 0.04, volume: 0.13 });
+  },
+  impact(play) {
+    for (const d of [0, 0.06]) play("square", 1180, 1180, 0.05, 0.045, d);
+    play("noise", 1400, 90, 0.42, 0.58, 0.04);
+    play("sine", 180, 42, 0.4, 0.45, 0.04);
+  },
+  // Dry planks. Breaking open adds loose splinters.
+  crate(play, { broke }) {
+    play("noise", 1900, 420, 0.09, 0.42);
+    play("triangle", 290, 120, 0.09, 0.24);
+    if (broke)
+      for (let i = 0; i < 4; i++)
+        play("triangle", 520 - i * 80, 190, 0.05, 0.12, 0.06 + i * 0.045);
+  },
+  burn(play) {
+    play("noise", 5200, 2800, 0.3, 0.18);
+    play("triangle", 620, 240, 0.12, 0.1);
+  },
+  fall(play, { hit }) {
+    play("triangle", 510, 65, 0.3, 0.12);
+    thump(play, hit, 0.3);
+  },
+  // A long drip and a few bubbles letting go.
+  dissolve(play) {
+    play("sine", 320, 85, 0.3, 0.1);
+    for (let i = 0; i < 4; i++)
+      play("sine", 380 + i * 150, 760 + i * 190, 0.06, 0.08, 0.06 + i * 0.08);
+  },
+  pop(play) {
+    play("sine", 900, 1900, 0.05, 0.12);
+    play("noise", 4200, 2400, 0.05, 0.14, 0.03);
+  },
+  fizzle(play) {
+    play("square", 880, 110, 0.18, 0.03);
+    play("noise", 5000, 900, 0.16, 0.1);
+  },
+};
+
+// Pickups, bumps and celebrations already have their own chords and knocks.
+export function effectSounds(effects, play, t = 0) {
+  const played = new Set();
+  for (const effect of effects) {
+    const recipe = recipes[effect.kind];
+    // Four branches burning at once still make one sizzle.
+    const key = effect.kind + (effect.broke ?? "");
+    if (!recipe || played.has(key)) continue;
+    played.add(key);
+    recipe(
+      (type, hz, end, seconds, volume, delay = 0) =>
+        play(type, hz, end, seconds, volume, t + effect.wait / 1000 + delay),
+      { ...effect, hit: landsAt(effect.kind) / 1000 },
+    );
+  }
+}

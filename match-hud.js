@@ -22,13 +22,13 @@ import {
 } from "lucide";
 import { chassisTier } from "./catalog.js";
 import { floorOf } from "./board.js";
+import { seatShapes } from "./roster.js";
 import { icon, safe } from "./ui.js";
 import { matchLink, modelLabel } from "./arena-public.js";
 import { modes } from "./foundry/recipes.js";
 
-const shapes = { A1: "●", A2: "◆", B1: "■", B2: "▲" };
 export const badge = (id) =>
-  `<b class="seat-badge side-${id[0]}"><span aria-hidden="true">${shapes[id]}</span>${id}</b>`;
+  `<b class="seat-badge side-${id[0]}"><span aria-hidden="true">${seatShapes[id]}</span>${id}</b>`;
 export const tileName = (p) =>
   p ? `L${floorOf(p)} · ${p.slice(0, 2)}` : "Off board";
 export function seat(s, id) {
@@ -161,7 +161,7 @@ export function titleBar(s, replay) {
       ended
         ? ""
         : `<span class="seat-order">${badge(s.activeSeat)}${s.nextSeats
-            .slice(0, 2)
+            .slice(0, s.seats.length > 4 ? 5 : 2)
             .map((id) => icon(ChevronRight) + badge(id))
             .join("")}</span>`
     }
@@ -207,7 +207,10 @@ export function mission(s, pins) {
   </div><p class="match-clue">${safe(s.phase === "ended" ? s.reason : clue)}${notice ? " " + notice : ""}</p>`;
 }
 export function roster(s, follow) {
-  return `<div class="match-roster">${["A", "B"]
+  return `<div class="match-roster${s.seats.length > 4 ? " by-team" : ""}">${[
+    "A",
+    "B",
+  ]
     .flatMap((team) =>
       s.seats
         .filter((a) => a.team === team)

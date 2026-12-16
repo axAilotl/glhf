@@ -1,5 +1,6 @@
 import { escortSignal, picketCall } from "./escort-director.js";
 import { adjudicateOpening } from "./ranked-opening.js";
+import { formatProblem, rosterFor, teamSizeOf } from "./roster.js";
 import { foundryGeneration } from "./match-protocol.js";
 import { agentName } from "./agent-name.js";
 import { makeArena, normalizeArena } from "./arenas.js";
@@ -21,31 +22,31 @@ import { frameDelta } from "./match-tape.js";
 
 export const randomKey = () => crypto.randomUUID().replaceAll("-", "");
 const side = (id) => (id[0] === "A" ? "B" : "A");
-export const idsFor = (board, duel) =>
-  board.mode === "escort"
-    ? ["A1", "A2"]
-    : duel
-      ? ["A1", "B1"]
-      : ["A1", "B1", "A2", "B2"];
+// Both sides start with one Tier 2 chassis in 2v2 and 3v3.
+const defaultBots = ["Dusty", "Biscuit", "Stampede", "Reboot", "Otto", "Tread"];
 const refresh = (r) => {
   r.revision++;
   for (const a of r.state.seats) a.ready = false;
 };
+// A new map keeps the room's format. Duels and co-op changes fall back to the
+// standard roster. A 3v3 never drops its third seats without being asked.
+function chooseTeamSize(r, config, board) {
+  const explicit = config.teamSize != null || config.duel != null;
+  const size = teamSizeOf(explicit ? config : r);
+  const problem = formatProblem(board, size);
+  if (!problem) return size;
+  if (explicit || (size === 3 && board.mode !== "escort")) throw Error(problem);
+  return 2;
+}
 function configure(r, config) {
   const board = config.board
     ? normalizeArena(config.board)
     : config.generate
       ? makeArena(config.generate)
       : (r.state.board ?? makeArena());
-  const duel =
-    (config.duel ?? r.duel) === true &&
-    board.mode === "hill" &&
-    board.size === "compact" &&
-    board.recipe === "packing";
-  if (config.duel === true && !duel)
-    throw Error("Duels use compact Packing Slip meetings.");
-  r.duel = duel;
-  const ids = idsFor(board, duel);
+  r.teamSize = chooseTeamSize(r, config, board);
+  delete r.duel;
+  const ids = rosterFor(board.mode, r.teamSize);
   const seats = ids.map((id, i) => {
     const old = r.state.seats.find((x) => x.id === id);
     const control = config.controls?.[id] ?? old?.control ?? "Human";
@@ -58,7 +59,7 @@ function configure(r, config) {
       team: id[0],
       control,
       name: id,
-      bot: ["Dusty", "Biscuit", "Stampede", "Reboot"][i],
+      bot: defaultBots[i],
       weapon: weapons[0],
       utility: utilities[0],
       ready: false,
@@ -191,7 +192,8 @@ export function seatView(r, who, args = {}) {
     ...header,
     ...view,
     lastEvent: visibleEvent(s.lastEvent, team),
-    duel: r.duel,
+    teamSize: teamSizeOf(r),
+    duel: teamSizeOf(r) === 1,
     selfSeat,
     team,
     brief: r.brief,
@@ -358,7 +360,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
       if (
         !host &&
         (board.mode !== s.mode ||
-          (r.duel && (board.size !== "compact" || board.recipe !== "packing")))
+          (teamSizeOf(r) === 1 && formatProblem(board, 1)))
       )
         throw Error("Ask the host to change modes.");
       configure(r, { board });

@@ -2,9 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { generateMission } from "./mission-generator.js";
 import {
+  HEIGHT,
+  WIDTH,
   atFloor,
   floorOf,
   has,
+  inBounds,
   offset,
   path,
   same,
@@ -14,6 +17,7 @@ import {
 import { normalizeMap, mapThemes } from "./shared-map.js";
 import { launch, step, dirs } from "./game.js";
 import { airRoutes } from "./air-paths.js";
+import { cardinal } from "./units.js";
 
 const densities = ["light", "normal", "dense"];
 const themes = Object.keys(mapThemes);
@@ -148,5 +152,41 @@ test("Dusty and Stampede can deliver on both tiers without mobility gear", () =>
         s = step(s, action);
       }
       assert.equal(s.phase, "won");
+    }
+});
+
+test("Forest missions ring part of the edge with a ridge and leave the middle open", () => {
+  for (const density of densities)
+    for (let seed = 0; seed < count; seed++) {
+      const m = generateMission({ seed, floors: 2, density, theme: "forest" });
+      assert.equal(validateMap(m), "");
+      assert.deepEqual(normalizeMap(m).theme, "forest");
+      const at = density + " " + seed;
+      const sky = new Set(m.voids.map(String));
+      const open = new Set([...m.walls, ...m.crates].map(String));
+      let rim = 0,
+        edge = 0;
+      const crossings = new Set();
+      for (let y = 0; y < HEIGHT; y++)
+        for (let x = 0; x < WIDTH; x++) {
+          const from = Math.min(x, y, WIDTH - 1 - x, HEIGHT - 1 - y);
+          const ridge = !sky.has(String([x, y, 1]));
+          if (ridge) assert.ok(from < 4, at);
+          if (!from) {
+            edge++;
+            if (ridge) rim++;
+          }
+          if (ridge || open.has(String([x, y]))) continue;
+          if (sky.has(String([x, y]))) continue;
+          if (
+            cardinal.some(([dx, dy]) => {
+              const p = [x + dx, y + dy, 1];
+              return inBounds(p) && !sky.has(String(p)) && !open.has(String(p));
+            })
+          )
+            crossings.add(String([x, y]));
+        }
+      assert.ok(rim / edge > 0.3 && rim / edge < 0.85, at + " " + rim / edge);
+      assert.ok(crossings.size >= 8, at + " " + crossings.size);
     }
 });

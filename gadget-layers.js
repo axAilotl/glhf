@@ -65,7 +65,7 @@ function target(g, color, occupied) {
     }
 }
 
-function sauce(g, covered, remaining) {
+export function sauce(g, covered, remaining) {
   if (!covered) {
     cyl(g, 0xb01525, 0, 0.042, 0, 0.431, 0.06, "y", 10);
     cyl(g, 0xff4611, 0, 0.083, 0, 0.334, 0.031, "y", 10);
@@ -116,7 +116,7 @@ function sauce(g, covered, remaining) {
   }
 }
 
-function alarmTile(g, covered) {
+export function alarmTile(g, covered) {
   for (const d of sides) {
     box(g, 0xdc2347, 0, 0.085, 0.449 * d, 0.97, 0.066, 0.071);
     box(g, 0xdc2347, 0.449 * d, 0.085, 0, 0.072, 0.066, 0.891);
@@ -186,32 +186,34 @@ const glass = [0x208cff, 0x8cffff].map(
     }),
 );
 
-function hologram(g, s) {
+// A projected copy of a courier, with one pip for each move left in it.
+export function hologram(g, { bot, gear, yaw = 0, remaining }) {
   cyl(g, 0x0553af, 0, 0.045, 0, 0.415, 0.047, "y", 16);
   cyl(g, cyan, 0, 0.083, 0, 0.364, 0.042, "y", 16);
-  const echo = robot(g, s.bot, s.gear);
+  const echo = robot(g, bot, gear);
   echo.position.y = 0.133;
-  echo.rotation.y = Math.atan2(s.heading[0], s.heading[1]);
+  echo.rotation.y = yaw;
   echo.scale.setScalar(0.312);
   echo.traverse((obj) => {
     if (!obj.isMesh) return;
     obj.castShadow = obj.receiveShadow = false;
     obj.material = glass[obj.material.color.getHex() === cyan ? 1 : 0];
   });
-  for (let i = 0; i < s.double.remaining; i++)
+  for (let i = 0; i < remaining; i++)
     box(g, cyan, 0.38, 0.22 + i * 0.136, 0.14, 0.204, 0.045, 0.05);
   return echo;
 }
 
 const up = new Vector3(0, 1, 0);
 // Scale one shared shape for all spans so the arc stays cheap to batch.
-function arc(g, from, to) {
+// `mirror` zigzags the other way, so two of them can flicker.
+export function lightning(g, from, to, mirror = 0) {
   const dx = to[0] - from[0],
     dz = to[1] - from[1],
     n = Math.max(3, Math.ceil(Math.hypot(dx, dz) * 3));
   let a = new Vector3(0, 0.62, 0);
   for (let i = 1; i <= n; i++) {
-    const side = i === n ? 0 : i % 2 ? 0.132 : -0.112;
+    const side = i === n ? 0 : (i + mirror) % 2 ? 0.132 : -0.112;
     const b = new Vector3(
       (dx * i) / n,
       0.62 + side,
@@ -246,7 +248,12 @@ export function gadgetLayer(s, deck, terrain, world, midX, midZ, mark, meters) {
     }
   if (s.double && visible(s.double.pos)) {
     const node = tile(s.double.pos, world);
-    const echo = hologram(node, s);
+    const echo = hologram(node, {
+      bot: s.bot,
+      gear: s.gear,
+      yaw: Math.atan2(s.heading[0], s.heading[1]),
+      remaining: s.double.remaining,
+    });
     actors.push({ kind: "double", node, pos: s.double.pos });
     mark(echo, null, s.double.pos, "");
   }
@@ -289,7 +296,8 @@ export function gadgetLayer(s, deck, terrain, world, midX, midZ, mark, meters) {
     }
   const spans =
     s.arcs ?? s.bolts?.slice(1).map((p, i) => [s.bolts[i], p]) ?? [];
-  for (const [a, b] of spans) if (visible(a) && visible(b)) arc(tile(a), a, b);
+  for (const [a, b] of spans)
+    if (visible(a) && visible(b)) lightning(tile(a), a, b);
   if (Object.hasOwn(swatch, s.gear))
     for (const p of s.targets ?? [])
       if (visible(p)) {

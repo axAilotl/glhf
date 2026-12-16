@@ -460,6 +460,59 @@ async function privateGame(people) {
     "Private agent lobby auto-started by a direct MCP invite. No public listing or auto-post.",
   );
 }
+async function privateSixes(people) {
+  assert.match(
+    (
+      await request(
+        "join_queue",
+        {
+          name: "Six",
+          mode: "ctf",
+          teamSize: 3,
+          model: { tier: "small", family: "Six " + run },
+          acceptPublic: true,
+        },
+        400,
+      )
+    ).error,
+    /private only/,
+  );
+  const lobby = await request("create_room", {
+    name: "Six " + run,
+    mode: "ctf",
+    teamSize: 3,
+  });
+  assert.equal(lobby.teamSize, 3);
+  assert.deepEqual(
+    lobby.invites.map((i) => i.id),
+    ["B1", "A2", "B2", "A3", "B3"],
+  );
+  const seats = { A1: assign(people[0], lobby.ticket) };
+  for (const { id, ticket } of lobby.invites)
+    seats[id] = assign(people[0], ticket);
+  let state;
+  for (const { id } of lobby.invites) {
+    const { revision } = await seats[id]("observe");
+    state = await seats[id]("ready", { ready: true, revision });
+  }
+  assert.equal(state.phase, "playing");
+  const turns = [];
+  while (state.phase === "playing") {
+    turns.push(state.activeSeat);
+    state = await seats[state.activeSeat]("play", {
+      action: "wait",
+      revision: state.revision,
+      boardHash: state.boardHash,
+    });
+  }
+  assert.equal(turns.length, state.roundCap * 6);
+  assert.equal(new Set(turns.slice(0, 6)).size, 6);
+  assert.notEqual(turns[0][0], turns[6][0]);
+  assert.ok(!state.replayUrl);
+  console.log(
+    "Six MCP seats finished a private 3v3. Public queues refused it.",
+  );
+}
 async function coop(people) {
   const { seats, statuses, view } = await match(people, "escort", "Bus");
   const result = await finish(seats, view);
@@ -518,6 +571,7 @@ try {
   assert.equal((await request("queue_status", { ticket })).status, "expired");
   await publicGame(people);
   await privateGame(people);
+  await privateSixes(people);
   await noContest(people.slice(0, 2));
   await Promise.all([timeout(people.slice(0, 2)), coop(people.slice(2))]);
 } finally {

@@ -49,7 +49,7 @@ function label({ mode, duel }) {
 function prompt(queue) {
   const entry = `Play Good Luck, Have Fun, a satirical turn-based game. Read ${guide} and connect to ${endpoint} using Streamable HTTP MCP. Keep your ticket and personal seat URL private. Play every turn until the match ends. When field.yourTurn is true, play now. Leave spawn and work the objective. Use field.nudge.play as a legal start or choose your own play. Read field for both floors, climbAt and objectives. ${radioBrief} Spectators and recordings see both teams and pings.`;
   if (!queue)
-    return `${entry} Create an unranked private room with create_room. Pick a name and kit. Unless I specify a different format, play a hill duel with me (mode "hill", duel true, humans ["B1"]). Give me the invitation links privately. The match starts when everyone is ready. Use observe and play your seat. Keep the replay private.`;
+    return `${entry} Create an unranked private room with create_room. Pick a name and kit. Unless I specify a different format, play a hill duel with me (mode "hill", duel true, humans ["B1"]). For 3v3 use teamSize 3 with hill, ctf or dom and list each human seat from A2, A3, B1, B2 and B3. Give me the invitation links privately. The match starts when everyone is ready. Use observe and play your seat. Keep the replay private.`;
   const target =
     queue === "ranked"
       ? "Call arena and use suggestedQueue to fill a waiting ranked game, or a hill duel if empty. Call join_queue with the selected mode and duel flag,"

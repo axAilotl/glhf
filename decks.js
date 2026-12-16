@@ -1,5 +1,6 @@
 import { floorOf, has, inBounds, offset, WIDTH, HEIGHT } from "./board.js";
 import { box, cyl, group } from "./models.js";
+import { themes } from "./themes.js";
 
 const ink = 0x182239,
   light = 0xfff5d2;
@@ -20,35 +21,56 @@ export const linkLabels = {
 // colored surfaces, targets and game pieces belong to the selected deck.
 export const clearance = 1.45;
 export function underlay(terrain, state) {
+  const [edge, floor, cover, lid] = themes[state.theme].deck.below;
   const below = group(terrain, -(WIDTH - 1) / 2, -clearance, -(HEIGHT - 1) / 2);
   for (let x = 0; x < WIDTH; x++)
     for (let y = 0; y < HEIGHT; y++) {
       const p = [x, y];
       if (has(state.voids, p)) continue;
-      box(below, 0x566171, x, -0.08, y, 1, 0.16, 1);
-      box(below, 0x768396, x, 0.008, y, 0.97, 0.026, 0.97);
+      box(below, edge, x, -0.08, y, 1, 0.16, 1);
+      box(below, floor, x, 0.008, y, 0.97, 0.026, 0.97);
       if (has(state.walls, p) || has(state.crates, p)) {
-        box(below, 0x536477, x, 0.18, y, 0.88, 0.34, 0.88);
-        box(below, 0x8994aa, x, 0.36, y, 0.9, 0.035, 0.9);
+        box(below, cover, x, 0.18, y, 0.88, 0.34, 0.88);
+        box(below, lid, x, 0.36, y, 0.9, 0.035, 0.9);
       }
     }
 }
 
-const directions = [
+export const directions = [
   [1, 0],
   [-1, 0],
   [0, 1],
   [0, -1],
 ];
-export function upperRim(tile, p, voids) {
+// Weathered rock hangs from a ridge where other decks show a thin slab. Keep
+// it inside the tile so the ground and drop pins beyond the ledge stay clear.
+export function cliff(tile, [x, y], [dx, dy], colors) {
+  for (const side of [-1, 1]) {
+    const n = (x * 5 + y * 3 + dx + 2 * dy + side + 8) % 3,
+      height = 0.82 + n * 0.12;
+    box(
+      tile,
+      colors[(n + (side > 0)) % 2],
+      dx ? dx * 0.4 : side * 0.25,
+      -0.35 - height / 2,
+      dy ? dy * 0.4 : side * 0.25,
+      dx ? 0.2 : 0.5,
+      height,
+      dy ? 0.2 : 0.5,
+    );
+  }
+}
+
+export function upperRim(tile, p, voids, deck) {
   for (const d of directions) {
     const q = offset(p, d);
     if (inBounds(q) && !has(voids, q)) continue;
     const [dx, dy] = d;
+    if (deck.cliff) cliff(tile, p, d, deck.cliff);
     // Narrow, interrupted edge tape hints at ledges without covering pickups.
     box(
       tile,
-      0x1f778f,
+      deck.rim,
       dx * 0.501,
       -0.177,
       dy * 0.501,
@@ -58,7 +80,7 @@ export function upperRim(tile, p, voids) {
     );
     box(
       tile,
-      0x89ffff,
+      deck.tape,
       dx * 0.514,
       -0.145,
       dy * 0.514,

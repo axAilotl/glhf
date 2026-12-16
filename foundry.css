@@ -59,6 +59,18 @@ article:has(.foundry) {
   gap: 7px;
   align-items: end;
 }
+.fy-convert {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.fy-convert p {
+  flex: 1 1 260px;
+  color: #565b51;
+  font-size: 13px;
+  align-self: center;
+}
 .fy-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 284px;
@@ -186,6 +198,18 @@ article:has(.foundry) {
 }
 #fy-grid[data-theme="diner"] {
   --tile: #e7ccc3;
+}
+#fy-grid[data-theme="office"] {
+  --tile: #d8dcd7;
+}
+#fy-grid[data-theme="cyberpunk"] {
+  --tile: #d3c8df;
+}
+#fy-grid[data-theme="space"] {
+  --tile: #d5dcea;
+}
+#fy-grid[data-theme="forest"] {
+  --tile: #cbd6ab;
 }
 #fy-grid:is([data-tool="paint"], [data-tool="lock"]) {
   touch-action: none;

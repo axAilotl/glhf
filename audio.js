@@ -4,6 +4,8 @@ import { caption, clearCaption } from "./scene.js";
 import { audio, bus, sound, audible, onSilence, duck } from "./mixer.js";
 import { voiceData } from "./voice-data.js";
 import { footstep } from "./match-sound.js";
+import { effectSounds } from "./gear-sounds.js";
+import { soloGear } from "./solo-effects.js";
 let speaker, active, pending, previousId;
 export function cancelSpeech() {
   active = pending = null;
@@ -121,24 +123,10 @@ export function feedback(old, s) {
     } else if (String(s.pos) !== String(old.pos)) {
       footstep(s.bot);
     }
-    if (s.blasts?.length) {
-      sound("noise", 1400, 90, 0.42, 0.58, 0.15);
-      sound("sine", 180, 42, 0.4, 0.45, 0.15);
-    }
-    if (s.falls?.length && s.jump?.kind !== "drop")
-      sound("triangle", 510, 65, 0.32, 0.16);
-    if (s.jump?.kind === "Jetpack") {
-      sound("noise", 230, 3300, 0.48, 0.35);
-      sound("sawtooth", 75, 260, 0.42, 0.03);
-    } else if (s.jump?.kind === "Grapple") {
-      sound("triangle", 220, 1100, 0.18, 0.08);
-      sound("noise", 4200, 550, 0.16, 0.28, 0.2);
-    } else if (s.jump?.kind === "climb") {
+    effectSounds(soloGear(old, s), sound);
+    if (s.jump?.kind === "climb") {
       sound("sine", 640, 640, 0.17, 0.045);
       sound("sine", 960, 960, 0.24, 0.055, 0.12);
-    } else if (["drop", "trample"].includes(s.jump?.kind)) {
-      sound("sine", 150, 25, 0.28, 0.43, 0.22);
-      sound("noise", 880, 95, 0.24, 0.62, 0.22);
     }
     if (s.impact) {
       sound("noise", 2300, 95, 0.32, 0.65, 0.08);
@@ -148,70 +136,8 @@ export function feedback(old, s) {
       for (const time of [0, 0.12])
         sound("square", 510, 350, 0.09, 0.038, time);
     }
-    if (s.cover > old.cover) {
-      sound("noise", 4400, 350, 0.43, 0.3);
-      sound("noise", 900, 170, 0.33, 0.24, 0.12);
-    }
     if (s.alarms > old.alarms)
       for (const t of [0, 0.22]) sound("sawtooth", 330, 740, 0.21, 0.07, t);
-    if (
-      (!s.jump && s.used > old.used) ||
-      ["Portal", "Transpose"].includes(s.jump?.kind) ||
-      s.lastEvent?.action === "break"
-    ) {
-      sound("noise", 2400, 90, 0.35, 0.38);
-      if (s.gear === "Mortar") {
-        for (const time of [0, 0.14])
-          sound("sine", 930, 780, 0.11, 0.087, time);
-      } else if (s.gear === "Flamer") {
-        sound("noise", 370, 3100, 0.3, 0.3);
-        sound("triangle", 107, 235, 0.3, 0.12);
-      } else if (s.lastEvent?.action === "throw") {
-        sound("sine", 286, 820, 0.12, 0.1);
-        sound("noise", 580, 4040, 0.24, 0.3);
-        sound("sine", 152, 41, 0.16, 0.36, 0.22);
-        sound("noise", 1560, 120, 0.11, 0.32, 0.22);
-      } else if (s.gear === "Forklift") {
-        sound("sawtooth", s.carry ? 80 : 280, s.carry ? 280 : 80, 0.38, 0.045);
-        sound("sine", 785, 785, 0.1, 0.055, 0.36);
-      } else if (s.gear === "Arc") {
-        for (let i = 0; i < (s.arcs?.length || 1); i++) {
-          sound("sawtooth", 160 + 57 * i, 1250, 0.08, 0.041, 0.045 * i);
-          sound("noise", 3800, 440, 0.087, 0.22, 0.045 * i);
-        }
-      } else if (
-        ["Magnet", "Portal", "Bubble", "Double", "Transpose"].includes(s.gear)
-      ) {
-        const base = {
-          Magnet: 150,
-          Portal: 275,
-          Bubble: 465,
-          Double: 390,
-          Transpose: 315,
-        }[s.gear];
-        for (let i = 0; i < 3; i++)
-          sound("sine", base, base * (2 + i), 0.44, 0.19, i * 0.065);
-      } else if (s.gear === "Bass") {
-        for (let i = 0; i < 3; i++)
-          sound("sine", 155, 37, 0.3, 0.28, i * 0.125);
-      } else if (s.gear === "Slime") {
-        for (let i = 0; i < 4; i++)
-          sound("sine", 190 + i * 57, 650, 0.11, 0.12, i * 0.055);
-      } else if (s.gear === "Boomer") {
-        sound("triangle", 450, 1200, 0.16, 0.13);
-        sound("triangle", 1200, 290, 0.22, 0.13, 0.13);
-      } else if (s.gear === "Chainsword")
-        for (let i = 0; i < 6; i++)
-          sound("sawtooth", 115 + i * 25, 59, 0.155, 0.11, i * 0.047);
-      else
-        sound(
-          "triangle",
-          s.gear === "Boinger" ? 100 : 760,
-          s.gear === "Boinger" ? 950 : 65,
-          0.34,
-          0.23,
-        );
-    }
     if (
       s.boxes > old.boxes ||
       s.rescued > old.rescued ||

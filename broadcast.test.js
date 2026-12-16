@@ -236,3 +236,22 @@ test("both hosts share the same cash ceiling, including partial budget and usage
   assert.ok(local.every((c) => c.source === "Local"));
   assert.deepEqual(models, [deepseek]);
 });
+
+test("the booth names every seat on a three-player team", () => {
+  const { state } = privateLobby({
+    mode: "hill",
+    name: "Juno",
+    seed: 1,
+    teamSize: 3,
+  });
+  state.seats.find((a) => a.id === "A3").name = "Pepper";
+  state.seats.find((a) => a.id === "B3").name = "Gizmo";
+  const [anchor, color] = exchange(state, {
+    seq: 0,
+    round: 1,
+    anchor: "A3 is down.",
+    color: "So is B3.",
+  });
+  assert.equal(anchor.text, "Pepper is down.");
+  assert.equal(color.text, "So is Gizmo.");
+});

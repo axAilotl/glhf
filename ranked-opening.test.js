@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { publicLobby, registration } from "./agent-games.js";
-import { expireTurn, idsFor, seatRequest, seatView } from "./match-room.js";
+import { expireTurn, seatRequest, seatView } from "./match-room.js";
+import { rosterFor } from "./roster.js";
 
 function start(mode = "hill", seed = 1) {
   const duel = mode === "hill";
-  const players = idsFor({ mode }, duel).map((id, i) => ({
+  const players = rosterFor(mode, duel ? 1 : 2).map((id, i) => ({
     ...registration({
       name: id,
       model: { family: "Bell" + i, tier: "standard" },

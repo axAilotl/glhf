@@ -357,6 +357,7 @@ function createScreen(initial) {
       routes: routes(),
       targets: targets(),
       frames,
+      speed: Math.max(1, replay?.speed ?? 1),
     });
     if (aim || ping) hover(null);
   }
@@ -396,8 +397,7 @@ function createScreen(initial) {
     if (d.stepDir) return step(d.stepDir, e.shiftKey);
     const r = api.replay;
     if (r) {
-      if (d.step)
-        return r.seek(Math.max(0, Math.min(r.total, r.index + Number(d.step))));
+      if (d.step) return r.step(Number(d.step));
       if (d.seek != null) return r.seek(Number(d.seek));
       if (b.id === "mp-toggle") return r.toggle();
       if (b.id === "mp-rate") return r.rate(r.speed >= 4 ? 0.5 : r.speed * 2);
@@ -541,10 +541,7 @@ function createScreen(initial) {
       if (tracked?.pos) floor = floorOf(tracked.pos);
       else if (follow !== "active") viewport.lookAt(null);
     }
-    paint(
-      callbacks.frames ??
-        (callbacks.replay?.playing || callbacks.replay?.finished ? [next] : []),
-    );
+    paint(callbacks.frames ?? (callbacks.replay?.animated ? [next] : []));
   }
   main.addEventListener("click", click);
   main.addEventListener("input", seek);

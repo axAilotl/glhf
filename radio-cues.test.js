@@ -183,3 +183,28 @@ test("a real Escort patrol invites a comeback without quoting its heckle as inst
   assert.doesNotMatch(view().field.radio.quip ?? "", /picketer/);
   assert.equal(view().field.heard, undefined);
 });
+
+test("three-player teams answer whichever teammate called last", () => {
+  const room = privateLobby({
+    name: "Juno",
+    mode: "ctf",
+    seed: 1,
+    teamSize: 3,
+  });
+  const request = (seat, tool, args = {}) =>
+    seatRequest(room, seat, true, tool, { revision: room.revision, ...args });
+  for (const seat of room.state.seats.slice(1)) request(seat.id, "ready");
+  const me = room.state.activeSeat;
+  const [first, second] = room.state.seats
+    .filter((a) => a.team === me[0] && a.id !== me)
+    .map((a) => a.id);
+  const radio = () => seatView(room, me, {}).field.radio;
+  const boast = radio().quip;
+  request(first, "say", { text: "Taking the west lane" });
+  assert.match(radio().teamCall, new RegExp("^Answer " + first));
+  request(second, "say", { text: "Holding our flag" });
+  assert.match(radio().teamCall, new RegExp("^Answer " + second));
+  // A teammate's public banter is never something to fire back at.
+  request(second, "say", { channel: "All", text: "Easy money" });
+  assert.equal(radio().quip, boast);
+});

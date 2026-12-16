@@ -81,6 +81,47 @@ function buildFloor(board, z, density, rng) {
   }
 }
 
+// Outdoors the upper floor is one bent ridge. It follows most of a long edge,
+// turns a corner and sometimes a second, and leaves the middle open to the sky.
+// Rock fills the outer row of ground beneath it.
+function buildRidge(board, density, rng) {
+  const roll = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
+  const east = rng() < 0.5,
+    south = rng() < 0.5;
+  const tile = (x, y, z) =>
+    atFloor([east ? WIDTH - 1 - x : x, south ? HEIGHT - 1 - y : y], z);
+  const hook = rng() < 0.35;
+  const length = hook ? WIDTH : roll(10, 13);
+  const rim = Array.from({ length: WIDTH }, (_, x) =>
+    x < length ? roll(3, 4) : 0,
+  );
+  const flanks = [
+    [roll(7, 9), (x) => x],
+    ...(hook ? [[roll(5, 6), (x) => WIDTH - 1 - x]] : []),
+  ].map(([reach, inwards]) => {
+    const width = Array.from({ length: reach }, () => roll(3, 4));
+    return (x, y) => y < reach && inwards(x) < width[y];
+  });
+  const ridge = (x, y) => y < rim[x] || flanks.some((on) => on(x, y));
+  const buried = new Set(
+    [...board.walls, ...board.crates, ...board.voids].map(String),
+  );
+  for (let y = 0; y < HEIGHT; y++)
+    for (let x = 0; x < WIDTH; x++) {
+      if (!ridge(x, y)) {
+        board.voids.push(tile(x, y, 1));
+        continue;
+      }
+      const edge = !x || !y || x === WIDTH - 1 || y === HEIGHT - 1;
+      if (!edge) continue;
+      const rock = tile(x, y, 0);
+      if (!buried.has(String(rock))) board.walls.push(rock);
+      // Boulders stay on the summit, clear of the path along the rim.
+      if (rng() < 0.06 + 0.1 * density)
+        board[rng() < 0.3 ? "crates" : "walls"].push(tile(x, y, 1));
+    }
+}
+
 // A picketer occupying any single intermediate tile must leave another
 // walking route. Test just the first path, as every cut vertex lies on it.
 function hasDetour(graph, source, { prev }, target) {
@@ -220,14 +261,14 @@ function populateTraffic(board, graph, take) {
   for (let i = 0; i < 12 * floors; i++) {
     const goal = goals[i % 2];
     const patrol = i < 2 ? flood(graph, [tileId(goal)]).dist : null;
-    const guard = take(
-      (p) =>
-        floorOf(p) === floorOf(goal) &&
-        distance(atFloor(p, 0), board.start) >= 7 &&
-        (!patrol || patrol[tileId(p)] <= 3) &&
-        goals.every((q) => distance(p, q) >= 2) &&
-        board.spawns.every((q) => distance(p, q) >= (i < count ? 3 : 2)),
-    );
+    const suits = (p) =>
+      distance(atFloor(p, 0), board.start) >= 7 &&
+      (!patrol || patrol[tileId(p)] <= 3) &&
+      goals.every((q) => distance(p, q) >= 2) &&
+      board.spawns.every((q) => distance(p, q) >= (i < count ? 3 : 2));
+    let guard = take((p) => floorOf(p) === floorOf(goal) && suits(p));
+    // A ridge is narrower than a deck. The overflow patrols the woods.
+    if (!guard && !patrol && board.theme === "forest") guard = take(suits);
     if (!guard) return false;
     board.spawns.push(guard);
   }
@@ -270,7 +311,10 @@ export function generateMission(options = {}) {
   if (!densities.includes(density))
     throw Error("Choose light, normal or dense cover.");
   const rng = random(seed);
-  for (let attempt = 0; attempt < 48; attempt++) {
+  // Ridges have less room for five landings and a delivery, so roll longer.
+  const ridge = theme === "forest" && floors === 2;
+  const attempts = ridge ? 256 : 48;
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const board = {
       layout: "Custom",
       title: `${mapThemes[theme]} #${seed} · ${floors}F · ${density}`,
@@ -279,8 +323,12 @@ export function generateMission(options = {}) {
       count: 7 * floors,
       ...Object.fromEntries(LAYERS.map((k) => [k, []])),
     };
-    for (let z = 0; z < floors; z++)
-      buildFloor(board, z, densities.indexOf(density), rng);
+    const cover = densities.indexOf(density);
+    buildFloor(board, 0, cover, rng);
+    if (floors === 2) {
+      if (ridge) buildRidge(board, cover, rng);
+      else buildFloor(board, 1, cover, rng);
+    }
     if (!populate(board, rng)) continue;
     const error = validateMap(board);
     if (error) throw Error(error);

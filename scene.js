@@ -35,7 +35,9 @@ import {
   routeText,
   keyboardRoutes,
 } from "./route-layer.js";
-import { animateTurn } from "./motion.js";
+import { animateTurn, stopEffects } from "./motion.js";
+import { bubbleShell, buildOf, slimeCoat } from "./gadget-models.js";
+import { slimed } from "./slime-coat.js";
 import { loosePositions } from "./units.js";
 import {
   gadgetLayer,
@@ -44,7 +46,8 @@ import {
   carriedPiece,
 } from "./gadget-layers.js";
 import { bots, tools, upgrades } from "./catalog.js";
-import { floorColors, prop, scenery } from "./environments.js";
+import { floorDetail, prop, scenery } from "./environments.js";
+import { floorColor, isTheme, themeIds, themes } from "./themes.js";
 import * as T from "three";
 import { robot, gear, group, box, cyl } from "./models.js";
 const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
@@ -70,17 +73,6 @@ const rim = new T.DirectionalLight(0xfff4dd, 2.5);
 rim.position.set(2, 4, -5);
 scene.add(sun, rim, new T.HemisphereLight(0xfffaff, 0xe4d9cd, 1.65));
 const world = group(scene);
-const bubble = new T.Mesh(
-  new T.SphereGeometry(0.68, 24, 16),
-  new T.MeshBasicMaterial({
-    color: 0x15ccff,
-    transparent: true,
-    opacity: 0.3,
-    depthWrite: false,
-  }),
-);
-bubble.position.y = 0.53;
-
 const floor = new T.Mesh(
   new T.PlaneGeometry(50, 50),
   new T.ShadowMaterial({ opacity: 0.15 }),
@@ -113,57 +105,17 @@ function view(camera, w, h, size, at, from) {
   }
   renderer.render(scene, camera);
 }
-function warehouse() {
-  scene.background = new T.Color(0x849198);
-  box(world, 0x93999c, 0, -0.1, 0, 24, 0.2, 24);
-  box(world, 0x60676e, 0, 3, -7, 24, 6, 0.2);
-  for (let i = -9; i < 10; i++) box(world, 0x444e56, i, 3, -6.86, 0.08, 6, 0.1);
-  box(world, 0x232931, 0, 1.6, -6.6, 4, 3.2, 0.3);
-  for (let i = 0; i < 12; i++)
-    box(world, 0xb8bdba, 0, 1.7 + i * 0.13, -6.4, 3.65, 0.11, 0.16);
-  for (let j of [-1, 1]) {
-    box(world, 0xffb322, 1.6 * j, 0.01, 0, 0.12, 0.02, 14);
-    for (let z = -5; z <= 6; z += 2) {
-      for (let x of [2.6, 4.6])
-        box(world, 0x263d50, x * j, 2.5, z, 0.13, 5, 0.13);
-      for (let y = 0; y < 5; y += 1.5) {
-        box(world, 0xf46719, j * 3.6, y + 0.1, z, 2.19, 0.18, 2);
-        for (let i = 0; i < 2; i++)
-          for (let k = 0; k < 2; k++)
-            crate(world, j * (3 + i), y + 0.2, z - 0.45 + k * 0.91, 0.86);
-      }
-    }
-  }
-  for (let x = -8; x <= 8; x += 2)
-    box(world, 0xbfc9ce, x, 5.4, 0, 0.14, 0.24, 16);
-  for (let z = -6; z <= 6; z += 3)
-    box(world, 0xffffff, 0, 5.2, z, 2.1, 0.09, 0.49);
-  crate(world, 1.18, 0, -1);
-  crate(world, 1.92, 0, -1);
-  crate(world, 1.55, 0.72, -1);
-}
 let board = false,
   selectedFloor = 0;
 const walkers = [],
   meters = [],
   targets = [];
 export const thumbs = {};
-for (const name of [...bots, ...tools, ...Object.keys(floorColors)]) {
+for (const name of [...bots, ...tools, ...themeIds]) {
   world.clear();
-  if (name in floorColors) {
-    if (name === "warehouse") warehouse();
-    else {
-      scene.background = new T.Color(
-        {
-          server: 0x132636,
-          desert: 0x6ddaff,
-          diner: 0xffeaca,
-          office: 0xa8dde4,
-          city: 0x87d6ed,
-        }[name],
-      );
-      scenery(world, name);
-    }
+  if (isTheme(name)) {
+    scene.background = new T.Color(themes[name].sky);
+    scenery(world, name);
     view(
       new T.PerspectiveCamera(31, 4, 0.1, 80),
       920,
@@ -204,6 +156,7 @@ const midX = (WIDTH - 1) / 2,
   midZ = (HEIGHT - 1) / 2;
 let frame,
   pawn,
+  pawnParts,
   angle = 0,
   model,
   last,
@@ -543,7 +496,7 @@ canvas.addEventListener("pointermove", (e) => {
 
 function player(g, s) {
   pawn = group(g);
-  if (s.shield) pawn.add(bubble);
+  pawnParts = { bubble: s.shield ? bubbleShell(pawn) : null };
   cyl(pawn, s.threat ? 0xff2015 : 0xff5212, 0, 0.025, 0, 0.49, 0.048);
   if (s.cover) {
     crate(pawn, 0, 0, 0, 0.75);
@@ -555,8 +508,19 @@ function player(g, s) {
     model.scale.setScalar(0.34);
     model.rotation.y = Math.atan2(s.heading[0], s.heading[1]);
   }
-  if (s.carry) pawn.userData.cargo = carriedPiece(pawn, s.carry);
-  if (!s.parcel) box(pawn, 0xffb000, -0.22, 0.86, 0, 0.34, 0.34, 0.34, 0.02);
+  if (s.carry) pawnParts.cargo = carriedPiece(pawn, s.carry);
+  if (!s.parcel)
+    pawnParts.held = box(
+      pawn,
+      0xffb000,
+      -0.22,
+      0.86,
+      0,
+      0.34,
+      0.34,
+      0.34,
+      0.02,
+    );
 }
 
 function memoryLabel(unit) {
@@ -574,6 +538,7 @@ function memoryLabel(unit) {
 
 function buildBoard(s) {
   const terrain = new T.Group();
+  const { deck } = themes[s.theme];
   if (selectedFloor) {
     underlay(terrain, s);
     for (const [x, y] of s.drops ?? [])
@@ -609,7 +574,7 @@ function buildBoard(s) {
       const at = (p) => same(p, point);
       if (s.voids.some(at)) continue;
       const tile = group(terrain, x - midX, 0, y - midZ);
-      if (selectedFloor) upperRim(tile, point, s.voids);
+      if (selectedFloor) upperRim(tile, point, s.voids, deck);
       const danger = at(s.threat?.tile) || at(s.threat?.source);
       const watched = s.sight.some(at);
       const color = danger
@@ -620,9 +585,9 @@ function buildBoard(s) {
             ? 0xffcc24
             : watched
               ? 0xff9d60
-              : floorColors[s.theme][(x + y) % 2];
+              : floorColor(s.theme, point);
       // Separate foundations allow exposed edges and real cut-outs.
-      box(tile, 0x303741, 0, -0.214, 0, 1, 0.342, 1);
+      box(tile, deck.base, 0, -0.214, 0, 1, 0.342, 1);
       box(tile, color, 0, -0.034, 0, 0.979, 0.068, 0.979);
       if (danger)
         for (const side of [-1, 1]) {
@@ -654,9 +619,15 @@ function buildBoard(s) {
           obstacle.userData.wall = { neighbors, instances: [], height: 1 };
           walls.push(obstacle.userData.wall);
         }
-        if (s.theme === "warehouse") crate(obstacle, 0, 0, 0, 0.89);
-        else prop(obstacle, s.theme, x, y);
-      }
+        prop(obstacle, s.theme, x, y, selectedFloor);
+        // Tilted and nested parts lower with the rest of their obstacle.
+        const { wall } = obstacle.userData;
+        if (wall)
+          obstacle.traverse((part) => {
+            if (part.isGroup) part.userData.wall = wall;
+          });
+      } else if (!danger && !watched && !at(s.dock) && !at(s.parcel))
+        floorDetail(tile, s.theme, point);
       if (at(s.parcel)) {
         box(tile, 0xffb000, 0, 0.31, 0, 0.64, 0.62, 0.64, 0.035);
         box(tile, 0xfff7c7, 0, 0.31, 0, 0.13, 0.64, 0.65);
@@ -743,7 +714,9 @@ function buildBoard(s) {
             memoryLabel(unit),
         );
         meters.push(bar);
-        walkers.push({ person, sign, unit, pos });
+        const build = slimed(s, unit) && buildOf(person.children[0], g);
+        const goo = build ? slimeCoat(group(person), build) : null;
+        walkers.push({ person, sign, unit, pos, goo, build });
       }
       if (at(s.pos)) player(group(world, x - midX, 0, y - midZ), s);
     }
@@ -761,7 +734,7 @@ function buildBoard(s) {
   return [...actors, ...workers];
 }
 
-export function draw(s) {
+export function draw(s, speed = 1) {
   const before = last;
   tooltip.hidden = true;
   if (s.phase === "setup" || !board) orbit.reset();
@@ -781,8 +754,9 @@ export function draw(s) {
   });
   floor.visible = !board;
   cancelAnimationFrame(frame);
+  stopEffects();
   world.clear();
-  pawn = model = null;
+  pawn = model = pawnParts = null;
   for (const b of batches) b.dispose();
   walls.length =
     batches.length =
@@ -812,6 +786,9 @@ export function draw(s) {
       actors,
       pawn,
       model,
+      parts: pawnParts,
+      facing: (node) => node.quaternion.copy(cam.quaternion),
+      speed,
     });
     function advance(now) {
       const more = tick(now);

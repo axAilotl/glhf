@@ -73,11 +73,13 @@ function heardLines(recent, id) {
 export function radioCues(s, me, options, log) {
   if (s.activeSeat !== me.id) return {};
   const { comms } = readComms(log, s, me.team);
-  const partner = s.seats.find((a) => a.team === me.team && a !== me);
+  const allies = s.seats
+    .filter((a) => a.team === me.team && a !== me)
+    .map((a) => a.id);
   const recent = comms.filter(
     (c) =>
       c.round >= s.round - 1 &&
-      (c.channel !== "All" || s.mode === "escort" || c.seat !== partner?.id),
+      (c.channel !== "All" || s.mode === "escort" || !allies.includes(c.seat)),
   );
   const heard = heardLines(recent, me.id);
   const event = s.lastEvent;
@@ -87,13 +89,13 @@ export function radioCues(s, me, options, log) {
     (["accept", "swap"].includes(event.action) && !event.note);
   const topic = incident(s, me);
   const radio = {};
-  if (partner && lineAvailable(recent, s, me.id, "Team")) {
+  if (allies.length && lineAvailable(recent, s, me.id, "Team")) {
     const last = recent.findLast(
       (c) => c.channel === "Team" && !(c.seat === me.id && c.ping),
     );
-    if (last?.seat === partner.id)
+    if (allies.includes(last?.seat))
       radio.teamCall =
-        `Answer ${partner.id}’s ${last.ping ? last.ping + " ping" : "call"}. ` +
+        `Answer ${last.seat}’s ${last.ping ? last.ping + " ping" : "call"}. ` +
         call(s, me, options);
     else if (topic || (first && !last)) radio.teamCall = call(s, me, options);
   }

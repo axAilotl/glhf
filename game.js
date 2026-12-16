@@ -20,7 +20,6 @@ import {
   weapons,
   utilities,
   maps,
-  stages,
   preset,
   stats,
 } from "./catalog.js";
@@ -47,6 +46,7 @@ import {
   remember,
 } from "./patrol.js";
 import { throwTargets } from "./units.js";
+import { isTheme } from "./themes.js";
 import { interact } from "./interactions.js";
 import { mobility, walk, special } from "./mobility.js";
 export { same, distance } from "./board.js";
@@ -109,9 +109,7 @@ export function setup(config = {}) {
   if (typeof config.brief === "string") c.brief = config.brief.slice(0, 400);
   if (c.layout !== "Custom") Object.assign(c, preset(c.layout));
   else {
-    const theme = Object.values(stages).some((t) => t.theme === config.theme)
-      ? config.theme
-      : "warehouse";
+    const theme = isTheme(config.theme) ? config.theme : "warehouse";
     const board = config.start ? config : expandLegacy(config.walls, theme);
     const error = validateMap(board);
     if (error) throw Error(error);

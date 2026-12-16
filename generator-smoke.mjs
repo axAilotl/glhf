@@ -5,7 +5,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { generateMission } from "./mission-generator.js";
 import { normalizeMap } from "./shared-map.js";
-import { makeArena } from "./arenas.js";
+import { makeArena, normalizeArena } from "./arenas.js";
+import { convertMode } from "./foundry/convert.js";
 
 const base = new URL(process.argv[2] || "http://127.0.0.1:8787");
 assert.ok(
@@ -122,6 +123,31 @@ async function coOp(saved) {
   await page.waitForSelector("#go");
 }
 
+// Roll a grand ridge, switch its mode in place and undo back to the roll.
+async function convert() {
+  await page.goto(new URL("/multiplayer?foundry", base).href);
+  await page.selectOption("#fy-recipe", "ridge");
+  await page.selectOption("#fy-size", "grand");
+  await page.fill("#fy-seed", "42");
+  await click("#fy-roll");
+  const price = () => page.textContent("#fy-price");
+  const board = makeArena({ recipe: "ridge", size: "grand", seed: 42 });
+  assert.ok((await price()).includes(board.hash.slice(0, 8)));
+  await page.fill("#fy-name", "Trust issues");
+  await page.locator("#fy-name").blur();
+  const named = normalizeArena({ ...board, title: "Trust issues" });
+  for (const mode of ["escort", "ctf"]) {
+    await page.selectOption("#fy-convert", mode);
+    await click("#fy-convert-go");
+    const next = convertMode(named, mode);
+    assert.ok((await price()).includes(next.hash.slice(0, 8)), mode);
+    assert.equal(await page.inputValue("#fy-mode"), mode);
+    assert.equal(await page.inputValue("#fy-name"), "Trust issues");
+    await click("#fy-undo");
+    assert.ok((await price()).includes(named.hash.slice(0, 8)));
+  }
+}
+
 async function foundry() {
   await page.goto(new URL("/multiplayer?foundry", base).href);
   await page.selectOption("#fy-recipe", "merger");
@@ -145,10 +171,11 @@ async function foundry() {
 
 try {
   await coOp(await editor());
+  await convert();
   await foundry();
   assert.deepEqual(errors, []);
   console.log(
-    "Solo rolls, undo, saved seeds, MCP preview, apply and move, Foundry routes and lobby hash passed",
+    "Solo rolls, undo, saved seeds, MCP preview, apply and move, in-place mode conversion, Foundry routes and lobby hash passed",
   );
 } finally {
   await client.close();

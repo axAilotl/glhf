@@ -1,7 +1,11 @@
 import { LAYERS, CONNECTORS, atFloor } from "../board.js";
 import { inside, tileIndex, tilePoint, arenaGraph } from "../board-size.js";
-import { optionsFor, recipes, axes } from "./recipes.js";
+import { settingsFor, recipes, axes } from "./recipes.js";
 
+const propNames = new Set([
+  ...Object.values(recipes).map((r) => r.prop),
+  "Freight",
+]);
 const label = (text, max = 48) => {
   if (
     typeof text !== "string" ||
@@ -30,7 +34,7 @@ export function validateShape(board) {
     )
   )
     throw Error("Missing arena settings.");
-  const spec = optionsFor(board);
+  const spec = settingsFor(board);
   if (
     board.width !== spec.width ||
     board.height !== spec.height ||
@@ -161,8 +165,7 @@ export function validateShape(board) {
     b[k] = board[k].map((v) => ({ name: label(v?.name), at: point(v?.at) }));
   }
   for (const prop of b.props) {
-    if (!["Sofa", "Duck", "Handshake", "Bus", "Freight"].includes(prop.name))
-      throw Error("Unknown arena prop.");
+    if (!propNames.has(prop.name)) throw Error("Unknown arena prop.");
     const need = prop.name === "Freight" ? "crates" : "walls";
     if (taken.get(tileIndex(b, prop.at)) !== need)
       problem("Prop needs matching terrain", prop.at);

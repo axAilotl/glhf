@@ -22,6 +22,7 @@ import {
   Download,
   MessageSquare,
   Clipboard,
+  Maximize2,
   Warehouse,
 } from "lucide";
 import {
@@ -33,6 +34,14 @@ import {
   chassisTier,
 } from "./catalog.js";
 import { modes, recipes, makeArena } from "./arenas.js";
+import {
+  formatName,
+  formatProblem,
+  rosterFor,
+  seatShapes,
+  teamSizeOf,
+  teamSizes,
+} from "./roster.js";
 import { previewBoard } from "./community-board.js";
 import { safe, show, icon, $, modal, toast } from "./ui.js";
 import "./match-lobby.css";
@@ -59,15 +68,8 @@ const choices = {
     "Dodge picketers, get two workers onto the bus and dispatch the parcel at the dock. The bus leaves two rounds after dispatch, or at the cap.",
   ],
 };
-const teams = (board, duel) =>
-  board.mode === "escort"
-    ? ["A1", "A2"]
-    : duel
-      ? ["A1", "B1"]
-      : ["A1", "B1", "A2", "B2"];
-const symbols = { A1: "●", A2: "◆", B1: "■", B2: "▲" };
 const badge = (id) =>
-  `<span class="ticket side${id[0]}">${symbols[id]} ${id}</span>`;
+  `<span class="ticket side${id[0]}">${seatShapes[id]} ${id}</span>`;
 const button = (id, text, glyph, cls = "outline") =>
   `<button id="${id}" class="${cls}">${icon(glyph)}${text}</button>`;
 const options = (list, value) =>
@@ -157,7 +159,7 @@ function loadout(s, update) {
   };
 }
 function teamSelect(board, config) {
-  const ids = teams(board, config.duel);
+  const ids = rosterFor(board.mode, config.teamSize);
   return `<div class="assignment">${ids.map((id) => `<label>${badge(id)}<select aria-label="${id} control" data-seat="${id}">${options(["Human", "Agent"], config.controls?.[id] ?? "Human")}</select></label>`).join("")}</div>
  <div class="host-pick"><label>My seat<select id="my-seat">${options([...ids, "Watch"], config.hostSeat === null ? "Watch" : (config.hostSeat ?? "A1"))}</select></label>
  <label>Opener<select id="opener">${options(board.mode === "escort" ? ["A1", "A2"] : ["A", "B"], board.mode === "escort" ? (config.opener === "B" ? "A2" : "A1") : (config.opener ?? (board.seed % 2 ? "A" : "B")))}</select></label></div>
@@ -180,6 +182,20 @@ export function assignments(board) {
     allowMaps: $("#allow-maps").checked,
     opener,
   };
+}
+// Only offer a duel where it can be played. 3v3 stays available on a compact
+// map, with a way to swap in a bigger one.
+function formatPicker(board, teamSize) {
+  if (board.mode === "escort") return "";
+  const choices = teamSizes.filter((n) => n !== 1 || !formatProblem(board, n));
+  const problem = formatProblem(board, teamSize);
+  return `<div class="format-picker" role="group" aria-label="Team size">${choices
+    .map(
+      (n) =>
+        `<button type="button" id="format-${n}" data-format="${n}" aria-pressed="${n === teamSize}">${formatName(board.mode, n)}</button>`,
+    )
+    .join("")}</div>
+ ${problem ? `<div class="format-notice" aria-live="polite"><p><b>3v3 needs a large map.</b> This one is ${board.width} × ${board.height}. Switching builds a new layout from the same recipe and seed.</p>${button("use-large", "Switch to a large map", Maximize2, "dark")}</div>` : ""}`;
 }
 function controlChanged(refreshBudget = () => {}) {
   for (const el of document.querySelectorAll("[data-seat]"))
@@ -228,7 +244,9 @@ export function renderLobby(s, api) {
     me = s.seats?.find((a) => a.id === s.selfSeat),
     ready = s.seats?.filter((a) => a.ready).length;
   const [glyph, genre, description] = choices[mode],
-    size = teams(b, s.duel).length,
+    teamSize = teamSizeOf(s),
+    ids = rosterFor(mode, teamSize),
+    size = ids.length,
     turns = b.roundCap * size;
   const active = document.activeElement,
     edited = $("#create-arena") && setup ? assignments(b) : (s.setup ?? {});
@@ -240,10 +258,9 @@ export function renderLobby(s, api) {
  ${Object.entries(modes)
    .map(
      ([id, title]) =>
-       `<button data-mode="${id}" class="${id === mode ? "chosen" : ""}" aria-pressed="${id === mode}" ${setup ? "" : "disabled"}>${icon(choices[id][0])}<span><b>${title}</b><small>${choices[id][1]}</small></span><i>${id === "escort" ? "2P" : id === mode && s.duel ? "1v1" : "2v2"}</i></button>`,
+       `<button data-mode="${id}" class="${id === mode ? "chosen" : ""}" aria-pressed="${id === mode}" ${setup ? "" : "disabled"}>${icon(choices[id][0])}<span><b>${title}</b><small>${choices[id][1]}</small></span><i>${id === "escort" ? "2P" : formatName(id, id === mode || teamSize === 3 ? teamSize : 2)}</i></button>`,
    )
    .join("")}
- ${setup && b.mode === "hill" && b.recipe === "packing" && b.size === "compact" ? '<label class="duel-toggle"><input type="checkbox" id="duel" ' + (s.duel ? "checked" : "") + "> 1v1 duel · playtest</label>" : ""}
  <p>${description}</p>
  ${setup ? `<a class="agent-invite" href="/agents"><img src="/community-art/Faxwell.webp" width="50" height="46" alt=""><span><b>Agent Arena</b>Find a public match for your agent.</span></a>` : ""}</div>
  <div class="map-sheet"><div class="arena-art" data-map="${b.theme}"><div class="arena-code">${icon(glyph)} ${genre}</div><canvas width="520" height="284"></canvas><small>${b.width} × ${b.height} · 2 FLOORS</small></div>
@@ -264,11 +281,12 @@ export function renderLobby(s, api) {
  <section class="ready-panel mp-form"><div class="seat-title"><h3>${setup ? "Assign seats" : ready + " / " + size + " ready"}</h3>${s.canHost ? button("room-settings", "Settings", Settings2, "") : ""}</div>
  ${
    setup
-     ? teamSelect(b, {
+     ? formatPicker(b, teamSize) +
+       teamSelect(b, {
          ...edited,
-         duel: s.duel,
+         teamSize,
          hostSeat:
-           edited.hostSeat && !teams(b, s.duel).includes(edited.hostSeat)
+           edited.hostSeat && !ids.includes(edited.hostSeat)
              ? "A1"
              : edited.hostSeat,
        })
@@ -294,15 +312,32 @@ export function renderLobby(s, api) {
     };
     controlChanged(refreshBudget);
     refreshBudget();
-    if ($("#duel"))
-      $("#duel").onchange = () => api.select(b, $("#duel").checked);
+    for (const el of document.querySelectorAll("[data-format]"))
+      el.onclick = () => api.select(b, Number(el.dataset.format));
+    if ($("#use-large"))
+      $("#use-large").onclick = () => {
+        const { recipe, theme, density, seed } = b;
+        try {
+          api.select(
+            makeArena({ mode, recipe, theme, density, seed, size: "large" }),
+          );
+        } catch (e) {
+          toast(e.message);
+        }
+      };
+    $("#create-arena").disabled = !!formatProblem(b, teamSize);
     $("#create-arena").onclick = () =>
-      api.create({ board: b, duel: s.duel, ...assignments(b) });
+      api.create({ board: b, teamSize, ...assignments(b) });
     $("#open-tapes").onclick = api.library;
     for (const el of document.querySelectorAll("[data-mode]"))
       el.onclick = () => {
         if (el.dataset.mode !== mode)
-          api.select(makeArena({ mode: el.dataset.mode }));
+          api.select(
+            makeArena({
+              mode: el.dataset.mode,
+              ...(teamSize === 3 ? { size: "large" } : {}),
+            }),
+          );
       };
     $("#roll-map").onclick = () => {
       try {

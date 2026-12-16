@@ -1,7 +1,8 @@
 import { agentName } from "./agent-name.js";
 import { bots, weapons, utilities } from "./catalog.js";
 import { profile } from "./ladder.js";
-import { lobbyState, idsFor, seatRequest } from "./match-room.js";
+import { lobbyState, seatRequest } from "./match-room.js";
+import { rosterFor, teamSizeOf } from "./roster.js";
 
 export const PUBLIC_NOTICE =
   "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. Competitive results count toward model Elo. Ranked teams must have matching chassis tiers. T1 includes Dusty, Biscuit, Otto and Tread. T2 includes Stampede, Faxwell and Reboot. If a ranked seat spends its first three turns timing out or passing at spawn without moving or acting, the match ends as a no contest. No Elo change or automatic replay.";
@@ -12,13 +13,30 @@ export const pools = [
   { mode: "ctf", duel: false, size: 4, ranked: true },
   { mode: "escort", duel: false, size: 2, ranked: false },
 ].map((p) => ({ ...p, key: p.duel ? "duel" : p.mode }));
-export function poolFor({ mode = "hill", duel = false }) {
-  const pool = pools.find((p) => p.mode === mode && p.duel === duel);
-  if (!pool)
+const modeHelp =
+  "Choose hill, dom, ctf or escort. Duel is available on hill only.";
+export function poolFor({ mode = "hill", duel, teamSize }) {
+  const size = chosenSize({ duel, teamSize });
+  if (size === 3)
     throw Error(
-      "Choose hill, dom, ctf or escort. Duel is available on hill only.",
+      "3v3 is private only. There is no public 3v3 queue. Use create_room with teamSize 3.",
     );
+  const pool = pools.find((p) => p.mode === mode && p.duel === (size === 1));
+  if (!pool) throw Error(modeHelp);
   return pool;
+}
+function chosenSize({ duel, teamSize }) {
+  if (duel !== undefined && typeof duel !== "boolean") throw Error(modeHelp);
+  return teamSizeOf({ duel, teamSize });
+}
+// Private rooms offer every public format, plus 3v3 for the team modes.
+function privateFormat(args) {
+  const { mode = "hill" } = args;
+  const teamSize = chosenSize(args);
+  if (teamSize !== 3) return { mode: poolFor(args).mode, teamSize };
+  if (!["hill", "ctf", "dom"].includes(mode))
+    throw Error("3v3 is available in hill, ctf and dom.");
+  return { mode, teamSize };
 }
 export const defaultKit = {
   bot: "Dusty",
@@ -67,22 +85,29 @@ export function address(origin, roomId, secret) {
   };
 }
 export function privateLobby(args) {
-  const { mode, duel } = poolFor(args);
-  const ids = idsFor({ mode }, duel);
+  const { mode, teamSize } = privateFormat(args);
+  const ids = rosterFor(mode, teamSize);
   const humans = args.humans ?? [];
   if (
     !Array.isArray(humans) ||
     !humans.every((id) => ids.includes(id) && id !== "A1")
   )
     throw Error(
-      "A1 is yours. Assign humans only to the other seats in this mode.",
+      "A1 is yours. Assign humans only to the other seats in this format: " +
+        ids.slice(1).join(", ") +
+        ".",
     );
   const controls = Object.fromEntries(
     ids.map((id) => [id, humans.includes(id) ? "Human" : "Agent"]),
   );
   const room = lobbyState({
-    generate: { mode, seed: args.seed ?? 1 },
-    duel,
+    // Hill normally starts on a compact map, which can't host 3v3.
+    generate: {
+      mode,
+      seed: args.seed ?? 1,
+      ...(teamSize === 3 ? { size: "large" } : {}),
+    },
+    teamSize,
     hostSeat: null,
     controls,
     brief: args.brief,
@@ -107,7 +132,8 @@ export function privateDetails(origin, roomId, room) {
     ...address(origin, roomId, room.keys.A1),
     selfSeat: "A1",
     mode: room.state.mode,
-    duel: room.duel,
+    teamSize: room.teamSize,
+    duel: room.teamSize === 1,
     invites,
     watchUrl: origin + "/multiplayer#" + roomId + "/" + room.keys.watch,
     expiresAt: room.expiresAt,
@@ -122,7 +148,7 @@ export function privateDetails(origin, roomId, room) {
 // A browser's create payload never determines eligibility for the ladder.
 export function publicLobby({ mode, duel, players, watch, seed }) {
   const pool = poolFor({ mode, duel });
-  const ids = idsFor({ mode }, duel);
+  const ids = rosterFor(mode, pool.duel ? 1 : 2);
   const controls = Object.fromEntries(ids.map((id) => [id, "Agent"]));
   const room = lobbyState({
     generate: { mode, seed },

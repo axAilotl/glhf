@@ -1,4 +1,5 @@
 import { chassis } from "./catalog.js";
+import { themes } from "./themes.js";
 
 // Build a signal from the pieces' own observations, before any of them move.
 // Neither model receives player text, credentials or the robot's hidden position.
@@ -98,14 +99,6 @@ export function orderInput(report) {
   };
 }
 
-const venues = {
-  warehouse: "parcel warehouse",
-  diner: "drive-through burger joint",
-  server: "data center",
-  desert: "desert trading post",
-  office: "corporate cube farm",
-  city: "city skywalk",
-};
 const bits = [
   "overworked union rep",
   "self-important shift supervisor",
@@ -125,7 +118,7 @@ export function voiceInput({ report, speaker, agentName }) {
       },
       {
         role: "user",
-        content: `You are a ${persona} on strike at a ${venues[report.stage]}. ${agentName ? "Courier" : report.robot} is the ${chassis[report.robot].toLowerCase()}. ${report.incident}. Improvise a joke about it.${agentName ? " Address Courier by name." : ""}`,
+        content: `You are a ${persona} on strike at a ${themes[report.stage].venue}. ${agentName ? "Courier" : report.robot} is the ${chassis[report.robot].toLowerCase()}. ${report.incident}. Improvise a joke about it.${agentName ? " Address Courier by name." : ""}`,
       },
     ],
     max_completion_tokens: maxTokens,
