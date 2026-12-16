@@ -17,7 +17,8 @@ const cherry = 0xe32022,
   berry = 0xa30932,
   iris = 0x7342d8,
   jade = 0x15876a,
-  blue = 0x1f61da;
+  blue = 0x1f61da,
+  mint = 0x17d374;
 const sides = [-1, 1];
 
 function sauce(g) {
@@ -180,6 +181,24 @@ function lift(g) {
   cyl(frame, orange, 0.204, 0.66, 0, 0.133, 0.158);
 }
 
+// Every repair starts and ends with a roll of tape.
+function tape(g) {
+  box(g, ink, -0.06, -0.24, 0, 0.26, 0.52, 0.3, 0.06).rotation.z = -0.3;
+  box(g, mint, 0.3, -0.12, 0, 0.84, 0.2, 0.34, 0.06);
+  const roll = group(g, 0.36, 0.2, 0);
+  cyl(roll, silver, 0, 0, 0, 0.47, 0.34, "z", 32);
+  for (const d of sides) {
+    cyl(roll, mint, 0, 0, 0.18 * d, 0.39, 0.07, "z", 32);
+    box(roll, white, 0, 0, 0.225 * d, 0.5, 0.17, 0.04, 0.015);
+    box(roll, white, 0, 0, 0.225 * d, 0.17, 0.5, 0.04, 0.015);
+  }
+  // The loose end, over a toothed cutter.
+  box(g, silver, 0.86, 0.035, 0, 0.42, 0.04, 0.29).rotation.z = -0.32;
+  box(g, ink, 0.78, -0.08, 0, 0.13, 0.22, 0.36, 0.03);
+  for (let i = -1; i <= 1; i++)
+    box(g, gold, 0.87, 0, i * 0.105, 0.09, 0.09, 0.07).rotation.z = 0.785;
+}
+
 export const gadgetModels = {
   Flamer: sauce,
   Mortar: snooze,
@@ -187,6 +206,7 @@ export const gadgetModels = {
   Transpose: swap,
   Double: twin,
   Forklift: lift,
+  Hotfix: tape,
 };
 
 export const slimeColors = [0x7be02a, 0xb6ff4d, 0x4fb522];

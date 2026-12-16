@@ -2,7 +2,12 @@ import { same, has } from "./board.js";
 import { dirs } from "./game.js";
 import { crossing, stride } from "./mobility.js";
 import { makeEvent, playEvent } from "./run.js";
-import { spendStep, movementAllowance, checkPath } from "./movement-budget.js";
+import {
+  checkPath,
+  movementAllowance,
+  soloPathSteps,
+  spendStep,
+} from "./movement-budget.js";
 function tile(s, dir) {
   if (dir !== "climb") return stride(s, dirs[dir]);
   const connector = crossing(s);
@@ -27,7 +32,7 @@ function interruption(s, move, n) {
 }
 export function movementRoutes(s) {
   if (s.phase !== "playing") return [];
-  const budget = Math.min(6, movementAllowance(s, true));
+  const budget = Math.min(soloPathSteps, movementAllowance(s, true));
   const seen = new Set([String(s.pos)]);
   const routes = [],
     queue = [

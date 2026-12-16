@@ -137,9 +137,11 @@ async function replay(call, mode) {
 }
 async function walk(p, call, zone) {
   const v = check(await call("observe"));
+  const { maxMoves } = v.seats.find((a) => a.id === v.selfSeat);
+  const full = maxMoves + 2;
   const routes = v.options.routes.filter((x) => x.to.length === 2);
   const i = routes.findIndex(
-    (x) => x.cost === 6 && zone.tiles.some((q) => same(x.to, q)),
+    (x) => x.cost === full && zone.tiles.some((q) => same(x.to, q)),
   );
   assert.ok(i >= 0, "Sprint to the meeting");
   await p.locator("#mp-route").focus();
@@ -152,8 +154,8 @@ async function walk(p, call, zone) {
     const d = await call("observe", { since: v.seq });
     return d.turnIndex !== v.turnIndex && d;
   });
-  assert.equal(next.changes.length, 6);
-  assert.equal(next.changes[4].event.sprint, true);
+  assert.equal(next.changes.length, full);
+  assert.equal(next.changes[maxMoves].event.sprint, true);
   assert.deepEqual(
     next.changes.map((d) => d.event.to),
     routes[i].path,
@@ -356,7 +358,7 @@ async function mixed() {
     await agents.A2("observe", { boardHash: v.boardHash, since: 6 }),
   );
   assert.equal(opt.board, undefined);
-  const sprint = opt.options.routes.find((x) => x.cost === 6);
+  const sprint = opt.options.routes.find((x) => x.cost === 8);
   assert.ok(sprint);
   v = check(
     await agents.A2("play", {
@@ -366,7 +368,7 @@ async function mixed() {
       revision: v.revision,
     }),
   );
-  assert.equal(v.moveResult.executed, 6);
+  assert.equal(v.moveResult.executed, 8);
   assert.equal(v.activeSeat, "B2");
   const a = agents.B2;
   const clear = check(await a("observe"));
@@ -425,8 +427,9 @@ async function mixed() {
       }),
     );
   const { path, frames } = await replay(call, "hill");
-  assert.equal(frames[5].lastEvent.sprint, true);
-  assert.equal(frames[20].lastEvent.timeout, true);
+  // Dusty, Biscuit and Dusty sprint 8, 6 and 8 tiles, then one step runs out.
+  assert.equal(frames[7].lastEvent.sprint, true);
+  assert.equal(frames[24].lastEvent.timeout, true);
   await host.locator('[data-match-tool="rematch"]').waitFor();
   await host.click('[data-match-tool="rematch"]');
   await host.check("#switch-sides");
@@ -436,9 +439,9 @@ async function mixed() {
   assert.equal(v.opener, "B");
   assert.equal(v.selfSeat, "B1");
   assert.equal((await agents.A2("observe")).selfSeat, "B2");
-  await blue.goto(base + path + "?at=20");
+  await blue.goto(base + path + "?at=24");
   await blue.locator("#mp-seek").waitFor();
-  assert.equal(await blue.inputValue("#mp-seek"), "20");
+  assert.equal(await blue.inputValue("#mp-seek"), "24");
   await blue.click("#show-log");
   await blue
     .locator("#match-log [data-frame]")
@@ -446,11 +449,11 @@ async function mixed() {
     .click();
   assert.equal(await blue.inputValue("#mp-seek"), "0");
   await blue.click("#show-log");
-  await blue.locator('#match-log [data-frame="20"]').first().click();
+  await blue.locator('#match-log [data-frame="24"]').first().click();
   await screenshot(blue, "replay");
   await blue.click("#mp-toggle");
   await blue.waitForFunction(
-    () => Number(document.querySelector("#mp-seek").value) > 20,
+    () => Number(document.querySelector("#mp-seek").value) > 24,
   );
   await blue.click("#mp-toggle");
   await blue.goto(base + "/community?kind=replay");

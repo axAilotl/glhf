@@ -2,7 +2,7 @@
 // and their sounds all follow this clock, so a step is never cut off by the
 // next one and a whole path arriving in one poll still plays tile by tile.
 import { distance, floorOf, same } from "./board.js";
-import { lengthOf } from "./effect-timing.js";
+import { lengthOf, slideMs } from "./effect-timing.js";
 import { matchGear } from "./match-effects.js";
 
 export const walkMs = 320;
@@ -32,6 +32,20 @@ function corner(before, after) {
     return { id: chaser.id, at: chaser.path[0] };
 }
 
+// Where a push sent a hover courier, tile by tile, from where it stood. A fall
+// off the end is an effect of its own.
+function glideOf(before, after, id) {
+  const e = after.lastEvent;
+  const slides = e?.slides?.filter((g) => g.id === id) ?? [];
+  if (!slides.length) return;
+  const points = [spot(before, id)];
+  if (e.seat === id && e.to) points.push(e.to);
+  points.push(...slides.flatMap((g) => g.path));
+  const end = spot(after, id);
+  if (end) points.push(end);
+  return points.filter((p, i) => i === 0 || !same(p, points[i - 1]));
+}
+
 export function matchStep(before, after) {
   const effects = matchGear(before, after);
   const turn = corner(before, after);
@@ -41,15 +55,20 @@ export function matchStep(before, after) {
     return from && u.pos && floorOf(from) !== floorOf(u.pos);
   });
   const ride = after.lastEvent?.action === "ride" && !climbed;
+  const glides = (after.lastEvent?.slides ?? []).map(
+    ({ id }) => glideOf(before, after, id).length - 1,
+  );
   const walk = turn
-    ? dashMs * 2
-    : climbed
-      ? climbMs
-      : ride
-        ? rideMs
-        : moved
-          ? walkMs
-          : 0;
+    ? Math.max(dashMs * 2, ...glides.map((n) => n * slideMs))
+    : glides.length
+      ? Math.max(...glides) * slideMs
+      : climbed
+        ? climbMs
+        : ride
+          ? rideMs
+          : moved
+            ? walkMs
+            : 0;
   return {
     before,
     after,
@@ -74,6 +93,16 @@ export function legsOf(step, id) {
       { a, b: step.corner.at, from: 0, to: dashMs },
       { a: step.corner.at, b, from: dashMs, to: dashMs * 2 },
     ];
+  // Pushed over the floor without a stride. A belt works the same way below.
+  const glide = glideOf(step.before, step.after, id);
+  if (glide)
+    return glide.slice(1).map((b, i) => ({
+      a: glide[i],
+      b,
+      from: i * slideMs,
+      to: (i + 1) * slideMs,
+      slide: true,
+    }));
   const e = step.after.lastEvent;
   // A belt carries its rider without a stride or a turn of the head.
   const slide = e?.action === "ride" && e.seat === id;

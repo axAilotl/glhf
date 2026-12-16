@@ -9,6 +9,8 @@ const couriers = {
   // Small
   Dusty: { voice: "slt", pitch: 250, pace: 0.65, body: 1.15, gain: 0.5 },
   Biscuit: { voice: "kal16", pitch: 205, pace: 0.91, body: 1.1, gain: 1.8 },
+  // A hovering middle manager, brisk and always between meetings.
+  Overhead: { voice: "awb", pitch: 228, pace: 0.83, body: 1.12, gain: 0.73 },
   // Medium
   Faxwell: { voice: "kal", pitch: 160, pace: 0.94, body: 1.04, gain: 0.82 },
   Reboot: { voice: "slt", pitch: 150, pace: 0.78, body: 0.95, gain: 0.68 },
@@ -16,11 +18,6 @@ const couriers = {
   // Large
   Tread: { voice: "slt", pitch: 88, pace: 0.96, body: 0.84, gain: 0.68 },
   Stampede: { voice: "awb", pitch: 64, pace: 1.28, body: 0.86, gain: 0.97 },
-};
-const bySize = {
-  small: couriers.Dusty,
-  medium: couriers.Otto,
-  large: couriers.Tread,
 };
 // Couriers sharing a chassis each get their own slight shift.
 const twins = [
@@ -32,12 +29,11 @@ const twins = [
   [0.965, 1.05],
 ];
 
-// `twin` counts the earlier seats on the same chassis. A chassis without an
-// entry speaks by its size: small, medium or large.
-export function courierVoice(bot, twin = 0, size = "medium") {
+// `twin` counts the earlier seats on the same chassis.
+export function courierVoice(bot, twin = 0) {
   const { voice, pitch, pace, body, gain } = Object.hasOwn(couriers, bot)
     ? couriers[bot]
-    : (bySize[size] ?? bySize.medium);
+    : couriers.Otto;
   const [higher, longer] = twins[twin % twins.length];
   return {
     voice,

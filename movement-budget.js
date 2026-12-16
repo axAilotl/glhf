@@ -44,15 +44,20 @@ function spend(s, allowSprint) {
   s.sprintLeft = 1;
   return true;
 }
+// The longest move_path. Solo keeps the original six. A match fits the fastest
+// courier's whole walk and its Sprint.
+export const soloPathSteps = 6;
+export const matchPathSteps = 8;
 export function checkPath(
   s,
   { steps, allowSprint = false, target },
   price = (path) => path.length,
+  limit = soloPathSteps,
 ) {
   if (
     !Array.isArray(steps) ||
     !steps.length ||
-    steps.length > 6 ||
+    steps.length > limit ||
     !steps.every((d) =>
       ["north", "south", "east", "west", "climb"].includes(d),
     ) ||
@@ -60,7 +65,7 @@ export function checkPath(
     target != null
   )
     throw Error(
-      "Use 1–6 cardinal steps or climb and an optional allowSprint boolean.",
+      `Use 1–${limit} cardinal steps or climb and an optional allowSprint boolean.`,
     );
   const allowance = movementAllowance(s, allowSprint);
   if (steps.length > allowance)

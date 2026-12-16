@@ -9,7 +9,7 @@ import {
   distance,
   terrain,
 } from "./board.js";
-import { bots, difficulties, upgrades, unlockedBot } from "./catalog.js";
+import { difficulties, soloBots, upgrades, unlockedBot } from "./catalog.js";
 import { launch, step } from "./game.js";
 import { seed, respond, clearLine } from "./patrol.js";
 import { frames, normalizeTape, newCapture, appendCapture } from "./tape.js";
@@ -50,7 +50,7 @@ test("both floors occupy independent cells and neither sight nor interaction pas
 });
 
 test("a connector takes one move and checks chassis and both landings", () => {
-  for (const bot of bots)
+  for (const bot of soloBots)
     for (const kind of ["ramps", "elevators", "stairs", "ladders"]) {
       const first = launch(map({ bot, [kind]: [[0, 9]] }));
       assert.throws(() => step(first, "climb"), /Stand on/);
@@ -141,7 +141,7 @@ test("grapple and Portal travel both ways, respect solid landings, and retain re
 });
 
 test("falls cost one HP, except for tier two. Unsafe landings and empty space are blocked", () => {
-  for (const bot of bots) {
+  for (const bot of soloBots) {
     const state = launch(
       map({
         bot,

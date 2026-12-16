@@ -112,10 +112,10 @@ test("next Hill budgets use partial turns, spent actions, stuns and seat order",
   const next = (s, id) =>
     guide(s, id).objectives.find((g) => g.kind === "next");
   const me = s.activeSeat;
-  assert.equal(next(s).movesBeforeStart, 4);
-  assert.equal(next(s).withSprint, 6);
+  assert.equal(next(s).movesBeforeStart, 6);
+  assert.equal(next(s).withSprint, 8);
   s.seats.find((a) => a.id === me).actionsLeft = 0;
-  assert.equal(next(s).withSprint, 4);
+  assert.equal(next(s).withSprint, 6);
   s = play(s, "wait");
   assert.equal(next(s, me).withSprint, 0);
   s.seats.find((a) => a.id === s.activeSeat).stun = 1;

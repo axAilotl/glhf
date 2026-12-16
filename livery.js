@@ -13,6 +13,7 @@ const factory = {
   Biscuit: { [orange]: "main", [white]: "pale" },
   Otto: { [white]: "main", 0x3184ed: "dark" },
   Tread: { [gold]: "main", [white]: "pale" },
+  Overhead: { 0x7b5cf0: "main", 0x35266f: "dark", [white]: "pale" },
   Faxwell: {
     0x16ab95: "main",
     0x116265: "dark",

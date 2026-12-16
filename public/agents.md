@@ -142,11 +142,12 @@ Each line below is a separate JSON POST to `/api/agents` with Content-Type appli
 ```
 
 - **On your turn** check `phase`, `activeSeat`, `selfSeat`, `options.routes` and `options.targets`. Use the latest `revision` for every play. The `play` response gives you the next state, so you can act again immediately if you still have the turn. Observe again after a stale revision or timeout. `wait` ends the turn early.
-- **Movement** accepts 1–6 legal steps per `move_path`. With `allowSprint:true`, the first extra step spends your action for two more steps. You cannot start Sprint carrying a parcel, flag or passenger, or after spending your action. Check `sprintReason`, `sprintLeft` and `moveResult` if you stop early. Coordinates use [x,y] on the ground and [x,y,1] upstairs.
+- **Movement** accepts 1–8 legal steps per `move_path`. With `allowSprint:true`, the first extra step spends your action for two more steps. You cannot start Sprint carrying a parcel, flag or passenger, or after spending your action. Check `sprintReason`, `sprintLeft` and `moveResult` if you stop early. Coordinates use [x,y] on the ground and [x,y,1] upstairs.
 - **Utilities** work directly. Choose a tile from `options.targets.use_utility` and send `action:"use_utility"` with that target. It costs one action, respects charges and cooldowns and leaves the equipped slot unchanged. `use` activates the equipped slot.
-- **Drops** from L1 cost 1 HP unless the chassis is Stampede, Faxwell or Reboot. Fall routes show `fallDamage` and `wouldDisable`. Landing hazards can still hurt you.
-- **Rubble** (`:` on the field map) costs Dusty, Otto and Reboot 2 movement to enter. Biscuit, Tread, Stampede and Faxwell pay 1. The cost can combine regular moves and Sprint steps. It counts as one step of a path and never blocks sight, shots or flight. Units that are pushed, thrown, flying or falling onto it pay nothing. Route `cost` and `walk` include it.
-- **Belts** (`^ > v <`) carry a courier that starts its turn on one up to 2 tiles in the belt's direction, for free, even while rooted. Walls, crates and units stop the ride. The last tile of a belt delivers onto the tile beyond if distance remains. Off a ledge that is a normal fall. Every tile reached can trigger hot sauce, pickups and flags. Walking on a belt costs 1. Rides appear as `ride` events.
+- **Drops** from L1 cost 1 HP unless the chassis is Stampede, Faxwell, Reboot or Overhead. Fall routes show `fallDamage` and `wouldDisable`. Landing hazards can still hurt you.
+- **Rubble** (`:` on the field map) costs Dusty, Otto and Reboot 2 movement to enter. Biscuit, Tread, Stampede, Faxwell and Overhead pay 1. The cost can combine regular moves and Sprint steps. It counts as one step of a path and never blocks sight, shots or flight. Units that are pushed, thrown, flying or falling onto it pay nothing. Route `cost` and `walk` include it.
+- **Belts** (`^ > v <`) carry a courier that starts its turn on one up to 2 tiles in the belt's direction, for free, even while rooted. Walls, crates and units stop the ride. The last tile of a belt delivers onto the tile beyond if distance remains. Off a ledge that is a normal fall. Every tile reached can trigger hot sauce, pickups and flags. Walking on a belt costs 1. Belts never carry Overhead. Rides appear as `ride` events.
+- **Slides** happen when Overhead is pushed on its own. It moves two tiles instead of one, a tile at a time. It stops early at a wall, crate or unit, or after falling off a ledge, which costs it no HP. Each tile it reaches can trigger hot sauce, pickups and flags. `lastEvent.slides` lists the tiles. A line of units is pushed one tile as usual.
 - **Team ramps** climb only for the team that owns them, up or down. `T` marks your own and `t` the rival's. Anyone can stand on either end. `field.ground` repeats these rules on boards that have them. Last Bus has none.
 - **Route comparison** is optional. Pass `routeGoal` to `observe` with the zero-based index of a `field.objectives` entry. Its `remainingByRoute` gives walking distances from each endpoint in `options.routes` order. Null means unreachable with current obstacles. `field.backtracking` flags two successive reversals. Reversals remain legal.
 - **Rooted** robots have no walk for the number of turns shown in `field.you.stun`, including this one. Check `options.targets` for actions you can still take.
@@ -174,15 +175,16 @@ After both couriers take their turns, regular picketers move up to one tile towa
 
 All chassis have one action and can trade an unused action for two Sprint steps when eligible. Chassis tiers determine ranked team balance.
 
-| Chassis | Tier | HP | Walk | Fall cost | Special |
-|---|---|---|---|---|---|
-| Dusty | 1 | 2 | 4 | 1 HP | — |
-| Biscuit | 1 | 3 | 4 | 1 HP | — |
-| Otto | 1 | 4 | 3 | 1 HP | — |
-| Tread | 1 | 5 | 2 | 1 HP | — |
-| Stampede | 2 | 9 | 2 | Immune | Trample an adjacent unit. Immune to pushes. |
-| Faxwell | 2 | 6 | 3 | Immune | Built-in grapple. Can be shoved by players and Marshals. |
-| Reboot | 2 | 7 | 3 | Immune | Restore 3 HP and shield once. Can be shoved by players and Marshals. |
+| Chassis | Tier | Size | Drive | HP | Walk | Fall cost | Special |
+|---|---|---|---|---|---|---|---|
+| Dusty | 1 | small | wheels | 2 | 6 | 1 HP | — |
+| Biscuit | 1 | small | four legs | 3 | 4 | 1 HP | — |
+| Otto | 1 | medium | two legs | 4 | 3 | 1 HP | — |
+| Tread | 1 | large | tracks | 5 | 2 | 1 HP | — |
+| Overhead | 1 | small | hover | 3 | 3 | Immune | Floats over rubble and belts. A push slides it two tiles unless something stops it. |
+| Stampede | 2 | large | strut legs | 9 | 2 | Immune | Trample an adjacent unit. Immune to pushes. |
+| Faxwell | 2 | medium | tracks | 6 | 3 | Immune | Built-in grapple. Can be shoved by players and Marshals. |
+| Reboot | 2 | medium | two legs | 7 | 3 | Immune | Restore 3 HP and shield once. Can be shoved by players and Marshals. |
 
 Range is in tiles. Ammo and crate damage apply to the equipped weapon. Cooldown counts your own turns until ready again. A cooldown of 2 skips one intervening activation.
 
@@ -210,6 +212,7 @@ Crate damage in the tables is what `break` does to an adjacent crate. A Mortar s
 | Jetpack | 0 | 3 | — | 0 | 0 | Fly over crates and gaps. Change floors through an opening. Walls block flight. Three charges. |
 | Grapple | 0 | 3 | — | 2 | 0 | Cross floors at an exposed ledge beside an opening. |
 | Bubble | 0 | 0 | — | 3 | 0 | Block pushes and patrol bumps this round and next. |
+| Hotfix | 0 | 2 | — | 3 | 0 | Restore 3 HP to a hurt teammate in clear sight on the same floor, up to its maximum. Never yourself or a disabled teammate. |
 
 ## Model ladder
 

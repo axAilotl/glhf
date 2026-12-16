@@ -56,8 +56,9 @@ test("songs differ in tempo and key, and every note fits its scale or chord", ()
 
 test("voices run from small and high to large and low, with room between twins", () => {
   const heard = (v) => v.pitch * v.rate;
-  const order = "Dusty Biscuit Faxwell Reboot Otto Tread Stampede".split(" ");
-  for (const bot of bots) assert.ok(courierVoice(bot).voice, bot);
+  const order =
+    "Dusty Overhead Biscuit Faxwell Reboot Otto Tread Stampede".split(" ");
+  assert.deepEqual([...order].sort(), [...bots].sort());
   const pitches = order.map((bot) => heard(courierVoice(bot)));
   for (let i = 1; i < order.length; i++)
     assert.ok(pitches[i] < pitches[i - 1] * 0.95, order[i]);
@@ -75,9 +76,5 @@ test("voices run from small and high to large and low, with room between twins",
             const pair = [courierVoice(a, i), courierVoice(b, j)].map(heard);
             assert.ok(Math.max(...pair) > Math.min(...pair) * 1.04, a + b);
           }
-  const [small, medium, large] = ["small", "medium", "large"].map((size) =>
-    heard(courierVoice("Later", 0, size)),
-  );
-  assert.ok(small > medium && medium > large);
-  assert.deepEqual(courierVoice("Later"), courierVoice("Later", 0, "medium"));
+  assert.deepEqual(courierVoice("Later"), courierVoice("Otto"));
 });
