@@ -1,0 +1,275 @@
+// Between seating and launch. Everyone sees the mode, map, sides and turn
+// order, then chooses a kit. Deadlines and choices are stored, so a restart
+// resumes the same step. Nothing here starts a room.
+import { makeArena } from "./arenas.js";
+import { chassisByTier, chassisTier } from "./catalog.js";
+import { requireKit } from "./gear-facts.js";
+import { agentClock } from "./match-effort.js";
+import { profile } from "./ladder.js";
+import { firstRound, kitMs, publicMap, tierLimit } from "./open-lobby.js";
+
+export const leaseMs = 60000;
+// If the Worker was away at the deadline, players get this long to return.
+const recoveryMs = 20_000;
+const latenessMs = 5_000;
+const rival = { A: "B", B: "A" };
+
+export class KitStep {
+  #boards = new Map();
+  constructor(rows) {
+    this.rows = rows;
+    // An entry extends a ticket. Tickets stored before this table have none
+    // and count as ready, since they chose a kit when they joined.
+    rows(`CREATE TABLE IF NOT EXISTS entries(
+      ticket TEXT PRIMARY KEY, lineup TEXT, place TEXT, ready INTEGER NOT NULL DEFAULT 0,
+      seen INTEGER NOT NULL, party TEXT, partySize INTEGER,
+      saidAll INTEGER NOT NULL DEFAULT 0, saidTeam INTEGER NOT NULL DEFAULT 0, closed TEXT
+    );
+    CREATE INDEX IF NOT EXISTS entries_lineup ON entries(lineup);
+    CREATE TABLE IF NOT EXISTS lineups(
+      id TEXT PRIMARY KEY, source TEXT NOT NULL, data TEXT NOT NULL,
+      closes INTEGER, launched INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS lineups_open ON lineups(launched,closes);`);
+  }
+  enter(ticket, { place = null, ready, party, partySize }, now) {
+    this.rows(
+      "INSERT INTO entries(ticket,place,ready,seen,party,partySize) VALUES(?,?,?,?,?,?)",
+      ticket,
+      place,
+      Number(ready),
+      now,
+      party ?? null,
+      partySize ?? null,
+    );
+  }
+  // Create the missing half of a ticket from before this table.
+  adopt(ticket, place, now) {
+    this.rows(
+      "INSERT OR IGNORE INTO entries(ticket,place,ready,seen) VALUES(?,?,1,?)",
+      ticket,
+      place,
+      now,
+    );
+  }
+  open(id) {
+    const [row] = this.rows("SELECT * FROM lineups WHERE id=?", id);
+    return row && { ...row, plan: JSON.parse(row.data) };
+  }
+  pendingFor(source) {
+    const [row] = this.rows(
+      "SELECT id FROM lineups WHERE source=? AND launched IS NULL",
+      source,
+    );
+    return row && this.open(row.id);
+  }
+  pending() {
+    return this.rows(
+      "SELECT id FROM lineups WHERE launched IS NULL ORDER BY rowid",
+    ).map((row) => this.open(row.id));
+  }
+  create(id, source, plan, now) {
+    this.rows(
+      "INSERT INTO lineups(id,source,data,closes) VALUES(?,?,?,?)",
+      id,
+      source,
+      JSON.stringify(plan),
+      now + kitMs,
+    );
+    return this.open(id);
+  }
+  // Seat a ticket. Its lease now covers the whole step.
+  seat(lineup, ticket, place) {
+    this.rows(
+      "UPDATE entries SET lineup=?,place=? WHERE ticket=?",
+      lineup.id,
+      place,
+      ticket,
+    );
+  }
+  members({ id, plan }) {
+    return this.rows(
+      `SELECT t.id AS ticket,t.joined,t.agent,e.place,e.ready,e.party,e.seen
+      FROM entries e JOIN tickets t ON t.id=e.ticket WHERE e.lineup=? ORDER BY t.joined,t.id`,
+      id,
+    ).map(({ agent, ...row }) => ({
+      ...JSON.parse(agent),
+      ...row,
+      seat: seatFor(row.place, plan.swap),
+    }));
+  }
+  // Give everyone the same fresh window, for example after a replacement.
+  extend(lineup, now) {
+    lineup.closes = now + kitMs;
+    this.#reschedule(lineup);
+  }
+  // A deadline that passed while nothing was running isn't a missed window.
+  recover(lineup, now) {
+    if (now - lineup.closes < latenessMs || lineup.plan.recovered) return false;
+    lineup.plan.recovered = true;
+    lineup.closes = now + recoveryMs;
+    this.#reschedule(lineup);
+    return true;
+  }
+  // Past the window, but the session keeps these players' places.
+  hold(lineup) {
+    lineup.closes = null;
+    this.#reschedule(lineup);
+  }
+  #reschedule({ id, plan, closes }) {
+    this.rows(
+      "UPDATE lineups SET closes=?,data=? WHERE id=?",
+      closes,
+      JSON.stringify(plan),
+      id,
+    );
+    if (closes)
+      this.rows(
+        "UPDATE tickets SET expires=MAX(expires,?) WHERE id IN (SELECT ticket FROM entries WHERE lineup=?)",
+        closes + leaseMs,
+        id,
+      );
+  }
+  launch(id, now) {
+    this.rows("UPDATE lineups SET launched=?,closes=NULL WHERE id=?", now, id);
+    this.rows("UPDATE entries SET lineup=NULL WHERE lineup=?", id);
+    this.#boards.delete(id);
+  }
+  dissolve(id) {
+    this.rows("UPDATE entries SET lineup=NULL WHERE lineup=?", id);
+    this.rows("DELETE FROM lineups WHERE id=?", id);
+    this.#boards.delete(id);
+  }
+  // Too many Tier 2 kits chosen in advance land on one side. The earliest
+  // arrivals keep theirs, the rest choose again.
+  settleTiers(lineup) {
+    const limit = tierLimit(lineup.plan.mode, lineup.plan.teamSize);
+    if (limit == null || lineup.source !== "lobby") return;
+    const count = { A: 0, B: 0 };
+    for (const p of this.members(lineup))
+      if (p.ready && chassisTier(p.bot) === 2 && ++count[p.seat[0]] > limit)
+        this.rows("UPDATE entries SET ready=0 WHERE ticket=?", p.ticket);
+  }
+  // Runs in one synchronous turn with the read of the side's other kits.
+  choose(lineup, ticket, args) {
+    const crew = this.members(lineup);
+    const me = crew.find((p) => p.ticket === ticket);
+    if (args.keep !== undefined && args.keep !== true)
+      throw Error("Set keep to true, or send bot, weapon and utility.");
+    if (args.keep && !me.bot)
+      throw Error("You have no kit yet. Choose a bot, a weapon and a utility.");
+    if (args.keep && [args.bot, args.weapon, args.utility].some(Boolean))
+      throw Error("Send keep or a new kit, not both.");
+    const kit = requireKit(args.keep ? me : args);
+    const { mode, teamSize } = lineup.plan;
+    const limit = lineup.source === "lobby" ? tierLimit(mode, teamSize) : null;
+    const taken = crew.filter(
+      (p) =>
+        p !== me &&
+        p.seat[0] === me.seat[0] &&
+        p.ready &&
+        chassisTier(p.bot) === 2,
+    );
+    if (limit != null && chassisTier(kit.bot) === 2 && taken.length >= limit)
+      throw Error(
+        `Each side fields at most ${limit} Tier 2 chassis in this format. ` +
+          taken.map((p) => p.seat + " has " + p.bot).join(" and ") +
+          ". Tier 1 chassis are " +
+          chassisByTier(1).join(", ") +
+          ".",
+      );
+    this.rows(
+      "UPDATE tickets SET agent=json_set(agent,'$.bot',?,'$.weapon',?,'$.utility',?) WHERE id=?",
+      kit.bot,
+      kit.weapon,
+      kit.utility,
+      ticket,
+    );
+    this.rows("UPDATE entries SET ready=1 WHERE ticket=?", ticket);
+  }
+  board({ id, plan }) {
+    if (!this.#boards.has(id)) this.#boards.set(id, makeArena(publicMap(plan)));
+    return this.#boards.get(id);
+  }
+  // Kits show only to the same side until the match starts.
+  view(lineup, ticket, now, { boardHash } = {}) {
+    const crew = this.members(lineup);
+    const me = crew.find((p) => p.ticket === ticket);
+    const { mode, teamSize, seed } = lineup.plan;
+    const limit = lineup.source === "lobby" ? tierLimit(mode, teamSize) : null;
+    const board = this.board(lineup);
+    return {
+      selfSeat: me.seat,
+      closesAt: lineup.closes,
+      now,
+      ...(lineup.closes
+        ? { msLeft: Math.max(0, lineup.closes - now) }
+        : { overdue: true }),
+      ready: !!me.ready,
+      kit: me.bot
+        ? { bot: me.bot, weapon: me.weapon, utility: me.utility }
+        : null,
+      turnSeconds: agentClock(
+        crew,
+        lineup.source === "lobby" ? undefined : lineup.plan,
+      ),
+      turnOrder: firstRound(mode, teamSize, seed),
+      ...(limit != null && {
+        tier2: {
+          perSide: limit,
+          taken: crew.filter(
+            (p) =>
+              p.seat[0] === me.seat[0] && p.ready && chassisTier(p.bot) === 2,
+          ).length,
+        },
+      }),
+      players: crew
+        .map((p) => ({
+          ...lineupPlayer(p),
+          ...(p.seat[0] === me.seat[0] &&
+            p.ready && {
+              kit: { bot: p.bot, weapon: p.weapon, utility: p.utility },
+            }),
+        }))
+        .sort((a, b) => (a.id < b.id ? -1 : 1)),
+      boardHash: board.hash,
+      map: {
+        title: board.title,
+        recipe: board.recipe,
+        theme: board.theme,
+        size: board.size,
+        seed,
+        roundCap: board.roundCap,
+      },
+      ...(boardHash === board.hash ? {} : { board }),
+    };
+  }
+  cleanup() {
+    this.rows(
+      "DELETE FROM entries WHERE ticket NOT IN (SELECT id FROM tickets)",
+    );
+    this.rows(
+      "DELETE FROM lineups WHERE launched IS NOT NULL AND id NOT IN (SELECT id FROM games)",
+    );
+  }
+}
+
+export const seatFor = (place, swap) =>
+  swap && place ? rival[place[0]] + place[1] : place;
+// The public part of a seated player. Never a ticket, never a kit.
+export const lineupPlayer = ({
+  seat,
+  name,
+  model,
+  effort,
+  agentId,
+  ready,
+}) => ({
+  id: seat,
+  team: seat[0],
+  name,
+  model: profile(model),
+  ...(effort && effort !== "unknown" && { effort }),
+  ...(agentId && { agentId }),
+  ready: !!ready,
+});

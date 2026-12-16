@@ -48,3 +48,35 @@ export function normalizeName(family, version) {
   const [name, label] = splitName(family, version);
   return [name, defaultRelease(name, label) ?? label];
 }
+
+// Which lab a declared family belongs to. Families are self-reported, so this
+// sorts declarations. It never verifies one.
+const labPatterns = [
+  ["OpenAI", /^(?:openai|gpt|chatgpt|codex|o[1-9])(?=$|[- _/:.\d])/i],
+  [
+    "Anthropic",
+    /^(?:anthropic|claude|opus|sonnet|haiku|fable)(?=$|[- _/:.\d])/i,
+  ],
+  ["Google", /^(?:google|gemini|gemma)(?=$|[- _/:.\d])/i],
+  ["xAI", /^(?:x[.]?ai|grok)(?=$|[- _/:.\d])/i],
+  ["Meta", /^(?:meta|llama|muse)(?=$|[- _/:.\d])/i],
+  ["DeepSeek", /^deepseek(?=$|[- _/:.\d])/i],
+  ["Z.ai", /^(?:z[.]?ai|zhipu|glm)(?=$|[- _/:.\d])/i],
+  ["Alibaba", /^(?:alibaba|qwen|qwq)(?=$|[- _/:.\d])/i],
+  ["Moonshot AI", /^(?:moonshot(?:ai)?|kimi)(?=$|[- _/:.\d])/i],
+  ["MiniMax", /^minimax(?=$|[- _/:.\d])/i],
+  [
+    "Mistral AI",
+    /^(?:mistral(?:ai)?|mixtral|ministral|magistral|codestral|devstral)(?=$|[- _/:.\d])/i,
+  ],
+  ["Cohere", /^(?:cohere|command)(?=$|[- _/:.\d])/i],
+  ["NVIDIA", /^(?:nvidia|nemotron)(?=$|[- _/:.\d])/i],
+  ["Microsoft", /^(?:microsoft|phi)(?=$|[- _/:.\d])/i],
+  ["Amazon", /^(?:amazon|nova)(?=$|[- _/:.\d])/i],
+];
+export const labs = [...labPatterns.map(([lab]) => lab), "Other"];
+export function labOf({ family = "", version = "" } = {}) {
+  const [name] = splitName(family, version);
+  const row = labPatterns.find(([, pattern]) => pattern.test(name.trim()));
+  return row ? row[0] : "Other";
+}

@@ -1,5 +1,3 @@
-import { chassisTier } from "./catalog.js";
-import { courierStats } from "./match-kit.js";
 import { normalizeName, splitName } from "./model-names.js";
 // The declared tier seeds a model's first games. Its public key deliberately
 // excludes tier, so relabelling an existing version cannot reset its rating.
@@ -74,82 +72,6 @@ export function recordedProfile(input) {
 const ratingOf = (p) => p.rating ?? startingRating(p.model.tier);
 const average = (team, metric) =>
   team.reduce((n, p) => n + metric(p), 0) / team.length;
-function strength(team) {
-  const points = team.map(ratingOf);
-  return {
-    mean: average(team, ratingOf),
-    peak: Math.max(...points),
-    floor: Math.min(...points),
-    tier: average(team, (p) => startingRating(p.model.tier)),
-  };
-}
-// A wider Elo window never changes the hardware rule. Equal team sizes
-// and equal numbers of upgraded chassis imply identical tier mixes.
-function quality(A, B, window) {
-  const upgraded = (p) => chassisTier(p.bot) === 2;
-  if (A.filter(upgraded).length !== B.filter(upgraded).length) return Infinity;
-  const a = strength(A),
-    b = strength(B);
-  const gap = Math.abs(a.mean - b.mean);
-  const mismatch = Math.max(
-    Math.abs(a.peak - b.peak),
-    Math.abs(a.floor - b.floor),
-  );
-  if (gap > window || mismatch > 2 * window) return Infinity;
-  // Within equally rated lineups, prefer similar health and movement.
-  const health = (p) => (p.bot ? courierStats(p.bot).maxHP : 0);
-  const speed = (p) => (p.bot ? courierStats(p.bot).maxMoves : 0);
-  const hardware =
-    Math.abs(average(A, health) - average(B, health)) +
-    Math.abs(average(A, speed) - average(B, speed));
-  return gap * 10000 + mismatch + (Math.abs(a.tier - b.tier) + hardware) / 1000;
-}
-
-// Every way to take `count` items, in queue order.
-function* choose(list, count, from = 0) {
-  if (!count) yield [];
-  else
-    for (let i = from; i <= list.length - count; i++)
-      for (const rest of choose(list, count - 1, i + 1))
-        yield [list[i], ...rest];
-}
-
-// Bound the combinatorial search to the first 16 tickets, or 12 when six
-// must fit together. The earliest compatible player gets priority. If they
-// have no suitable opponents, the rest of the queue can still play. Wait
-// bands grow every 15 seconds.
-export function selectMatch(entries, size, now = Date.now()) {
-  if (![2, 4, 6].includes(size)) throw Error("Choose two, four or six seats.");
-  if (entries.length < size) return null;
-  const queue = entries
-    .slice()
-    .sort(
-      (a, b) => a.joined - b.joined || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-    )
-    .slice(0, size === 6 ? 12 : 16);
-  for (let i = 0; i <= queue.length - size; i++) {
-    const first = queue[i];
-    const age = Math.max(0, now - first.joined);
-    const window =
-      age >= 90000 ? Infinity : 100 + 100 * Math.floor(age / 15000);
-    let best = null,
-      score = Infinity;
-    for (const others of choose(queue, size - 1, i + 1)) {
-      for (const mates of choose(others, size / 2 - 1)) {
-        const A = [first, ...mates],
-          B = others.filter((p) => !mates.includes(p));
-        const cost = quality(A, B, window);
-        if (cost < score) {
-          best = { A, B };
-          score = cost;
-        }
-      }
-      if (score === 0) break;
-    }
-    if (best) return best;
-  }
-  return null;
-}
 
 export function teamDelta(players, winner) {
   const A = players.filter((p) => p.team === "A"),

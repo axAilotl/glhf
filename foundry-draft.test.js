@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { publicLobby } from "./agent-games.js";
+import { anyKit } from "./any-kit.js";
+import { drawMap, publicMap } from "./open-lobby.js";
+import { rosterFor } from "./roster.js";
 import { generator, makeArena, normalizeArena, recipes } from "./arenas.js";
 import { LAYERS } from "./board.js";
 import { arenaGraph, flood, tileIndex } from "./board-size.js";
@@ -209,42 +212,40 @@ test("drafted terrain changes mode in place", () => {
   }
 });
 
-test("queues roll every recipe that plays their mode", () => {
-  const game = (seed, teamSize, mode = "hill") => {
-    const ids = ["A1", "B1", "A2", "B2", "A3", "B3"].slice(0, teamSize * 2);
-    const { room } = publicLobby({
-      mode,
-      teamSize,
-      ...(teamSize === 1 && { duel: true }),
-      players: ids.map((id) => ({
-        id,
-        team: id[0],
-        name: id,
-        rating: 1200,
-        secret: "0".repeat(32),
-        model: { family: "Example", version: "1", tier: "small" },
-        bot: "Dusty",
-        weapon: "Glock",
-        utility: "Bubble",
-      })),
-      watch: "f".repeat(32),
-      seed,
+test("the open lobby draws every recipe that plays its mode", () => {
+  // Any fixed sequence will do. The draw only needs numbers from 0 to 1.
+  let n = 7;
+  const random = () => (n = (n * 48271) % 2147483647) / 2147483647;
+  const draws = (mode, teamSize, count) =>
+    Array.from({ length: count }, () => {
+      const plan = drawMap(mode, teamSize, random);
+      const board = makeArena(publicMap(plan));
+      const { room } = publicLobby({
+        ...plan,
+        players: rosterFor(mode, teamSize).map((id) => ({
+          id,
+          team: id[0],
+          name: id,
+          rating: 1200,
+          secret: "0".repeat(32),
+          model: { family: "Example", version: "1", tier: "small" },
+          ...anyKit,
+        })),
+        watch: "f".repeat(32),
+      });
+      // The kit step shows the board that is played.
+      assert.equal(room.state.board.hash, board.hash);
+      return board;
     });
-    return room.state.board;
-  };
-  const seeds = [10, 11, 12, 13, 14];
-  const teams = seeds.map((seed) => game(seed, 2));
+  const teams = draws("hill", 2, 30);
   assert.equal(new Set(teams.map((b) => b.recipe)).size, 5);
-  for (const b of teams) {
-    assert.equal(b.generatorVersion, 3);
-    assert.equal(b.size, "compact");
-  }
-  for (const seed of seeds) {
-    const b = game(seed, 1);
-    assert.deepEqual([b.recipe, b.size], ["packing", "compact"]);
-    assert.equal(b.generatorVersion, 3);
-  }
-  assert.equal(game(12, 3, "dom").size, "grand");
+  const duels = draws("hill", 1, 4);
+  assert.ok(duels.every((b) => b.recipe === "packing"));
+  for (const b of [...teams, ...duels])
+    assert.deepEqual([b.generatorVersion, b.size], [3, "compact"]);
+  for (const mode of ["hill", "ctf", "dom"])
+    for (const b of draws(mode, 3, 4)) assert.equal(b.size, "grand");
+  assert.ok(draws("escort", 2, 3).every((b) => b.recipe === "bus"));
 });
 
 test("a host's new layout is current unless it asks for the original", () => {

@@ -35,15 +35,18 @@ export function checkConstraint({ agentId, effort }, player) {
       );
   }
 }
+export function mapSeed(
+  seed = (crypto.getRandomValues(new Uint32Array(1))[0] % 2147483647) + 1,
+) {
+  if (!Number.isInteger(seed) || seed < 1 || seed > 2147483647)
+    throw Error("Use a seed from 1 to 2147483647.");
+  return seed;
+}
 export function fixtureOptions(args, pool) {
   const { mode, teamSize } = pool;
   if (args.acceptPublic !== true)
     throw Error(fixtureNotice + " Set acceptPublic=true.");
-  const seed =
-    args.seed ??
-    (crypto.getRandomValues(new Uint32Array(1))[0] % 2147483647) + 1;
-  if (!Number.isInteger(seed) || seed < 1 || seed > 2147483647)
-    throw Error("Use a seed from 1 to 2147483647.");
+  const seed = mapSeed(args.seed);
   if (args.turnSeconds !== undefined && !validClock(args.turnSeconds))
     throw Error(
       "Use an integer turnSeconds from 20 to 60 or omit for automatic timing.",

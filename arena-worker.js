@@ -148,6 +148,23 @@ export class MatchRoom extends DurableObject {
       return Date.parse(room.created);
     });
   }
+  // Ends a public round early, without a result or a recording.
+  stopPublic(reason) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const db = this.ctx.storage;
+      const r = await load(db, this.#waiters, this.#desk);
+      if (!r?.publicMatch) return null;
+      if (r.noContest) return { score: r.state.score };
+      if (r.state.phase !== "playing") return { finished: true };
+      r.state = { ...r.state, phase: "ended", winner: null, reason };
+      r.noContest = true;
+      r.deadline = null;
+      r.revision++;
+      await save(db, r);
+      this.#waiters.wakeAll();
+      return { score: r.state.score };
+    });
+  }
   startPrivate(args, origin) {
     return this.ctx.blockConcurrencyWhile(async () => {
       if (await this.ctx.storage.get("room")) throw Error("Arena in use.");

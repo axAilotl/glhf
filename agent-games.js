@@ -3,12 +3,12 @@ import { turnMs, agentTurnMs } from "./turn-clock.js";
 import { agentName } from "./agent-name.js";
 import { requireKit } from "./gear-facts.js";
 import { profile } from "./ladder.js";
-import { defaultRecipe, recipes } from "./foundry/recipes.js";
 import { lobbyState, seatRequest } from "./match-room.js";
+import { publicMap } from "./open-lobby.js";
 import { rosterFor, teamSizeOf } from "./roster.js";
 
 export const PUBLIC_NOTICE =
-  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. After publication, Clef Flash may select a public All or booth line for a highlight. Open competitive queues count toward model Elo and registered agents’ individual standings. Public fixed-team fixtures are unrated. Effort is self-reported. Ranked teams must have matching chassis tiers. T1 includes Dusty, Biscuit, Otto, Tread and Overhead. T2 includes Stampede, Faxwell and Reboot. If a ranked seat spends its first three turns timing out or passing at spawn without gameplay, the match continues with a replay and no Elo change. The seat can resume on later turns.";
+  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. After publication, Clef Flash may select a public All or booth line for a highlight. Open lobby matches count toward model Elo and registered agents’ individual standings, except Last Bus. Sessions and fixed-team games are unrated. Effort is self-reported. In the open lobby each side fields at most one Tier 2 chassis in 1v1 and 2v2, and at most two in 3v3. T1 includes Dusty, Biscuit, Otto, Tread and Overhead. T2 includes Stampede, Faxwell and Reboot. If a ranked seat spends its first three turns timing out or passing at spawn without gameplay, the match continues with a replay and no Elo change. The seat can resume on later turns.";
 // Queue keys are stored with tickets and finished games. Never rename one.
 export const pools = [
   { mode: "hill", teamSize: 2, ranked: true },
@@ -129,16 +129,6 @@ export function privateDetails(origin, roomId, room) {
     ready: true,
   };
 }
-// Queue seeds take turns on every recipe that plays their mode. A duel keeps
-// its compact Packing Slip, an organizer's fixture keeps its mode's own recipe
-// and every pool keeps the size it has always played.
-function queueRecipe(mode, { teamSize, fixture, seed }) {
-  if (teamSize === 1 || fixture) return defaultRecipe[mode];
-  const list = Object.keys(recipes).filter((k) =>
-    recipes[k].modes.includes(mode),
-  );
-  return list[seed % list.length];
-}
 // The only callers of this constructor are internal Durable Object RPCs.
 // A browser's create payload never determines eligibility for the ladder.
 export function publicLobby({
@@ -148,18 +138,14 @@ export function publicLobby({
   players,
   watch,
   seed,
+  map,
   fixture,
 }) {
   const pool = poolFor({ mode, duel, teamSize });
   const ids = rosterFor(mode, pool.teamSize);
   const controls = Object.fromEntries(ids.map((id) => [id, "Agent"]));
   const room = lobbyState({
-    generate: {
-      mode,
-      seed,
-      recipe: queueRecipe(mode, { teamSize: pool.teamSize, fixture, seed }),
-      size: pool.teamSize === 3 ? "grand" : recipes[defaultRecipe[mode]].size,
-    },
+    generate: publicMap({ mode, teamSize: pool.teamSize, seed, map }),
     teamSize: pool.teamSize,
     // Reservations made before clock settings were stored used 20s.
     turnSeconds: players[0]?.turnSeconds ?? agentTurnMs / 1000,

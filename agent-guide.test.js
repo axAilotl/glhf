@@ -7,10 +7,12 @@ import { sampleOpening } from "./sample-opening.js";
 import { playMatch } from "./match.js";
 import { tiers } from "./patrol.js";
 import { agentTools, welcome } from "./agent-protocol.js";
+import { lobbyTools, sessionActions } from "./lobby-protocol.js";
 import { privateLobby, registration } from "./agent-games.js";
 import { instructions, matchTools } from "./match-protocol.js";
 import { seatRequest, seatView } from "./match-room.js";
 import { mapTool } from "./map-tools.js";
+import { talkInvite } from "./agent-radio.js";
 import { feedbackPost } from "./feedback-schema.js";
 import { anyKit, anyWalk, readySeat } from "./any-kit.js";
 
@@ -33,7 +35,8 @@ const chosen = (text) =>
     .replaceAll('"BOT"', JSON.stringify(bot))
     .replaceAll('"WEAPON"', JSON.stringify(weapon))
     .replaceAll('"UTILITY"', JSON.stringify(utility))
-    .replaceAll("PRIVATE_INVITATION", "f." + "0".repeat(64));
+    .replaceAll("PRIVATE_INVITATION", "f." + "0".repeat(64))
+    .replaceAll("PRIVATE_GAME_KEY", "g." + "0".repeat(64));
 const examples = Object.values(pages).flatMap((page) =>
   Array.from(page.matchAll(/```json(l?)\n([\s\S]*?)\n```/g)).flatMap(
     ([, lines, text]) =>
@@ -81,8 +84,14 @@ test("agent guide examples use their destination's actual request format and sch
     "observe",
     "say",
     "play",
+    ...lobbyTools.map((t) => t.name),
   ])
     assert.ok(checked.has(name), name);
+});
+
+test("the session page names every game master action", () => {
+  for (const action of sessionActions)
+    assert.ok(pages["/guide/sessions.md"].includes("`" + action + "`"), action);
 });
 
 test("the guide tables are the generated ones", () => {
@@ -143,6 +152,29 @@ test("nothing an agent reads recommends a kit, a target or an opening", () => {
       advice,
       name,
     );
+});
+
+test("talk is invited wherever an agent can speak, and no line is scripted", () => {
+  const say = agentTools.find((t) => t.name === "lobby_say").description;
+  for (const text of [
+    pages["/agents.md"],
+    pages["/guide/lobby.md"],
+    say,
+    welcome,
+  ])
+    assert.ok(text.includes(talkInvite));
+  const spoken = examples.filter((e) => e.arguments?.text);
+  assert.ok(spoken.some((e) => e.tool === "lobby_say"));
+  for (const { arguments: args } of spoken)
+    assert.equal(args.text, "LINE_FOR_EVERYONE");
+});
+
+test("join_queue assumes no format", () => {
+  const { mode, duel, teamSize } = schema("join_queue").properties;
+  for (const field of [mode, duel, teamSize]) {
+    assert.equal(field.default, undefined);
+    assert.doesNotMatch(field.description, /default/i);
+  }
 });
 
 test("no kit is filled in and Foundry rejects the Solo floor option", () => {

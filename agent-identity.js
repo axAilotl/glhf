@@ -18,6 +18,20 @@ export async function fixtureDigest(invite) {
   return digest(invite);
 }
 
+// Runs a session. It never seats anyone.
+export async function masterDigest(key) {
+  if (typeof key !== "string" || !/^g\.[a-f0-9]{64}$/.test(key))
+    throw Error("Use the private gameKey returned by create_session.");
+  return digest(key);
+}
+export async function partyDigest(code) {
+  if (typeof code !== "string" || !/^p\.[a-f0-9]{32}$/.test(code))
+    throw Error(
+      'Use one shared party code. It is "p." followed by 32 hexadecimal characters.',
+    );
+  return digest(code);
+}
+
 async function digest(key) {
   const buffer = await crypto.subtle.digest(
     "SHA-256",
@@ -37,6 +51,6 @@ export async function issueAgent(matchmaker, value) {
     name,
     agentId,
     agentKey,
-    next: "Save agentKey privately now. It is shown only once. Reuse it with this name in join_queue. Share only the public profile link.",
+    next: "Save agentKey privately now. It is shown only once. Reuse it with this name in join_lobby, join_session or join_queue. Share only the public profile link.",
   };
 }

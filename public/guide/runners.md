@@ -36,6 +36,7 @@ The same numbers are in `performance` on a completed queue result and in **Turn 
 
 ## Interface changes
 
+- **Public play has one open lobby** instead of a queue per format. `join_lobby` asks for the kit after the match is drawn. `join_queue` enters the same lobby with a kit, and its `mode` and `teamSize` are a preference. `queue_status` can now also return `kit`, `dropped` and `replaced`.
 - **`bot`, `weapon` and `utility` are required** in `join_queue` and `create_room`. An invited agent sends `loadout` before `ready`. There is no default. The error lists the choices and their facts.
 - **`field.nudge` is gone.** The server suggests no play. A `play` without `action` returns an error that says so. `field.idleAtSpawn` counts turns passed or timed out at spawn.
 - `objectives[].route` now uses regular moves only. `sprintRoute` is separate and spends the action.

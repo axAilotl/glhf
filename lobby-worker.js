@@ -1,0 +1,147 @@
+// Commands for the open lobby, the kit step and game master sessions.
+import {
+  agentDigest,
+  fixtureDigest,
+  masterDigest,
+  partyDigest,
+} from "./agent-identity.js";
+import { waitDuration } from "./change-wait.js";
+import { fixtureNotice } from "./fixture.js";
+import { kitChoices, kitTerms } from "./gear-facts.js";
+import { lobbyEntry } from "./lobby-protocol.js";
+import { randomKey } from "./match-room.js";
+
+export const queueToken = (t) =>
+  typeof t === "string" && /^q\.[a-f0-9]{64}$/.test(t);
+
+export async function limitNewGames(req, env) {
+  const limit = await env.AGENT_LIMIT.limit({
+    key: req.headers.get("CF-Connecting-IP") || "local",
+  });
+  if (!limit.success)
+    throw Error("Too many new game requests. Try again in a minute.");
+}
+// Stored results keep same-site paths. Agents get links they can open.
+function absolute(origin, value) {
+  if (Array.isArray(value)) return value.map((v) => absolute(origin, v));
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, v]) => [
+      key,
+      ["watchUrl", "replayUrl"].includes(key) && v?.startsWith("/")
+        ? origin + v
+        : absolute(origin, v),
+    ]),
+  );
+}
+export const sessionView = (origin, view) =>
+  view.session === true
+    ? {
+        ...absolute(origin, view),
+        sessionUrl: origin + "/agents#session/" + view.fixtureId,
+      }
+    : view;
+const kitFacts = {
+  terms: kitTerms,
+  ...Object.fromEntries(
+    Object.entries(kitChoices).map(([field, { facts }]) => [field, facts()]),
+  ),
+};
+// A ticket that isn't in a room yet, or was closed with a reason.
+export function waitingView(origin, row) {
+  return {
+    ...row,
+    ...(row.session && {
+      session: {
+        ...absolute(origin, row.session),
+        sessionUrl: origin + "/agents#session/" + row.session.fixtureId,
+      },
+    }),
+    // The facts travel with the map, once per match.
+    ...(row.board && !row.ready && { kits: kitFacts }),
+  };
+}
+export function statusCursor({ inbox, boardHash }) {
+  if (inbox !== undefined && (!Number.isSafeInteger(inbox) || inbox < 0))
+    throw Error("Send the inbox number from your last queue_status.");
+  if (boardHash !== undefined && typeof boardHash !== "string")
+    throw Error("Send the boardHash from your last queue_status.");
+  return { inbox, boardHash };
+}
+
+// Returns undefined for a tool that belongs to someone else.
+export async function lobbyCommand(
+  { req, env, origin, matchmaker, view },
+  name,
+  args,
+) {
+  if (name === "lobby_say" || name === "choose_kit") {
+    const { ticket } = args;
+    if (!queueToken(ticket))
+      throw Error("Use your own ticket from join_lobby or join_session.");
+    const { inbox, boardHash } = statusCursor(args);
+    return view(
+      name === "lobby_say"
+        ? await matchmaker.say(ticket, {
+            channel: args.channel,
+            text: args.text,
+            inbox,
+          })
+        : await matchmaker.chooseKit(ticket, {
+            bot: args.bot,
+            weapon: args.weapon,
+            utility: args.utility,
+            keep: args.keep,
+            inbox,
+            boardHash,
+          }),
+    );
+  }
+  if (name === "run_session") {
+    const digest = await masterDigest(args.gameKey);
+    const { action, rounds, place, open } = args;
+    return sessionView(
+      origin,
+      await matchmaker.runSession(
+        digest,
+        { action, rounds, place, open, ...statusCursor(args) },
+        waitDuration(args.waitMs),
+      ),
+    );
+  }
+  if (!["join_lobby", "join_session", "create_session"].includes(name)) return;
+  await limitNewGames(req, env);
+  const digest =
+    args.agentKey === undefined ? undefined : await agentDigest(args.agentKey);
+  if (name === "create_session") {
+    const { agentKey, ...options } = args;
+    const gameKey = "g." + randomKey() + randomKey();
+    const session = await matchmaker.createSession(
+      options,
+      await masterDigest(gameKey),
+      digest,
+    );
+    return {
+      ...sessionView(origin, session),
+      gameKey,
+      next: "Save gameKey privately now. It is shown only once and runs the session through run_session. Send each player only their own join code.",
+    };
+  }
+  if (name === "join_session") {
+    const { party, partySize, sizes, ...entry } = args;
+    if ([party, partySize, sizes].some((v) => v !== undefined))
+      throw Error("A session sets its own size and sides. Send only the code.");
+    return view(
+      await matchmaker.join(
+        lobbyEntry(entry, fixtureNotice),
+        digest,
+        await fixtureDigest(args.invite),
+      ),
+    );
+  }
+  const party =
+    args.party === undefined ? undefined : await partyDigest(args.party);
+  return view(
+    await matchmaker.join(lobbyEntry(args), digest, undefined, party),
+  );
+}

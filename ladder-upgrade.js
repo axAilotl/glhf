@@ -65,7 +65,7 @@ export function upgradeLadder(store) {
   const { rows, storage } = store;
   const tables = new Set(
     rows(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('model_snapshot_v1','model_snapshot_v2','fixtures')",
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('model_snapshot_v1','model_snapshot_v2','fixtures','rounds')",
     ).map((r) => r.name),
   );
   const v1 = tables.has("model_snapshot_v1");
@@ -85,7 +85,10 @@ export function upgradeLadder(store) {
     )
       return;
     const skipFixtures = tables.has("fixtures")
-      ? " AND NOT EXISTS (SELECT 1 FROM fixtures WHERE room=games.id)"
+      ? " AND NOT EXISTS (SELECT 1 FROM fixtures WHERE room=games.id)" +
+        (tables.has("rounds")
+          ? " AND NOT EXISTS (SELECT 1 FROM rounds WHERE game=games.id)"
+          : "")
       : "";
     const games = rows(
       "SELECT players,result FROM games WHERE ended IS NOT NULL AND pool!='escort'" +

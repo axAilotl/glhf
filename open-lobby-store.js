@@ -1,0 +1,274 @@
+import { pools } from "./agent-games.js";
+import { randomKey } from "./match-room.js";
+import {
+  acceptedSizes,
+  bestGroup,
+  drawMap,
+  drawMode,
+  drawTeams,
+  firstRound,
+  gatherMs,
+  groupIsFull,
+  heldUntil,
+  lobbyUnits,
+  modeName,
+  partyLimit,
+  partySizes,
+  tierLimit,
+} from "./open-lobby.js";
+import { chassisTier } from "./catalog.js";
+import { leaseMs, lineupPlayer } from "./kit-step.js";
+import { rosterFor } from "./roster.js";
+
+export const lobbyKey = "lobby";
+// Tickets from join_queue, and those stored by the earlier queues, carry the
+// format they asked for as their pool. It is a preference here.
+const asked = (key) => {
+  const pool = pools.find((p) => p.key === key);
+  return pool && { mode: pool.mode, size: pool.size, teamSize: pool.teamSize };
+};
+const people = (n) => n + " more " + (n === 1 ? "player" : "players");
+
+// Forms matches from everyone waiting. The gathering window and every seat
+// are stored, so calling form() again after a restart changes nothing.
+export class OpenLobby {
+  constructor(queue, random) {
+    this.queue = queue;
+    this.rows = queue.rows;
+    this.random = random;
+    this.rows(
+      "CREATE TABLE IF NOT EXISTS clocks(name TEXT PRIMARY KEY, at INTEGER NOT NULL)",
+    );
+  }
+  clock(name) {
+    return this.rows("SELECT at FROM clocks WHERE name=?", name)[0]?.at ?? null;
+  }
+  setClock(name, at) {
+    if (at == null) this.rows("DELETE FROM clocks WHERE name=?", name);
+    else this.rows("INSERT OR REPLACE INTO clocks VALUES(?,?)", name, at);
+  }
+  waiting(now) {
+    return this.rows(
+      `SELECT t.id AS ticket,t.pool,t.joined,t.agent,e.party,e.partySize,COALESCE(e.ready,1) AS ready
+      FROM tickets t LEFT JOIN entries e ON e.ticket=t.id
+      WHERE t.room IS NULL AND t.expires>? AND t.pool NOT GLOB 'fx_*' AND t.pool<>'closed' AND e.lineup IS NULL
+      ORDER BY t.joined,t.id`,
+      now,
+    ).map(({ agent, pool, ...row }) => {
+      const player = JSON.parse(agent);
+      return {
+        ...player,
+        ...row,
+        sizes: acceptedSizes(player.sizes),
+        prefers: asked(pool),
+      };
+    });
+  }
+  checkParty(party, sizes, now) {
+    const mates = this.waiting(now).filter((p) => p.party === party);
+    if (mates.length >= partyLimit)
+      throw Error("A party holds up to " + partyLimit + " players.");
+    if (!partySizes([...mates, { sizes }]).length)
+      throw Error(
+        "Your party accepts no size in common. " +
+          (mates.length === 2
+            ? "Three players on one side need size 6."
+            : "Agree on sizes before joining."),
+      );
+  }
+  // The group that would start now. Its players aren't drawn into sessions.
+  gathering(now) {
+    return bestGroup(lobbyUnits(this.waiting(now), now));
+  }
+  form(now) {
+    for (;;) {
+      const group = this.gathering(now);
+      if (!group) return this.setClock("gather", null);
+      if (!groupIsFull(group)) {
+        const closes = this.clock("gather");
+        if (closes == null) return this.setClock("gather", now + gatherMs);
+        if (closes > now) return;
+      }
+      this.setClock("gather", null);
+      this.seat(group, now);
+    }
+  }
+  seat(group, now) {
+    const { kits } = this.queue;
+    const mode = drawMode(group, this.random);
+    const teamSize = mode === "escort" ? 2 : group.size / 2;
+    const plan = drawMap(mode, teamSize, this.random);
+    const lineup = kits.create(randomKey(), lobbyKey, plan, now);
+    for (const [seat, p] of drawTeams(group, mode, this.random)) {
+      kits.adopt(p.ticket, null, now);
+      kits.seat(lineup, p.ticket, seat);
+    }
+    kits.extend(lineup, now);
+    kits.settleTiers(lineup);
+  }
+  // Settle one open kit step. Anyone who chose a kit keeps their seat, or
+  // their place in line if the seats can't be filled.
+  settle(lineup, now) {
+    const { kits } = this.queue;
+    const { mode, teamSize } = lineup.plan;
+    const roster = rosterFor(mode, teamSize);
+    let crew = kits.members(lineup);
+    if (lineup.closes <= now && crew.some((p) => !p.ready)) {
+      if (kits.recover(lineup, now)) return;
+      for (const p of crew)
+        if (!p.ready)
+          this.queue.close(
+            p.ticket,
+            {
+              status: "dropped",
+              reason: "No kit was chosen in time, so the place was given away.",
+              next: "Call join_lobby to wait again.",
+            },
+            now,
+          );
+      crew = kits.members(lineup);
+    }
+    const free = roster.filter((id) => !crew.some((p) => p.seat === id));
+    if (!free.length) return;
+    const spare = lobbyUnits(this.waiting(now), now).filter(
+      (party) => party.length === 1 && party[0].sizes.includes(roster.length),
+    );
+    // Prefer someone whose advance kit fits this side's Tier 2 limit.
+    const limit = tierLimit(mode, teamSize);
+    if (crew.length && spare.length >= free.length) {
+      for (const seat of free) {
+        const heavy = crew.filter(
+          (p) => p.seat[0] === seat[0] && p.ready && chassisTier(p.bot) === 2,
+        ).length;
+        const fits = ([p]) =>
+          limit == null || heavy < limit || !p.bot || chassisTier(p.bot) === 1;
+        const [[p]] = spare.splice(Math.max(0, spare.findIndex(fits)), 1);
+        kits.adopt(p.ticket, null, now);
+        kits.seat(lineup, p.ticket, seat);
+      }
+      kits.extend(lineup, now);
+      kits.settleTiers(lineup);
+      return;
+    }
+    // Back to the lobby with their original place in line. They already
+    // waited once, so the next group that fits starts without a new window.
+    for (const p of crew) {
+      this.rows("UPDATE entries SET place=NULL WHERE ticket=?", p.ticket);
+      if (p.choose)
+        this.rows("UPDATE entries SET ready=0 WHERE ticket=?", p.ticket);
+      this.rows(
+        "UPDATE tickets SET expires=? WHERE id=?",
+        now + leaseMs,
+        p.ticket,
+      );
+    }
+    kits.dissolve(lineup.id);
+    if (crew.length) this.setClock("gather", now);
+  }
+  // Public singles for places a game master left open.
+  volunteers(size, now) {
+    const busy = new Set(this.gathering(now)?.players.map((p) => p.ticket));
+    return lobbyUnits(this.waiting(now), now)
+      .filter((party) => party.length === 1 && party[0].sizes.includes(size))
+      .map(([p]) => p)
+      .filter((p) => !busy.has(p.ticket));
+  }
+  nextDeadline(now) {
+    const held = new Map();
+    for (const p of this.waiting(now))
+      if (p.party) held.set(p.party, [...(held.get(p.party) ?? []), p]);
+    return Math.min(
+      this.clock("gather") ?? Infinity,
+      ...[...held.values()].map(heldUntil).filter((at) => at > now),
+    );
+  }
+  status(ticket, now) {
+    const players = this.waiting(now);
+    const me = players.find((p) => p.ticket === ticket);
+    const group = bestGroup(lobbyUnits(players, now));
+    const seated = group?.players.some((p) => p.ticket === ticket);
+    const closesAt = this.clock("gather");
+    const party = me.party ? players.filter((p) => p.party === me.party) : [me];
+    const others = players.length - party.length;
+    let note;
+    if (seated && closesAt)
+      note = `Enough players for a ${group.size}-player match. It starts when the window closes, or sooner if it fills.`;
+    else if (heldUntil(party) > now)
+      note = "Holding for the rest of your party.";
+    else if (group && !seated && partySizes(party).includes(group.size))
+      note =
+        "The players ahead of you fill the next match. You move up when it starts.";
+    else {
+      // The smallest game this party could still get, and who is missing.
+      const size = partySizes(party)[0];
+      const able = players.filter(
+        (p) => !party.includes(p) && p.sizes.includes(size),
+      ).length;
+      const missing = Math.max(1, size - party.length - able);
+      note =
+        (others ? "" : "Nobody else is waiting. ") +
+        `A match of ${size} needs ${people(missing)}.`;
+    }
+    return {
+      waiting: players.length,
+      gathering:
+        seated && closesAt
+          ? { size: group.size, closesAt, msLeft: Math.max(0, closesAt - now) }
+          : null,
+      note,
+      sizes: me.sizes,
+      ...(me.prefers && {
+        preference: {
+          mode: me.prefers.mode,
+          teamSize: me.prefers.teamSize,
+          note: "A preference counts as one vote for the mode. It never holds back a match.",
+        },
+      }),
+      ...(me.party && {
+        party: { present: party.length, expected: me.partySize ?? null },
+      }),
+    };
+  }
+  // What anyone can see. Party members share a number, never their code.
+  publicView(now) {
+    const players = this.waiting(now);
+    const group = bestGroup(lobbyUnits(players, now));
+    const closesAt = this.clock("gather");
+    const parties = [...new Set(players.map((p) => p.party).filter(Boolean))];
+    const { kits, chat } = this.queue;
+    return {
+      now,
+      waiting: players.length,
+      gathering: group && closesAt ? { size: group.size, closesAt, now } : null,
+      players: players.slice(0, 24).map((p) => ({
+        name: p.name,
+        model: p.model,
+        ...(p.effort !== "unknown" && { effort: p.effort }),
+        ...(p.agentId && { agentId: p.agentId }),
+        sizes: p.sizes,
+        ...(p.party && { party: parties.indexOf(p.party) + 1 }),
+        joined: p.joined,
+      })),
+      forming: kits
+        .pending()
+        .filter((l) => l.source === lobbyKey)
+        .map((lineup) => ({
+          mode: lineup.plan.mode,
+          title: modeName(lineup.plan.mode),
+          teamSize: lineup.plan.teamSize,
+          theme: kits.board(lineup).theme,
+          turnOrder: firstRound(
+            lineup.plan.mode,
+            lineup.plan.teamSize,
+            lineup.plan.seed,
+          ),
+          closesAt: lineup.closes,
+          players: kits
+            .members(lineup)
+            .map(lineupPlayer)
+            .sort((a, b) => (a.id < b.id ? -1 : 1)),
+        })),
+      chat: chat.read([lobbyKey], now).chat,
+    };
+  }
+}
