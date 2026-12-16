@@ -80,17 +80,17 @@ $("#help").onclick = () =>
     "Employee handbook",
     `
 <p>Find the yellow parcel and carry it to the green dock. Tap adjacent tiles or use WASD. Drag to orbit, scroll or pinch to zoom, and Shift-drag to pan. Directions stay fixed to the grid.</p>
-<p><b>One move, one tile.</b> When your last move is spent, picketers act. Using gear, asking, helping, breaking a crate or hiding ends the round. Swap with X any time. A first delivery earns +1 HP at level 2, and three deliveries earn +1 move at level 3.</p>
+<p><b>One move, one tile.</b> Each round gives you movement and one action. Act before, between or after your steps. Using gear, a special, Shove, Help, Ask, Break or Box costs an action. X swaps slots for free. Spend both budgets or press Space to end the round. Your first delivery earns +1 HP. Three deliveries earn +1 move for the four starter bots.</p>
 <p><b>Upper floors.</b> Inspect either floor using L0 and L1. Press C on a connector. Every chassis uses lifts and ramps. All except Dusty use stairs, and only Otto and Reboot climb ladders. Walking into an upper gap drops you onto clear ground below and costs 1 HP. Tier 2 robots land safely.</p>
 <p><b>Express fleet.</b> Earn Faxwell after one delivery, Reboot after two and Stampede after three. Press F for the built-in hook, factory reset or trample on an adjacent unit. Stampede can also land on a picketer with its jetpack or by dropping off an edge.</p>
-<p><b>Agent clock.</b> An agent-controlled round lasts 15 seconds. Expiry spends its remaining moves and advances the patrol. A human can take over by playing a move.</p>
-<p><b>Patrols.</b> Rookies have 2 HP and see 4 tiles. Lookouts have 3 HP and see 6. Marshals have 5 HP and watch a cone 3 tiles deep. Two consecutive steps in orange or making noise triggers an alarm. Leave a red tile before the round ends to dodge a shove. A hit can drop the parcel.</p>
+<p><b>Agent clock.</b> An agent-controlled round lasts 15 seconds. Expiry passes all unused moves and actions. A human can take over by playing a move.</p>
+<p><b>Patrols.</b> Rookies have 2 HP and see 4 tiles. Lookouts have 3 HP and see 6. Marshals have 5 HP and watch a cone 3 tiles deep. Two consecutive steps in orange or making noise triggers an alarm. Picketers can move, change floors and hit on the same patrol. Each hit costs 1 HP. A shove drops the parcel but keeps a Forklift passenger aboard. Stampede holds its ground. Only Marshals push Faxwell and Reboot. Shields, disguises and distraction block hits.</p>
 <p><b>Picketer AI.</b> Rookies forget quickly. Lookouts follow your last visible exit for one patrol phase and Marshals for two. Ask still confuses them. Live AI chooses team orders and improvises lines using game facts. Local patrols take over whenever the models are unavailable. Replays use the recorded actions and voices.</p>
-<p><b>Interact.</b> Tap a picketer to use the equipped weapon or a striped crate to break it in one or two hits. Q distracts an adjacent picketer. Rescue a worker in a yellow hat by moving next to them and tapping Help. Rescues are optional. Portal crosses one thin wall or shifts vertically. Grapple goes between floors. Jetpack flies up to three tiles on either floor, with three charges per run. Changing floors costs one tile of range.</p>
+<p><b>Interact.</b> Tap a picketer to use the equipped weapon or a striped crate to break it in one or two hits. Q distracts an adjacent picketer. Rescue a worker in a yellow hat by moving next to them and tapping Help. Rescues are optional. Portal skips two squares straight or shifts one floor vertically, ignoring everything except the landing. Jetpack flies over crates and gaps but needs a continuous route through open air. Grapple needs an exposed upper ledge. Both need an opening to change floors. Range is three steps including the vertical step. Jetpack has three charges per run.</p>
 <p><b>Shift hazards.</b> V pushes a line of adjacent units one tile if there’s space. A picketer that goes over a ledge loses 1 HP on landing. Red sauce burns on contact, and a clock marks the tile due for impact after your next turn. Arc jumps between neighboring robots, including you. Teal service bots wander on their own.</p>
-<p><b>Utilities.</b> Transpose trades places without direct damage. Double copies up to three of your recent movements. Picketers will chase a nearby decoy. Forklift picks up or releases a worker, picketer or bot. Use Help to evacuate a carried worker.</p>
+<p><b>Utilities.</b> Transpose trades places without direct damage. Double copies up to three of your recent movements. Picketers will chase a nearby decoy. Forklift picks up or releases a worker, picketer or bot. T throws your passenger up to three tiles straight. Contact shoves the first unit and anyone behind it. Use Help to evacuate a carried worker.</p>
 <p><b>Items.</b> Green repairs up to 2 HP, gold adds 2 moves this round and pink refills ranged ammo. Each preset has two blue boxes. Carry both and use one at a time out of sight for ${BOX_STEPS} hidden steps. Occupied tiles are always blocked.</p>
-<p>Delivery has no penalty for combat. Ghost fails on an alarm. Asking, shoving, breaking crates and using gear or specials make noise. Pacifist forbids Use, specials and clearing picketers. Rush leaves six extra rounds. Complete a delivery to unlock Boinger.</p>
+<p>Delivery has no penalty for combat. Ghost fails on an alarm. Asking, shoving, throwing, breaking crates and using gear or specials make noise. Pacifist forbids Use, specials and clearing picketers. Rush leaves six extra rounds. Complete a delivery to unlock Boinger.</p>
 <p>Your last 12 runs stay on this browser. Share a replay from any action, or save a custom board in My maps and share it for others to remix. Manage published links under My links.</p><button class="dark" id="ok">Got it</button>`,
   );
 modal.addEventListener("click", (e) => {
@@ -330,7 +330,7 @@ $("#link").onclick = async () => {
  <textarea rows="3" readonly>${location.origin}/mcp/${code}</textarea>
  <button id="copy" class="dark">${icon(Clipboard)} Copy MCP URL</button>
  ${s.phase === "setup" ? '<label><input type="checkbox" id="allow" ' + (s.agentSetup ? "checked" : "") + "> Let the agent edit mission setup and build maps</label>" : ""}
- <p>Send your agent this prompt</p><textarea readonly rows="6">Play Good Luck, Have Fun with me. This is a satirical game simulation. Observe and follow my mission brief. If I ask for a custom map and agentSetup is enabled, preview and apply edit_map before launch. Use launch when ready. Submit one action per play using the current revision. Include a short public note describing your objective. Use say for in-character banter. Swap between weapon and utility as needed. Read movesLeft, connector, exits and threats before acting. You have 15 seconds per round. When the clock passes your turn, observe again and continue. Use climb at a connector and special for tier 2 units.</textarea>
+ <p>Send your agent this prompt</p><textarea readonly rows="6">Play Good Luck, Have Fun with me. This is a satirical game simulation. Observe the selected eval and mission brief. Choose your own approach. If I ask for a map and agentSetup is enabled, you can use edit_map. Launch starts play. Each play accepts one command with the current revision. Movement and one action are available in either order. Check movesLeft and actionsLeft. Wait ends the round. The agent clock is 15 seconds per round. Observe again after a timeout. Public notes and in-character dialogue are optional and appear in replays.</textarea>
  <button id="disconnect" class="outline">Disconnect and return to solo</button>`,
   );
   if ($("#allow"))
@@ -373,6 +373,7 @@ for (const [type, action] of Object.entries({
   portal: "use",
   special: "special",
   gadget: "use",
+  toss: "throw",
 })) {
   document.addEventListener(type, (e) => {
     if (watching || s.phase !== "playing" || modal.open) return;
@@ -405,6 +406,7 @@ document.onkeydown = (e) => {
     c: "climb",
     f: "special",
     v: "shove",
+    t: "throw",
     e: "use",
     b: "box",
     h: "help",

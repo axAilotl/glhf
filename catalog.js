@@ -9,31 +9,45 @@ export const chassis = {
   Reboot: "Self-repairing returns clerk",
 };
 const starting = {
-  Dusty: [2, 2],
+  Dusty: [2, 3],
   Biscuit: [3, 3],
   Otto: [4, 2],
   Tread: [5, 1],
-  Stampede: [9, 2],
-  Faxwell: [6, 3],
-  Reboot: [7, 3],
+  Stampede: [9, 1],
+  Faxwell: [6, 2],
+  Reboot: [7, 2],
 };
 export const upgrades = {
   Faxwell: {
     deliveries: 1,
     title: "Zip line",
-    detail: "Unlimited built-in grappling hook between floors.",
+    marshalOnly: true,
+    detail: "Unlimited grapple between floors at exposed ledges.",
   },
   Reboot: {
     deliveries: 2,
     title: "Factory reset",
+    marshalOnly: true,
     detail: "Repair 3 HP and block shoves for two rounds. Once per run.",
   },
   Stampede: {
     deliveries: 3,
     title: "Trample",
+    anchored: true,
     detail: "Flatten an adjacent unit or land on a picketer from above.",
   },
 };
+export function shoveRule(bot) {
+  if (upgrades[bot]?.anchored) return "Holds ground against all picketers.";
+  if (upgrades[bot]?.marshalOnly) return "Only Marshals can move you.";
+  return "";
+}
+export function resistsPush(bot, tier) {
+  return !!(
+    upgrades[bot]?.anchored ||
+    (upgrades[bot]?.marshalOnly && tier < 3)
+  );
+}
 export const unlockedBot = (bot, wins) =>
   (upgrades[bot]?.deliveries ?? 0) <= wins;
 export const difficulties = ["Easy", "Normal", "Hard"];
@@ -41,7 +55,8 @@ export function stats(bot, level = 1) {
   const [hp, moves] = starting[bot];
   return {
     maxHP: hp + Number(level >= 2),
-    maxMoves: moves + Number(level >= 3),
+    maxMoves: moves + Number(level >= 3 && !upgrades[bot]),
+    maxActions: 1,
   };
 }
 export const kitStats = {
@@ -131,7 +146,7 @@ export const kitStats = {
     range: 1,
     breakage: 0,
     description:
-      "Lift an adjacent unit. Use again to place it, even over a ledge.",
+      "Lift an adjacent unit. Drop next to you or throw up to three tiles to shove on contact.",
   },
   Magnet: {
     damage: 0,
@@ -145,20 +160,22 @@ export const kitStats = {
     breakage: 0,
     cooldown: 3,
     description:
-      "Cross a thin wall or shift directly up or down. Recharges for 3 rounds.",
+      "Skip two tiles straight or shift one floor vertically. Only the landing must be clear. Recharges in 3 rounds.",
   },
   Jetpack: {
     damage: 0,
     range: 3,
     breakage: 0,
-    description: "Fly over obstacles or between floors. Three charges per run.",
+    description:
+      "Fly over crates and gaps. Change floors through an opening. Walls block flight. Three charges.",
   },
   Grapple: {
     damage: 0,
     range: 3,
     breakage: 0,
     cooldown: 2,
-    description: "Hook a landing on the other floor. Recharges for 2 rounds.",
+    description:
+      "Cross floors at an exposed ledge beside an opening. Recharges in 2 rounds.",
   },
   Bubble: {
     damage: 0,

@@ -65,14 +65,75 @@ function tumble(world, old, { from, to, kind, id }, midX, midZ) {
   };
 }
 
-export function gadgetMotion(
+// The board already has the final occupants. Hide only the passenger's
+// destination mesh and meter while the animated copy is in the air.
+function throwPassenger(
   old,
   s,
-  { actors, pawn, world, midX, midZ, burst },
+  target,
+  fall,
+  { world, midX, midZ, actors, walkers },
 ) {
+  const { kind, unit } = old.carry;
+  const tile = fall?.to ?? target;
+  const match = (actor) =>
+    same(actor.pos, tile) &&
+    actor.kind === kind &&
+    (kind === "worker" || actor.id === unit.id);
+  const landed =
+    kind === "picketer"
+      ? walkers.find((w) => w.unit.id === unit.id && same(w.pos, tile))?.person
+      : actors.find(match)?.node;
+  const pivot = group(world);
+  passengerModel(group(pivot, 0, -0.48, 0), old.carry);
+  // Match the seat and scale used by carriedPiece. The launch point is the
+  // previous position, even if a picketer pushed the courier this round.
+  const scale = kind === "bot" ? 0.58 : 0.416;
+  const dx = target[0] - old.pos[0],
+    dz = target[1] - old.pos[1];
+  const base = (floorOf(old.pos) - floorOf(s.pos)) * clearance;
+  const height = 0.58 + Math.hypot(dx, dz) * 0.23;
+  return (t) => {
+    const u = clamp(t / (fall ? 0.63 : 0.8));
+    const drop = fall ? clamp((t - 0.63) / 0.29) : 0;
+    const bounce = arc(clamp((t - 0.8) / 0.2));
+    const fade = landed ? 1 : clamp((1 - t) * 9);
+    const size = (scale + (1 - scale) * u) * fade;
+    const squash = fall ? 0 : bounce * 0.21;
+    const y =
+      base +
+      1.204 * (1 - u) +
+      4 * u * (1 - u) * height -
+      clearance * drop * drop;
+    pivot.position.set(
+      old.pos[0] - midX + dx * u - 0.162 * (1 - u),
+      y + 0.48 * size * (1 - squash),
+      old.pos[1] - midZ + dz * u - 0.01 * (1 - u),
+    );
+    const spin = Math.PI * 2 * u * u * (3 - 2 * u);
+    pivot.rotation.set(Math.sign(dz) * spin, 0, -Math.sign(dx) * spin);
+    pivot.scale.set(
+      size * (1 + squash / 2),
+      size * (1 - squash),
+      size * (1 + squash / 2),
+    );
+    pivot.visible = t < 1;
+    if (landed) landed.visible = t >= 1;
+  };
+}
+
+export function gadgetMotion(old, s, scene) {
+  const { actors, pawn, world, midX, midZ, burst } = scene;
   const animations = actors
     .map((actor) => slide(old, s, actor))
     .filter(Boolean);
+  const throwing =
+    s.lastEvent?.action === "throw" && old.carry && s.lastEvent.target;
+  const thrownFall =
+    throwing &&
+    s.falls?.find((f) => f.kind === old.carry.kind && same(f.from, old.pos));
+  if (throwing)
+    animations.push(throwPassenger(old, s, throwing, thrownFall, scene));
   const used = s.used > old.used && s.lastEvent?.action !== "special";
   const hit = s.lastEvent?.target ?? old.targets?.[0];
   if (used && s.gear === "Forklift" && !old.carry && s.carry && hit) {
@@ -104,11 +165,15 @@ export function gadgetMotion(
   for (const p of s.bolts ?? []) burst(p, 4, [cyan, 0x6050ff]);
   for (const fall of s.falls ?? []) {
     if (
+      fall !== thrownFall &&
       floorOf(s.pos) === 1 &&
       ["picketer", "worker", "bot"].includes(fall.kind)
     ) {
       const animate = tumble(world, old, fall, midX, midZ);
-      if (animate) animations.push(animate);
+      if (animate)
+        animations.push(
+          throwing ? (t) => animate(clamp((t - 0.47) / 0.53)) : animate,
+        );
     }
     burst(
       atFloor(fall.to, floorOf(s.pos)),

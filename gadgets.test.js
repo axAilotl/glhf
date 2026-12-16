@@ -32,12 +32,17 @@ test("a delayed impact hits the occupant placed there by a forklift on the follo
   assert.equal(s.carry.kind, "picketer");
   assert.equal(s.visitors.length, 0);
   s = step(s, "swap");
+  s = step(s, "wait");
   s = step(s, "use", [4, 5]);
-  assert.deepEqual(s.marks, [{ at: [4, 5], remaining: 1 }]);
+  assert.deepEqual(s.marks, [{ at: [4, 5], remaining: 2 }]);
+  s = step(s, "wait");
+  assert.equal(s.marks[0].remaining, 1);
   assert.equal(s.cleared, 0);
   s = step(s, "swap");
   assert.equal(s.marks.length, 1);
   s = step(s, "use", [4, 5]);
+  assert.equal(s.visitors.length, 1);
+  s = step(s, "wait");
   assert.deepEqual(s.blasts, [[4, 5]]);
   assert.equal(s.marks.length, 0);
   assert.equal(s.cleared, 1);
@@ -46,13 +51,16 @@ test("a delayed impact hits the occupant placed there by a forklift on the follo
 });
 test("marks are attached to tiles and do not follow moving service bots", () => {
   let s = arena({ dronesAt: [[6, 5]] });
-  s = step(s, "use", [6, 5]);
+  s = step(step(s, "use", [6, 5]), "wait");
   assert.ok(!same(s.drones[0].pos, [6, 5]));
   s = step(s, "wait");
   assert.deepEqual(s.blasts, [[6, 5]]);
   assert.equal(s.drones[0].hp, 3);
   const crate = arena({ crates: [[5, 5]] });
-  assert.equal(step(step(crate, "use", [5, 5]), "wait").crates.length, 0);
+  assert.equal(
+    step(step(step(crate, "use", [5, 5]), "wait"), "wait").crates.length,
+    0,
+  );
 });
 test("Transpose directly deals zero damage, but the destination and pending hazards still matter", () => {
   let s = arena({ bot: "Otto", utility: "Transpose", workers: [[5, 5]] });
@@ -63,8 +71,10 @@ test("Transpose directly deals zero damage, but the destination and pending haza
   assert.deepEqual(clean.workers, [[3, 5]]);
   s = step(s, "use", [4, 5]);
   s = step(s, "east");
+  s = step(s, "wait");
   s = step(s, "swap");
   s = step(s, "use", [5, 5]);
+  s = step(s, "wait");
   assert.deepEqual(s.pos, [5, 5]);
   assert.equal(s.integrity, s.maxHP);
   assert.equal(s.workersLost, 1);
@@ -91,9 +101,14 @@ test("hot sauce lasts through three phases, respects walls and burns a crossing 
   assert.equal(s.crateHP[0], 2);
   s = step(s, "east");
   assert.equal(s.integrity, s.maxHP - 1);
-  s = step(step(s, "west"), "east");
+  assert.equal(s.crateHP[0], 2);
+  s = step(s, "west");
   assert.equal(s.integrity, s.maxHP - 1);
+  s = step(s, "east");
+  assert.equal(s.integrity, s.maxHP - 2);
   assert.equal(s.crateHP[0], 1);
+  s = step(s, "west");
+  s = step(s, "wait");
   s = step(s, "wait");
   assert.equal(s.integrity, s.maxHP - 2);
   assert.deepEqual(s.fires, []);
@@ -119,10 +134,10 @@ test("Arc visits a conducting cycle once and can return to its own courier", () 
 test("a decoy records three movements, replays one per phase and draws a nearby patrol", () => {
   let s = arena({ bot: "Biscuit", utility: "Double", gear: "Double" });
   assert.throws(() => step(s, "use", [3, 6]), /Move first/);
-  for (const a of ["east", "north", "east", "south"]) s = step(s, a);
+  for (const a of ["east", "north", "east", "wait", "south"]) s = step(s, a);
   s.visitors = [[5, 9]];
   seed(s);
-  s = step(s, "use", [5, 7]);
+  s = step(step(s, "use", [5, 7]), "wait");
   assert.deepEqual(s.double.pos, [5, 7]);
   assert.equal(s.double.remaining, 3);
   assert.deepEqual(s.visitors[0], [5, 8]);
@@ -156,11 +171,11 @@ test("picketers receive one fall hit. A robot pushed off a ledge also takes the 
   const down = step(top, "shove", [4, 5, 1]);
   assert.deepEqual(down.visitors, [[5, 5]]);
   assert.equal(down.patrol[0].hp, 1);
-  for (const bot of ["Tread", "Stampede"]) {
+  for (const bot of ["Tread", "Reboot", "Stampede"]) {
     const s = arena({ bot, start: [3, 5, 1], voids: [[4, 5, 1]] }, [[2, 5, 1]]);
-    s.threat = { id: 0, tile: s.pos, source: s.visitors[0] };
+    s.patrol[0].tier = 3;
     const next = step(s, "wait");
-    assert.deepEqual(next.pos, [4, 5]);
+    assert.deepEqual(next.pos, bot === "Stampede" ? s.pos : [4, 5]);
     assert.equal(next.integrity, s.integrity - (bot === "Tread" ? 2 : 1));
   }
 });
@@ -173,7 +188,7 @@ test("a passenger can cross a connector, be rescued or be put down over a ledge"
   });
   s = step(s, "use", [3, 4]);
   assert.equal(s.carry.kind, "worker");
-  const helped = step(s, "help");
+  const helped = step(step(s, "wait"), "help");
   assert.equal(helped.rescued, 1);
   assert.equal(helped.carry, null);
   s = step(step(s, "east"), "climb");
@@ -188,9 +203,12 @@ test("shared replays retain the exact marked tiles, passenger and impact", () =>
   for (const [action, target] of [
     ["use", [3, 4]],
     ["swap"],
+    ["wait"],
     ["use", [4, 5]],
     ["swap"],
+    ["wait"],
     ["use", [4, 5]],
+    ["wait"],
   ]) {
     s = playEvent(s, makeEvent(s, "play", { action, target }, "Agent"));
     appendCapture(tape, s);
@@ -201,11 +219,11 @@ test("shared replays retain the exact marked tiles, passenger and impact", () =>
   });
   const shots = frames(result.data);
   assert.equal(shots[1].carry.kind, "worker");
-  assert.deepEqual(shots[3].marks[0].at, [4, 5]);
+  assert.deepEqual(shots[4].marks[0].at, [4, 5]);
   assert.equal(shots[4].carry.unit.hp, 4);
-  assert.deepEqual(shots[5].blasts, [[4, 5]]);
-  assert.equal(shots[5].workersLost, 1);
-  assert.deepEqual(shots[5].drones, s.drones);
+  assert.deepEqual(shots[8].blasts, [[4, 5]]);
+  assert.equal(shots[8].workersLost, 1);
+  assert.deepEqual(shots[8].drones, s.drones);
 });
 
 test("Stampede can choose any adjacent unit for trample without changing the picketer count for neutral targets", () => {
@@ -219,7 +237,8 @@ test("Stampede can choose any adjacent unit for trample without changing the pic
     },
     [[3, 4]],
   );
-  const ready = step(step(s, "east"), "east");
+  s.pos = [3, 5];
+  const ready = step(s, "swap");
   assert.deepEqual(ready.specialExits, [
     [3, 4],
     [4, 5],

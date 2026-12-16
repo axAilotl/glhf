@@ -6,7 +6,8 @@ export function startRun(config, runId = crypto.randomUUID()) {
 }
 // Replaying a pre-buff game must keep both its original pickups and sight timing.
 export function restoreRun(initial, runId) {
-  const s = startRun(initial, runId);
+  const legacy = initial.turnRules !== 2 || !initial.boxSteps;
+  const s = { ...launch(initial, legacy), runId, seq: 0 };
   if (initial.patrolVersion !== 2) {
     s.patrolVersion = s.initial.patrolVersion = 1;
     s.liveAI = s.initial.liveAI = false;
@@ -39,6 +40,8 @@ export function makeEvent(state, name, args, actor) {
   } else {
     if (event.action === "say") throw Error("Use say for dialogue.");
     if (args.target != null) event.target = args.target;
+    else if (event.action === "throw" && state.throwTargets?.length === 1)
+      event.target = state.throwTargets[0];
     if (args.note != null) {
       if (typeof args.note !== "string" || args.note.length > 180)
         throw Error("Keep the public note under 181 characters.");

@@ -210,6 +210,11 @@ export function feedback(old, s) {
       } else if (s.gear === "Flamer") {
         sound("noise", 370, 3100, 0.3, 0.3);
         sound("triangle", 107, 235, 0.3, 0.12);
+      } else if (s.lastEvent?.action === "throw") {
+        sound("sine", 286, 820, 0.12, 0.1);
+        sound("noise", 580, 4040, 0.24, 0.3);
+        sound("sine", 152, 41, 0.16, 0.36, 0.22);
+        sound("noise", 1560, 120, 0.11, 0.32, 0.22);
       } else if (s.gear === "Forklift") {
         sound("sawtooth", s.carry ? 80 : 280, s.carry ? 280 : 80, 0.38, 0.045);
         sound("sine", 785, 785, 0.1, 0.055, 0.36);
@@ -221,7 +226,13 @@ export function feedback(old, s) {
       } else if (
         ["Magnet", "Portal", "Bubble", "Double", "Transpose"].includes(s.gear)
       ) {
-        const base = { Magnet: 150, Portal: 275, Bubble: 465 }[s.gear];
+        const base = {
+          Magnet: 150,
+          Portal: 275,
+          Bubble: 465,
+          Double: 390,
+          Transpose: 315,
+        }[s.gear];
         for (let i = 0; i < 3; i++)
           sound("sine", base, base * (2 + i), 0.44, 0.19, i * 0.065);
       } else if (s.gear === "Bass") {

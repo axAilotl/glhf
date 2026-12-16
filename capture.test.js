@@ -35,7 +35,7 @@ test("a captured AI round replays positions and dialogue from a compact, redacta
     speaker: 0,
     line: "My lunch is in that package!",
   };
-  const actual = record("north", {}, director);
+  const actual = record("wait", {}, director);
   record("wait", {}, { order: "normal", fallback: true, voiceFallback: true });
   const file = JSON.parse(JSON.stringify(tape));
   assert.equal(file.version, 3);

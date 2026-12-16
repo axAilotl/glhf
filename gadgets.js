@@ -43,7 +43,7 @@ export function newEffects(s) {
   };
 }
 export function flashes() {
-  return { arcs: [], bolts: [], blasts: [], falls: [] };
+  return { arcs: [], bolts: [], blasts: [], falls: [], impacts: [] };
 }
 
 function sauceTrail(s, to) {

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { airRoutes } from "./air-paths.js";
 import {
   maps,
   preset,
@@ -8,6 +9,9 @@ import {
   validateMap,
   expandLegacy,
   MAX_SPAWNS,
+  floorOf,
+  terrain,
+  tileId,
   atFloor,
   same as equal,
 } from "./board.js";
@@ -68,6 +72,65 @@ for (const name of maps)
       if (!equal(p, m.packageAt) && !equal(p, m.dock)) trip(m, [...blocked, p]);
     for (const depth of [1, 2])
       assert.ok(wallGaps(m, blocked, depth).length > 0);
+  });
+
+test("beyond the original two warehouse routes, objectives vary and start near a patrol", () => {
+  const routes = maps
+    .filter((name) => !["Dock 01", "Overflow"].includes(name))
+    .map(preset);
+  for (const key of ["packageAt", "dock"]) {
+    assert.equal(
+      new Set(routes.map((m) => tileId(m[key]))).size,
+      routes.length,
+    );
+    for (const m of routes) {
+      const nearby = m.spawns
+        .slice(0, 7 * m.floors)
+        .some((p) => floorOf(p) === floorOf(m[key]) && taxi(p, m[key]) <= 3);
+      assert.ok(nearby, m.layout + " needs a patrol near " + key);
+    }
+  }
+  const upper = routes.filter((m) => m.floors === 2);
+  assert.equal(new Set(upper.map((m) => floorOf(m.packageAt))).size, 2);
+  for (const m of upper) assert.notEqual(floorOf(m.packageAt), floorOf(m.dock));
+});
+
+for (const m of maps.map(preset).filter((m) => m.floors === 2))
+  test(m.layout + " · open ledges offer a shortcut between objectives", () => {
+    // Ignore moving traffic, but keep crates and workers blocking the landings.
+    const blocked = [...terrain(m), ...m.workers];
+    const walk = (a, b) =>
+      equal(a, b) ? 0 : path(a, b, blocked, m).length || Infinity;
+    const [ground, upper] = floorOf(m.packageAt)
+      ? [m.dock, m.packageAt]
+      : [m.packageAt, m.dock];
+    const ordinary = walk(ground, upper);
+    for (const gear of ["Grapple", "Jetpack"]) {
+      let shafts = 0,
+        shortest = Infinity;
+      for (const gap of m.voids.filter(floorOf)) {
+        const pos = atFloor(gap, 0);
+        const approach = walk(ground, pos);
+        if (!Number.isFinite(approach)) continue;
+        // A direct rise followed by one horizontal step onto the rim.
+        const rims = airRoutes({ ...m, pos }, gear).filter(
+          (r) =>
+            r.path.length === 2 &&
+            equal(r.path[0], gap) &&
+            floorOf(r.to) &&
+            !includes(blocked, r.to),
+        );
+        const exit = Math.min(...rims.map((r) => walk(upper, r.to)));
+        if (!Number.isFinite(exit)) continue;
+        shafts++;
+        shortest = Math.min(shortest, approach + 2 + exit);
+      }
+      assert.ok(shafts >= 8, gear + " needs multiple usable openings");
+      assert.ok(
+        shortest < ordinary,
+        gear + " should shorten the delivery route",
+      );
+    }
   });
 
 test("four-direction search cannot wrap across board edges", () => {

@@ -148,6 +148,7 @@ function entry(s, i) {
   return `<button data-step="${i}" class="${isMoment(e) ? "moment" : ""}">
     <small>${i} · Round ${e?.round ?? 1} · <b>${e?.actor ?? "Setup"}</b> · ${e?.action ?? "Start"}${e?.target ? " → " + e.target : ""} · Tile ${s.pos}</small>
     <span class="${s.speech ? "line" : ""}">${safe(describe(s))}</span>
+    ${s.carry && (s.phase !== "playing" || s.impact || e?.action === "use") ? `<small>On the forks · ${s.carry.kind}${s.carry.unit.memory ? " · Last sighting " + s.carry.unit.memory.target : ""}</small>` : ""}
     ${e?.note ? "<em>" + safe(e.note) + "</em>" : ""}
     ${plan ? `<small class="director-order">${plan.fallback ? "Local plan" : "Clef"} · ${orderLabels[plan.order]}</small>` : ""}
     ${plan?.line ? `<span class="picket-line">${rank} “${safe(plan.line)}”</span>` : ""}
@@ -226,7 +227,7 @@ export function replay(tape, exit, { title, url, step } = {}) {
     else if (cue) caption(line, true);
     $("#progress").textContent = i + " / " + last;
     $("#step-title").textContent =
-      `HP ${s.integrity}/${s.maxHP} · ${s.movesLeft} ${s.movesLeft === 1 ? "move" : "moves"} · ${s.gear}` +
+      `HP ${s.integrity}/${s.maxHP} · ${s.movesLeft} ${s.movesLeft === 1 ? "move" : "moves"}${s.actionsLeft == null ? "" : " · " + s.actionsLeft + (s.actionsLeft === 1 ? " action" : " actions")} · ${s.gear}` +
       (s.maxAmmo ? " · " + s.ammo + " ammo" : "");
     seek.value = i;
     $("#rew").disabled = i === 0;

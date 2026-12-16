@@ -54,7 +54,8 @@ test("a connector takes one move and checks chassis and both landings", () => {
     for (const kind of ["ramps", "elevators", "stairs", "ladders"]) {
       const first = launch(map({ bot, [kind]: [[0, 9]] }));
       assert.throws(() => step(first, "climb"), /Stand on/);
-      const s = step(first, "north");
+      const moved = step(first, "north");
+      const s = moved.movesLeft ? moved : step(moved, "wait");
       const can =
         kind === "ladders"
           ? ["Otto", "Reboot"].includes(bot)
@@ -70,12 +71,11 @@ test("a connector takes one move and checks chassis and both landings", () => {
       );
       const top = step(s, "climb");
       assert.deepEqual(top.pos, [0, 9, 1]);
-      assert.equal(
-        top.movesLeft,
-        s.movesLeft === 1 ? s.maxMoves : s.movesLeft - 1,
-      );
-      assert.deepEqual(step(top, "climb").pos, s.pos);
-      assert.deepEqual(step(top, "east").pos, [1, 9, 1]);
+      assert.equal(top.movesLeft, s.movesLeft - 1);
+      assert.equal(top.actionsLeft, 1);
+      const again = top.movesLeft ? top : step(top, "wait");
+      assert.deepEqual(step(again, "climb").pos, s.pos);
+      assert.deepEqual(step(again, "east").pos, [1, 9, 1]);
     }
 });
 
@@ -84,10 +84,8 @@ test("jetpack spends three charges on valid flights and never extends its three-
     map({
       utility: "Jetpack",
       gear: "Jetpack",
-      walls: [
-        [1, 10],
-        [2, 10],
-      ],
+      crates: [[1, 10]],
+      voids: [[2, 10, 1]],
     }),
   );
   for (const target of [
@@ -103,13 +101,14 @@ test("jetpack spends three charges on valid flights and never extends its three-
   for (const target of [
     [3, 10],
     [1, 10, 1],
-    [0, 10],
+    [2, 10],
   ]) {
     assert.ok(has(s.exits, target));
     s = step(s, "use", target);
     assert.deepEqual(s.pos, target);
-    assert.equal(s.jetCharges, 4 - s.turn);
+    assert.equal(s.jetCharges, 3 - s.turn);
     s = step(step(s, "swap"), "swap");
+    s = step(s, "wait");
   }
   assert.deepEqual(s.exits, []);
   assert.throws(() => step(s, "use", [0, 9]), /empty/);
@@ -117,13 +116,21 @@ test("jetpack spends three charges on valid flights and never extends its three-
 
 test("grapple and Portal travel both ways, respect solid landings, and retain recharge on swap", () => {
   for (const gear of ["Grapple", "Portal"]) {
-    let s = launch(map({ utility: gear, gear, walls: [[0, 9, 1]] }));
+    let s = launch(
+      map({
+        utility: gear,
+        gear,
+        walls: [[0, 9, 1]],
+        voids: [[1, 10, 1]],
+        crates: [[0, 8]],
+      }),
+    );
     assert.throws(() => step(s, "use", [0, 9, 1]));
     assert.throws(() => step(s, "use", [0, 8]));
     s = step(s, "use", [0, 10, 1]);
     assert.deepEqual(s.pos, [0, 10, 1]);
     assert.throws(
-      () => step(step(step(s, "swap"), "swap"), "use", [0, 10]),
+      () => step(step(step(step(s, "swap"), "swap"), "wait"), "use", [0, 10]),
       /recharging/,
     );
     while (s.cooldown) s = step(s, "wait");
@@ -187,7 +194,7 @@ test("Stampede flattens a Marshal on foot, from a ledge or by jetpack, without s
     assert.equal(landed.patrol.length, 0);
     assert.equal(landed.visitors.length, 0);
     if (mode === "walk")
-      assert.throws(() => step(landed, "special"), /recharging/);
+      assert.throws(() => step(step(landed, "wait"), "special"), /recharging/);
   }
 });
 
@@ -196,9 +203,11 @@ test("delivery progression, unlimited built-in grapple and one factory reset", (
     assert.equal(unlockedBot(bot, i), false);
     assert.equal(unlockedBot(bot, i + 1), true);
   }
-  let s = launch(map({ bot: "Faxwell", utility: "Jetpack" }));
+  let s = launch(
+    map({ bot: "Faxwell", utility: "Jetpack", voids: [[1, 10, 1]] }),
+  );
   for (let i = 0; i < 8; i++)
-    s = step(s, "special", i % 2 ? [0, 10] : [0, 10, 1]);
+    s = step(step(s, "special", i % 2 ? [0, 10] : [0, 10, 1]), "wait");
   assert.equal(s.jetCharges, 3);
   const reboot = step(
     { ...launch(map({ bot: "Reboot" })), integrity: 1 },
@@ -206,7 +215,7 @@ test("delivery progression, unlimited built-in grapple and one factory reset", (
   );
   assert.equal(reboot.integrity, 4);
   assert.ok(reboot.shield);
-  assert.throws(() => step(reboot, "special"), /once/);
+  assert.throws(() => step(step(reboot, "wait"), "special"), /once/);
 });
 
 test("hard mode has more Marshals. All 24 picketers respect floor limits and route via connectors", () => {
@@ -264,11 +273,13 @@ test("a shared tape retains upper-floor targets, jumps, picketers, charges and c
       utility: "Jetpack",
       gear: "Jetpack",
       spawns: [[7, 6, 1]],
+      voids: [[0, 10, 1]],
     }),
   );
   const tape = newCapture(s);
   for (const [action, target] of [
     ["special", [1, 10, 1]],
+    ["wait"],
     ["use", [1, 10]],
   ]) {
     s = playEvent(s, makeEvent(s, "play", { action, target }, "Agent"));
@@ -283,10 +294,21 @@ test("a shared tape retains upper-floor targets, jumps, picketers, charges and c
   const states = frames(normalizeTape(data));
   assert.deepEqual(states[1].pos, [1, 10, 1]);
   assert.equal(states[1].jump.kind, "Grapple");
-  assert.equal(states[2].jump.kind, "Jetpack");
-  assert.equal(states[2].jetCharges, 2);
-  assert.equal(states[3].lastEvent.actor, "Clock");
-  assert.deepEqual(states[3].visitors, s.visitors);
+  assert.deepEqual(states[1].jump.path, [
+    [0, 10, 1],
+    [1, 10, 1],
+  ]);
+  assert.equal(states[1].actionsLeft, 0);
+  assert.equal(states[2].actionsLeft, 1);
+  assert.equal(states[3].jump.kind, "Jetpack");
+  assert.deepEqual(states[3].jump.path, [
+    [0, 10, 1],
+    [0, 10],
+    [1, 10],
+  ]);
+  assert.equal(states[3].jetCharges, 2);
+  assert.equal(states[4].lastEvent.actor, "Clock");
+  assert.deepEqual(states[4].visitors, s.visitors);
 });
 
 // Real Ghost deliveries on the two floors, including service bots.
@@ -296,56 +318,67 @@ const runs = [
     "Parcel Heights",
     14,
     "Dusty",
-    "ENNCENNNN.WWNNNNEEESSEEENNEEESECS.N.C.C.ENEEE",
+    "ENN.CWS.SEE.NEE.NNN.NWE.SEE.ENS.NNS.NNW.NNN.EBE.E.SE.CEN.EES.SSS.SSW.SS",
   ],
   [
     "Cubicle Farm",
     14,
     "Dusty",
-    "NNNSSEESEECEEEEEE.NNBNEENNWWNNENNNEEEWWWWSSS.S.SWWSS.WBWWSWWN.CWNNNEEENNEEN.EN",
-  ],
-  [
-    "Skywalk",
-    14,
-    "Dusty",
-    "EENNCEEESSEEEENEE.ESEENNW.WSWWSWWWWWNNWWWCSSWWNNNNNNNNNN",
+    "NNN.EEE.EEN.NNN.NE.ENS.NE.ESS.SW.SSE.S.WWS.SSE.EEN.NE.ESC.WWNBNE",
   ],
   [
     "Dune Crossing",
     14,
     "Dusty",
-    "ENNEENCWW.E.ENNENWNWWWNNNEEEE.E.S.E.ENESCSSSEEEEWBENNNEEN",
+    "EE.ENS.NS.N.E.E.EES.EEN.NEE.ENS.WWW.NWW.WSS.WWW.NN.CNN.NNW.W",
+  ],
+  [
+    "Skywalk",
+    14,
+    "Dusty",
+    "EE.NNS.EE.WWN.CEE.ESS.EEE.ENE.ENN.NN.N.WW.WSS.EWN.NEE.ENN.WN.NSBE.NE.CWW.WWS.SWW.WNN.WWW.WS.SSS.E",
   ],
   [
     "Parcel Heights",
     24,
-    "Dusty",
-    "ENNCENNNN.WWNNNNSSSSEEESNNNEESEEE..E.NBNECBENEEE",
+    "Biscuit",
+    "EEEN.NNNN.NNC.SSBE.SEEW.EEN.NSNS.NNEE.NNE.CESS.SSBW.WSS.SEEE",
+    3,
   ],
   [
     "Cubicle Farm",
     24,
-    "Otto",
-    "N.N.S.EESEE.CN.ESEEEEENN.N.EENNENNBNNNSENWWWSSWWBCNWN",
-  ],
-  [
-    "Skywalk",
-    24,
-    "Dusty",
-    "EENNCC..CEEESSEEE.EENEE.NEE.WWW.N.N.NNN.NEEENWN.WCWWWWE.WSS.W.WWNWN.W.W.WW",
+    "Biscuit",
+    "NNNE.EEEW.EENN.NNN.WN.NSNS.SEEE.NS.NEES.CEE.SB.......E.E.SSN.SWSS.W",
+    3,
   ],
   [
     "Dune Crossing",
     24,
     "Biscuit",
-    "ENNEENCNNE..NENNNNWWWWWEEEESEEENSEC.CC.SSESE.EBENEENNN",
+    "EEEE..NWEW...EE.ENNS.ES.NNS.NEES.EES.NEN.SWWW.SSW.W.N.WEWE.NNE.WWNW.NNNN.CNEE.NSW..WSSS.WE.WE.WWEE.WSBN.WNWW",
+    3,
+  ],
+  [
+    "Skywalk",
+    24,
+    "Biscuit",
+    "EENN..SEE.E.NNS.NSNS.NNS.NS.NNS.NEEN.SW.ENS.N.ENE.WN..CEE.ESSW.WWSS..EWNN.NSNS.NSNS.NNCW.W.W.W.BSWWS",
+    3,
   ],
 ];
-for (const [layout, count, bot, route] of runs)
+for (const [layout, count, bot, route, level = 1] of runs)
   test(
     layout + " has a peaceful Ghost route with " + count + " picketers",
     () => {
-      let s = launch({ bot, layout, count, goal: "Ghost", liveAI: false });
+      let s = launch({
+        bot,
+        layout,
+        count,
+        level,
+        goal: "Ghost",
+        liveAI: false,
+      });
       assert.equal(s.drones.length, 3);
       for (const letter of route) {
         s = step(

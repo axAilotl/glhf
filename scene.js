@@ -522,6 +522,7 @@ function buildBoard(s) {
     ...(s.fires ?? []).map((f) => f.at),
     ...(s.marks ?? []).map((m) => m.at),
     ...(s.targets ?? []),
+    ...(s.throwTargets ?? []),
     s.pos,
     s.parcel,
     s.dock,
@@ -611,7 +612,7 @@ function buildBoard(s) {
       const link = connectorAt(s, point);
       if (link) connector(tile, link, point, occupied, danger, watched);
       const destination = landingAt(s, point);
-      if (destination && destination.name !== "gadget")
+      if (destination && !["gadget", "toss"].includes(destination.name))
         landing(
           tile,
           destination.kind,

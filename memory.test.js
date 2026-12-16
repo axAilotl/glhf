@@ -37,7 +37,7 @@ test("Lookouts step across to search the exit lane and cannot follow a second un
   assert.deepEqual(exit, saved);
   const swapped = step(exit, "swap");
   assert.deepEqual(swapped.patrol, exit.patrol);
-  const hidden = step(swapped, "west");
+  const hidden = step(step(swapped, "west"), "wait");
   assert.deepEqual(hidden.pos, [3, 4]);
   assert.deepEqual(hidden.visitors, exit.nextVisitors);
   assert.deepEqual(hidden.visitors, [[4, 1]]);
@@ -52,7 +52,7 @@ test("Marshals investigate for two patrol phases, ignoring unseen subsequent tur
   let s = arena(3, { pos: [4, 3] });
   s = step(s, "west");
   assert.equal(s.patrol[0].memory.remaining, 2);
-  s = step(s, "west");
+  s = step(step(s, "west"), "wait");
   assert.equal(s.patrol[0].mode, "search");
   assert.equal(s.patrol[0].memory.remaining, 1);
   assert.deepEqual(s.patrol[0].memory.target, [3, 3]);
@@ -88,14 +88,18 @@ test("Disguises, line blockers, teleporting and distraction prevent tracking", (
     assert.equal(exit.patrol[0].memory, undefined);
   }
   const jump = step(
-    arena(2, { walls: [[4, 4]], utility: "Portal", gear: "Portal" }),
-    "use",
+    step(
+      arena(2, { walls: [[4, 4]], utility: "Portal", gear: "Portal" }),
+      "use",
+      [3, 4],
+    ),
+    "wait",
   );
   assert.deepEqual(jump.pos, [3, 4]);
   assert.equal(jump.patrol[0].memory, undefined);
   const approach = step(arena(3, { pos: [5, 3] }), "north");
   assert.equal(approach.patrol[0].memory.visible, true);
-  const distracted = step(approach, "ask");
+  const distracted = step(step(approach, "ask"), "wait");
   assert.equal(distracted.patrol[0].memory, undefined);
   assert.equal(distracted.patrol[0].mode, "stunned");
 });

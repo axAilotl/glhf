@@ -388,3 +388,29 @@
     font-size: 12px;
   }
 }
+
+.round b.can-move {
+  color: #075c55;
+  background: #e2f4ef;
+  border-color: #b2d2c9;
+}
+.round b.can-act {
+  color: #90340d;
+  background: #ffefe2;
+  border-color: #edbf9f;
+}
+.round b.used-up {
+  color: #64675e;
+  background: #edede8;
+  border-color: transparent;
+}
+.controls .pass-ready {
+  background: var(--ink);
+  color: white;
+}
+@media (max-width: 410px) {
+  .round b {
+    font-size: 10px;
+    padding-inline: 5px;
+  }
+}

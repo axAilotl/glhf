@@ -107,8 +107,7 @@ export function setDown(s, piece, from, p) {
 }
 // Work out the whole push first. Then move from the far end so occupancy
 // never overlaps and a blocked line cannot consume part of an action.
-function pushLine(s, first) {
-  const d = [first[0] - s.pos[0], first[1] - s.pos[1]];
+function pushLine(s, first, d) {
   const moves = [];
   for (let at = first; unitAt(s, at);) {
     const next = offset(at, d);
@@ -120,22 +119,79 @@ function pushLine(s, first) {
   }
   return moves.length ? moves : undefined;
 }
-export function shoveTargets(s) {
-  return cardinal.map((d) => offset(s.pos, d)).filter((p) => pushLine(s, p));
-}
-export function shove(s, target) {
-  const candidates = shoveTargets(s);
-  const first = target
-    ? candidates.find((p) => same(target, p))
-    : candidates[0];
-  if (!first) throw Error("Choose an adjacent unit with room behind it.");
-  const moves = pushLine(s, first);
+function applyPush(s, moves, d) {
   for (const { at, next } of moves)
     setDown(s, takeUnit(s, unitAt(s, at)), at, next);
-  s.heading = [first[0] - s.pos[0], first[1] - s.pos[1]];
+  s.heading = [...d];
+}
+
+function shoveOptions(s) {
+  return cardinal.flatMap((d) => {
+    const at = offset(s.pos, d);
+    const moves = pushLine(s, at, d);
+    return moves ? [{ at, d, moves }] : [];
+  });
+}
+
+export function shoveTargets(s) {
+  return shoveOptions(s).map(({ at }) => at);
+}
+export function shove(s, target) {
+  const options = shoveOptions(s);
+  const push = target ? options.find(({ at }) => same(target, at)) : options[0];
+  if (!push) throw Error("Choose an adjacent unit with room behind it.");
+  applyPush(s, push.moves, push.d);
   return s.falls.length
     ? "Over the edge! Landing costs 1 HP."
-    : moves.length > 1
-      ? "Domino delivery · " + moves.length + " units pushed."
+    : push.moves.length > 1
+      ? "Domino delivery · " + push.moves.length + " units pushed."
       : "Shoved one tile.";
+}
+
+// A toss travels horizontally until contact. A gap is an optional landing
+// on the floor below, so an obstruction down there cannot block a longer arc.
+function throwOptions(s) {
+  if (s.gear !== "Forklift" || !s.carry || s.cooldown) return [];
+  const options = [];
+  for (const d of cardinal) {
+    let at = s.pos;
+    for (let range = 1; range <= 3; range++) {
+      at = offset(at, d);
+      if (!inBounds(at) || has(s.walls, at) || has(s.crates, at)) break;
+      const landing = surface(s, at);
+      if (unitAt(s, landing)) {
+        const moves = pushLine(s, landing, d);
+        if (moves) options.push({ at, d, moves });
+        if (same(landing, at)) break;
+      } else if (openTile(s, landing)) options.push({ at, d, moves: [] });
+    }
+  }
+  return options;
+}
+
+export function throwTargets(s) {
+  return throwOptions(s).map(({ at }) => at);
+}
+
+export function toss(s, target) {
+  if (s.gear !== "Forklift" || !s.carry)
+    throw Error("Equip Forklift and lift a passenger first.");
+  const options = throwOptions(s);
+  const plan = target
+    ? options.find(({ at }) => same(at, target))
+    : options.length === 1
+      ? options[0]
+      : null;
+  if (!plan)
+    throw Error("Choose a clear throw up to three tiles in a straight line.");
+  applyPush(s, plan.moves, plan.d);
+  setDown(s, s.carry, s.pos, plan.at);
+  s.carry = null;
+  s.used++;
+  const sent = plan.moves.length;
+  return (
+    "Special delivery!" +
+    (sent ? " Pushed " + sent + (sent === 1 ? " unit." : " units.") : "") +
+    (s.falls.length ? " Landing costs 1 HP." : "")
+  );
 }

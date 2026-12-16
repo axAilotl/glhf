@@ -4,7 +4,7 @@ import { chassis } from "./catalog.js";
 // Neither model receives player text, credentials or the robot's hidden position.
 export function situation(s, action) {
   if (!s.liveAI || s.patrolVersion !== 2 || !s.patrol.length) return null;
-  const confused = action === "ask";
+  const confused = action === "ask" || s.spent?.includes("ask");
   const urgent = confused || s.impact || s.roundAlarm || s.seenThisRound;
   const elapsed = s.turn - (s.lastOrder?.round ?? -10);
   if (!confused && elapsed < (urgent ? 2 : 4)) return null;
@@ -90,7 +90,7 @@ export function orderInput(report) {
       order: {
         type: "choice",
         instructions:
-          "In this fictional turn-based board game, pick a team order to stop the robot from delivering. Bumps cost a robot HP. Picketers move one tile each; units with their own clues investigate independently. Use only recent sightings. Avoid leaving other routes open.",
+          "In this fictional turn-based board game, pick a team order to stop the robot from delivering. Bumps cost a robot HP. Each picketer can move one tile and bump an adjacent courier that phase. Units with clues investigate independently. Use only recent sightings. Avoid leaving other routes open.",
         criteria,
       },
     },

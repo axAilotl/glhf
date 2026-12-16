@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 
+const published = new Set();
+
 async function publish(page, title) {
   await page.fill("#share-name", title);
   await page.click("#publish");
   await page.waitForSelector("#shared-url");
   const link = await page.inputValue("#shared-url");
+  published.add(link);
   await page.click("#close");
   return link;
 }
@@ -72,6 +75,19 @@ async function remove(page, kind, link) {
   await page.waitForSelector("#revoke", { state: "detached" });
   await page.click("#close");
   assert.equal((await page.request.get(link)).status(), 404);
+  published.delete(link);
+}
+
+// If a later assertion fails during play, the host may still be in a run.
+// Open the library in the same disposable profile before it closes.
+export async function cleanupShares(context) {
+  if (!published.size) return;
+  const page = await context.newPage();
+  for (const link of published) {
+    const url = new URL(link);
+    await page.goto(url.origin);
+    await remove(page, url.pathname.split("/")[1], link);
+  }
 }
 
 export async function visitShares(browser, host, map, replay) {
@@ -96,7 +112,10 @@ export async function visitShares(browser, host, map, replay) {
       await visitor.locator('.timeline [data-step="0"]').isVisible(),
       false,
     );
-    await visitor.getByText("Wait for the patrol", { exact: true }).click();
+    await visitor
+      .getByText("Wait for the patrol", { exact: true })
+      .first()
+      .click();
     assert.ok(Number(await visitor.inputValue("#seek")) > 1);
     await visitor.click("#share-replay");
     await visitor.waitForSelector("#shared-url");

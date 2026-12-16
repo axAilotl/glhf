@@ -160,6 +160,10 @@ try {
   assert.ok(state.deadline);
   await play("east");
   assert.equal(state.parcel, null);
+  assert.equal(state.movesLeft, 0);
+  assert.equal(state.actionsLeft, 1);
+  await call("play", { action: "east" }, true);
+  await play("wait");
   await play("east");
 
   async function finish(wins) {
@@ -198,13 +202,32 @@ try {
     "15-second pass, stale action rejection, human takeover, climb and clock replay passed",
   );
 
+  // Both equipped and built-in flight must reject an otherwise clear landing
+  // on the opposite side of an unbroken ceiling, including direct MCP targets.
+  await loadout("Faxwell");
   await call("launch");
   await visible("[data-action=special]");
-  for (const target of [upperParcel, [2, 10], upperDock]) {
+  const rim = [1, 10, 1];
+  await call("play", { action: "special", target: rim }, true);
+  await play("swap");
+  await call("play", { action: "use", target: upperParcel }, true);
+  assert.equal(state.jetCharges, 3);
+  assert.equal(state.actionsLeft, 1);
+  await visible('[data-slot="Jetpack"][aria-pressed="true"]');
+  await click("#back");
+  await visible("#go");
+  await call("observe");
+  await call("edit_map", { voids: [[0, 10, 1]] });
+  await call("launch");
+  for (const target of [rim, [0, 10], rim]) {
     assert.ok(state.specialExits.some((p) => String(p) === String(target)));
     await play("special", target);
     assert.deepEqual(state.pos, target);
+    assert.ok(state.jump.path.some((p) => String(p) === "0,10,1"));
+    if (target !== rim || state.turn === 1) await play("wait");
   }
+  await play("east");
+  await play("east");
   await finish(2);
 
   await loadout("Reboot");
@@ -215,6 +238,8 @@ try {
   await play("swap");
   assert.equal(state.gear, "Jetpack");
   assert.equal(state.jetCharges, 3);
+  await call("play", { action: "use", target: upperParcel }, true);
+  await play("wait");
   await call("play", { action: "use", target: upperDock }, true);
   assert.equal(state.jetCharges, 3);
   await play("use", upperParcel);
@@ -225,7 +250,15 @@ try {
 
   await call("edit_map", { spawns: [[7, 10]], count: 1 });
   await call("launch");
-  for (let n = 0; n < 6 && !state.specialExits.length; n++) await play("east");
+  assert.equal(state.maxMoves, 1);
+  for (let n = 0; n < 10 && !state.specialExits.length; n++)
+    await play(state.movesLeft ? "east" : "wait");
+  assert.equal(state.integrity, state.maxHP - 1);
+  assert.equal(state.impact.held, true);
+  assert.deepEqual(state.pos, state.impact.from);
+  console.log(
+    "Solid-deck rejection, shaft traversal, action budgets and same-patrol damage without moving Stampede passed",
+  );
   const adjacent = state.specialExits[0];
   assert.ok(adjacent);
   await visible("[data-action=special]:enabled");
@@ -245,7 +278,7 @@ try {
   const pad = [3, 10];
   await call("edit_map", { base: "blank", dronesAt: [pad], count: 0 });
   await call("loadout", {
-    bot: "Stampede",
+    bot: "Otto",
     weapon: "Mortar",
     utility: "Forklift",
   });
@@ -256,11 +289,14 @@ try {
   await play("use", pad);
   assert.equal(state.carry.kind, "bot");
   await play("swap");
+  await play("wait");
   await play("use", pad);
+  await play("wait");
   assert.deepEqual(state.marks, [{ at: pad, remaining: 1 }]);
   await play("swap");
   await play("use", pad);
   assert.equal(state.carry, null);
+  await play("wait");
   assert.deepEqual(state.drones, []);
   assert.deepEqual(state.blasts, [pad]);
   await page
@@ -286,7 +322,10 @@ try {
     voids: [[8, 10, 1]],
   });
   await call("launch");
-  for (let n = 0; n < 5; n++) await play("east");
+  for (let n = 0; n < 5; n++) {
+    if (!state.movesLeft) await play("wait");
+    await play("east");
+  }
   await play("shove", [6, 10, 1]);
   await play("east");
   assert.deepEqual(state.shoveTargets, [[7, 10, 1]]);
@@ -308,6 +347,53 @@ try {
   await click('[data-floor-view="0"]');
   console.log(
     "Agent setup, human shove and picketer fall from L1 to L0 passed",
+  );
+  await click("#back");
+  await visible("#go");
+  await call("observe");
+  const edge = [3, 10, 1];
+  await call("edit_map", {
+    base: "blank",
+    floors: 2,
+    start: [0, 10, 1],
+    ramps: [[1, 10]],
+    workers: [[0, 9, 1], edge],
+    voids: [[4, 10, 1]],
+    count: 0,
+  });
+  await call("launch");
+  if (state.gear !== "Forklift") await play("swap");
+  await play("use", [0, 9, 1]);
+  await call("play", { action: "throw", target: edge }, true);
+  await play("wait");
+  assert.ok(state.throwTargets.some((t) => String(t) === String(edge)));
+  const moves = state.movesLeft;
+  await visible("[data-action=throw]:enabled");
+  await page.keyboard.press("t");
+  await page
+    .locator("[data-exit]")
+    .filter({ hasText: "3, 10 · Push Worker" })
+    .click();
+  await page
+    .locator(".feed small")
+    .filter({ hasText: /Human.*throw/ })
+    .waitFor();
+  await call("observe");
+  assert.equal(state.actionsLeft, 0);
+  assert.equal(state.movesLeft, moves);
+  assert.equal(state.carry, null);
+  assert.deepEqual(state.workers, [[4, 10], edge]);
+  assert.deepEqual(state.workerHP, [3, 4]);
+  await click("#watch");
+  await visible("#seek");
+  await page.locator(".timeline button").last().click();
+  await page
+    .getByText(/Pushed 1 unit/)
+    .first()
+    .waitFor();
+  await click("#exit");
+  console.log(
+    "Human Forklift throw, edge collision, MCP observation, replay and both action orders passed",
   );
   await click("#link");
   await click("#disconnect");

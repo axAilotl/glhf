@@ -25,6 +25,7 @@ import { rotate, zoom, setFloor, viewFloor } from "./scene.js";
 import { dirs, distance } from "./game.js";
 import { has, floorOf, canRide } from "./board.js";
 import { stride } from "./mobility.js";
+import { surface, unitAt } from "./units.js";
 import { linkLabels } from "./decks.js";
 import { orderLabels } from "./director.js";
 import { describe } from "./run.js";
@@ -85,39 +86,45 @@ export function overlay(s, replaying = false) {
     .forEach((b, i) => (b.onclick = controls[i]));
 }
 function status(s, done) {
-  const warn = s.threat && !done;
+  const hit = s.impacts?.length;
+  const warn = (s.threat || hit) && !done;
   const label = done
     ? s.phase === "won"
       ? "Shift complete"
       : "Shift over"
-    : warn
-      ? "Shove incoming"
-      : s.shield
-        ? "Bubble · " + s.shield
-        : s.cover
-          ? "Hidden · " + s.cover + (s.cover === 1 ? " step" : " steps")
-          : s.suspicion
-            ? "Suspicious"
-            : s.alert
-              ? "Searching · " + s.alert
-              : "Undetected";
+    : hit
+      ? hit + (hit === 1 ? " hit" : " hits") + " this patrol"
+      : warn
+        ? "Shove incoming"
+        : s.shield
+          ? "Bubble · " + s.shield
+          : s.cover
+            ? "Hidden · " + s.cover + (s.cover === 1 ? " step" : " steps")
+            : s.suspicion
+              ? "Suspicious"
+              : s.alert && s.patrol.length
+                ? "Searching · " + s.alert
+                : "Undetected";
   return `<div class="stealth ${warn ? "danger" : ""}" aria-live="polite">
  <div class="row"><b>${label}</b><small>Alarms ${s.alarms}</small></div>
  <div class="row health"><small>Integrity ${s.integrity}/${s.maxHP}</small>${Array.from({ length: s.maxHP }, (_, i) => '<i class="' + (s.integrity > i ? "intact" : "") + '"></i>').join("")}</div>
  ${s.patrol.some((unit) => unit.mode === "search") && !warn ? "<small class='search-status'>Following your last move</small>" : ""}
  ${s.liveAI && s.lastOrder ? `<small class="last-order">${s.lastOrder.fallback ? "Local" : "Clef"} · R${s.lastOrder.round} · ${orderLabels[s.lastOrder.order]}</small>` : ""}
- ${warn ? "<p>Leave the red tile before the round ends or stop the picketer. A shove can dislodge the parcel.</p>" : ""}
+ ${warn && s.threat ? "<p>A shove is pending on the red tile.</p>" : ""}
  ${s.workerEvents?.length ? "<p>" + (s.workerEvents[0].lost ? "Worker lost" : "Worker under attack at " + s.workerEvents[0].at) + "</p>" : ""}</div>`;
 }
 function equipment(s) {
   return `<div class="loadout">${[s.weapon, s.utility].map((v, i) => `<button class="outline" aria-pressed="${s.gear === v}" data-slot="${v}" title="${kits[v]}">${s.gear === v ? "" : icon(Repeat)}<span>${v}<small>${s.cooldowns[v] ? "Recharge " + s.cooldowns[v] : i ? (v === "Jetpack" ? s.jetCharges + "/3 charges" : "Utility") : s.maxAmmo ? s.ammo + "/" + s.maxAmmo + " ammo" : "Melee"}</small></span></button>`).join("")}</div>
- <p class="gear-hint">${s.carry && s.gear === "Forklift" ? "Choose an adjacent landing to release your passenger." : kits[s.gear]}</p>
+ <p class="gear-hint">${s.carry && s.gear === "Forklift" ? "Drop next to you [E] or throw up to 3 tiles in a straight line [T]. A hit pushes the line." : kits[s.gear]}</p>
  ${effects(s)}`;
 }
 function effects(s) {
   const items = [];
-  if (s.carry)
+  if (s.carry) {
     items.push("Carrying " + s.carry.kind + " · " + s.carry.unit.hp + " HP");
+    if (s.carry.unit.memory)
+      items.push("Last sighting · " + s.carry.unit.memory.target);
+  }
   if (s.double) items.push("Double · " + s.double.remaining + " left");
   if (s.gear === "Double" && !s.double)
     items.push("Moves recorded · " + (s.trail?.length ?? 0) + "/3");
@@ -140,15 +147,21 @@ function tactical(s, btn) {
   const { kind, allowed } = s.connector ?? {};
   const skill = upgrades[s.bot];
   const shove = s.shoveTargets?.length ? btn("shove", "Shove [V]") : "";
+  const toss =
+    s.gear === "Forklift" && s.carry
+      ? btn("throw", "Throw [T]", !s.throwTargets?.length)
+      : "";
   const cross = kind
     ? btn(
         "climb",
         linkLabels[kind] +
           (allowed
             ? " → L" + (1 - floorOf(s.pos)) + " [C]"
-            : canRide(s.bot, kind)
-              ? " blocked"
-              : " unavailable"),
+            : !s.movesLeft
+              ? " · no moves"
+              : canRide(s.bot, kind)
+                ? " blocked"
+                : " unavailable"),
         !allowed,
       )
     : "";
@@ -165,15 +178,16 @@ function tactical(s, btn) {
         spent,
       )
     : "";
-  return cross || special || shove
-    ? `<div class="tactical">${cross}${special}${shove}</div>`
+  return cross || special || shove || toss
+    ? `<div class="tactical">${cross}${special}${shove}${toss}</div>`
     : "";
 }
 export function play(s, { send, change, watch, publish, note, setNote, wins }) {
   overlay(s);
   const done = s.phase !== "playing";
+  const outOfActions = s.turnRules === 2 && !s.actionsLeft;
   const btn = (a, label, disabled = false) =>
-    `<button class="outline" aria-label="${a}" data-action="${a}" ${disabled ? "disabled" : ""}>${label}</button>`;
+    `<button class="outline" aria-label="${a}" data-action="${a}" ${disabled || (outOfActions && !(a in dirs) && a !== "climb" && a !== "wait") ? "disabled" : ""}>${label}</button>`;
   const near = (p) => floorOf(p) === floorOf(s.pos) && distance(p, s.pos) === 1;
   const empty = s.gear === s.weapon && s.ammo === 0;
   const spent =
@@ -194,11 +208,11 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
     `<div class="row"><span class="tagline">${s.bot} / Lv ${s.level}</span>
  <span class="pill">${icon(HardHat)} ${s.rescued}/${s.initial.workers.length} saved</span></div>
  <div class="row"><h2>${goal}</h2>${!done && s.deadline ? `<small id="turn-clock">${icon(Timer)}<span></span></small>` : ""}</div>
- <div class="row round"><b>Round ${s.turn} / ${s.limit}</b><b>${done ? s.cleared + " cleared" : s.movesLeft + (s.movesLeft === 1 ? " move left" : " moves left")}</b></div>
+ <div class="row round"><b>Round ${s.turn} / ${s.limit}</b>${done ? `<b>${s.cleared} cleared</b>` : `<b class="${s.movesLeft ? "can-move" : "used-up"}">${s.movesLeft}${s.movesLeft === 1 ? " move" : " moves"}</b>${s.turnRules === 2 ? `<b class="${outOfActions ? "used-up" : "can-act"}">${s.actionsLeft} ${s.actionsLeft === 1 ? "action" : "actions"}</b>` : ""}`}</div>
  ${status(s, done)}
  ${
    done
-     ? `<p>${s.phase === "won" ? (unlocked ? unlocked + (wins === 1 ? " and Boinger" : "") + " unlocked · " : "") + s.used + " gear uses · " + s.workersLost + " workers lost." : s.log[0]}</p>`
+     ? `<p>${s.phase === "won" ? (unlocked ? unlocked + (wins === 1 ? " and Boinger" : "") + " unlocked · " : "") + s.used + " gear uses · " + s.workersLost + " workers lost." + (s.carry ? " Still carrying a " + s.carry.kind + "." : "") : s.log[0]}</p>`
      : `
  ${equipment(s)}
  ${tactical(s, btn)}
@@ -216,7 +230,7 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
        icon([ArrowUp, ArrowLeft, ArrowDown, ArrowRight][i]) +
          ["W", "A", "S", "D"][i] +
          drop,
-       !move,
+       !move || !s.movesLeft,
      );
    })
    .join("")}</div>
@@ -227,6 +241,11 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
  <p>${safe(describe(s))}</p>${s.lastEvent?.note ? "<p>" + safe(s.lastEvent.note) + "</p>" : ""}</div>
  ${done ? '<button class="primary" id="retry">Play again</button>' : ""}
  <div class="row footer-actions"><button class="textbtn" id="back">${icon(Settings2)}Setup</button>${done ? `<button class="textbtn" id="share-result">${icon(Share2)}Share replay</button>` : `<button class="textbtn" id="note">${icon(NotebookPen)}${note ? "Edit note" : "Add note"}</button>`}<button class="textbtn" id="watch">${icon(History)}Replay</button></div>`;
+  if (!done) {
+    const pass = document.querySelector('[data-action="wait"]');
+    pass.title = "End round [Space]";
+    pass.classList.toggle("pass-ready", outOfActions || !s.movesLeft);
+  }
   countdown(s.deadline);
   $("#back").onclick = () => change({});
   $("#watch").onclick = watch;
@@ -266,22 +285,26 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
       (b.onclick = () => {
         const action = b.dataset.action;
         const targets =
-          action === "shove"
-            ? s.shoveTargets
-            : action === "special"
-              ? s.specialExits
-              : action === "use"
-                ? s.targets?.length
-                  ? s.targets
-                  : s.exits
-                : null;
+          action === "throw"
+            ? s.throwTargets
+            : action === "shove"
+              ? s.shoveTargets
+              : action === "special"
+                ? s.specialExits
+                : action === "use"
+                  ? s.targets?.length
+                    ? s.targets
+                    : s.exits
+                  : null;
         if (targets?.length > 1) {
           const heading =
-            action === "shove"
-              ? "Shove"
-              : action === "special"
-                ? upgrades[s.bot].title
-                : s.gear;
+            action === "throw"
+              ? "Throw"
+              : action === "shove"
+                ? "Shove"
+                : action === "special"
+                  ? upgrades[s.bot].title
+                  : s.gear;
           show(
             heading + " · Choose tile",
             [0, 1]
@@ -289,7 +312,7 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
                 const cells = targets
                   .map((p, i) =>
                     floorOf(p) === z
-                      ? `<button data-exit="${i}" class="outline">${p[0]}, ${p[1]}${has(s.visitors, p) ? " · Picket" : has(s.workers, p) ? " · Worker" : has(s.voids, p) ? " · Drop" : ""}</button>`
+                      ? `<button data-exit="${i}" class="outline">${p[0]}, ${p[1]}${targetLabel(s, p, action)}</button>`
                       : "",
                   )
                   .join("");
@@ -309,5 +332,21 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
           );
         } else send("play", { action });
       }),
+  );
+}
+
+function targetLabel(s, p, action) {
+  const at = surface(s, p);
+  const unit = unitAt(s, at);
+  const name = {
+    picketer: "Picket",
+    worker: "Worker",
+    bot: "Bot",
+    double: "Double",
+  }[unit?.kind];
+  const drop = floorOf(at) !== floorOf(p);
+  const push = action === "throw" && name;
+  return (
+    (drop ? " · ↓ L0" : "") + (name ? " · " + (push ? "Push " : "") + name : "")
   );
 }

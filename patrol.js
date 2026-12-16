@@ -1,8 +1,10 @@
+import { resistsPush } from "./catalog.js";
 import { loosePositions, fall, surface, openTile } from "./units.js";
 import {
   offset as add,
   tileId as key,
   floorOf,
+  connectorAt,
   atFloor,
   inBounds as inside,
   path,
@@ -83,7 +85,8 @@ function field(pos, unit, solid) {
 }
 
 // Each observer can see a departure from its own field, never the subsequent
-// steps behind cover. A jump has no visible walking direction to follow.
+// steps behind cover. Watching a climb reveals the paired landing, but does
+// not reveal the courier's subsequent route on the other floor.
 export function remember(s, previousPos) {
   if (s.patrolVersion !== 2) return;
   const solid = new Set(terrain(s).map(key));
@@ -95,11 +98,18 @@ export function remember(s, previousPos) {
     }
     const sight = s.cover ? [] : field(s.visitors[i], unit, solid);
     const visible = contains(sight, s.pos);
-    if (visible || (walked && contains(sight, previousPos))) {
+    const sawDeparture = contains(sight, previousPos);
+    const sawClimb =
+      s.turnRules === 2 && s.jump?.kind === "climb" && sawDeparture;
+    if (sawClimb) {
+      s.lastSeen = [...s.pos];
+      s.alert = Math.max(s.alert, 3);
+    }
+    if (visible || sawClimb || (walked && sawDeparture)) {
       unit.memory = {
         target: [...s.pos],
         remaining: unit.tier - 1,
-        direction: visible ? null : facing(previousPos, s.pos),
+        direction: visible || sawClimb ? null : facing(previousPos, s.pos),
         visible,
       };
     } else if (unit.memory?.visible) {
@@ -172,7 +182,18 @@ function nearest(s, target) {
   }, -1);
 }
 
-function pace(unit, p, blocked) {
+function pace(s, unit, p, blocked) {
+  // Let ordinary patrols take a connector as part of their route. After a
+  // crossing, leave the landing before considering this connector again.
+  if (
+    s.turnRules === 2 &&
+    !unit.crossed &&
+    s.floors === 2 &&
+    connectorAt(s, p)
+  ) {
+    const landing = atFloor(p, 1 - floorOf(p));
+    if (!contains(blocked, landing)) return landing;
+  }
   // Different patrol lengths and turn directions create crossing windows.
   if (unit.stride >= unit.tier + 1) {
     unit.face = (unit.face + 2) % 4;
@@ -273,7 +294,10 @@ function move(s, directive) {
   const lead = nearest(s, s.lastSeen);
   const worker = s.workers[0];
   const aggressor = nearest(s, worker);
+  const immediate = s.turnRules === 2;
+  const solid = new Set(terrain(s).map(key));
   const obstacles = [...terrain(s), s.pos, s.dock, ...loosePositions(s)];
+  if (immediate && s.double?.remaining === 0) obstacles.push(s.double.pos);
   if (s.parcel) obstacles.push(s.parcel);
   s.visitors.forEach((pos, i) => {
     const unit = s.patrol[i];
@@ -297,16 +321,23 @@ function move(s, directive) {
       return;
     }
     let next;
+    const contact = immediate && !s.cover && beside(pos, s.pos);
     if (
       s.double &&
+      (!contact || beside(pos, s.double.pos)) &&
       floorOf(pos) === floorOf(s.double.pos) &&
       gap(pos, s.double.pos) <= tiers[unit.tier].range &&
-      clearLine(pos, s.double.pos, terrain(s))
+      clearLine(pos, s.double.pos, solid)
     ) {
       unit.mode = "pursue";
       unit.stride = 0;
       delete unit.memory;
       next = approach(s, unit, pos, s.double.pos, blocked);
+    } else if (contact) {
+      unit.mode = "pursue";
+      unit.face = facing(pos, s.pos);
+      unit.stride = 0;
+      delete unit.memory;
     } else if (tracking) {
       next = investigate(s, unit, pos, blocked, s.pos);
       // Replace rather than mutate memory so a forecast cannot age live clues.
@@ -314,6 +345,15 @@ function move(s, directive) {
       if (remaining > 0)
         unit.memory = { ...tracking, visible: false, remaining };
       else delete unit.memory;
+    } else if (
+      immediate &&
+      !s.cover &&
+      gap(pos, s.pos) === 2 &&
+      contains(field(pos, unit, solid), s.pos)
+    ) {
+      // Local contact takes priority over a distant objective or team order.
+      unit.mode = "pursue";
+      next = approach(s, unit, pos, s.pos, blocked);
     } else if (objective || s.alert) {
       const chase =
         !objective &&
@@ -330,15 +370,21 @@ function move(s, directive) {
       unit.mode = "harass";
       if (harassing) {
         unit.face = facing(pos, worker);
-        harass(s, unit, worker);
+        if (!immediate) harass(s, unit, worker);
         return;
       }
       next = approach(s, unit, pos, worker, blocked);
     } else {
       unit.mode = "patrol";
-      next = pace(unit, pos, blocked);
+      next = pace(s, unit, pos, blocked);
     }
-    if (next) s.visitors[i] = next;
+    if (next) {
+      if (immediate) {
+        if (floorOf(next) !== floorOf(pos)) unit.crossed = true;
+        else delete unit.crossed;
+      }
+      s.visitors[i] = next;
+    }
   });
 }
 
@@ -367,8 +413,11 @@ export function refresh(s) {
     workers: [...s.workers],
     workerHP: [...s.workerHP],
     workerEvents: [],
+    falls: [],
+    impacts: [],
   };
   move(preview);
+  if (s.turnRules === 2) act(preview);
   recover(preview);
   s.nextSight = vision(preview);
   s.nextVisitors = preview.visitors;
@@ -382,12 +431,20 @@ export function resolveShove(s) {
   if (!threat || s.shield || s.cover || !equal(s.pos, threat.tile)) return;
   const i = s.patrol.findIndex((u) => u.id === threat.id);
   if (i < 0 || s.patrol[i].stun || !beside(s.visitors[i], s.pos)) return;
+  return pushCourier(s, i);
+}
+
+function pushCourier(s, i) {
   const from = s.pos,
     source = s.visitors[i];
   const away = [from[0] - source[0], from[1] - source[1]];
-  const landing = [away, ...directions]
-    .map((d) => surface(s, add(from, d)))
-    .find((p) => openTile(s, p));
+  // Mass changes displacement only. A resisted hit still deals damage.
+  const held = s.turnRules === 2 && resistsPush(s.bot, s.patrol[i].tier);
+  const landing = held
+    ? null
+    : [away, ...directions]
+        .map((d) => surface(s, add(from, d)))
+        .find((p) => openTile(s, p));
   const dropped = !s.parcel && !!landing;
   if (dropped) s.parcel = from;
   if (landing) {
@@ -395,12 +452,71 @@ export function resolveShove(s) {
     if (floorOf(from) !== floorOf(landing)) fall(s, from, landing);
   }
   s.integrity = Math.max(0, s.integrity - 1);
-  s.impact = { id: threat.id, from, source, dropped };
+  s.impact = {
+    id: s.patrol[i].id,
+    from,
+    source,
+    dropped,
+    ...(held ? { held: true } : {}),
+  };
   return dropped
     ? "Shoved! Recover the dropped parcel."
     : landing
       ? "Shoved back! Integrity −1."
       : "Pinned! Integrity −1.";
+}
+
+// Resolve contact *after* movement and before recovering from stun. Resolve
+// against the current board after each push. A second picketer has to be
+// adjacent to the new location and no picketer gets a second action.
+function act(s) {
+  const hp = s.integrity;
+  let moved = false;
+  for (const [i, pos] of s.visitors.entries()) {
+    if (!s.integrity) break;
+    const unit = s.patrol[i];
+    if (unit.stun) continue;
+    if (s.double && beside(pos, s.double.pos)) {
+      unit.face = facing(pos, s.double.pos);
+      unit.pressure = 0;
+      continue;
+    }
+    if (!s.cover && beside(pos, s.pos)) {
+      unit.face = facing(pos, s.pos);
+      unit.mode = "pursue";
+      unit.pressure = 0;
+      delete unit.memory;
+      s.alert = Math.max(s.alert, 3);
+      if (!s.shield) {
+        pushCourier(s, i);
+        s.impacts.push(s.impact);
+        moved ||= !equal(s.pos, s.impact.from);
+      }
+      s.lastSeen = s.pos;
+    } else if (
+      unit.mode === "harass" &&
+      s.workers[0] &&
+      beside(pos, s.workers[0])
+    ) {
+      harass(s, unit, s.workers[0]);
+    }
+  }
+  if (!s.impacts.length) return;
+  const kind = moved
+    ? "Shoved"
+    : s.impacts.every((hit) => hit.held)
+      ? "Held position"
+      : "Pinned";
+  const count = s.impacts.length === 1 ? "" : " ×" + s.impacts.length;
+  const dropped = s.impacts.some((hit) => hit.dropped);
+  return (
+    kind +
+    count +
+    "! Integrity −" +
+    (hp - s.integrity) +
+    "." +
+    (dropped ? " Recover the dropped parcel." : "")
+  );
 }
 
 export function respond(s, alarm, directive) {
@@ -411,7 +527,12 @@ export function respond(s, alarm, directive) {
     s.alert = Math.max(s.alert, alarm ? 6 : 3);
   }
   move(s, directive);
-  if (s.phase === "playing" && !s.cover && !s.shield) {
+  let message;
+  if (s.turnRules === 2) {
+    s.impacts = [];
+    s.impact = null;
+    if (s.phase === "playing") message = act(s);
+  } else if (s.phase === "playing" && !s.cover && !s.shield) {
     const i = s.visitors.findIndex((p, j) => {
       const unit = s.patrol[j];
       return !unit.stun && facing(p, s.pos) === unit.face;
@@ -425,6 +546,7 @@ export function respond(s, alarm, directive) {
   recover(s);
   s.alert = Math.max(0, s.alert - 1);
   refresh(s);
+  return message;
 }
 export const lines = [
   "Hey! No bots on the clock!",

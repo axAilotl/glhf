@@ -1,4 +1,4 @@
-import { hit, shove } from "./units.js";
+import { hit, shove, toss } from "./units.js";
 import { gadget, gadgetNames } from "./gadgets.js";
 import { kitStats } from "./catalog.js";
 import { clearLine } from "./patrol.js";
@@ -57,6 +57,7 @@ function damage(s, hits, gear) {
 export function interact(s, action, target) {
   const gear = kitStats[s.gear];
   if (action === "shove") return shove(s, target);
+  if (action === "throw") return toss(s, target);
   if (action === "help") {
     if (!target && s.carry?.kind === "worker") {
       s.rescued++;

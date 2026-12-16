@@ -22,7 +22,11 @@ test("AI runs only at a legal patrol boundary and sees no private text or hidden
   assert.throws(() => play(s, "west", prepare));
   const first = play(play(s, "swap", prepare), "north", prepare);
   assert.equal(moments.length, 0);
-  play(first, "north", prepare);
+  const lastMove = play(play(first, "north", prepare), "north", prepare);
+  assert.equal(lastMove.movesLeft, 0);
+  assert.equal(lastMove.actionsLeft, 1);
+  assert.equal(moments.length, 0);
+  play(lastMove, "wait", prepare);
   assert.equal(moments.length, 1);
   const moment = moments[0];
   assert.ok(moment.talk);

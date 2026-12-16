@@ -1,4 +1,9 @@
-import { agentMap, shareMoment, visitShares } from "./share-smoke.mjs";
+import {
+  agentMap,
+  shareMoment,
+  visitShares,
+  cleanupShares,
+} from "./share-smoke.mjs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { chromium } from "playwright";
@@ -10,8 +15,8 @@ const browser = await chromium.launch({
     ...(process.env.MAP ? ["--host-resolver-rules=" + process.env.MAP] : []),
   ],
 });
+const p = await browser.newPage({ viewport: { width: 1360, height: 820 } });
 try {
-  const p = await browser.newPage({ viewport: { width: 1360, height: 820 } });
   p.setDefaultTimeout(30000);
   const errors = [];
   p.on("pageerror", (e) => {
@@ -85,6 +90,7 @@ try {
   await p.locator("#map").getByText("Overflow", { exact: true }).waitFor();
   await p.waitForSelector('[data-value="Slime"].on');
   await call("launch");
+  assert.equal(state.liveAI, false);
   await call("say", { text: "Union approved delivery service!" });
   await p.locator(".bubble.radio").waitFor();
   await p.waitForFunction(() => window.voices.some((v) => v.speed !== 1));
@@ -98,16 +104,23 @@ try {
   await p.click('[aria-label="Zoom in"]');
   await p.click('[aria-label="Reset view"]');
   await p.click("[data-action=north]");
-  await p.getByText("1 move left", { exact: true }).waitFor();
+  await p.getByText("2 moves", { exact: true }).waitFor();
   await call("play", { action: "north", revision: state.revision }, true);
   assert.equal(state.tick, 1);
   assert.deepEqual(state.pos, [0, 9]);
   const actions = { N: "north", S: "south", E: "east", W: "west", ".": "wait" };
-  for (const c of "NNNNNENNNWNNEEEEESEENEEESE.EENE".slice(1)) {
+  for (const c of "NNN.NEN.NNE.EEE.NNN.WW.WWW.EEE.EES.EEN.EE.ESS.NN.SN.SN.SEW.EEN.EE".slice(
+    1,
+  )) {
     await call("play", {
       action: actions[c],
       note: c === "." ? "Wait for the patrol" : "Following the quiet route.",
     });
+    assert.notEqual(
+      state.phase,
+      "lost",
+      `Ghost step ${state.tick} at ${state.pos} · ${state.log[0]}`,
+    );
   }
   assert.equal(state.phase, "won");
   assert.equal(state.alarms, 0);
@@ -152,6 +165,7 @@ try {
   await p.click("#go");
   await p.keyboard.press("w");
   await p.keyboard.press("e");
+  await p.locator("[data-exit]").filter({ hasText: "2, 9" }).click();
   await p.getByText(/crossed one wall/).waitFor();
   await p.keyboard.press("x");
   await p.getByText(/6\/6 ammo/).waitFor();
@@ -210,6 +224,8 @@ try {
   assert.equal(state.ammo, 5);
   assert.equal(state.crateHP[0], 1);
   await call("play", { action: "east" }, true);
+  await call("play", { action: "break" }, true);
+  await call("play", { action: "wait" });
   await call("play", { action: "break" });
   assert.equal(state.crates.length, 0);
   assert.equal(state.ammo, 4);
@@ -220,14 +236,19 @@ try {
   assert.equal(state.ammoPacks.length, 0);
   assert.equal(state.gear, "Portal");
   await p.getByText(/Ammo pack · refilled/).waitFor();
+  assert.equal(state.movesLeft, 0);
+  await call("play", { action: "wait" });
   await call("play", { action: "east" });
   await call("play", { action: "east" });
   assert.equal(state.boxes, 2);
   await p.getByText("Box ×2", { exact: true }).waitFor();
   for (const action of ["north", "south"]) {
+    if (!state.actionsLeft || !state.movesLeft)
+      await call("play", { action: "wait" });
     await call("play", { action: "box" });
     await p.getByText("Hidden · 3 steps", { exact: true }).waitFor();
     for (const left of [2, 1, 0]) {
+      if (!state.movesLeft) await call("play", { action: "wait" });
       await call("play", { action });
       assert.equal(state.cover, left);
     }
@@ -246,5 +267,9 @@ try {
     "Camera, two slots, thin-wall portal and saved terrain/item edits passed",
   );
 } finally {
-  await browser.close();
+  try {
+    await cleanupShares(p.context());
+  } finally {
+    await browser.close();
+  }
 }

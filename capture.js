@@ -43,6 +43,9 @@ const tileLists = [
   "exits",
 ];
 const fields = [
+  "throwTargets",
+  "actionsLeft",
+  "impacts",
   "fires",
   "marks",
   "arcs",
@@ -82,9 +85,12 @@ function picture(s) {
   if (s.carry) {
     const {
       kind,
-      unit: { id, hp, tier },
+      unit: { id, hp, tier, memory },
     } = s.carry;
-    frame.carry = { kind, unit: { id, hp, tier } };
+    frame.carry = {
+      kind,
+      unit: { id, hp, tier, ...(memory ? { memory } : {}) },
+    };
   }
   frame.message = s.log[0];
   frame.bark = s.bark ? [s.bark.at, s.bark.clip ?? null] : null;
@@ -150,6 +156,16 @@ const modeNames = [
   "stunned",
 ];
 
+function readMemory({ target, remaining, visible, direction }) {
+  check(
+    inBounds(target) &&
+      number(remaining, 2) &&
+      typeof visible === "boolean" &&
+      (direction === null || number(direction, 3)),
+  );
+  return { target, remaining, visible, direction };
+}
+
 function unpack(row) {
   check(Array.isArray(row) && (row.length === 7 || row.length === 11));
   const [
@@ -178,13 +194,7 @@ function unpack(row) {
   );
   const u = { id, tier, face, hp, maxHP, stun, mode };
   if (row.length === 11) {
-    check(
-      inBounds(target) &&
-        number(remaining, 2) &&
-        typeof visible === "boolean" &&
-        (direction === null || number(direction, 3)),
-    );
-    u.memory = { target, remaining, visible, direction };
+    u.memory = readMemory({ target, remaining, visible, direction });
   }
   return u;
 }
@@ -204,8 +214,9 @@ function cleanEvent(raw, seq, round) {
     check(actions.includes(action));
     if (target != null) {
       check(
-        ["ask", "use", "break", "help", "special", "shove"].includes(action) &&
-          inBounds(target),
+        ["ask", "use", "break", "help", "special", "shove", "throw"].includes(
+          action,
+        ) && inBounds(target),
       );
       e.target = target;
     }
@@ -264,7 +275,7 @@ function decode(frame, initial, event) {
     check(list(s[key], (e) => inBounds(e?.at) && number(e.remaining, 3), 12));
     s[key] = s[key].map(({ at, remaining }) => ({ at, remaining }));
   }
-  for (const key of ["targets", "bolts", "blasts"]) {
+  for (const key of ["targets", "throwTargets", "bolts", "blasts"]) {
     s[key] ??= [];
     check(list(s[key], inBounds, 64));
   }
@@ -307,6 +318,9 @@ function decode(frame, initial, event) {
         hp,
         ...(kind !== "worker" ? { id } : {}),
         ...(kind === "picketer" ? { tier } : {}),
+        ...(kind === "picketer" && unit.memory
+          ? { memory: readMemory(unit.memory) }
+          : {}),
       },
     };
   }
@@ -357,16 +371,26 @@ function decode(frame, initial, event) {
     lost,
   }));
   if (s.phase === "won") check(s.parcel === null && same(s.pos, initial.dock));
-  if (s.impact !== null) {
-    const { id, from, source, dropped } = s.impact;
+  if (s.actionsLeft != null) check(number(s.actionsLeft, initial.maxActions));
+  const checkedImpact = ({ id, from, source, dropped, held }) => {
     check(
       unitId(id) &&
         inBounds(from) &&
         inBounds(source) &&
         typeof dropped === "boolean",
     );
-    s.impact = { id, from, source, dropped };
-  }
+    return {
+      id,
+      from,
+      source,
+      dropped,
+      ...(held === true ? { held: true } : {}),
+    };
+  };
+  if (s.impact !== null) s.impact = checkedImpact(s.impact);
+  s.impacts ??= [];
+  check(Array.isArray(s.impacts) && s.impacts.length <= MAX_SPAWNS);
+  s.impacts = s.impacts.map(checkedImpact);
   if (s.jump !== null) {
     const { from, to } = s.jump;
     check(inBounds(from) && inBounds(to));
@@ -383,7 +407,12 @@ function decode(frame, initial, event) {
           "Transpose",
         ].includes(kind),
     );
+    const { path } = s.jump;
     s.jump = kind ? { from, to, kind } : { from, to };
+    if (path != null) {
+      check(list(path, inBounds, 3) && same(path.at(-1), to));
+      s.jump.path = path;
+    }
   }
   if (s.threat !== null) {
     const { id, tile, source } = s.threat;

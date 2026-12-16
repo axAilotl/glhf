@@ -27,6 +27,12 @@ const swatch = {
 const sides = [-1, 1];
 
 export function gadgetAt(s, p) {
+  if (
+    s.gear === "Forklift" &&
+    has(s.throwTargets ?? [], p) &&
+    !has(s.targets ?? [], p)
+  )
+    return { name: "toss", label: "Throw here" };
   if (!Object.hasOwn(swatch, s.gear) || !has(s.targets ?? [], p)) return;
   const what = s.gear === "Forklift" ? (s.carry ? "Set down" : "Lift") : s.gear;
   return { name: "gadget", label: what + " target" };
@@ -297,5 +303,10 @@ export function gadgetLayer(s, deck, terrain, world, midX, midZ, mark, meters) {
           effectLabel(s, p);
         target(tile(p), swatch[s.gear], busy);
       }
+  for (const p of s.throwTargets ?? [])
+    if (visible(p) && !has(s.targets ?? [], p)) {
+      const g = tile(p);
+      target(g, 0xf05819, occupied(p));
+    }
   return actors;
 }

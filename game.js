@@ -40,6 +40,7 @@ import {
   refresh,
   remember,
 } from "./patrol.js";
+import { throwTargets } from "./units.js";
 import { interact } from "./interactions.js";
 import { mobility, walk, special } from "./mobility.js";
 export { same, distance } from "./board.js";
@@ -61,6 +62,7 @@ export const actions = [
   "climb",
   "special",
   "shove",
+  "throw",
 ];
 export const goals = ["Delivery", "Ghost", "Pacifist", "Rush"];
 export const defaults = {
@@ -75,6 +77,7 @@ export const defaults = {
   boxSteps: BOX_STEPS,
   boxCapacity: 2,
   patrolVersion: 2,
+  turnRules: 2,
   liveAI: true,
   difficulty: "Normal",
 };
@@ -128,8 +131,20 @@ export function setup(config = {}) {
     ...stats(c.bot, c.level),
   };
 }
-export function launch(config) {
-  const start = setup(config);
+export function launch(config, legacy = false) {
+  // Earlier command logs used one combined turn and different movement stats.
+  // Only restoreRun opts in. New games never accept rules from a loadout.
+  const start = setup(
+    legacy && config.start ? { ...config, layout: "Custom" } : config,
+  );
+  if (legacy) {
+    start.layout = config.layout;
+    start.turnRules = 1;
+    start.maxMoves =
+      config.maxMoves ??
+      (config.bot === "Dusty" ? 2 + Number(config.level >= 3) : start.maxMoves);
+    start.maxActions = 0;
+  }
   const s = structuredClone(start);
   const blocked = [...terrain(s), ...s.workers];
   const distance =
@@ -145,6 +160,10 @@ export function launch(config) {
     parcel: s.packageAt,
     turn: 1,
     movesLeft: s.maxMoves,
+    actionsLeft: s.maxActions,
+    stepsTaken: 0,
+    spent: [],
+    impacts: [],
     limit: s.goal === "Rush" ? rounds + 6 : Math.max(30, rounds * 2 + 10),
     ammo: s.maxAmmo,
     ammoPacks: s.maxAmmo ? [...s.ammoAt] : [],
@@ -176,8 +195,20 @@ export function launch(config) {
   return options(seed(s));
 }
 function options(s) {
-  s.targets = targets(s);
-  return mobility(s);
+  mobility(s);
+  const canAct = s.turnRules !== 2 || s.actionsLeft > 0;
+  s.targets = canAct ? targets(s) : [];
+  s.throwTargets = canAct ? throwTargets(s) : [];
+  if (!canAct) {
+    s.exits = [];
+    s.specialExits = [];
+    s.shoveTargets = [];
+  }
+  if (!s.movesLeft) {
+    if (s.connector) s.connector.allowed = false;
+    s.drops = [];
+  }
+  return s;
 }
 function collect(s, end = false) {
   const take = (key) => {
@@ -222,7 +253,8 @@ function checkSight(s, loud) {
 }
 function finishRound(s, action, director, onPatrol) {
   s.pendingThreat = null;
-  const impact = resolveShove(s);
+  const split = s.turnRules === 2;
+  let impact = split ? null : resolveShove(s);
   beforePatrol(s);
   if (impact && s.integrity > 0) collect(s, true);
   if (s.integrity <= 0) {
@@ -234,16 +266,26 @@ function finishRound(s, action, director, onPatrol) {
     return "Shift over. Parcel undelivered.";
   }
   for (const name of [s.weapon, s.utility]) {
-    if (name === s.gear && ["use", "break"].includes(action)) continue;
+    if (
+      split
+        ? s.spent.includes(name)
+        : name === s.gear && ["use", "break"].includes(action)
+    )
+      continue;
     s.cooldowns[name] = Math.max(0, s.cooldowns[name] - 1);
   }
-  if (action !== "special")
+  if (split ? !s.spent.includes("special") : action !== "special")
     s.specialCooldown = Math.max(0, (s.specialCooldown ?? 0) - 1);
   s.cooldown = s.cooldowns[s.gear];
-  s.shield = Math.max(0, s.shield - 1);
+  if (!split) s.shield = Math.max(0, s.shield - 1);
   if (s.seenThisRound && !s.roundAlarm) s.alert = Math.max(s.alert, 2);
   onPatrol?.(s);
-  respond(s, !!s.roundAlarm, director);
+  const response = respond(s, !!s.roundAlarm, director);
+  if (split) {
+    impact = response;
+    s.shield = Math.max(0, s.shield - 1);
+    if (s.impact && s.integrity > 0) collect(s, true);
+  }
   const prevCount = s.visitors.length;
   afterPatrol(s);
   if (
@@ -256,6 +298,15 @@ function finishRound(s, action, director, onPatrol) {
 
   s.roundAlarm = s.seenThisRound = false;
   s.turn++;
+  if (split) {
+    s.spent = [];
+    s.actionsLeft = s.maxActions;
+    s.stepsTaken = 0;
+    if (s.integrity <= 0) {
+      s.phase = "lost";
+      return [impact, "Robot disabled. Shift over."].filter(Boolean).join(" ");
+    }
+  }
   s.movesLeft = s.maxMoves + (s.pendingBoost || 0);
   s.pendingBoost = 0;
   return impact;
@@ -269,7 +320,9 @@ export function step(state, action, target, director, onPatrol) {
     (!Array.isArray(target) ||
       !target.every(Number.isInteger) ||
       !inBounds(target) ||
-      !["help", "use", "break", "ask", "special", "shove"].includes(action))
+      !["help", "use", "break", "ask", "special", "shove", "throw"].includes(
+        action,
+      ))
   )
     throw Error("Invalid target.");
   const s = structuredClone(state);
@@ -286,10 +339,17 @@ export function step(state, action, target, director, onPatrol) {
     return options(s);
   }
   s.jump = null;
-  // Walking away and back in the same round still leaves the announced tile exposed.
+  const split = s.turnRules === 2;
   const moving = Object.hasOwn(dirs, action) || action === "climb";
+  const spending = !moving && action !== "wait";
+  if (split && spending) {
+    if (!s.actionsLeft) throw Error("No actions left. Move or end this round.");
+    s.actionsLeft--;
+    s.spent.push(action === "use" || action === "break" ? s.gear : action);
+  }
   const loud =
     action === "shove" ||
+    action === "throw" ||
     action === "special" ||
     action === "ask" ||
     action === "use" ||
@@ -304,6 +364,7 @@ export function step(state, action, target, director, onPatrol) {
     if (s.movesLeft < 1) throw Error("No moves left.");
     const movement = walk(s, dirs[action]);
     s.movesLeft--;
+    if (split) s.stepsTaken++;
     const pickup = s.integrity > 0 && collect(s);
     msg =
       [movement, pickup].filter(Boolean).join(" ") || "Moved " + action + ".";
@@ -318,17 +379,20 @@ export function step(state, action, target, director, onPatrol) {
   } else {
     msg =
       action === "special" ? special(s, target) : interact(s, action, target);
-    if (s.jump) msg = collect(s, true) || msg;
+    if (s.jump) msg = collect(s, !split) || msg;
     s.cover = 0;
   }
   rememberMove(s, state.pos);
   burn(s);
   if (s.pendingThreat && same(s.pendingThreat.tile, s.pos))
     s.threat = s.pendingThreat;
-  checkSight(s, loud || s.cleared > state.cleared);
-  remember(s, state.pos);
+  // Passing the unused part of the turn is not a second visit to a tile.
+  if (!split || action !== "wait" || (!s.spent.length && !s.stepsTaken)) {
+    checkSight(s, loud || s.cleared > state.cleared);
+    remember(s, state.pos);
+  }
   if (moving && s.cover) s.cover--;
-  if (!moving && action !== "box") s.cover = 0;
+  if (!split && !moving && action !== "box") s.cover = 0;
   if (!s.integrity) {
     s.phase = "lost";
     msg = s.falls.length
@@ -343,8 +407,13 @@ export function step(state, action, target, director, onPatrol) {
   } else if (!s.parcel && same(s.pos, s.dock)) {
     s.phase = "won";
     msg = "Delivered. Capitalism survives.";
-  } else if (!moving || !s.movesLeft) {
-    msg = finishRound(s, action, director, onPatrol) || msg;
+  } else if (
+    split
+      ? action === "wait" || (!s.movesLeft && !s.actionsLeft)
+      : !moving || !s.movesLeft
+  ) {
+    const response = finishRound(s, action, director, onPatrol);
+    if (response) msg = response;
   } else {
     if (s.threat && !same(s.threat.tile, s.pos)) {
       s.pendingThreat = s.threat;
