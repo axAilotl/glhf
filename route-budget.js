@@ -101,11 +101,14 @@ function geometry(b, kind, graphs) {
   const route = { A, B: graphs.B === graphs.A ? A : trips(b, graphs.B) };
   const walk = (path) => path.slice(1).map((p) => stepCost(b, p, kind));
   const length = (path) => walk(path).reduce((sum, n) => sum + n, 0);
-  const checkFair = (a, c, label) => {
+  const checkFair = (a, c, label, slack = 1) => {
     const [left, right] = [length(a), length(c)];
-    if (Math.abs(left - right) > 1)
+    if (Math.abs(left - right) > slack)
       problem(
-        label + " differs by more than one step between sides",
+        label +
+          " differs by more than " +
+          (slack > 1 ? "two steps" : "one step") +
+          " between sides",
         left > right ? a[0] : c[0],
       );
   };
@@ -146,13 +149,15 @@ function geometry(b, kind, graphs) {
   });
   const home = transfers(route.A);
   if (!b.teamRamps) return { openings, ...home, walk, length };
-  // Team ramps can leave one side with the longer rotation. Meetings move both
-  // teams together. Branches mirror, so each team starts from its own.
+  // Team ramps can leave one side with the longer rotation. Branches mirror, so
+  // each team starts from its own. Meetings move both teams together, and a 3×3
+  // meeting sits half a tile off the middle of the map at either end.
   const away = transfers(route.B);
   const mirror = dom
     ? [route.B(c, m), route.B(m, a), route.B(c, a)]
     : away.rotations;
-  home.rotations.forEach((path, i) => checkFair(path, mirror[i], "Rotation"));
+  for (const [i, path] of home.rotations.entries())
+    checkFair(path, mirror[i], "Rotation", dom ? 1 : 2);
   return { openings, ...home, away, walk, length };
 }
 
