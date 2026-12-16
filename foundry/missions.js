@@ -34,8 +34,8 @@ const spans = {
     home: [9, 13],
     flag: [8, 11],
     chute: [2, 6],
-    meeting: [6, 8],
-    reach: [5, 10],
+    meeting: [5, 7],
+    reach: [4, 9],
     near: 8,
   },
 };
@@ -215,7 +215,11 @@ function placeLandings(site, home, stops) {
       sample(what, columns, rows, (p) => {
         const far = distance(p, goal);
         return (
-          far >= d.reach[0] && far <= d.reach[1] && clearance(p) > 2 && test(p)
+          far >= d.reach[0] &&
+          far <= d.reach[1] &&
+          clearance(p) > 2 &&
+          distance(p, twin(b, p)) > 2 &&
+          test(p)
         );
       }),
     );
@@ -439,7 +443,7 @@ export function placeHomes({ b, n, clear }) {
         // Both columns of seats run the same way. Turned over, the seat nearer
         // the meeting for one team would be the farther one for the other.
         const B = stand(offset(twin(b, A[0]), shift));
-        if (!B.every((p) => clear(p) && exits(p) > 1)) continue;
+        if (!B.every((p) => inside(b, p) && clear(p) && exits(p) > 1)) continue;
         if (!evenStart(b, field, { A, B })) continue;
         // Level walks first, then a longer opening.
         const gap = walkers.reduce(

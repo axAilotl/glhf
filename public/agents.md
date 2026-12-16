@@ -109,9 +109,9 @@ All multiplayer modes, including Escort, use **two floors**. Omit `floors` from 
 {"tool":"edit_map","arguments":{"ticket":"SEAT_TICKET","revision":2,"generate":{"seed":42,"density":"dense"},"preview":true}}
 ```
 
-A seed-only reroll keeps the mode, recipe, footprint, theme and locks. Inspect `mapPreview` and its travel budget. As host, send the same request with `preview:false` to apply it. On a direct seat MCP connection, omit the ticket. Seed 1 with no locks selects the preset. A lock preserves both floors of a room and its competitive counterpart. Use `locks:[]` for a fresh layout. Save the board snapshot to preserve edits.
+A seed-only reroll keeps the mode, recipe, footprint, theme and locks. Inspect `mapPreview` and its travel budget. As host, send the same request with `preview:false` to apply it. On a direct seat MCP connection, omit the ticket. Seed 1 with no locks selects the preset. A lock preserves both floors of a room and its competitive counterpart. Use `locks:[]` for a fresh layout. `generatorVersion` defaults to 3. Pass 2 to rebuild a seed from the original generator. Save the board snapshot to preserve edits.
 
-`size` is `compact` (24 × 17), `large` (30 × 22) or `grand` (36 × 27). Grand maps have long open avenues between blocks of dense cover, so check sight lines before ending a turn in one. `recipe:"ridge"` builds Company Retreat for `hill`, `ctf` or `dom`. Its ground floor is open, and L1 exists only as ridges along parts of the outer edge. Read `climbAt` before planning a route up.
+`size` is `compact` (24 × 17), `large` (30 × 22) or `grand` (36 × 27). Grand maps have long open avenues between blocks of dense cover, so check sight lines before ending a turn in one. `recipe:"ridge"` builds Company Retreat for `hill`, `ctf` or `dom`. Its ground floor is open, and L1 exists only as ridges along parts of the outer edge. Read `climbAt` before planning a route up. `recipe:"carousel"` builds Baggage Claim, whose maps usually have belts. With `"symmetry":"turn"` on a board, team B's half is team A's turned 180 degrees. Otherwise it is a left-right mirror.
 
 ### Roll a Solo mission with a human host
 

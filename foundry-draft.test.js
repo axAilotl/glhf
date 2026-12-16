@@ -35,7 +35,22 @@ for (const [recipe, mode, size] of drafts)
   });
 
 // Published seeds are promises here too. See foundry-golden.test.js.
-const golden = {};
+const golden = {
+  "packing/hill/compact": "dcff5d866f21231a",
+  "packing/dom/large": "548b9ad5b3fda771",
+  "merger/ctf/grand": "69876e2267e673af",
+  "merger/dom/compact": "452452dde9a40bd9",
+  "merger/hill/large": "65c80161f60a181d",
+  "duty/dom/grand": "2b4216dcd881977c",
+  "duty/ctf/compact": "f846e54bd8380fd3",
+  "duty/hill/large": "bb275d01d20d517c",
+  "ridge/hill/grand": "9acf3e236352399b",
+  "ridge/dom/compact": "7f4458d5acf2c197",
+  "ridge/ctf/large": "ae35124e9650d69e",
+  "carousel/dom/grand": "f78578243449800e",
+  "carousel/hill/compact": "cc2339df84ba8448",
+  "carousel/ctf/large": "8f1ceab9bb7f1d95",
+};
 test("current seeds still build the same boards", () => {
   for (const [key, expected] of Object.entries(golden)) {
     const [recipe, mode, size] = key.split("/");

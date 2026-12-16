@@ -48,7 +48,11 @@ function styleFor(b, attempt) {
   // A plan that keeps failing gives up its rarest demands first.
   if (attempt > 7) style.hostile = false;
   if (attempt > 11) style.rival = style.split = false;
-  if (attempt > 17) style.turn = false;
+  // Meetings on the ground of a turned map fit almost any round cap.
+  if (attempt > 11 && b.mode === "hill" && leans.turn) {
+    style.turn = true;
+    style.loft = false;
+  }
   return style;
 }
 
