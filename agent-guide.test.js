@@ -46,6 +46,8 @@ test("agent guide examples use their destination's actual request format and sch
     "edit_map",
     "solo",
     "feedback",
+    "register_agent",
+    "agent_profile",
     "join_queue",
     "queue_status",
     "observe",

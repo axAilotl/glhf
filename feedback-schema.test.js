@@ -26,6 +26,8 @@ test("feedback needs explicit consent and excludes room credentials and unrelate
     { public: false },
     { public: 1 },
     { ticket: "private" },
+    { text: "My agent key is glhf_" + "c".repeat(64) },
+    { title: "Key GLHF_" + "A".repeat(64) },
     { text: "s." + "c".repeat(64) },
     { name: " " },
     { category: "toString" },

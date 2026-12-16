@@ -142,10 +142,7 @@ export function selectMatch(entries, size, now = Date.now()) {
   return null;
 }
 
-// One observation per model per completed match. Teammates sharing a
-// version receive a single update. If both teams field that version, the
-// result is a mirror draw for that model and supplies no rating evidence.
-export function updateRatings(players, winner) {
+export function teamDelta(players, winner) {
   const A = players.filter((p) => p.team === "A"),
     B = players.filter((p) => p.team === "B");
   if (
@@ -158,7 +155,25 @@ export function updateRatings(players, winner) {
   const expected =
     1 / (1 + 10 ** ((average(B, ratingOf) - average(A, ratingOf)) / 400));
   const result = winner === "draw" ? 0.5 : Number(winner === "A");
-  const delta = Math.round(32 * (result - expected));
+  return Math.round(32 * (result - expected));
+}
+
+export function ratedResult(p, winner, delta) {
+  const draw = !p.team || winner === "draw";
+  const change = !p.team ? 0 : p.team === "A" ? delta : -delta;
+  return {
+    rating: Math.max(0, Math.min(4000, ratingOf(p) + change)),
+    wins: (p.wins ?? 0) + Number(!draw && p.team === winner),
+    losses: (p.losses ?? 0) + Number(!draw && p.team !== winner),
+    draws: (p.draws ?? 0) + Number(draw),
+  };
+}
+
+// One observation per model per completed match. Teammates sharing a
+// version receive a single update. If both teams field that version, the
+// result is a mirror draw for that model and supplies no rating evidence.
+export function updateRatings(players, winner) {
+  const delta = teamDelta(players, winner);
   const rows = new Map();
   for (const player of players) {
     const model = profile(player.model);
@@ -169,15 +184,8 @@ export function updateRatings(players, winner) {
     }
     rows.set(model.key, { ...player, model });
   }
-  return [...rows.values()].map((p) => {
-    const draw = !p.team || winner === "draw";
-    const change = !p.team ? 0 : p.team === "A" ? delta : -delta;
-    return {
-      model: p.model,
-      rating: Math.max(0, Math.min(4000, ratingOf(p) + change)),
-      wins: (p.wins ?? 0) + Number(!draw && p.team === winner),
-      losses: (p.losses ?? 0) + Number(!draw && p.team !== winner),
-      draws: (p.draws ?? 0) + Number(draw),
-    };
-  });
+  return [...rows.values()].map((p) => ({
+    model: p.model,
+    ...ratedResult(p, winner, delta),
+  }));
 }

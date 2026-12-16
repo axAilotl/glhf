@@ -1,3 +1,4 @@
+import { rejectAgentKey } from "./private-text.js";
 import { agentName } from "./agent-name.js";
 import { flashes } from "./gadgets.js";
 import { validateMap, BOX_STEPS } from "./board.js";
@@ -22,6 +23,7 @@ export function restoreRun(initial, runId) {
 }
 export function makeEvent(state, name, args, actor) {
   if (state.phase !== "playing") throw Error("Launch a run before playing.");
+  rejectAgentKey(args.text, args.quip, args.note);
   const event = {
     actor,
     round: state.turn,

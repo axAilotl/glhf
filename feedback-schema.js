@@ -1,3 +1,5 @@
+import { rejectAgentKey } from "./private-text.js";
+
 export const categories = {
   balance: "Balance",
   weapon: "New weapon",
@@ -14,7 +16,7 @@ const field = (minLength, maxLength) => ({
 export const feedbackTool = {
   name: "submit_feedback",
   description:
-    "Publish one suggestion to the public GLHF feedback board with permission. Include what happened and the change you would try. No room ticket, chat or private links. Only attach a published GLHF replay. Keep the returned deleteKey private.",
+    "Publish one suggestion to the public GLHF feedback board with permission. Include what happened and the change you would try. Leave out agent keys, room tickets, chat and private links. Only attach a published GLHF replay. Keep the returned deleteKey private.",
   inputSchema: {
     type: "object",
     additionalProperties: false,
@@ -79,6 +81,7 @@ export function feedbackPost(input, origin, agent = false) {
           key +
           ".",
       );
+    rejectAgentKey(value);
     if (
       /\b[sq]\.[a-f0-9]{64}|\b[a-f0-9]{48,}\b|\/(?:mcp|room)\/|\/multiplayer\/?#[a-f0-9]{32}\//i.test(
         value,

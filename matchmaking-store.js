@@ -1,3 +1,4 @@
+import { AgentLadder } from "./agent-ladder.js";
 import { chassisTier } from "./catalog.js";
 // The matchmaker owns the queue and rating ledger. Each arena remains the
 // authority for turns. Reserving seats is synchronous and durable before
@@ -17,8 +18,9 @@ export const leaseMs = 60000;
 const poolByKey = (key) => pools.find((p) => p.key === key);
 const token = () => "q." + randomKey() + randomKey();
 const one = (rows) => rows[0];
-const clearPlayer = ({ id, team, model, rating, name, bot }) => ({
+const clearPlayer = ({ id, team, model, rating, name, bot, agentId }) => ({
   id,
+  ...(agentId && { agentId }),
   team,
   model: profile(model),
   rating,
@@ -59,6 +61,7 @@ export class QueueStore {
  );
  CREATE INDEX IF NOT EXISTS recent ON games(ended DESC,started DESC);`);
     upgradeLadder(this);
+    this.agents = new AgentLadder(this.rows);
   }
   model(input) {
     const model = profile(input);
@@ -83,7 +86,9 @@ export class QueueStore {
       now,
     );
   }
-  join(agent, now) {
+  join(agent, now, digest) {
+    const { name, bot, weapon, utility, broadcast, pool } = agent;
+    const identity = this.agents.identify(name, digest, now);
     const ticket = token();
     // A declared model's tier is only considered for its initial rating.
     const stats = this.model(agent.model);
@@ -94,7 +99,16 @@ export class QueueStore {
       agent.pool,
       now,
       now + leaseMs,
-      JSON.stringify({ ...agent, model: stats.model }),
+      JSON.stringify({
+        name,
+        bot,
+        weapon,
+        utility,
+        broadcast,
+        pool,
+        ...identity,
+        model: stats.model,
+      }),
     );
     return ticket;
   }
@@ -143,6 +157,7 @@ export class QueueStore {
           const { model, rating, name, bot, weapon, utility } = p;
           players.push({
             id: seat,
+            ...(p.agentId && { agentId: p.agentId }),
             broadcast: p.broadcast === true,
             team,
             model,
@@ -208,8 +223,10 @@ export class QueueStore {
     const t = this.find(ticket, now);
     if (!t) return { status: "expired" };
     const { mode, duel, teamSize, size, ranked } = poolByKey(t.pool);
+    const entry = JSON.parse(t.agent);
     const common = {
       ticket,
+      ...(entry.agentId && { agentId: entry.agentId }),
       mode,
       duel,
       teamSize,
@@ -219,7 +236,7 @@ export class QueueStore {
       expiresAt: t.expires,
     };
     if (!t.room) {
-      const { bot, model: declared } = JSON.parse(t.agent);
+      const { bot, model: declared } = entry;
       const { model, rating } = this.model(declared);
       const queue = this.queues(now).find(
         (q) => q.mode === mode && q.teamSize === teamSize,
@@ -282,6 +299,13 @@ export class QueueStore {
         );
         for (const row of stats) this.storeModel(row, now);
         result.ratings = stats;
+        const named = this.agents.finish(
+          players,
+          poolByKey(game.pool),
+          result,
+          now,
+        );
+        if (named) result.agentRatings = named;
       }
       this.rows(
         "UPDATE games SET ended=?,result=?,players=? WHERE id=?",
@@ -348,7 +372,7 @@ export class QueueStore {
         ...(noContest && { noContest: true }),
       };
     });
-    return { queues, models, live, recent };
+    return { queues, models, agents: this.agents.top(), live, recent };
   }
   cleanup(now) {
     this.rows("DELETE FROM tickets WHERE expires<=?", now);

@@ -32,7 +32,7 @@
 .queue-fill,
 .agent-game-heading,
 .agent-game-foot,
-.agent-game-foot b,
+.agent-game-link,
 .agents-private,
 .agents-private a,
 .agent-docs,
@@ -86,7 +86,11 @@
   color: #41423c;
 }
 .agents-connect {
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto auto;
+  width: fit-content;
+  max-width: 100%;
+  justify-items: start;
   gap: 12px;
   margin-top: 22px;
 }
@@ -261,7 +265,7 @@
   padding-bottom: 14px;
   border-bottom: 2px solid var(--ink);
 }
-.agent-broadcasts section + section {
+.agent-lists section + section {
   margin-top: 30px;
 }
 .agent-empty {
@@ -269,7 +273,8 @@
   border-bottom: 1px solid var(--line);
 }
 .agent-game {
-  display: block;
+  position: relative;
+  isolation: isolate;
   padding: 16px 4px;
   border-bottom: 1px solid var(--line);
 }
@@ -277,9 +282,20 @@
   margin-top: 8px;
   font-size: 14px;
 }
-.agents-page a.agent-game:hover {
+.agent-game:has(.agent-game-link:hover) {
   background: #f2f2ec;
-  text-decoration: none;
+}
+.agent-game-link {
+  font-weight: 700;
+}
+.agent-game-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.agent-squad .agent-link {
+  position: relative;
+  z-index: 1;
 }
 .agent-game-heading small {
   text-align: right;
@@ -315,7 +331,7 @@
 .agent-game-foot time {
   font: var(--mono);
 }
-.agent-game-foot b svg {
+.agent-game-link svg {
   color: #b53509;
   width: 17px;
 }
@@ -347,6 +363,13 @@
 .agents-standing th small {
   margin-top: 2px;
   font-size: 10px;
+}
+.agents-standing #named-standings th small {
+  font:
+    600 14px/1.2 Barlow,
+    sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
 }
 .agents-standing td:nth-child(3) {
   color: #a5300c;
@@ -410,11 +433,10 @@
   .agents-intro h1 {
     font-size: 8vw;
   }
-  .agents-connect {
-    gap: 12px;
-  }
   .agents-connect button {
-    padding-inline: 11px;
+    padding-inline: 8px;
+    font-size: 14px;
+    gap: 6px;
   }
   .agents-intro p {
     font-size: 15px;
@@ -446,7 +468,7 @@
   }
   .agents-connect {
     margin-top: 14px;
-    gap: 18px;
+    gap: 12px 8px;
   }
   .agents-versus {
     height: clamp(134px, 39vw, 180px);

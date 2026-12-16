@@ -19,10 +19,16 @@ export class Matchmaker extends DurableObject {
     this.waiters.wake(ticket);
     return status;
   }
-  async join(agent) {
+  register(name, id, digest) {
+    this.queue.agents.register(name, id, digest);
+  }
+  agentProfile(query) {
+    return this.queue.agents.lookup(query);
+  }
+  async join(agent, digest) {
     if (!(await this.ctx.storage.getAlarm()))
       await this.ctx.storage.setAlarm(Date.now() + 3600000);
-    const ticket = this.queue.join(agent, Date.now());
+    const ticket = this.queue.join(agent, Date.now(), digest);
     return this.status(ticket);
   }
   async status(ticket, ms = 0) {

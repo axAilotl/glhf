@@ -100,3 +100,21 @@ test("malformed or impossible recordings and pasted agent links are refused", ()
     /private room/,
   );
 });
+
+test("solo setup removes pasted keys and game messages refuse them before recording", () => {
+  const key = "glhf_" + "a".repeat(64);
+  const run = startRun({ brief: `Hello ${key} and ${key.toUpperCase()}!` });
+  assert.equal(
+    run.initial.brief,
+    "Hello [private agent key omitted] and [private agent key omitted]!",
+  );
+  assert.throws(
+    () => makeEvent(run, "say", { text: key }, "Agent"),
+    /agent key/i,
+  );
+  for (const field of ["note", "quip"])
+    assert.throws(
+      () => makeEvent(run, "play", { action: "wait", [field]: key }, "Agent"),
+      /agent key/i,
+    );
+});

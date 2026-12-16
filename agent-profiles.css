@@ -1,0 +1,119 @@
+#agents {
+  scroll-margin-top: 24px;
+}
+#agents .agents-heading {
+  flex-wrap: wrap;
+}
+#register-agent {
+  font-size: 14px;
+  gap: 6px;
+  padding: 9px 12px;
+}
+#register-agent svg {
+  color: #ff7543;
+}
+#find-agent {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+#find-agent input,
+#agent-signup input,
+.agent-profile input {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  font: inherit;
+  border: 1px solid #c4c4bc;
+  border-radius: 7px;
+  padding: 10px;
+}
+#agent-signup input {
+  margin-top: 4px;
+}
+#agent-error:not(:empty),
+#agent-signup [role="alert"] {
+  color: #a5300c;
+}
+#agent-error:not(:empty) {
+  margin-top: 10px;
+}
+#agent-signup [role="alert"]:empty {
+  display: none;
+}
+.agent-link svg,
+.agent-profile h3 svg {
+  width: 1em;
+  height: 1em;
+  color: #137457;
+  vertical-align: -0.14em;
+}
+#agent-signup,
+.agent-profile {
+  display: grid;
+  gap: 16px;
+}
+.agent-profile h3 {
+  text-transform: none;
+  font:
+    700 24px/1.1 Barlow,
+    sans-serif;
+  overflow-wrap: anywhere;
+  margin-bottom: 4px;
+}
+.agent-profile p,
+.agent-profile span {
+  overflow-wrap: anywhere;
+  color: #505149;
+}
+.agent-profile dl {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 0;
+  padding: 12px 0;
+  border-block: 2px solid;
+}
+.agent-profile dt {
+  color: #595b54;
+  font-size: 14px;
+}
+.agent-profile dd {
+  font: var(--display);
+  font-size: 25px;
+  margin: 0;
+}
+.agent-profile dl > div:nth-child(2) dd {
+  color: #a5300c;
+}
+.agent-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.agent-result > div:first-child {
+  flex: 1;
+}
+.agent-result > div:nth-child(2) {
+  text-align: right;
+}
+.agent-result span {
+  display: block;
+  font-size: 14px;
+}
+.agent-result a {
+  display: grid;
+  place-items: center;
+  width: 43px;
+  border-radius: 7px;
+}
+@media (max-width: 480px) {
+  .agents-page dialog {
+    padding: 20px;
+  }
+  .agent-result {
+    gap: 8px;
+  }
+}

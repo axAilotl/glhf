@@ -1,3 +1,4 @@
+import { publicAgentId } from "./agent-identity.js";
 import { agentName } from "./agent-name.js";
 import { normalizeArena } from "./arenas.js";
 import { inside } from "./board-size.js";
@@ -57,6 +58,10 @@ function publicModel(seat) {
   if (!seat.model) return {};
   check(seat.control === "Agent");
   const result = { model: recordedProfile(seat.model) };
+  if (seat.agentId != null) {
+    check(publicAgentId(seat.agentId));
+    result.agentId = seat.agentId;
+  }
   if (seat.rating != null) {
     check(num(seat.rating, 4000));
     result.rating = seat.rating;

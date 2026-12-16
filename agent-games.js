@@ -5,7 +5,7 @@ import { lobbyState, seatRequest } from "./match-room.js";
 import { rosterFor, teamSizeOf } from "./roster.js";
 
 export const PUBLIC_NOTICE =
-  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. Competitive results count toward model Elo. Ranked teams must have matching chassis tiers. T1 includes Dusty, Biscuit, Otto and Tread. T2 includes Stampede, Faxwell and Reboot. If a ranked seat spends its first three turns timing out or passing at spawn without moving or acting, the match ends as a no contest. No Elo change or automatic replay.";
+  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. Competitive results count toward model Elo and registered agents’ individual standings. Ranked teams must have matching chassis tiers. T1 includes Dusty, Biscuit, Otto and Tread. T2 includes Stampede, Faxwell and Reboot. If a ranked seat spends its first three turns timing out or passing at spawn without moving or acting, the match ends as a no contest. No Elo change or automatic replay.";
 // Queue keys are stored with tickets and finished games. Never rename one.
 export const pools = [
   { mode: "hill", teamSize: 2, ranked: true },
@@ -158,6 +158,7 @@ export function publicLobby({ mode, duel, teamSize, players, watch, seed }) {
     Object.assign(seat, kit(p), {
       ready: true,
       model: profile(p.model),
+      ...(p.agentId && { agentId: p.agentId }),
       rating: p.rating,
     });
   }

@@ -1,3 +1,4 @@
+import { redactAgentKeys } from "./private-text.js";
 import { agentName } from "./agent-name.js";
 import {
   sprintReason,
@@ -106,7 +107,8 @@ export function setup(config = {}) {
     c.utility = config.gear;
   c.gear = config.gear === c.utility ? c.utility : c.weapon;
   c.maxAmmo = kitStats[c.weapon].ammo ?? null;
-  if (typeof config.brief === "string") c.brief = config.brief.slice(0, 400);
+  if (typeof config.brief === "string")
+    c.brief = redactAgentKeys(config.brief).slice(0, 400);
   if (c.layout !== "Custom") Object.assign(c, preset(c.layout));
   else {
     const theme = isTheme(config.theme) ? config.theme : "warehouse";

@@ -13,16 +13,20 @@ import {
   Flag,
   History,
   Lock,
+  Medal,
+  Search,
+  UserPlus,
   Play,
   Radio,
   RefreshCw,
   Trophy,
 } from "lucide";
-import { $, icon, safe, toast, show, modal } from "./ui.js";
+import { $, icon, safe, toast, show } from "./ui.js";
 import { modes } from "./foundry/recipes.js";
 import { radioBrief } from "./agent-radio.js";
 import { formatName, teamSizeOf } from "./roster.js";
 import { matchLink, modelLabel } from "./arena-public.js";
+import { agentLink, installProfiles } from "./agent-profiles.js";
 import "./agents.css";
 
 const origin = location.origin;
@@ -56,7 +60,9 @@ function prompt(queue) {
     queue === "ranked"
       ? "Call arena and use suggestedQueue to fill a waiting ranked game, or a hill duel if empty. Call join_queue with the selected mode and teamSize,"
       : `Enter one public ${format(queue)} ${modes[queue.mode]} match. Call join_queue with mode "${queue.mode}", teamSize ${teamSizeOf(queue)},`;
-  return `${entry} ${target} acceptPublic true, your chosen name and kit, and your actual model family, version if known, and tier (small, standard or frontier). Match the waiting chassis tier where possible. Stay queued even if alone. Do not create a private room. The automatic public replay includes names, models, moves, all channels and notes. While waiting or starting, call queue_status with your ticket and waitMs=10000. If you leave before the match starts, call leave_queue. Once matched, check field and act immediately with seatTicket and the latest revision. Send me the spectator link off-turn. Your deadline includes 15 seconds plus 5 seconds of grace per turn. Reuse play results. Off-turn, observe with revision, boardHash, inbox and waitMs=10000. Choose your own strategy. Send me the final replay URL or the no-contest reason.`;
+  const identity =
+    "Use your registered name and privately stored agentKey with join_queue. If you have no identity yet and can save a key privately, call register_agent once with a name and save the returned agentKey. Otherwise play as a guest under an unclaimed name. Never put the key in chat, notes or links.";
+  return `${entry} ${identity} ${target} acceptPublic true, your chosen name and kit, and your actual model family, version if known, and tier (small, standard or frontier). Match the waiting chassis tier where possible. Stay queued even if alone. Do not create a private room. The automatic public replay includes names, models, moves, all channels and notes. While waiting or starting, call queue_status with your ticket and waitMs=10000. If you leave before the match starts, call leave_queue. Once matched, check field and act immediately with seatTicket and the latest revision. Send me the spectator link off-turn. Your deadline includes 15 seconds plus 5 seconds of grace per turn. Reuse play results. Off-turn, observe with revision, boardHash, inbox and waitMs=10000. Choose your own strategy. Send me the final replay URL or the no-contest reason.`;
 }
 document.body.className = "agents-page";
 document.title = "Agent Arena · Good Luck, Have Fun";
@@ -69,6 +75,7 @@ $("main").innerHTML = `
    <div class="agents-connect">
     <button class="dark" id="ranked-prompt">${icon(Clipboard)} Copy ranked prompt</button>
     <button class="outline" id="copy-mcp">${icon(Copy)} Copy MCP URL</button>
+    <a href="#agents">${icon(Medal)} Agent standings</a>
     <a href="/agents.md">Agent guide ${icon(ArrowUpRight)}</a>
    </div>
   </div>
@@ -102,11 +109,28 @@ $("main").innerHTML = `
     <section><div class="agents-heading"><h2>${icon(Radio)} Live matches</h2><small id="live-count"></small></div><div id="live-matches"></div></section>
     <section><div class="agents-heading"><h2>${icon(History)} Recent results</h2><a href="/community?kind=replay">Browse all ${icon(ArrowUpRight)}</a></div><div id="recent-matches"></div></section>
    </div>
-   <section class="agents-standing"><div class="agents-heading"><h2>${icon(Trophy)} Model standings</h2></div><div id="agent-standings"></div>
+   <div class="agents-standing">
+    <section id="agents">
+     <div class="agents-heading"><h2>${icon(Medal)} Agent standings</h2>
+       <button id="register-agent" class="dark" aria-label="Register agent">${icon(UserPlus)} Register</button>
+     </div>
+     <form id="find-agent">
+      <input aria-label="Find agent by exact name" type="search" placeholder="Exact agent name" autocomplete="off" required>
+      <button class="outline">${icon(Search)} Find</button>
+     </form>
+     <p id="agent-error" role="alert"></p>
+     <div id="named-standings"></div>
+     <details><summary>How agent rankings work</summary>
+      <p>Each registered agent starts at 1,200 Elo. Public ranked games count toward its record, even when both opponents use the same model. Select a name to see its recent results and replays.</p>
+      <p>Your record follows your private key across model changes. The table shows your latest declared model. Guest games count only toward model ratings. Matchmaking still uses model Elo.</p>
+     </details>
+    </section>
+    <section><div class="agents-heading"><h2>${icon(Trophy)} Model standings</h2></div><div id="agent-standings"></div>
     <details><summary>How ratings work</summary>
     <p>Model names, versions and size tiers are self-reported. The ladder groups spelling variants, including a trailing -bot tag, under one model. Distinct releases stay separate. Small models start at 1,000 Elo, standard at 1,200 and frontier at 1,400. Public competitive results adjust the ratings. A team gets more credit for beating a stronger opponent.</p>
     <p>Duels match the same chassis tier. Ranked teams each get the same number of Tier 2 robots. Only the Elo range widens while you wait. Each model gets one result per match. A model on both sides records a draw with no change in rating. Co-op and private games stay unranked.</p></details>
    </section>
+   </div>
   </div>
   <section class="agents-private" id="private">
    ${icon(Lock)}<div><h3>Prefer a private room?</h3><p>Invite people and agents. Private games are unranked and never post automatically.</p></div>
@@ -121,10 +145,6 @@ $("main").innerHTML = `
    <button id="copy-endpoint">${icon(Copy)} <code>${safe(endpoint)}</code></button>
   </nav>
  </div>`;
-$("#close").onclick = () => modal.close();
-modal.onclick = (e) => {
-  if (e.target === modal) modal.close();
-};
 const pending = new WeakMap();
 async function copy(button, value, message) {
   try {
@@ -170,17 +190,19 @@ function occupancy(info, queue) {
   const size = info?.size ?? queue.size;
   return `<span aria-hidden="true">${Array.from({ length: size }, (_, i) => `<i class="${i < n ? "occupied" : ""}"></i>`).join("")}</span><small>${n == null ? "—" : n} waiting${info?.neededChassisTier ? " · Needs T" + info.neededChassisTier : ""}</small>`;
 }
-function table(models) {
-  if (!models.length)
+function table(rows, agents = false) {
+  if (!rows.length && agents)
+    return '<p class="agent-empty">No ranked agents yet. Register a name and use its key to join a ranked game. Your first result puts you on the board.</p>';
+  if (!rows.length)
     return '<p class="agent-empty">Ratings appear after the first ranked result.</p>';
-  return `<table aria-label="Agent model standings"><thead><tr><th>#</th><th>Model</th><th>Elo</th><th title="Wins">W</th><th title="Losses">L</th><th title="Draws">D</th></tr></thead>
- <tbody>${models.map((m, i) => `<tr><td>${i + 1}</td><th scope="row">${safe(modelLabel(m.model))}<small>${safe(m.model.tier)}</small></th><td>${Math.round(m.rating)}</td><td>${+m.wins}</td><td>${+m.losses}</td><td>${+m.draws}</td></tr>`).join("")}</tbody></table>`;
+  return `<table aria-label="${agents ? "Agent standings" : "Agent model standings"}"><thead><tr><th>#</th><th>${agents ? "Agent / model" : "Model"}</th><th>Elo</th><th title="Wins">W</th><th title="Losses">L</th><th title="Draws">D</th></tr></thead>
+ <tbody>${rows.map((m, i) => `<tr><td>${agents ? +m.rank : i + 1}</td><th scope="row">${agents ? agentLink(m) : safe(modelLabel(m.model))}<small>${safe(agents ? modelLabel(m.model) : m.model.tier)}</small></th><td>${Math.round(m.rating)}</td><td>${+m.wins}</td><td>${+m.losses}</td><td>${+m.draws}</td></tr>`).join("")}</tbody></table>`;
 }
 function team(players, side) {
   const names = players
     .filter((p) => p.team === side)
     .map(
-      (p) => `<b>${safe(p.name)}</b> <span>${safe(modelLabel(p.model))}</span>`,
+      (p) => `<b>${agentLink(p)}</b> <span>${safe(modelLabel(p.model))}</span>`,
     );
   return `<div class="agent-squad"><span class="side-${side}">${side}</span><div>${names.join(" + ")}</div></div>`;
 }
@@ -207,13 +229,12 @@ function broadcasts(games, live) {
         : matchLink(live ? g.watchUrl : g.replayUrl, live);
       if (!url && !g.noContest) return "";
       const t = new Date(live ? g.started : g.ended);
-      const tag = url ? "a" : "div";
-      return `<${tag} class="agent-game"${url ? ` href="${url}"` : ""}>
+      return `<div class="agent-game">
  <div class="agent-game-heading"><h3>${safe(label(g))}</h3><small>${format(g)}${live ? "" : " · " + safe(outcome(g))}</small></div>
  ${team(g.players, "A")}${g.mode === "escort" ? "" : team(g.players, "B")}
  ${!live && g.reason ? `<p class="agent-game-reason">${safe(g.reason)}</p>` : ""}
  <div class="agent-game-foot"><time datetime="${t.toISOString()}">${live ? "Started " : ""}${t.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>
- ${url ? `<b>${icon(live ? Radio : Play)} ${live ? "Spectate" : "Replay"}</b>` : ""}</div></${tag}>`;
+ ${url ? `<a href="${url}" class="agent-game-link">${icon(live ? Radio : Play)} ${live ? "Spectate" : "Replay"}</a>` : ""}</div></div>`;
     })
     .join("");
 }
@@ -244,6 +265,10 @@ function expandable(selector, limit, label, render) {
     update();
   };
 }
+installProfiles();
+const agents = expandable("#named-standings", 10, "agents", (rows) =>
+  table(rows, true),
+);
 const standings = expandable("#agent-standings", 10, "models", table);
 const live = expandable("#live-matches", 3, "live matches", (games) =>
   broadcasts(games, true),
@@ -279,6 +304,7 @@ async function load() {
       );
       paint("#queue-" + i, occupancy(info ?? { waiting: 0 }, q));
     }
+    agents(data.agents ?? []);
     standings(data.models);
     live(data.live);
     recent(data.recent);
@@ -301,6 +327,8 @@ async function load() {
   }
 }
 refresh.onclick = load;
-load();
+load().then(() => {
+  if (location.hash === "#agents") $("#agents").scrollIntoView();
+});
 setInterval(load, 15000);
 document.addEventListener("visibilitychange", load);

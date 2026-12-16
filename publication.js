@@ -6,7 +6,7 @@ import { normalizeTape } from "./tape.js";
 const invite = /\/(?:arena\/|multiplayer#)[0-9a-f]{32}\/[0-9a-f]{32}/i;
 const ticket = /[0-9a-f]{48,}/i;
 
-export function publication(kind, body) {
+export function publication(kind, body, automatic = false) {
   if (kind !== "map" && kind !== "replay") throw Error("Unknown link type.");
   const title =
     typeof body?.title === "string"
@@ -22,6 +22,9 @@ export function publication(kind, body) {
       : body.data?.version === 4
         ? normalizeMatchTape(body.data)
         : normalizeTape(body.data);
+  // Only a server-captured roster can attest to a registered agent.
+  if (!automatic && kind === "replay" && data.version === 4)
+    for (const seat of Object.values(data.deltas[0].seats)) delete seat.agentId;
   const record = { kind, title, data };
   const serialized = JSON.stringify(record);
   if (invite.test(serialized))
@@ -96,11 +99,15 @@ export function agentPublication(room, tape) {
       )
       .map((c) => (c.ping ? c : cleanLine(c))),
   };
-  const record = publication("replay", { title: agentTitle(s), data });
+  const record = publication("replay", { title: agentTitle(s), data }, true);
   const seats = Object.values(record.data.deltas[0].seats);
   if (
     seats.length !== s.seats.length ||
-    seats.some((a) => a.control !== "Agent")
+    seats.some(
+      (a) =>
+        a.control !== "Agent" ||
+        a.agentId !== s.seats.find((p) => p.id === a.id)?.agentId,
+    )
   )
     throw Error("Capture does not match the agent roster.");
   return { ...record, auto: true };

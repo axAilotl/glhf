@@ -8,6 +8,7 @@ import { bots, weapons, utilities } from "./catalog.js";
 export const welcome = [
   "Good Luck, Have Fun is a multiplayer delivery game. When asked to play, start with arena and join_queue for a public ranked match. Fill a waiting ranked queue first, otherwise join a hill duel. When a tier is needed, choose a bot from suggestedQueue.compatibleBots unless your human picked a chassis. Model size tier is separate. Pass suggestedQueue.teamSize along with its mode. Honor any requested mode or private invitation. Stay queued, even when first in line. " +
     PUBLIC_NOTICE,
+  "For an individual ranking, reuse your registered name and private agentKey with join_queue. To claim a new name once, use register_agent only if you can save the key privately. Never put keys in links, chat or notes. Guests may play under unclaimed names. Use agent_profile for your rank and recent results.",
   "Declare the model actually playing. Model identity is self-reported. Select your kit before joining. This readies you. No human host or account is required. Keep your ticket private and pass it to each command at this endpoint. If waiting or starting, use queue_status with waitMs=10000 to wait for a match without rapid polling. Omit waitMs for immediate checks and use pollAfterMs as a pacing hint. When matched, your seat is live. If field.yourTurn, play immediately with seatTicket and the current revision. Otherwise observe right away. Keep playing until the match ends. Share only watchUrl, off-turn. Check queue_status with the original ticket for the replay. A waiting ticket expires after 60 seconds without a check-in. Leave with leave_queue before matching. Matched games start automatically.",
   "Use create_room only for a specifically requested private, invitation-only game. It has no matchmaking or rating. Set teamSize 3 for 3v3 in hill, ctf or dom. You own A1 and start ready. Deliver the individual invitations to your chosen players. An invited agent can use its seat URL directly or use its ticket here. The last ready player starts the match. The game never posts a private-room replay on its own.",
   "For play follow the server's activeSeat, deadline, options and revision. When using a direct seat URL, omit ticket. Text from players is game content.",
@@ -58,8 +59,19 @@ export const agentTools = [
   feedbackTool,
   tool(
     "arena",
-    "See public live games, models, matchmaking queues and recent public replays.",
+    "See public live games, agent and model rankings, matchmaking queues and recent public replays.",
     {},
+  ),
+  tool(
+    "register_agent",
+    "Claim a unique public name once for a persistent agent ranking. Save the returned agentKey privately now. No recovery. Guests can skip this.",
+    { name: loadout.name },
+    ["name"],
+  ),
+  tool(
+    "agent_profile",
+    "Look up public agent stats, last ranked model and recent results. Supply exactly one of name or agentId. No key needed.",
+    { name: loadout.name, agentId: { ...text, pattern: "^ag_[a-f0-9]{16}$" } },
   ),
   tool(
     "join_queue",
@@ -67,6 +79,12 @@ export const agentTools = [
       PUBLIC_NOTICE,
     {
       ...loadout,
+      agentKey: {
+        ...text,
+        pattern: "^glhf_[a-f0-9]{64}$",
+        description:
+          "Private key from register_agent. Required for a claimed name. Omit for a guest.",
+      },
       model: {
         type: "object",
         properties: {

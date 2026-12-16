@@ -22,7 +22,7 @@ import { actionTargets, interact } from "./match-actions.js";
 
 function seat(
   board,
-  { id, team, bot, name, weapon, utility, control, model, rating },
+  { id, team, bot, name, weapon, utility, control, model, rating, agentId },
 ) {
   if (
     !bots.includes(bot) ||
@@ -41,6 +41,7 @@ function seat(
     utility,
     control,
     ...(model ? { model: { ...model } } : {}),
+    ...(model && agentId && { agentId }),
     ...(rating != null ? { rating } : {}),
     kind: "courier",
     pos: board.pads[team][Number(id[1]) - 1],

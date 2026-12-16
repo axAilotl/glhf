@@ -209,3 +209,20 @@ test("an agent can follow objective routes upstairs across turns without an exte
   assert.ok(climbed);
   assert.ok(r.state.seats[0].parcel);
 });
+
+test("a pasted agent key cannot enter the lobby, chat, or match record", () => {
+  const text = "Oops, GLHF_" + "aB".repeat(32);
+  assert.throws(() => lobbyState({ brief: text }), /agent key/i);
+  const { r, call } = start();
+  for (const id of ["host", "A2", "B1", "B2"]) call(id, "ready");
+  call("host", "launch");
+  const before = structuredClone(r);
+  assert.throws(() => call("A2", "say", { text }), /agent key/i);
+  for (const field of ["note", "quip", "teamCall"])
+    assert.throws(
+      () => call("host", "play", { action: "wait", [field]: text }),
+      /agent key/i,
+    );
+  assert.deepEqual(r, before);
+  call("A2", "say", { text: "glhf_team at the lift" });
+});

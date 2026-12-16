@@ -1,3 +1,4 @@
+import { rejectAgentKey } from "./private-text.js";
 import { escortSignal, picketCall } from "./escort-director.js";
 import { adjudicateOpening } from "./ranked-opening.js";
 import { formatProblem, rosterFor, teamSizeOf } from "./roster.js";
@@ -39,6 +40,7 @@ function chooseTeamSize(r, config, board) {
   return 2;
 }
 function configure(r, config) {
+  rejectAgentKey(config.brief);
   const board = config.board
     ? normalizeArena(config.board)
     : config.generate
@@ -270,9 +272,11 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
     (!seat || id === r.hostSeat || mcp !== (seat.control === "Agent"))
   )
     throw Error("Use the assigned seat and client.");
+  const messages = [args.note, args.text, args.quip, args.teamCall];
+  rejectAgentKey(...messages);
   if (
     (r.publicMatch || r.broadcast) &&
-    [args.note, args.text, args.quip, args.teamCall].some(
+    messages.some(
       (v) =>
         typeof v === "string" &&
         /(?:[qs]\.[0-9a-f]{64}|\/(?:mcp|room|arena)\/[0-9a-f]{32,}|multiplayer#[0-9a-f]{32})/i.test(

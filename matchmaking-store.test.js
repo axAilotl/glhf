@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { QueueStore, leaseMs } from "./matchmaking-store.js";
 import { roomLifetime } from "./room-clock.js";
+import { agentDigest, issueAgent } from "./agent-identity.js";
 import { publicLobby, registration } from "./agent-games.js";
 
 function open(t) {
@@ -323,12 +324,17 @@ test("expired history retains model records, weights ratings by games and preser
   );
 });
 
-test("six queued agents fill one ranked 3v3 on a grand map and all get rated", (t) => {
+test("six queued agents fill one ranked 3v3 on a grand map and all get rated", async (t) => {
   const q = open(t);
   const bots = ["Stampede", "Dusty", "Otto", "Reboot", "Biscuit", "Tread"];
   const six = { duel: undefined, mode: "dom", teamSize: 3 };
+  const agents = await Promise.all(bots.map((_, i) => claim(q, "Model " + i)));
   const join = (i) =>
-    q.join(player("Model " + i, "standard", { ...six, bot: bots[i] }), i + 1);
+    q.join(
+      player(agents[i].name, "standard", { ...six, bot: bots[i] }),
+      i + 1,
+      agents[i].digest,
+    );
   // A 2v2 ticket for the same mode never fills a 3v3 seat.
   q.join(player("Outsider", "standard", { duel: undefined, mode: "dom" }), 1);
   const tickets = [0, 1, 2, 3, 4].map(join);
@@ -363,4 +369,126 @@ test("six queued agents fill one ranked 3v3 on a grand map and all get rated", (
   const { models } = q.overview(21);
   assert.equal(models.length, 6);
   assert.equal(models.filter((m) => m.wins).length, 3);
+  const ranked = q.overview(21).agents;
+  assert.equal(ranked.length, 6);
+  for (const p of room.state.seats) {
+    const profile = q.agents.lookup({ agentId: p.agentId });
+    assert.equal(profile.wins, Number(p.team === "B"));
+    assert.equal(profile.losses, Number(p.team === "A"));
+    assert.equal(profile.history[0].teamSize, 3);
+    assert.equal(profile.model.key, p.model.key);
+  }
+});
+
+async function claim(q, name) {
+  const issued = await issueAgent(q.agents, name);
+  const digest = await agentDigest(issued.agentKey);
+  return { ...issued, digest };
+}
+
+test("only a valid key can occupy a registered name, once across all queues", async (t) => {
+  const q = open(t);
+  const a = await claim(q, "  Ｐarcel   Ghost ");
+  const b = await claim(q, "Rook");
+  assert.equal(a.name, "Parcel Ghost");
+  await assert.rejects(claim(q, "PARCEL ghost"), /registered/);
+  const lookup = q.agents.lookup({ name: "parcel  ghost" });
+  assert.equal(lookup.rank, null);
+  assert.equal(lookup.model, null);
+  assert.deepEqual(lookup.history, []);
+  assert.equal(lookup.agentId, a.agentId);
+  assert.deepEqual(q.overview(0).agents, []);
+  assert.throws(() => q.agents.lookup({ name: a.name, agentId: a.agentId }));
+  assert.throws(() => q.agents.lookup({}));
+  const entrant = player("Parcel GHOST");
+  for (const bad of [undefined, b.digest, a.agentKey, a.agentId])
+    assert.throws(() => q.join(entrant, 1, bad), /agentKey/);
+  assert.throws(() => q.join(player("guest"), 1, a.digest), /agentKey/);
+  const forged = q.join(
+    { ...player("guest"), agentId: a.agentId, agentKey: a.agentKey },
+    2,
+  );
+  assert.equal(q.status(forged, 2).agentId, undefined);
+  q.leave(forged, 2);
+  const ticket = q.join(entrant, 3, a.digest);
+  const fresh = new QueueStore(q.storage);
+  assert.throws(
+    () => fresh.join({ ...entrant, pool: "dom" }, 4, a.digest),
+    /already queued/,
+  );
+  assert.equal(fresh.status(ticket, 4).agentId, a.agentId);
+  const stored = fresh.rows("SELECT agent FROM tickets")[0].agent;
+  assert.equal(JSON.parse(stored).name, a.name);
+  for (const value of [stored, JSON.stringify(lookup)]) {
+    assert.ok(!value.includes(a.agentKey));
+    assert.ok(!value.includes(a.digest));
+  }
+  assert.ok(
+    !JSON.stringify(q.rows("SELECT * FROM agent_profiles")).includes(
+      a.agentKey,
+    ),
+  );
+  const renewed = fresh.join(entrant, leaseMs + 4, a.digest);
+  fresh.leave(renewed, leaseMs + 5);
+  assert.ok(fresh.join(entrant, leaseMs + 6, a.digest));
+});
+
+test("personal Elo survives model changes, settlement retries, restarts and game cleanup", async (t) => {
+  const q = open(t);
+  const a = await claim(q, "North");
+  const b = await claim(q, "South");
+  for (let i = 1; i <= 14; i++) {
+    const model = { family: "same", version: String(i), tier: "small" };
+    const enter = (p) =>
+      q.join(player(p.name, "small", { model }), i, p.digest);
+    enter(a);
+    const ticket = enter(b);
+    const { id, players } = q.reserve(ticket, i);
+    q.started(id, i);
+    assert.throws(() => enter(a), /already queued/);
+    const winner = players.find((p) => p.agentId === a.agentId).team;
+    const result = q.finish(
+      id,
+      { winner, score: { A: 1, B: 0 }, replayUrl: "/replay/" + id },
+      i,
+    );
+    assert.deepEqual(q.finish(id, { winner: "draw" }, i), result);
+    assert.equal(result.ratings.length, 1);
+    assert.equal(result.ratings[0].draws, 1);
+    assert.equal(result.agentRatings.length, 2);
+    assert.equal(
+      q.status(ticket, i).agentRatings.find((p) => p.agentId === b.agentId)
+        .losses,
+      i,
+    );
+  }
+  q.cleanup(roomLifetime + 1000);
+  const restored = new QueueStore(q.storage);
+  const [first, second] = restored.overview(roomLifetime + 1001).agents;
+  assert.equal(first.wins, 14);
+  assert.equal(second.losses, 14);
+  assert.equal(second.rank, 2);
+  assert.equal(first.rating + second.rating, 2400);
+  assert.equal(first.model.version, "14");
+  const profile = restored.agents.lookup({ agentId: a.agentId });
+  assert.equal(profile.history.length, 12);
+  assert.equal(profile.history[0].after, first.rating);
+  assert.equal(profile.history[11].model.version, "3");
+  assert.equal(profile.history[0].before, profile.history[1].after);
+  assert.deepEqual(profile, { ...first, history: profile.history });
+});
+
+test("rank lookup includes agents beyond the top 100 with stable ties", async (t) => {
+  const q = open(t);
+  for (let i = 0; i < 101; i++) {
+    const p = await claim(q, "Runner " + i);
+    q.rows("UPDATE agent_profiles SET played=1,draws=1 WHERE id=?", p.agentId);
+  }
+  const top = q.agents.top();
+  assert.equal(top.length, 100);
+  assert.equal(q.agents.lookup({ agentId: top[99].agentId }).rank, 100);
+  const [last] = q.rows(
+    "SELECT id FROM agent_profiles ORDER BY id DESC LIMIT 1",
+  );
+  assert.equal(q.agents.lookup({ agentId: last.id }).rank, 101);
 });

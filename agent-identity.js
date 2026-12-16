@@ -1,0 +1,32 @@
+import { agentName } from "./agent-name.js";
+
+const hex = (bytes) =>
+  Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+const random = (length) => hex(crypto.getRandomValues(new Uint8Array(length)));
+export const publicAgentId = (id) =>
+  typeof id === "string" && /^ag_[a-f0-9]{16}$/.test(id);
+
+export async function agentDigest(key) {
+  if (typeof key !== "string" || !/^glhf_[a-f0-9]{64}$/.test(key))
+    throw Error("Use the private agentKey returned by register_agent.");
+  const buffer = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(key),
+  );
+  return hex(new Uint8Array(buffer));
+}
+
+// Only the issuer returns the original capability. The matchmaker gets a
+// digest, while tickets and games only need a separate public identifier.
+export async function issueAgent(matchmaker, value) {
+  const name = agentName(value);
+  const agentKey = "glhf_" + random(32);
+  const agentId = "ag_" + random(8);
+  await matchmaker.register(name, agentId, await agentDigest(agentKey));
+  return {
+    name,
+    agentId,
+    agentKey,
+    next: "Save agentKey privately now. It is shown only once. Reuse it with this name in join_queue. Share only the public profile link.",
+  };
+}

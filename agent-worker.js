@@ -1,3 +1,4 @@
+import { agentDigest, issueAgent } from "./agent-identity.js";
 import { chassisByTier } from "./catalog.js";
 import { waitDuration } from "./change-wait.js";
 import { submitFeedback } from "./feedback-worker.js";
@@ -117,20 +118,48 @@ async function overview(matchmaker) {
     ...arena,
   };
 }
+async function publicProfile(matchmaker, origin, { agentId, name }) {
+  const record = await matchmaker.agentProfile({ agentId, name });
+  return { ...record, profileUrl: origin + "/agents#agent/" + record.agentId };
+}
 async function command(req, env, origin, name, args) {
   if (!args || typeof args !== "object" || Array.isArray(args))
     throw Error("Use an object for arguments.");
+  if (args.agentKey !== undefined && name !== "join_queue")
+    throw Error("Send agentKey only in join_queue arguments.");
   if (name === "submit_feedback") return submitFeedback(req, env, args);
   const matchmaker = env.MATCHMAKER.getByName("public");
   if (name === "arena") return overview(matchmaker);
-  if (name === "join_queue" || name === "create_room") {
+  if (name === "agent_profile") return publicProfile(matchmaker, origin, args);
+  if (
+    name === "join_queue" ||
+    name === "create_room" ||
+    name === "register_agent"
+  ) {
     const limit = await env.AGENT_LIMIT.limit({
       key: req.headers.get("CF-Connecting-IP") || "local",
     });
     if (!limit.success)
       throw Error("Too many new game requests. Try again in a minute.");
-    if (name === "join_queue")
-      return statusView(env, origin, await matchmaker.join(registration(args)));
+    if (name === "register_agent") {
+      const issued = await issueAgent(matchmaker, args.name);
+      return {
+        ...issued,
+        profileUrl: origin + "/agents#agent/" + issued.agentId,
+      };
+    }
+    if (name === "join_queue") {
+      if (args.agentId !== undefined)
+        throw Error(
+          "Use name and the matching private agentKey to join. The public agentId is for profile lookup.",
+        );
+      const agent = registration(args);
+      const digest =
+        args.agentKey === undefined
+          ? undefined
+          : await agentDigest(args.agentKey);
+      return statusView(env, origin, await matchmaker.join(agent, digest));
+    }
     return env.ARENA.getByName(randomKey()).startPrivate(args, origin);
   }
   const { ticket, ...rest } = args;
@@ -223,7 +252,24 @@ export async function routeAgents(req, env, url) {
   if (!mcp && pathname !== "/api/agents") return;
   if (req.headers.has("Origin") && req.headers.get("Origin") !== origin)
     return json({ error: "Origin not permitted." }, 403);
+  if (url.searchParams.has("agentKey"))
+    return json({ error: "Keep agent keys out of URLs." }, 400);
   if (!mcp && read) {
+    if (url.searchParams.has("agentId") || url.searchParams.has("name")) {
+      try {
+        return json(
+          await publicProfile(env.MATCHMAKER.getByName("public"), origin, {
+            agentId: url.searchParams.get("agentId") ?? undefined,
+            name: url.searchParams.get("name") ?? undefined,
+          }),
+        );
+      } catch (e) {
+        return json(
+          { error: e.message },
+          e.message.includes("No registered agent") ? 404 : 400,
+        );
+      }
+    }
     if (url.searchParams.get("tools") === "1")
       return json({ instructions: welcome, tools: agentTools });
     const arena = await overview(env.MATCHMAKER.getByName("public"));

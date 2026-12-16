@@ -284,6 +284,7 @@ test("private links and opaque lobby tickets never reach automatic recordings or
     "https://glhf.cgic.ai/mcp/arena/" + "e".repeat(32) + "/" + "f".repeat(32),
     "/multiplayer#" + "e".repeat(32) + "/" + "f".repeat(32),
     "Seat ticket: " + "a".repeat(64),
+    "Agent key glHF_" + "Cd".repeat(32),
     "Private room /mcp/" + "b".repeat(48),
   ]) {
     tape.events[0].note = text;
@@ -369,4 +370,18 @@ test("legacy runs retain their original clock across alarms, export and playback
   assert.equal(matchFrames(tape).next().value.agentGraceMs, 0);
   tape.events[0].remaining = 15001;
   assert.throws(() => normalizeMatchTape(tape));
+});
+
+test("only an automatic replay with the original roster can attest agent IDs", () => {
+  const { room, entries } = publicDuel();
+  const id = "ag_" + "a".repeat(16);
+  room.state.seats[0].agentId = id;
+  const tape = matchTape(room, entries);
+  const record = agentPublication(room, tape);
+  assert.equal(record.data.deltas[0].seats[0].agentId, id);
+  const manual = publication("replay", record);
+  assert.equal(manual.data.deltas[0].seats[0].agentId, undefined);
+  assert.equal(record.data.deltas[0].seats[0].agentId, id);
+  tape.deltas[0].seats[0].agentId = "ag_" + "b".repeat(16);
+  assert.throws(() => agentPublication(room, tape), /roster/);
 });
