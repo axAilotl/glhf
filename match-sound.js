@@ -18,6 +18,13 @@ export function footstep(bot, t = 0) {
         sound("noise", 2200, 450, 0.055, 0.22, t + i * 0.063);
     return;
   }
+  // Nothing touches the floor. Thrusters swell, lean in and settle.
+  if (bot === "Overhead") {
+    sound("sine", 150, 270, 0.26, 0.1, t);
+    sound("triangle", 300, 440, 0.22, 0.035, t);
+    sound("noise", 700, 1900, 0.26, 0.09, t + 0.02);
+    return;
+  }
   const heavy = bot === "Stampede";
   for (const d of [t, t + (heavy ? 0.13 : 0.087)]) {
     sound(

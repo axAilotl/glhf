@@ -18,7 +18,7 @@ import { inside } from "./board-size.js";
 import { linkLabels } from "./decks.js";
 import { areaText, blastNotes, blastTiles, shell } from "./blast.js";
 import { keyboardRoutes, routeKey, routeText } from "./route-layer.js";
-import { createViewport } from "./match-viewport.js";
+import { BOTH, createViewport } from "./match-viewport.js";
 import {
   seat,
   actor,
@@ -36,6 +36,24 @@ import {
 import { single, controls, createChat, actionName } from "./match-controls.js";
 import { matchEffects } from "./match-sound.js";
 import "./match-screen.css";
+
+// Spectators and replays open on both floors. A player opens on their own floor
+// until they pick, and the pick holds for later matches.
+const choice = "glhf-match-floors";
+function savedFloors() {
+  try {
+    return localStorage.getItem(choice);
+  } catch {
+    return null;
+  }
+}
+function saveFloors(view) {
+  try {
+    localStorage.setItem(choice, view);
+  } catch {
+    // Private browsing may refuse. The pick still holds for this match.
+  }
+}
 
 let screen;
 export function closeMatch() {
@@ -112,14 +130,20 @@ function createScreen(initial) {
     ping,
     sprint,
     selected,
+    offered,
     follow,
     point,
     cancelSweep,
     press,
     manualDeck = false;
-  let floor = floorOf(
-    seat(initial, initial.selfSeat ?? initial.activeSeat)?.pos,
-  );
+  let floor =
+    initial.board.floors > 1 && (!initial.selfSeat || savedFloors() === BOTH)
+      ? BOTH
+      : floorOf(seat(initial, initial.selfSeat ?? initial.activeSeat)?.pos);
+  // Change floors with the play. Both floors are already in view otherwise.
+  const goTo = (p) => {
+    if (floor !== BOTH) floor = floorOf(p);
+  };
   const viewport = createViewport($("#mp-board"), initial.board, {
     inspect,
     hover,
@@ -164,7 +188,7 @@ function createScreen(initial) {
   function center(at, id) {
     if (!at) return;
     if (id || api.replay) manualDeck = !id;
-    floor = floorOf(at);
+    goTo(at);
     viewport.lookAt(at, id);
     paint();
   }
@@ -212,8 +236,26 @@ function createScreen(initial) {
     aim === "use" && me.gear === "Mortar" && p && has(targets(), p)
       ? shell(p)
       : null;
-  function hover(p) {
-    if (selected) return;
+  // What a tap on a tile would do now.
+  const acts = (p) => !!ping || (aim ? has(targets(), p) : !!routeAt(p));
+  // Two floors can share a spot on screen. Take the tile that does something,
+  // then one with something on it, then the floor being played on.
+  function meant(tiles) {
+    const seen = tiles.filter((p) => inside(state.board, p));
+    const live = seen.filter(acts);
+    if (live.length) return live;
+    const home = floorOf((me ?? seat(state, state.activeSeat))?.pos);
+    return [seen.find(tip) ?? seen.find((p) => floorOf(p) === home) ?? seen[0]];
+  }
+  function hover(tiles) {
+    if (selected || offered) return;
+    const [p, other] = meant(tiles);
+    if (other) {
+      viewport.highlight(null);
+      $("#mp-hint").textContent =
+        "Two floors here · " + [p, other].map(tileName).join(" or ");
+      return;
+    }
     const r = routeAt(p);
     const mark = shellAt(p);
     if (mark) viewport.aim(blastTiles(state.board, mark));
@@ -231,11 +273,31 @@ function createScreen(initial) {
         : contextual;
     $("#mp-hint").textContent = label;
   }
+  // Both floors have a move under one tap, or the one upstairs has been cleared
+  // away to show a unit. Name the floor and ask.
+  function offer(tiles, pointer) {
+    preview(null);
+    offered = true;
+    const hint = $("#mp-hint");
+    hint.textContent = tiles.length > 1 ? "Choose a floor" : "Upper floor";
+    for (const p of tiles) {
+      const button = document.createElement("button");
+      const r = !ping && !aim && routeAt(p);
+      button.textContent =
+        tileName(p) +
+        (r ? " · " + (r.sprint ? "Sprint" : "Walk") : ping ? " · " + ping : "");
+      button.onpointerdown = (e) => e.preventDefault();
+      button.onpointerenter = () => viewport.highlight(r || null);
+      button.onclick = () => inspect([p], pointer);
+      hint.append(button);
+    }
+  }
   function preview(route) {
+    offered = false;
     selected = route;
     viewport.highlight(route);
     const hint = $("#mp-hint");
-    if (!route) return hover(null);
+    if (!route) return hover([]);
     hint.textContent = tileName(route.to) + " · " + cost(route);
     commit((route.sprint ? "Sprint" : "Walk") + " here", () => move(route));
   }
@@ -254,8 +316,14 @@ function createScreen(initial) {
     $("#mp-hint").textContent = tileName(p) + " · " + areaText(mark);
     commit("Fire here", () => submit({ action: "use", target: p }));
   }
-  function inspect(p, pointer) {
-    if (!inside(state.board, p)) return preview(null);
+  function inspect(tiles, pointer, opened) {
+    const [p, other] = meant(tiles);
+    if (other) return offer([p, other], pointer);
+    // A touch on a route previews it first, which already names the floor.
+    const previews = !aim && !ping && pointer !== "mouse";
+    if (opened && p && floorOf(p) === 1 && acts(p) && !previews)
+      return offer([p], pointer);
+    if (!p) return preview(null);
     if (ping) {
       const call = ping;
       ping = null;
@@ -273,7 +341,7 @@ function createScreen(initial) {
       return move(r);
     }
     preview(null);
-    hover(p);
+    hover([p]);
   }
   function step(dir, shift = false) {
     if (!canMove) return;
@@ -288,24 +356,31 @@ function createScreen(initial) {
     if (t.length === 1) return submit({ action: key, target: t[0] });
     ping = null;
     aim = aim === key ? null : key;
-    if (aim && !t.some((p) => floorOf(p) === floor)) floor = floorOf(t[0]);
+    if (aim && !t.some((p) => floorOf(p) === floor)) goTo(t[0]);
     paint();
   }
   function deckBar() {
-    return [0, 1]
-      .slice(0, state.board.floors)
-      .map((z) => {
-        const here = state.seats.filter((a) => a.pos && floorOf(a.pos) === z);
-        const enemies = state.patrol.filter(
-          (u) => u.pos && u.hp && floorOf(u.pos) === z,
-        ).length;
-        const count = targets().filter((p) => floorOf(p) === z).length;
-        return `<button data-deck="${z}" aria-pressed="${floor === z}">${icon(Layers)}L${z}
+    const both =
+      state.board.floors > 1
+        ? `<button data-deck="${BOTH}" aria-pressed="${floor === BOTH}" title="Show both floors">Both</button>`
+        : "";
+    return (
+      both +
+      [0, 1]
+        .slice(0, state.board.floors)
+        .map((z) => {
+          const here = state.seats.filter((a) => a.pos && floorOf(a.pos) === z);
+          const enemies = state.patrol.filter(
+            (u) => u.pos && u.hp && floorOf(u.pos) === z,
+          ).length;
+          const count = targets().filter((p) => floorOf(p) === z).length;
+          return `<button data-deck="${z}" aria-pressed="${floor === z}">${icon(Layers)}L${z}
       ${enemies ? `<span class="mp-enemy-count" title="${enemies} picketers" aria-label="${enemies} picketers">!${enemies}</span>` : ""}
       ${count ? "<b>" + count + " targets</b>" : here.map((a) => badge(a.id)).join("")}
       </button>`;
-      })
-      .join("");
+        })
+        .join("")
+    );
   }
   function bottomBar(note) {
     const focus =
@@ -344,6 +419,7 @@ function createScreen(initial) {
     if (!canMove || !targets().length) aim = null;
     pins = objectives(state);
     selected = null;
+    offered = false;
     $("#mp-head").innerHTML = titleBar(state, replay);
     clock(state);
     const briefOpen = $("#mp-objectives details")?.open;
@@ -372,7 +448,7 @@ function createScreen(initial) {
     if (button)
       keyboardRoutes(
         button,
-        routes().filter((r) => floorOf(r.to) === floor),
+        routes().filter((r) => floor === BOTH || floorOf(r.to) === floor),
         preview,
         move,
       );
@@ -394,7 +470,7 @@ function createScreen(initial) {
       frames,
       speed: replay?.speed ?? 1,
     });
-    if (aim || ping) hover(null);
+    if (aim || ping) hover([]);
   }
   function click(e) {
     const b = e.target.closest("button");
@@ -404,7 +480,7 @@ function createScreen(initial) {
     if (d.camera != null) {
       if (d.camera === "4") {
         manualDeck = false;
-        if (point) floor = floorOf(point);
+        if (point) goTo(point);
         viewport.lookAt(null);
         paint();
         return;
@@ -417,9 +493,12 @@ function createScreen(initial) {
       ][d.camera]();
     }
     if (d.deck != null) {
-      if (follow) viewport.lookAt(null);
-      manualDeck = true;
-      floor = Number(d.deck);
+      const both = d.deck === BOTH;
+      // Nothing is out of view with both floors up, so keep following.
+      if (follow && !both) viewport.lookAt(null);
+      manualDeck = !both;
+      floor = both ? BOTH : Number(d.deck);
+      if (me) saveFloors(both ? BOTH : "one");
       return paint();
     }
     if (d.follow) {
@@ -576,20 +655,19 @@ function createScreen(initial) {
       const target = actor(state, callbacks.replay.focusSeat);
       if (target?.pos) {
         viewport.lookAt(target.pos);
-        floor = floorOf(target.pos);
+        goTo(target.pos);
       }
     } else if (!follow && changedFrame) {
-      if (point && !manualDeck && !me) floor = floorOf(point);
-      else if (rode(before, next))
-        floor = floorOf(seat(next, next.lastEvent.seat).pos);
+      if (point && !manualDeck && !me) goTo(point);
+      else if (rode(before, next)) goTo(seat(next, next.lastEvent.seat).pos);
     }
-    if (follow === "active" && point) floor = floorOf(point);
+    if (follow === "active" && point) goTo(point);
     else if (follow) {
       const tracked = actor(
         state,
         follow === "active" ? state.activeSeat : follow,
       );
-      if (tracked?.pos) floor = floorOf(tracked.pos);
+      if (tracked?.pos) goTo(tracked.pos);
       else if (follow !== "active") viewport.lookAt(null);
     }
     paint(callbacks.frames ?? (callbacks.replay?.animated ? [next] : []));

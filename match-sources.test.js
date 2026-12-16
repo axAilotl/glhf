@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { matchTools } from "./match-protocol.js";
 import { expireTurn, lobbyState, seatRequest, seatView } from "./match-room.js";
 import { matchFrames, matchTape, normalizeMatchTape } from "./match-tape.js";
+import { readySeat } from "./any-kit.js";
 
 function launch() {
   const room = lobbyState({
@@ -16,7 +17,7 @@ function launch() {
       revision: room.revision,
       ...args,
     });
-  for (const seat of room.state.seats) call(seat.id, "ready");
+  for (const seat of room.state.seats) readySeat(room, seat.id, true);
   const entries = [{ delta: call("host", "launch").initial }];
   function play(args) {
     const { deltas } = call("A1", "play", args);

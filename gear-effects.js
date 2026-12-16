@@ -5,7 +5,6 @@
 // shows only what was already standing there, such as a victim or a crate.
 import { Vector3 } from "three";
 import { floorOf } from "./board.js";
-import { clearance } from "./decks.js";
 import { alarm, slimeCoat, slimeColors } from "./gadget-models.js";
 import { lightning, passengerModel } from "./gadget-layers.js";
 import { glowing, teams } from "./livery.js";
@@ -171,7 +170,7 @@ function jetpack(kit, e) {
     // Stay low approaching a shaft. Only rise once inside the opening.
     const height = flat
       ? 1.25
-      : 0.12 + 0.43 * Math.max(0, to.y / clearance + kit.deck);
+      : 0.12 + 0.43 * Math.max(0, to.y / kit.gap + kit.deck);
     to.y += height * arc(t);
     return to;
   };
@@ -224,7 +223,7 @@ function jetpack(kit, e) {
       fly(legs(path, born)[0], back);
       puff.position.set(
         back.x + drift * (0.4 + u),
-        Math.max(0.1 - (flat ? 0 : clearance), back.y - 0.05 - u * 0.2),
+        Math.max(0.1 - (flat ? 0 : kit.gap), back.y - 0.05 - u * 0.2),
         back.z - drift * u,
       );
       puff.scale.setScalar((0.26 + 0.5 * u) * kit.grow);
@@ -333,7 +332,7 @@ function toss(kit, e, height, spins) {
       a.y +
         1.204 * (1 - u) +
         arc(u) * height -
-        clearance * drop * drop +
+        kit.gap * drop * drop +
         0.48 * size * (1 - bounce),
       a.z + (b.z - a.z) * u,
     );
@@ -1011,6 +1010,53 @@ export const choreography = {
   Jetpack: (kit, e) => all(jetpack(kit, e), strike(kit, e.hits, stars, 0.85)),
   Grapple: grapple,
   heal,
+  // A strip of tape reels out to a teammate and the patch slaps on. The green
+  // glow that follows is the same one every repair has.
+  Hotfix(kit, e) {
+    if (!kit.shown(e.to)) return;
+    const hit = moment("Hotfix"),
+      [a, b] = aim(kit, e, 0.7);
+    const green = 0x17d374;
+    const strip = kit.add("box", 0xc9d4e1, [0.16, 1, 0.05], [0, 0, 0]);
+    const glow = kit.add("box", 0x37ff8e, [0.34, 1, 0.12], [0, 0, 0], 0.4);
+    const patch = kit.prop();
+    kit.add("box", white, [0.4, 0.4, 0.1], [0, 0, 0], 1, patch);
+    kit.add("box", green, [0.3, 0.1, 0.13], [0, 0, 0], 1, patch);
+    kit.add("box", green, [0.1, 0.3, 0.13], [0, 0, 0], 1, patch);
+    const fly = projectile(patch, a, b, 0.18);
+    const pop = burst(kit, b, {
+      colors: [green, white, 0xc9d4e1],
+      n: 8,
+      speed: 0.4,
+      size: 0.13,
+    });
+    const tail = new Vector3(),
+      tip = new Vector3();
+    const other = kit.actor(e.other);
+    return all(
+      (t) => {
+        const u = ease(clamp(t / hit));
+        fly(u);
+        // Stuck on for a moment, a little larger, before it peels away.
+        patch.visible = t > 0 && t < 0.85;
+        kit.facing?.(patch);
+        patch.scale.setScalar(
+          (0.7 + 0.3 * u + 0.35 * arc(span(t, hit, hit + 0.25))) *
+            (1 - span(t, 0.7, 0.85)) || 0.001,
+        );
+        tip.copy(patch.position);
+        tail.lerpVectors(a, b, span(t, hit, 0.85));
+        for (const mesh of [strip, glow]) {
+          mesh.visible = t > 0 && t < 0.85;
+          beam(mesh, tail, tip);
+        }
+        if (other)
+          other.node.rotation.z =
+            Math.sin(span(t, hit, 1) * Math.PI * 3) * 0.1 * (1 - t);
+      },
+      during(pop, hit, 1),
+    );
+  },
   Bubble(kit, e) {
     if (!kit.shown(e.from)) return;
     const suds = Array.from({ length: 6 }, (_, i) => ({
@@ -1402,7 +1448,7 @@ export const choreography = {
         size: 0.18,
       });
     const land = kit.shown(e.to) ? kit.drive(e.id, e.to) : null;
-    const pivot = kit.shown(e.from) && e.id ? kit.group() : null;
+    const pivot = !land && kit.shown(e.from) && e.id ? kit.group() : null;
     const body = pivot ? kit.ghost(e.id, pivot) : null;
     body?.position.set(0, -0.48, 0);
     const a = kit.point(e.from),
@@ -1413,7 +1459,7 @@ export const choreography = {
         const u = clamp(t / hit);
         land.place(
           b.x + (a.x - b.x) * (1 - clamp(u * 2)),
-          clearance * (1 - u * u),
+          b.y + kit.gap * (1 - u * u),
           b.z + (a.z - b.z) * (1 - clamp(u * 2)),
         );
         land.size(1, 1 - arc(span(t, hit, 1)) * 0.22);
@@ -1423,7 +1469,7 @@ export const choreography = {
         drop = span(t, 0.36, 0.97);
       pivot.position.set(
         a.x + (b.x - a.x) * slide,
-        a.y + 0.48 + 0.24 * arc(slide) - clearance * drop * drop,
+        a.y + 0.48 + 0.24 * arc(slide) - kit.gap * drop * drop,
         a.z + (b.z - a.z) * slide,
       );
       const tilt = t * t * Math.PI * 1.88;

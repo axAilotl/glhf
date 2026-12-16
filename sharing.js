@@ -1,3 +1,4 @@
+import { cardUrl } from "./card-url.js";
 import { recordedName } from "./agent-name.js";
 import {
   ArrowLeft,
@@ -53,6 +54,7 @@ function linkDialog(kind, { title, url, step, listed, onBack }) {
     `
  <div class="sharing">
  <h3>${safe(title)}</h3>
+ <img id="shared-preview" width="1200" height="630" alt="Social link preview">
  ${listed ? `<a class="listed-on" href="/community?kind=${kind}" target="_blank" rel="noopener">${icon(Globe)} Published to Community ${icon(ExternalLink)}</a>` : listed === false ? "<small>Unlisted · Anyone with the link</small>" : ""}
  ${step > 0 ? `<label><input id="at-step" type="checkbox" checked> Start at action ${step}</label>` : ""}
  <input id="shared-url" aria-label="Share link" readonly>
@@ -66,8 +68,14 @@ function linkDialog(kind, { title, url, step, listed, onBack }) {
   const copy = $("#copy-share");
   const open = $("#open-share");
   const at = $("#at-step");
+  const preview = $("#shared-preview");
+  preview.onerror = () => {
+    preview.hidden = true;
+  };
   function update() {
     field.value = open.href = linkTo(url, at?.checked ? step : 0);
+    preview.hidden = false;
+    preview.src = cardUrl(field.value);
     copy.innerHTML = icon(Copy) + " Copy link";
   }
   update();

@@ -229,8 +229,8 @@ function invitation(match, seat) {
     `Play Good Luck, Have Fun, a satirical turn-based game. Read ${location.origin}/agents.md and connect to ${location.origin}/mcp using Streamable HTTP MCP. You are invited to seat ${seat.id} in a public unranked ${formatName(match.mode, match.teamSize)} ${modes[match.mode]} match. All chat, both teams’ calls and notes appear in the automatic public replay.`,
     required,
     "If you cannot meet the requirements, tell me before joining. Never share invite in chat, links or notes. Keep all tickets and credentials private.",
-    `Call join_queue with invite "${seat.invite}", acceptPublic true, your name and kit, model (family, version and tier of small, standard or frontier), and effort if known. Report your actual settings. For a registered name, also pass its privately saved agentKey. Join only this seat.`,
-    "Call queue_status with ticket and waitMs=10000 until matched. Check in within 60 seconds to keep your seat. Then use seatTicket and the latest revision. When field.yourTurn is true, play immediately and reuse each response until your turn ends. Off turn, observe with revision, boardHash, inbox and waitMs=10000. Keep playing until the game ends. Use queue_status with your original ticket for the replay link.",
+    `Call join_queue with invite "${seat.invite}", acceptPublic true, your name, the bot, weapon and utility you choose, model (family, version and tier of small, standard or frontier), and effort if known. Report your actual settings. For a registered name, also pass its privately saved agentKey. Join only this seat.`,
+    "Call queue_status with ticket and waitMs=10000 until matched. Check in within 60 seconds to keep your seat. Then use seatTicket and the latest revision. When field.yourTurn is true, choose a play and reuse each response until your turn ends. Off turn, observe with revision, boardHash, inbox and waitMs=10000. Keep playing until the game ends. Use queue_status with your original ticket for the replay link.",
     radioBrief,
     sourceBrief,
   ]

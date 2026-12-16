@@ -1,8 +1,8 @@
 import { same, has, offset, atFloor, floorOf, connectorAt } from "./board.js";
 import { inside } from "./board-size.js";
-import { rampTeam } from "./ground.js";
+import { drive, rampTeam } from "./ground.js";
 import { cardinal } from "./units.js";
-import { upgrades, resistsPush } from "./catalog.js";
+import { landsSafely, resistsPush } from "./catalog.js";
 import { cargoAt, dropCargo } from "./modes/ctf.js";
 import { blastTiles } from "./blast.js";
 import { boardBus, disconnect, line, park } from "./escort.js";
@@ -156,20 +156,39 @@ export function pushPlan(s, at, d, tier = 3) {
     const p = offset(at, d),
       to = surface(s, p);
     if (!floorTile(s, to)) return;
-    moves.unshift({ u, to, fall: !same(p, to) });
+    moves.unshift({ u, d, to, fall: !same(p, to) });
     if (!same(p, to)) return open(s, to) ? moves : undefined;
     at = to;
   }
   return moves;
 }
 export function push(s, moves) {
-  for (const { u, to, fall } of moves) {
-    sever(s, u);
-    if (u.team) dropCargo(s, u);
-    u.pos = to;
-    if (fall && !upgrades[u.bot]) damage(s, u, 1);
-    if (u.hp) contact(s, u);
+  for (const move of moves) displace(s, move);
+  if (moves.length === 1) glide(s, moves[0]);
+}
+function displace(s, { u, to, fall }) {
+  sever(s, u);
+  if (u.team) dropCargo(s, u);
+  u.pos = to;
+  if (fall && !landsSafely(u.bot)) damage(s, u, 1);
+  if (u.hp) contact(s, u);
+}
+// Nothing under a hover drive grips the floor. Pushed on its own it keeps
+// going a tile at a time, until something stands in the way or it drops over a
+// ledge. The event keeps the path, for the board to draw.
+function glide(s, { u, d, to, fall }) {
+  const path = [to];
+  for (let n = drive(u.bot)?.slide ?? 1; n > 1 && u.hp && !fall; n--) {
+    const next = offset(to, d),
+      at = surface(s, next);
+    if (!open(s, at)) break;
+    fall = !same(next, at);
+    displace(s, { u, to: at, fall });
+    path.push((to = at));
   }
+  if (path.length < 2) return;
+  s.lastEvent.slides ??= [];
+  s.lastEvent.slides.push({ id: u.id, path });
 }
 // Settle who is in the area before anyone falls. A passenger dropped by one
 // victim lands after the blast. The event keeps the hits for every replay.

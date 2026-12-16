@@ -1,10 +1,10 @@
 import { same } from "./board.js";
 import { turnOrder } from "./roster.js";
 import { inside } from "./board-size.js";
-import { kitStats } from "./match-kit.js";
+import { courierStats, kitStats } from "./match-kit.js";
 import { targetArea } from "./blast.js";
-import { bots, stats, weapons, utilities } from "./catalog.js";
-import { checkPath, sprintReason } from "./movement-budget.js";
+import { bots, weapons, utilities } from "./catalog.js";
+import { checkPath, matchPathSteps, sprintReason } from "./movement-budget.js";
 import { BELT_RIDE } from "./ground.js";
 import { dispatchWarning } from "./objective-status.js";
 import { line, workersFor, escortEnd } from "./escort.js";
@@ -46,7 +46,7 @@ function seat(
     !utilities.includes(utility)
   )
     throw Error("Invalid courier kit.");
-  const { maxHP, maxMoves } = stats(bot);
+  const { maxHP, maxMoves } = courierStats(bot);
   const maxAmmo = kitStats[weapon].ammo ?? 0;
   return {
     id,
@@ -306,8 +306,11 @@ export function playMatch(state, cmd, onPatrol) {
       );
     }
     const steps = action === "move_path" ? cmd.steps : [action];
-    checkPath(a, { steps, allowSprint, target }, (path) =>
-      pathCost(state, a, path),
+    checkPath(
+      a,
+      { steps, allowSprint, target },
+      (path) => pathCost(state, a, path),
+      matchPathSteps,
     );
     const frames = [];
     for (const step of steps) {

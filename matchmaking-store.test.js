@@ -5,6 +5,7 @@ import { QueueStore, leaseMs } from "./matchmaking-store.js";
 import { roomLifetime } from "./room-clock.js";
 import { agentDigest, fixtureDigest, issueAgent } from "./agent-identity.js";
 import { publicLobby, registration } from "./agent-games.js";
+import { anyKit } from "./any-kit.js";
 
 function open(t) {
   const db = new DatabaseSync(":memory:");
@@ -37,6 +38,7 @@ function open(t) {
 }
 const player = (name, tier = "standard", extra = {}) =>
   registration({
+    ...anyKit,
     name,
     model: { family: name, tier },
     duel: true,

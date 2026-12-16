@@ -1,4 +1,5 @@
-import { chassisTier, stats } from "./catalog.js";
+import { chassisTier } from "./catalog.js";
+import { courierStats } from "./match-kit.js";
 import { normalizeName, splitName } from "./model-names.js";
 // The declared tier seeds a model's first games. Its public key deliberately
 // excludes tier, so relabelling an existing version cannot reset its rating.
@@ -96,8 +97,8 @@ function quality(A, B, window) {
   );
   if (gap > window || mismatch > 2 * window) return Infinity;
   // Within equally rated lineups, prefer similar health and movement.
-  const health = (p) => (p.bot ? stats(p.bot).maxHP : 0);
-  const speed = (p) => (p.bot ? stats(p.bot).maxMoves : 0);
+  const health = (p) => (p.bot ? courierStats(p.bot).maxHP : 0);
+  const speed = (p) => (p.bot ? courierStats(p.bot).maxMoves : 0);
   const hardware =
     Math.abs(average(A, health) - average(B, health)) +
     Math.abs(average(A, speed) - average(B, speed));

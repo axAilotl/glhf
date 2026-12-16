@@ -98,7 +98,7 @@ function pass(s, n) {
 }
 
 test("a six-step sprint spends only at step five and passes once", () => {
-  const s = fixture(),
+  const s = fixture("hill", {}, "Biscuit"),
     before = structuredClone(s);
   const preview = matchOptions(s, "A1").routes.find(
     (r) => String(r.to) === "7,1",
@@ -127,8 +127,34 @@ test("a six-step sprint spends only at step five and passes once", () => {
   assert.equal(matchOptions(s, "B1").routes.length, 0);
 });
 
+test("Dusty walks six tiles in a match and Sprint makes all eight one command", () => {
+  const s = fixture();
+  const { maxHP, maxMoves } = s.seats[0];
+  assert.deepEqual([maxHP, maxMoves], [2, 6]);
+  const { routes } = matchOptions(s);
+  assert.equal(Math.max(...routes.map((r) => r.steps.length)), 8);
+  const preview = routes.find((r) => String(r.to) === "9,1");
+  assert.deepEqual([preview.cost, preview.sprint], [8, true]);
+  const moves = playMatch(s, {
+    action: "move_path",
+    steps: preview.steps,
+    allowSprint: true,
+  });
+  assert.deepEqual(
+    moves.map((m) => m.seats[0].pos),
+    preview.path,
+  );
+  assert.equal(
+    moves.findIndex((m) => m.lastEvent.sprint),
+    6,
+  );
+  assert.equal(moves.at(-1).activeSeat, "B1");
+  assert.throws(() => east(s, 9), /1–8/);
+  assert.equal(routes.find((r) => String(r.to) === "7,1").sprint, false);
+});
+
 test("a blocked prefix, a pickup, a legal climb and a spent action respect step boundaries", () => {
-  const blocked = east(fixture("hill", { walls: [[6, 1]] }), 6);
+  const blocked = east(fixture("hill", { walls: [[6, 1]] }, "Biscuit"), 6);
   assert.equal(blocked.length, 4);
   assert.equal(blocked.at(-1).seats[0].actionsLeft, 1);
   assert.match(blocked.at(-1).lastEvent.stop, /block/i);
@@ -137,7 +163,7 @@ test("a blocked prefix, a pickup, a legal climb and a spent action respect step 
     [6, 0, 0],
   ]) {
     const states = east(
-      fixture("escort", { packageAt: [x, 1], bus: [[11, 2]] }),
+      fixture("escort", { packageAt: [x, 1], bus: [[11, 2]] }, "Biscuit"),
       6,
     );
     assert.equal(states.length, x - 1);
@@ -153,7 +179,7 @@ test("a blocked prefix, a pickup, a legal climb and a spent action respect step 
   const lift = fixture("hill", { elevators: [[2, 1]] });
   assert.deepEqual(path(lift, "east", "climb").at(-1).seats[0].pos, [2, 1, 1]);
   const bubble = command(
-    command(fixture("hill", {}, "Dusty", "Bubble"), "swap"),
+    command(fixture("hill", {}, "Biscuit", "Bubble"), "swap"),
     "use",
   );
   assert.throws(() => east(bubble, 5));
@@ -207,7 +233,7 @@ test("domination keeps empty branches, freezes contested income and permits a si
 });
 
 test("a pickup consumes the sprint extension, a shove drops the flag and unclaimed flags return in two full rounds", () => {
-  let s = east(fixture("ctf"), 6).at(-1);
+  let s = east(fixture("ctf", {}, "Biscuit"), 6).at(-1);
   assert.equal(s.activeSeat, "B1");
   assert.equal(s.seats[0].flag, "B");
   assert.equal(s.flags.B.at, null);
@@ -403,8 +429,8 @@ test("an enemy can move and bump in the one patrol phase. A disabled PvP player 
   assert.equal(s.activeSeat, "B1");
   assert.deepEqual(s.seats[1].pos, [28, 2]);
   assert.equal(s.seats[1].actionsLeft, 0);
-  assert.equal(s.seats[1].movesLeft, 4);
-  assert.throws(() => east(s, 5));
+  assert.equal(s.seats[1].movesLeft, 6);
+  assert.throws(() => east(s, 7));
   assert.deepEqual(s.score, { A: 0, B: 0 });
 });
 
@@ -435,13 +461,13 @@ test("large board geometry is local to each map, including jets, portals and lin
 });
 
 test("prepaid steps stay visible, a charge only happens once and a boost retains the remaining budget", () => {
-  const s = east(fixture(), 5).at(-1);
+  const s = east(fixture("hill", {}, "Biscuit"), 5).at(-1);
   assert.equal(s.seats[0].sprintLeft, 1);
   assert.ok(matchOptions(s).routes.every((r) => r.sprint));
   const done = command(s, "east");
   assert.equal(done.activeSeat, "B1");
   assert.equal(done.lastEvent.sprint, false);
-  const boosted = east(fixture("hill", { boosts: [[6, 1]] }), 6);
+  const boosted = east(fixture("hill", { boosts: [[6, 1]] }, "Biscuit"), 6);
   assert.equal(boosted.length, 5);
   const a = boosted.at(-1).seats[0];
   assert.deepEqual([a.movesLeft, a.sprintLeft, a.actionsLeft], [2, 1, 0]);
@@ -449,7 +475,7 @@ test("prepaid steps stay visible, a charge only happens once and a boost retains
 });
 
 test("a carried picketer cannot sprint, a player cannot ride on the forks and Stampede cannot be shoved", () => {
-  let s = fixture("escort", { spawns: [[2, 1]] });
+  let s = fixture("escort", { spawns: [[2, 1]] }, "Biscuit");
   s = command(command(s, "swap"), "use", [2, 1]);
   assert.equal(s.seats[0].carry.id, "P0");
   assert.equal(s.seats[0].carry.tier, 1);

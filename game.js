@@ -15,11 +15,11 @@ import {
   rememberMove,
 } from "./gadgets.js";
 import {
-  bots,
+  soloBots as bots,
   difficulties,
   kitStats,
   weapons,
-  utilities,
+  soloUtilities as utilities,
   maps,
   preset,
   stats,

@@ -8,11 +8,18 @@ import { icon, safe } from "./ui.js";
 import "./routes.css";
 
 // What a shell aimed here would hit, with the damage on every tile.
-export function drawBlast(group, tiles, deck) {
+// `shown` and `level` are the same as for a path below.
+export function drawBlast(group, tiles, shown, level = () => 0) {
   group.clear();
   for (const [i, { at, damage }] of tiles.entries())
-    if (floorOf(at) === deck)
-      markTile(group, (i ? "damage " : "core ") + damage, at[0], at[1], 0.17);
+    if (shown(at))
+      markTile(
+        group,
+        (i ? "damage " : "core ") + damage,
+        at[0],
+        at[1],
+        level(at) + 0.17,
+      );
   for (const tile of group.children) tile.renderOrder = 20;
 }
 const pen = (color) =>
@@ -27,23 +34,26 @@ const dark = pen(0x161c30),
   tail = pen(0xffcf2e);
 const circle = new T.CircleGeometry(0.5, 24).rotateX(-Math.PI / 2);
 
-export function drawPath(group, origin, route, deck) {
+// `shown` says whether a tile's floor is in view and `level` how high it sits.
+export function drawPath(group, origin, route, shown, level = () => 0) {
   group.clear();
   if (!route) return;
+  let height = 0;
   function add(shape, ink, x, y, w, h, order) {
     const marker = new T.Mesh(shape, ink);
-    marker.position.set(x, 0.16, y);
+    marker.position.set(x, height + 0.16, y);
     marker.scale.set(w, 1, h);
     marker.renderOrder = 20 + order;
     group.add(marker);
   }
   let prev = origin;
   for (const p of route.path) {
-    if (floorOf(p) === deck) {
+    if (shown(p)) {
+      height = level(p);
       const [x, y] = p,
         dx = Math.abs(x - prev[0]),
         dy = Math.abs(y - prev[1]);
-      if (floorOf(prev) === deck && dx + dy === 1) {
+      if (floorOf(prev) === floorOf(p) && dx + dy === 1) {
         for (const [i, width] of [0.22, 0.1].entries())
           add(
             plane,
@@ -65,11 +75,13 @@ export function drawPath(group, origin, route, deck) {
   // Small gold dots trace the final worker around corners and across decks.
   for (const row of route.tailPath ?? []) {
     const p = row.at(-1);
-    if (!p || floorOf(p) !== deck) continue;
+    if (!p || !shown(p)) continue;
+    height = level(p);
     add(circle, tail, p[0], p[1], 0.16, 0.16, 5);
   }
   for (const p of route.tail ?? []) {
-    if (floorOf(p) !== deck) continue;
+    if (!shown(p)) continue;
+    height = level(p);
     add(circle, dark, p[0], p[1], 0.5, 0.5, 5);
     add(circle, tail, p[0], p[1], 0.34, 0.34, 6);
   }

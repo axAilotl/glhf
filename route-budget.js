@@ -1,4 +1,5 @@
 import { chassis, stats } from "./catalog.js";
+import { courierStats } from "./match-kit.js";
 import { CONNECTORS, canRide } from "./board.js";
 import { drive, stepCost } from "./ground.js";
 import { arenaGraph, flood, tileIndex, tilePoint } from "./board-size.js";
@@ -168,8 +169,23 @@ const travels = (bot) =>
   CONNECTORS.filter((k) => canRide(bot, k)).join() + drive(bot).rubble;
 export const kindOf = (bot) =>
   Object.keys(chassis).find((other) => travels(other) === travels(bot));
-export function roundsFor(bot, steps) {
-  const full = movementAllowance(fresh(stats(bot).maxMoves), true);
+// A board stores its clock and the times behind it, and its hash covers both.
+// These couriers at their original speeds set every published clock, so a
+// faster Dusty or a new chassis leaves old boards and recordings alone. Every
+// other courier still has to walk the same fair routes, and the live times are
+// in `byBot` beside the clock.
+export const clockBots = [
+  "Dusty",
+  "Biscuit",
+  "Otto",
+  "Tread",
+  "Stampede",
+  "Faxwell",
+  "Reboot",
+];
+export const clockSpeed = (bot) => stats(bot).maxMoves;
+export function roundsFor(speed, steps) {
+  const full = movementAllowance(fresh(speed), true);
   let rounds = 0,
     left = 0;
   for (const cost of prices(steps)) {
@@ -191,11 +207,13 @@ export function priceArena(b) {
     return {
       ...clock,
       price: { legs, byBot: { all: legs } },
+      byBot: { all: legs },
       witnesses,
       routes: { all: witnesses[2].paths },
     };
   }
   const byBot = {},
+    paced = {},
     routes = {},
     away = {}, // Team B's own transfers, on boards with team ramps.
     groups = new Map();
@@ -209,32 +227,36 @@ export function priceArena(b) {
       groups.set(kind, geometry(b, kind, { A, B }));
     }
     const g = groups.get(kind);
-    const speed = stats(bot).maxMoves;
-    const turns = (path) => roundsFor(bot, g.walk(path));
+    const timed = (speed) => {
+      const turns = (path) => roundsFor(speed, g.walk(path));
+      if (b.mode === "ctf")
+        return g.sides.map(({ outbound, back }) =>
+          captureTurns(speed, g.walk(longest(outbound)), g.walk(back)),
+        );
+      const start = Math.max(...g.openings.map(turns));
+      const rotation = g.rotations.map((path, i) =>
+        Math.max(turns(path), turns(g.away?.rotations[i] ?? path)),
+      );
+      return b.mode === "dom"
+        ? [start, Math.max(...rotation)]
+        : [start, ...rotation];
+    };
     const longest = (paths) =>
       paths.reduce((a, c) => (g.length(c) > g.length(a) ? c : a));
+    byBot[bot] = timed(courierStats(bot).maxMoves);
+    if (clockBots.includes(bot)) {
+      const times = (paced[bot] = timed(clockSpeed(bot)));
+      const spent =
+        b.mode === "ctf" ? [Math.max(...times.map(([o, r]) => o + r))] : times;
+      spent.forEach((v, i) => (legs[i] = Math.max(legs[i] || 0, v)));
+    }
     if (b.mode === "ctf") {
-      const totals = g.sides.map(({ outbound, back }) =>
-        captureTurns(speed, g.walk(longest(outbound)), g.walk(back)),
-      );
-      byBot[bot] = totals;
-      legs[0] = Math.max(legs[0] || 0, ...totals.map(([o, r]) => o + r));
       routes[bot] = g.sides.flatMap(({ outbound, back, alt }) => [
         outbound[0],
         back,
         alt,
       ]);
     } else {
-      const start = Math.max(...g.openings.map(turns));
-      const rotation = g.rotations.map((path, i) =>
-        Math.max(turns(path), turns(g.away?.rotations[i] ?? path)),
-      );
-      const timing =
-        b.mode === "dom"
-          ? [start, Math.max(...rotation)]
-          : [start, ...rotation];
-      byBot[bot] = timing;
-      timing.forEach((v, i) => (legs[i] = Math.max(legs[i] || 0, v)));
       const drawn = ({ rotations, bypass }) =>
         [...rotations, bypass].filter((p) => p.length);
       routes[bot] = [...g.openings.slice(0, 2), ...drawn(g)];
@@ -243,5 +265,5 @@ export function priceArena(b) {
   }
   const clock = clockFor(b.mode, legs);
   clock.schedule.forEach((s, i) => (s.name = b.zones[i].name));
-  return { ...clock, price: { legs, byBot }, routes, away };
+  return { ...clock, price: { legs, byBot: paced }, byBot, routes, away };
 }

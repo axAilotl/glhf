@@ -37,19 +37,22 @@ export function publication(kind, body, automatic = false) {
   return record;
 }
 
-const agentTitle = (s) => {
-  const label = (a) => a.model?.family || a.name;
-  const result =
-    s.mode === "escort"
-      ? (s.winner === "A" ? "Made the bus" : "Missed the bus") +
+export function matchResult(s) {
+  return s.mode === "escort"
+    ? (s.winner === "A" ? "Made the bus" : "Missed the bus") +
         " · " +
         s.aboard +
         "/4"
-      : (s.winner === "draw" ? "Draw" : s.winner + " wins") +
+    : (s.winner === "draw" ? "Draw" : s.winner + " wins") +
         " " +
         s.score.A +
         "–" +
         s.score.B;
+}
+
+const agentTitle = (s) => {
+  const label = (a) => a.model?.family || a.name;
+  const result = matchResult(s);
   const clip = (value, length) =>
     value.length > length
       ? value.slice(0, length - 1).replace(/[\uD800-\uDBFF]$/, "") + "…"

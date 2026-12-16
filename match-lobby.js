@@ -1,5 +1,5 @@
 import { radioBrief } from "./agent-radio.js";
-import { kitDetails } from "./match-kit.js";
+import { botDetails, kitDetails } from "./gear-facts.js";
 import { privateClock } from "./match-effort.js";
 import { matchMinutes, turnMs, agentGraceMs } from "./turn-clock.js";
 import {
@@ -26,14 +26,7 @@ import {
   Maximize2,
   Warehouse,
 } from "lucide";
-import {
-  bots,
-  weapons,
-  utilities,
-  stats,
-  upgrades,
-  chassisTier,
-} from "./catalog.js";
+import { bots, weapons, utilities } from "./catalog.js";
 import { generator, modes, recipes, makeArena } from "./arenas.js";
 import {
   formatName,
@@ -97,7 +90,7 @@ export function invitePanel(s, room) {
        `<label>${id === "watch" ? "Read-only spectator" : id + " · " + (s.seats.find((a) => a.id === id).control === "Agent" ? "Streamable HTTP MCP" : "Browser invitation")}<span class="invite-line"><input id="invite-${id}" readonly value="${inviteUrl(s, id, room)}"><button class="dark" data-copy-invite="${id}" aria-label="Copy ${id}">${icon(Clipboard)}</button></span></label>`,
    )
    .join("")}
- <p>For your agent</p><textarea readonly rows="4">Join Good Luck, Have Fun, a satirical multiplayer game. Observe, choose a name with set_name, choose a kit, and ready up. Watch activeSeat. Play every turn until the match ends. Leave spawn and work the objective. Use field.nudge.play for a legal start or choose your own play. You have ${(turnMs + (s.agentGraceMs ?? agentGraceMs)) / 1000} seconds per turn. The deadline includes grace. Use observe with revision, boardHash, inbox and waitMs=10000 off-turn. Read field for objectives, both floors, climbAt and move_path routes. Choose your strategy. ${radioBrief} Spectators and recordings see both teams.</textarea></section>`,
+ <p>For your agent</p><textarea readonly rows="4">Join Good Luck, Have Fun, a satirical multiplayer game. Observe, choose a name with set_name, choose your own bot, weapon and utility with loadout, then ready up. Watch activeSeat. Play every turn until the match ends. Choose every play yourself. The server suggests none. The rules are in ${location.origin}/agents.md. You have ${(turnMs + (s.agentGraceMs ?? agentGraceMs)) / 1000} seconds per turn. The deadline includes grace. Use observe with revision, boardHash, inbox and waitMs=10000 off-turn. Read field for objectives, both floors and move_path routes. ${radioBrief} Spectators and recordings see both teams.</textarea></section>`,
   );
   for (const b of document.querySelectorAll("[data-copy-invite]"))
     b.onclick = async () => {
@@ -128,19 +121,7 @@ function loadout(s, update) {
   );
   $("#player-name").value = a.name;
   function describe() {
-    const bot = $("#mp-bot").value,
-      v = stats(bot);
-    $("#about-bot").textContent =
-      "Tier " +
-      chassisTier(bot) +
-      " · " +
-      v.maxHP +
-      " HP · " +
-      v.maxMoves +
-      " walk · " +
-      (v.maxMoves + 2) +
-      " sprint " +
-      (upgrades[bot]?.detail ?? "");
+    $("#about-bot").textContent = botDetails($("#mp-bot").value);
     for (const key of ["weapon", "utility"])
       $("#about-" + key).textContent = kitDetails($("#mp-" + key).value);
   }
@@ -246,7 +227,7 @@ function seats(s) {
       (
         a,
       ) => `<div class="seat-strip ${a.id === s.selfSeat ? "mine" : ""}">${badge(a.id)}
- <div><b>${safe(a.name)} ${a.id === s.selfSeat ? " · You" : ""}</b><small>${a.bot} / ${a.weapon} / ${a.utility}</small></div>
+ <div><b>${safe(a.name)} ${a.id === s.selfSeat ? " · You" : ""}</b><small>${a.needsKit ? "Choosing a kit" : `${a.bot} / ${a.weapon} / ${a.utility}`}</small></div>
  <span class="seat-type">${icon(a.control === "Agent" ? Bot : Gamepad2)}${a.control}</span><span class="ready-dot ${a.ready ? "checked" : ""}" title="${a.ready ? "Ready" : "Waiting"}">${icon(a.ready ? Check : Clock3)}</span></div>`,
     )
     .join("");

@@ -9,7 +9,7 @@ import {
   tileIndex,
   tilePoint,
 } from "./board-size.js";
-import { chassis, driveOf, drives } from "./catalog.js";
+import { chassis, driveOf, drives, sizeOf } from "./catalog.js";
 import { groundTiles, stepCost } from "./ground.js";
 import { captureTurns, priceArena, roundsFor } from "./route-budget.js";
 import { convertMode } from "./foundry/convert.js";
@@ -24,6 +24,7 @@ import { legsOf, matchStep } from "./match-pace.js";
 import { highlights } from "./highlight-picks.js";
 import { turnReport } from "./turn-report.js";
 import { random } from "./seed.js";
+import { readySeat } from "./any-kit.js";
 
 // An open floor on both decks with a few lifts, so each test paints only what
 // it is about.
@@ -97,7 +98,15 @@ test("every chassis has a drive, and rubble costs wheels and two legs double", (
   );
   assert.equal(price("Biscuit"), 1);
   assert.equal(stepCost(board, [3, 4], "Dusty"), 1);
-  assert.deepEqual(drives.hover, { rubble: 1, belts: false });
+  assert.equal(price("Overhead"), 1);
+  assert.deepEqual(Object.keys(sizeOf), Object.keys(chassis));
+  assert.deepEqual(drives.hover, {
+    rubble: 1,
+    belts: false,
+    climbs: [],
+    floats: true,
+    slide: 2,
+  });
 });
 
 test("rubble takes a regular move and a Sprint step together, or refuses", () => {
@@ -126,7 +135,7 @@ test("pushed couriers and drops pay nothing for rubble", () => {
   const above = match(board, {}, { A1: [11, 12, 1] });
   const [fell] = path(above, ["east"]);
   assert.deepEqual(fell.seats[0].pos, [12, 12]);
-  assert.equal(fell.seats[0].movesLeft, 3);
+  assert.equal(fell.seats[0].movesLeft, 5);
   const drop = matchOptions(above).routes.find((r) => r.fallDamage === 1);
   assert.equal(drop.cost, 1);
 });
@@ -144,7 +153,7 @@ test("previews and play agree over random rubble and team ramps", () => {
     rubble.delete(String(ramp));
     const start = spot();
     if (String(start) === String(ramp)) continue;
-    const bot = Object.keys(chassis)[round % 7];
+    const bot = Object.keys(chassis)[round % Object.keys(chassis).length];
     const s = match(
       {
         ...open(),
@@ -166,7 +175,7 @@ test("previews and play agree over random rubble and team ramps", () => {
       const left =
         end.movesLeft + (end.actionsLeft ? 2 : end.sprintLeft) || all - r.cost;
       assert.equal(all - left, r.cost, bot + " " + r.steps);
-      assert.ok(r.steps.length <= 6);
+      assert.ok(r.steps.length <= 8);
     }
     const listed = new Set(routes.map((r) => String(r.to)));
     const graph = arenaGraph(
@@ -180,7 +189,7 @@ test("previews and play agree over random rubble and team ramps", () => {
       const at = tilePoint(s.board, i);
       if (d <= 0) continue;
       if (d > all) assert.ok(!listed.has(String(at)), bot + " " + at);
-      else if (all <= 6) assert.ok(listed.has(String(at)), bot + " " + at);
+      else if (all <= 8) assert.ok(listed.has(String(at)), bot + " " + at);
     }
   }
 });
@@ -206,10 +215,10 @@ test("a weighted walk goes around rubble and prices both directions on entry", (
 });
 
 test("pricing charges rubble by drive and cannot split a step across turns", () => {
-  assert.equal(roundsFor("Dusty", 12), 2);
-  assert.equal(roundsFor("Dusty", Array(6).fill(2)), 2);
+  assert.equal(roundsFor(4, 12), 2);
+  assert.equal(roundsFor(4, Array(6).fill(2)), 2);
   // Otto has five a turn, so the third rubble tile waits for the next one.
-  assert.equal(roundsFor("Otto", [2, 2, 2, 2, 2]), 3);
+  assert.equal(roundsFor(3, [2, 2, 2, 2, 2]), 3);
   assert.deepEqual(captureTurns(3, [2, 2, 2], [1]), [2, 0]);
   const plain = open({}, "ctf");
   const [x, y, z] = plain.flags.B;
@@ -326,10 +335,10 @@ test("a belt carries the next courier two tiles before its turn", () => {
   const end = frames.at(-1);
   const b = courier(end);
   assert.deepEqual(b.pos, [10, 12]);
-  assert.deepEqual([b.movesLeft, b.actionsLeft, b.trail.length], [4, 1, 0]);
+  assert.deepEqual([b.movesLeft, b.actionsLeft, b.trail.length], [6, 1, 0]);
   // Walking along it costs the usual one and never starts a ride.
   const [walked] = path(end, ["west"]);
-  assert.equal(walked.seats[1].movesLeft, 3);
+  assert.equal(walked.seats[1].movesLeft, 5);
 });
 
 test("a belt delivers off its end, turns corners and stops at what is in the way", () => {
@@ -428,8 +437,7 @@ function room(board, pos) {
     controls: Object.fromEntries(ids.map((id) => [id, "Agent"])),
     opener: "A",
   });
-  for (const id of ids)
-    seatRequest(r, id, true, "ready", { revision: r.revision });
+  for (const id of ids) readySeat(r, id, true);
   const { initial } = seatRequest(r, "host", false, "launch", {
     revision: r.revision,
   });
@@ -458,7 +466,7 @@ test("a ride after a timeout is recorded apart from any player's play", () => {
   assert.equal(r.openingIdle.B1, 0);
   assert.ok(events.slice(1).every((e) => !("actionSource" in e)));
   const view = seatView(r, "B1", { full: true });
-  assert.match(view.field.ground.belts, /carried up to 2 tiles/);
+  assert.equal(view.field.ground.beltRide, 2);
   assert.match(view.field.L0, /@>/);
   assert.match(view.field.key, /\^ > v < belt/);
   // B1 then plays, and only that play reports steps and timing.
@@ -520,7 +528,7 @@ test("the field guide marks ramps by team and walks by true cost", () => {
   const row = field.L0.split("\n")[12];
   assert.equal(row[10] + row[11] + row[19], "T:t");
   assert.deepEqual(field.usable.teamRamps, [[10, 12]]);
-  assert.match(field.ground.rubble, /costs Dusty 2 movement/);
+  assert.equal(field.ground.rubbleCost, 2);
   const rival = seatView(r, "B1", { full: true }).field;
   assert.equal(rival.L0.split("\n")[12][19], "T");
 });

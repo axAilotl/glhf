@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { startRun, makeEvent, playEvent } from "./run.js";
 import { newCapture, appendCapture } from "./tape.js";
 import { normalizeMap } from "./shared-map.js";
+import { makeArena } from "./arenas.js";
 
 const root = new URL(process.argv[2] || "http://127.0.0.1:8787");
 assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(root.hostname));
@@ -54,6 +55,47 @@ function feed(kind, options = {}) {
 const reaction = { "X-GLHF-Reaction": crypto.randomUUID().replaceAll("-", "") };
 const like = (post) => request(post.path + "/like", "PUT", undefined, reaction);
 
+// Social crawlers read the initial HTML and request the image separately,
+// without a browser, a session or the owner's credentials.
+async function socialCard(path, title, description) {
+  const url = new URL(path, root);
+  const page = await fetch(url);
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.doesNotMatch(html, /(?:Brief|Dialogue) stays off the card/);
+  const tags = Object.fromEntries(
+    Array.from(
+      html.matchAll(
+        /<meta\s+(?:name|property)="([^"]+)"\s+content="([^"]*)"/gi,
+      ),
+      ([, key, value]) => [key, value],
+    ),
+  );
+  assert.equal(tags["og:url"], url.href);
+  assert.equal(tags["twitter:card"], "summary_large_image");
+  assert.match(tags["og:image"], /^https?:\/\//);
+  assert.equal(tags["twitter:image"], tags["og:image"]);
+  for (const key of ["og", "twitter"]) {
+    assert.match(tags[key + ":title"], title);
+    assert.match(tags[key + ":description"], description);
+  }
+  const image = new URL(tags["og:image"].replaceAll("&amp;", "&"));
+  assert.equal(image.origin, root.origin);
+  for (const method of ["HEAD", "GET"]) {
+    const response = await fetch(image, { method, redirect: "error" });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "image/png");
+    const png = Buffer.from(await response.arrayBuffer());
+    if (method === "HEAD") assert.equal(png.length, 0);
+    else {
+      assert.equal(png.toString("hex", 0, 8), "89504e470d0a1a0a");
+      assert.equal(png.readUInt32BE(16), 1200);
+      assert.equal(png.readUInt32BE(20), 630);
+    }
+  }
+  return image;
+}
+
 try {
   for (const url of ["/community", "/community/"]) {
     const page = await fetch(new URL(url, root));
@@ -99,12 +141,13 @@ try {
       makeEvent(run, "say", { text: "Dialogue stays off the card" }, "Agent"),
     ),
   );
-  const clip = await publish("replay", tape, "Lift tour", true, 1);
+  const title = 'Lift "A" & <B>';
+  const clip = await publish("replay", tape, title, true, 1);
   const replay = (await feed("replay")).items[0];
   assert.deepEqual(replay, {
     kind: "replay",
     id: clip.id,
-    title: prefix + " Lift tour",
+    title: prefix + " " + title,
     board: map,
     step: 1,
     bot: run.bot,
@@ -120,12 +163,31 @@ try {
     "Dialogue stays off the card",
   );
   assert.equal((await feed("map")).items.length, 0);
+  const path = "/replay/" + clip.id + "?at=1";
+  const image = await socialCard(
+    path,
+    /Lift &quot;A&quot; &amp; &lt;B&gt;/,
+    /Cubicle Farm/,
+  );
   await remove(clip);
+  const revoked = await fetch(new URL(path, root));
+  assert.equal(revoked.status, 404);
+  assert.doesNotMatch(await revoked.text(), /og:image|twitter:image/);
+  assert.equal((await fetch(image)).status, 404);
   assert.equal((await feed("replay")).items.length, 0);
   await request(clip.path, "GET", undefined, {}, 404);
   console.log(
     "Replay metadata, selected action, isolated feeds and revocation passed.",
   );
+
+  const arena = { ...makeArena(), title: 'North & "South"' };
+  const unlisted = await publish("map", arena, "Overtime");
+  await socialCard(
+    "/map/" + unlisted.id,
+    /Overtime/,
+    /North &amp; &quot;South&quot;/,
+  );
+  console.log("Replay and map social cards served full-size PNG images.");
 
   const maps = [];
   for (let i = 0; i < 13; i++)

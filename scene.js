@@ -47,7 +47,7 @@ import {
   effectLabel,
   carriedPiece,
 } from "./gadget-layers.js";
-import { bots, tools, upgrades } from "./catalog.js";
+import { soloBots, soloTools, upgrades } from "./catalog.js";
 import { floorDetail, prop, scenery } from "./environments.js";
 import { floorColor, isTheme, themeIds, themes } from "./themes.js";
 import * as T from "three";
@@ -113,7 +113,7 @@ const walkers = [],
   meters = [],
   targets = [];
 export const thumbs = {};
-for (const name of [...bots, ...tools, ...themeIds]) {
+for (const name of [...soloBots, ...soloTools, ...themeIds]) {
   world.clear();
   if (isTheme(name)) {
     scene.background = new T.Color(themes[name].sky);
@@ -126,7 +126,7 @@ for (const name of [...bots, ...tools, ...themeIds]) {
       [0, 1.75, -4],
       [0.5, 2.25, 6],
     );
-  } else if (bots.includes(name)) {
+  } else if (soloBots.includes(name)) {
     robot(world, name, "Glock");
     const quadruped = name === "Biscuit";
     view(
@@ -180,7 +180,7 @@ function render() {
       h,
       last.pos[0] - midX + (pawn?.position.x ?? 0),
       last.pos[1] - midZ + (pawn?.position.z ?? 0),
-      selectedFloor,
+      { deck: selectedFloor },
     );
     view(cam, w * ratio, h * ratio, size, at, from);
     if (activeCaption) placeCaption();
@@ -362,7 +362,7 @@ const routeAt = (tile) => routes.find((r) => same(r.to, tile));
 function highlight(route) {
   if (route === previewed) return;
   previewed = route;
-  drawPath(pathLayer, last.pos, route, selectedFloor);
+  drawPath(pathLayer, last.pos, route, (p) => floorOf(p) === selectedFloor);
   render();
 }
 // A Mortar hits more than the tile it is aimed at, so show that first.
@@ -371,7 +371,11 @@ const shellAt = ({ name, tile }) =>
 function highlightShell(mark) {
   if (same(previewed?.at, mark.at)) return;
   previewed = mark;
-  drawBlast(pathLayer, blastTiles(last, mark), selectedFloor);
+  drawBlast(
+    pathLayer,
+    blastTiles(last, mark),
+    (p) => floorOf(p) === selectedFloor,
+  );
   render();
 }
 function preview(route) {

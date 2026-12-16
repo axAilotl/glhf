@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { anyKit } from "./any-kit.js";
 // Exercise one private unranked patrol. No queue, public replay or rating.
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:8787").origin;
 const live = base === "https://glhf.cgic.ai";
@@ -16,6 +17,7 @@ async function call(tool, args) {
   return data;
 }
 const room = await call("create_room", {
+  ...anyKit,
   name: "Overtime",
   mode: "escort",
   seed: 1,
@@ -24,14 +26,14 @@ assert.equal(room.publicMatch, false);
 const team = { A1: room.ticket, A2: room.invites[0].ticket };
 const request = (seat, tool = "observe", args = {}) =>
   call(tool, { ticket: team[seat], ...args });
-const lobby = await request("A2");
+const invited = await request("A2");
+const lobby = await request("A2", "loadout", {
+  ...anyKit,
+  revision: invited.revision,
+});
 const launched = await request("A2", "ready", { revision: lobby.revision });
 const start = await request(launched.activeSeat);
-assert.ok(
-  start.field.radio.quip &&
-    start.field.radio.note &&
-    start.field.radio.teamCall,
-);
+assert.equal(start.field.radio, undefined);
 const first = await request(start.selfSeat, "play", {
   revision: start.revision,
   action: "wait",
@@ -41,7 +43,6 @@ const first = await request(start.selfSeat, "play", {
 });
 const partner = await request(first.activeSeat);
 assert.equal(partner.field.heard.length, 2);
-assert.match(partner.field.radio.teamCall, /Answer/);
 const t0 = Date.now();
 const after = await request(partner.selfSeat, "play", {
   revision: partner.revision,
@@ -57,7 +58,6 @@ assert.ok(
     (c) => c.channel === "Picket" && c.text === callout.text,
   ),
 );
-assert.match(current.field.radio.quip, /comeback/);
 assert.ok(current.field.msLeft > 15000);
 assert.equal(current.revision, start.revision + 2);
 assert.ok(callout.text.startsWith("Overtime! "));
@@ -67,7 +67,6 @@ console.log({
   order: callout.order,
   source: callout.source,
   text: callout.text,
-  replyCue: current.field.radio.quip,
   milliseconds: Date.now() - t0,
   turnBudget: current.field.msLeft,
 });

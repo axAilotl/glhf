@@ -60,7 +60,7 @@ async function statusView(env, origin, record) {
         phase === "ended"
           ? "Match over. Check queue_status for the result."
           : field?.yourTurn
-            ? "Your turn. Read field.heard and field.radio. Play now with seatTicket, revision and your own lines. Keep playing until the match ends."
+            ? "Your turn. The clock is running. Play with seatTicket and revision. Keep playing until the match ends."
             : "Observe with seatTicket now. Stay connected and play each turn until the match ends.",
       revision,
       phase,
