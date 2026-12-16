@@ -136,7 +136,7 @@ export const gearFacts = {
     sight: true,
     floor: "same",
     modes: ["hill", "dom", "ctf", "escort"],
-    effect: `Restore ${kitStats.Hotfix.heal} HP to a damaged teammate, up to its maximum. Never yourself or a disabled teammate. Never has a target in a duel.`,
+    effect: `Restore ${kitStats.Hotfix.heal} HP to a damaged teammate, up to its maximum. Never yourself or a knocked-out teammate. Never has a target in a duel.`,
   },
   Bubble: {
     target: ["self"],
@@ -144,7 +144,7 @@ export const gearFacts = {
     sight: false,
     floor: "same",
     effect:
-      "Shield yourself until the start of your second activation from now. A shield stops pushes and picketer bumps. It does not stop damage, slime, Transpose or trample.",
+      "Shield yourself until the start of your turn after next. A shield stops pushes and picketer bumps. It does not stop damage, slime, Transpose or trample.",
   },
 };
 
@@ -152,13 +152,13 @@ export const gearFacts = {
 // there is nothing more to say.
 export const specials = {
   Overhead:
-    "hover: pushed on its own, it slides on for a second tile unless a wall, crate or unit stops it or it goes over a ledge. Each tile it reaches counts as an arrival. In a pushed line it moves one tile. Walking, it pays for rubble and falls like the table says.",
+    "hover: when a push moves nobody else, it slides on to a second tile. A wall, crate or unit stops the slide. It can slide over a ledge, and a fall ends the slide. Each tile it reaches counts as an arrival. In a pushed line it moves one tile.",
   Dusty: null,
   Biscuit: null,
   Otto: null,
   Tread: null,
   Stampede:
-    "trample: move onto an adjacent unit and disable it, whatever its HP or shield. Ready on the 2nd turn after. Landing on a unit by a drop or a Jetpack flight also disables it. All three can hit allies, except a partner in Last Bus. Cannot be swapped by Transpose.",
+    "trample: move onto an adjacent unit and knock it out, whatever its HP or shield. Ready on the 2nd turn after. Stampede can also drop or land a Jetpack flight on an occupied tile, which knocks out that unit. All three can hit allies, except a partner in Last Bus. Cannot be swapped by Transpose.",
   Faxwell:
     "grapple: the same move as the Grapple utility, ready every turn. It does not use the utility.",
   Reboot:
@@ -173,7 +173,7 @@ export const actionFacts = {
   east: step,
   west: step,
   climb: "Change floor on a connector your chassis can use. Costs 1 move",
-  move_path: `Walk 1–${matchPathSteps} steps from options.routes. A pickup, fall, burn or obstacle stops it and you keep what is left`,
+  move_path: `Walk 1–${matchPathSteps} steps from options.routes. A step can be climb. A pickup, fall, burn or obstacle stops it and you keep what is left`,
   wait: "End your turn now",
   swap: "Switch the equipped slot between weapon and utility. Free, six per turn",
   use: "Use the equipped gear on a tile from options.targets.use",
@@ -182,25 +182,25 @@ export const actionFacts = {
   throw:
     "Send a Forklift passenger 1–3 tiles in a straight line. It stops before walls and crates. A unit on the landing tile is pushed on, if there is room",
   shove:
-    "Push an adjacent unit, ally or rival, one tile directly away. Overhead, pushed on its own, can slide a second tile. Units in line behind it move too. Not into a wall, crate or map edge, and not if any of them is shielded or is Stampede. A pushed robot drops its flag or parcel on the tile it left. Over a gap it lands on the floor below and takes fall damage",
+    "Push an adjacent unit, ally or rival, one tile directly away. Overhead, pushed on its own, can slide a second tile. Units in line behind it move too. Not into a wall, crate or map edge, and not if any of them is shielded or is Stampede. A pushed robot drops its flag or parcel on the tile it left. Over a gap it lands on the floor below and takes fall damage, and the shove is not allowed if that tile is occupied",
   special: "Reboot only. Repair and shield, once per match",
   grapple: "Faxwell only. Change floor like the Grapple utility",
-  trample: "Stampede only. Disable an adjacent unit and take its tile",
+  trample: "Stampede only. Knock out an adjacent unit and take its tile",
   break:
     "Hit an adjacent crate for your equipped weapon's break damage. Spends its ammo and cooldown like a shot",
   box: "Spend a carried box to hide from picketers for your next three walked steps. No effect on players",
   handoff:
-    "Return to Sender. Pass the flag to an adjacent teammate who accepts. It cannot score or be passed again this round",
+    "CTF. Pass the flag to an adjacent teammate who accepts. It cannot score or be passed again this round",
   accept:
-    "Return to Sender. Set accept to true or false to allow handoffs to you. Free, once a round, also off-turn",
+    "CTF. Set accept to true or false to allow handoffs to you. Free, once a round, also off-turn",
   help: "Last Bus. Add a worker beside the end of your line, or beside you if you lead nobody",
   stay: "Last Bus. Park a worker of your line and everyone behind it",
   follow: "Last Bus. Take over a parked line by its first worker",
   dispatch:
-    "Last Bus. Send the parcel from the dock. The bus leaves at the close of the second round after this one, or at the last round",
+    "Last Bus. Send the parcel from the dock. The bus leaves at the close of the second round after this one, or sooner at the last round or once all four workers are aboard",
   ask: "Last Bus. Confuse an adjacent picketer for two patrol phases",
   restart:
-    "Last Bus. Bring an adjacent disabled partner back at 1 HP, once per partner",
+    "Last Bus. Bring an adjacent knocked-out partner back at 1 HP, once per partner",
 };
 export const crateHP = 3;
 export const crateFact = `A crate (%) is the one part of the map that can be destroyed. It has ${crateHP} HP, blocks walking and sight, and cannot be pushed. At 0 HP it is gone for the rest of the match, and its tile can be walked and seen through. The break action deals an adjacent crate your equipped weapon's break damage. Flamer fire deals 1 when it is lit and 1 at the close of each of the next two rounds. Mortar deals its blast damage. No other weapon effect, flight or push harms a crate.`;

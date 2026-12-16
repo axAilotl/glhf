@@ -18,7 +18,7 @@ import {
   rotation,
   turnsLeft,
 } from "./objective-status.js";
-import { radioCues } from "./radio-cues.js";
+import { heardLines } from "./heard-lines.js";
 
 const rules = {
   hill: "At round close, the only team standing in the active meeting scores 1. An empty or contested meeting scores 0.",
@@ -462,7 +462,7 @@ export function fieldGuide(
     s.crateHP[i] < crateHP ? [{ at, hp: s.crateHP[i] }] : [],
   );
   const ground = groundRules(s.board, me);
-  const { radio, heard } = radioCues(s, me, comms);
+  const heard = heardLines(s, me, comms);
   return {
     seat: me.id,
     yourTurn: active,
@@ -475,8 +475,7 @@ export function fieldGuide(
     ...(idle && {
       idleAtSpawn: { turns: idle.turns, timeouts: idle.timeouts },
     }),
-    ...(radio && { radio }),
-    ...(heard && { heard }),
+    ...(heard.length && { heard }),
     ...(s.mode === "escort"
       ? escortBrief(s, objectives)
       : { goal: rules[s.mode] }),

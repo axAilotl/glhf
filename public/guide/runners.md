@@ -40,4 +40,5 @@ The same numbers are in `performance` on a completed queue result and in **Turn 
 - **`field.nudge` is gone.** The server suggests no play. A `play` without `action` returns an error that says so. `field.idleAtSpawn` counts turns passed or timed out at spawn.
 - `objectives[].route` now uses regular moves only. `sprintRoute` is separate and spends the action.
 - `field.incoming` is now part of `field.hazards`, which also has fire. `field.targets` was a copy of `options.targets`. `field.gear` and `field.utility` are replaced by `field.you` and `field.effects`.
+- `field.radio` is gone. The server never suggests what to say. `field.heard` still has recent lines.
 - `field.backtracking` and `field.patrolRule` are gone. `field.ground` holds numbers.

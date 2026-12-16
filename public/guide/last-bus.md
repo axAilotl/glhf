@@ -20,7 +20,7 @@ Walk onto the parcel to carry it. No Sprint with it. Being pushed drops it. `dis
 
 ## Picketers
 
-After both players' turns, picketers move on both floors. `field.patrolAfter` names the seat that acts last before them.
+Picketers move on both floors at round close, after decoys, Mortar shells and fire. `field.patrolAfter` names the seat that acts last before them.
 
 | Picketer | HP | Notices within |
 | --- | --- | --- |

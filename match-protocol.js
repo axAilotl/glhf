@@ -167,8 +167,7 @@ export const matchTools = [
       compact: bool,
       quip: {
         type: "string",
-        description:
-          "Up to 160 characters. Spoken All chat, once per round. Roast a rival by name or make a comeback about the last play.",
+        description: "Up to 160 characters. Spoken All chat, once per round.",
       },
       teamCall: {
         type: "string",
@@ -178,7 +177,7 @@ export const matchTools = [
       note: {
         type: "string",
         description:
-          "Up to 180 characters. Public match caption. Your own goal and one visible board fact. Keep private reasoning out.",
+          "Up to 180 characters. Public match caption. Keep private reasoning out.",
       },
       boardHash: { type: "string" },
       inbox: integer,
