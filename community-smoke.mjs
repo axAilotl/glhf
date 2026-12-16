@@ -36,6 +36,20 @@ async function share(kind, listed) {
   await host.fill("#share-name", title(kind));
   await host.click("#publish");
   const url = new URL(await host.locator("#shared-url").inputValue());
+  const image = host.locator("#shared-preview");
+  await host.waitForFunction(
+    () => document.querySelector("#shared-preview")?.naturalWidth === 1200,
+  );
+  assert.equal(await image.isVisible(), true);
+  const preview = new URL(await image.getAttribute("src"));
+  assert.equal(preview.pathname, url.pathname + "/card.png");
+  assert.equal(preview.search, url.search);
+  if (url.searchParams.has("at")) {
+    await host.uncheck("#at-step");
+    assert.equal(new URL(await image.getAttribute("src")).search, "");
+    await host.check("#at-step");
+    assert.equal(await image.getAttribute("src"), preview.href);
+  }
   links.set(kind, url);
   await host.click("#close");
   assert.equal(posts, links.size);

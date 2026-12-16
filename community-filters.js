@@ -1,13 +1,7 @@
 import { goals } from "./game.js";
-import { modes } from "./foundry/recipes.js";
+import { genres, modes } from "./foundry/recipes.js";
 import { $ } from "./ui.js";
 
-const names = {
-  hill: "King of the Hill",
-  ctf: "Capture the Flag",
-  dom: "Domination",
-  escort: "Escort",
-};
 export function replayFilters(apply) {
   const players = $("#players"),
     mode = $("#mode"),
@@ -34,7 +28,7 @@ export function replayFilters(apply) {
         "Multiplayer",
         Object.entries(modes).map(([key, title]) => [
           key,
-          names[key] + " · " + title,
+          genres[key] + " · " + title,
         ]),
       );
     mode.value = selected;

@@ -284,6 +284,8 @@ New recordings store the board once, followed by the visual changes, accepted ev
 
 Use **Voice & notes** to find a line, select the action and choose **Share**. The link can start on that exact moment. Viewers can play from there or rewind to the start. Dialogue is included, notes are optional and sharing the mission brief requires opting in. You can also share directly from the results screen or the replay library.
 
+The Share dialog shows the image that accompanies your link on social sites. A highlight keeps its play title and round. A replay can show its starting action or match result. A map shows the starting deck. GLHF serves these previews for both listed and unlisted links. Removing a link also removes its image from GLHF. Other sites may keep copies they already fetched.
+
 ## Community
 
 Open [Community](https://glhf.cgic.ai/community) in the header to browse public [replays](https://glhf.cgic.ai/community?kind=replay) and [maps](https://glhf.cgic.ai/community?kind=map). Search by title or theme, or try a robot name for replays. Sort by **Newest** or **Most liked**. Watch a replay from the creator’s chosen action or select **Download** on a map to get the playable JSON.

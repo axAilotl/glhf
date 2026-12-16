@@ -1,3 +1,5 @@
+import { shareHeaders as headers, sharedPage } from "./share-page.js";
+import { sharedImage } from "./card-image.js";
 import { dailyPath } from "./clip-link.js";
 import { featureIndex } from "./feature-clips.js";
 import { chooseMoment } from "./highlight-editor.js";
@@ -6,11 +8,6 @@ import { DurableObject } from "cloudflare:workers";
 import { publication, overview, agentPublication } from "./publication.js";
 import { communityQuery, listing } from "./community-index.js";
 
-const headers = {
-  "Cache-Control": "no-store",
-  "X-Robots-Tag": "noindex, nofollow",
-  "Referrer-Policy": "no-referrer",
-};
 const json = (data, status = 200) => Response.json(data, { headers, status });
 const problem = (status, error) => json({ error }, status);
 const missing = () => problem(404, "This link is unavailable.");
@@ -180,41 +177,6 @@ export class Publication extends DurableObject {
   }
 }
 
-const escapeHTML = (value) =>
-  value.replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ],
-  );
-async function page(req, env, kind, post) {
-  const [shell, preview] = await Promise.all([
-    env.ASSETS.fetch(new Request(new URL("/", req.url))),
-    post.preview(),
-  ]);
-  const title = preview
-    ? escapeHTML(preview.title) +
-      " · GLHF " +
-      (kind === "map" ? "map" : "replay")
-    : "Link unavailable · GLHF";
-  const description = escapeHTML(
-    preview?.description || "This link is no longer available.",
-  );
-  const html = (await shell.text()).replace(
-    /<title>.*?<\/title>/,
-    () => `<title>${title}</title>${preview?.arena ? '<meta name="glhf" content="multiplayer">' : ""}
-    <meta property="og:title" content="${title}">
-    <meta property="og:description" content="${description}">
-    <meta property="og:site_name" content="Good Luck, Have Fun">
-    <meta name="description" content="${description}">`,
-  );
-  return new Response(req.method === "HEAD" ? null : html, {
-    status: preview ? 200 : 404,
-    headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
-  });
-}
-
 export async function readUpload(req, limit = 3000000) {
   if (Number(req.headers.get("content-length")) > limit)
     throw Error("Use a file under 3 MB.");
@@ -258,6 +220,11 @@ export async function routeShare(req, env, url) {
     if (query.kind === "highlight")
       return json(await env.COMMUNITY.getByName("replay").gallery(query));
     return json(await env.COMMUNITY.getByName(query.kind).browse(query));
+  }
+  const image = /^\/(replay|map)\/([a-f0-9]{32})\/card\.png$/.exec(path);
+  if (image && read) {
+    const [, kind, id] = image;
+    return sharedImage(req, env, env.SHARES.getByName(kind + "/" + id));
   }
   const match = url.pathname.match(
     /^\/(api\/share\/)?(map|replay)(?:\/([a-f0-9]{32})(\/like)?)?\/?$/,
@@ -333,7 +300,7 @@ export async function routeShare(req, env, url) {
     );
     return result ? json(result) : missing();
   }
-  if (!api && read) return page(req, env, kind, post);
+  if (!api && read) return sharedPage(req, env, kind, post);
   if (api && req.method === "GET") {
     const value = await post.read();
     return value === null

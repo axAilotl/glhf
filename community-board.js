@@ -7,11 +7,47 @@ const ink = "#313743";
 const unknown = ["#e2e1da", "#8b9097", "#53585f"];
 
 export function previewBoard(canvas, board) {
+  const ctx = canvas.getContext("2d");
+  function polygon(color, ...points) {
+    ctx.beginPath();
+    for (let i = 0; i < points.length; i += 2)
+      ctx.lineTo(points[i], points[i + 1]);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  drawBoard(board, (s, x, y) => ctx.setTransform(s, 0, 0, s, x, y), polygon);
+}
+
+// Emit only projected coordinates and palette colors. The 520 × 284 fragment
+// can be placed on the social card without including any user-supplied XML.
+export function boardArt(board) {
+  let svg = "",
+    scale,
+    left,
+    top;
+  function place(s, x, y) {
+    scale = s;
+    left = x;
+    top = y;
+  }
+  function polygon(color, ...points) {
+    if (!color) return;
+    for (let i = 0; i < points.length; i++) {
+      const p = (i % 2 ? top : left) + points[i] * scale;
+      points[i] = Math.round(p * 100) / 100;
+    }
+    svg += `<path fill="${color}" d="M${points.join(" ")}Z"/>`;
+  }
+  drawBoard(board, place, polygon);
+  return svg;
+}
+
+function drawBoard(board, place, polygon) {
   const tileId = String,
     w = board.width ?? WIDTH,
     h = board.height ?? HEIGHT,
     scale = (WIDTH + HEIGHT) / (w + h);
-  const ctx = canvas.getContext("2d");
   const level = floorOf(board.start);
   const [floor, wall, side] = isTheme(board.theme)
     ? themes[board.theme].preview
@@ -62,14 +98,6 @@ export function previewBoard(canvas, board) {
     boosts: "#fbab29",
   };
   // A footprint projects to a 40 × 19 diamond. Paint back-to-front.
-  function polygon(color, ...points) {
-    ctx.beginPath();
-    for (let i = 0; i < points.length; i += 2)
-      ctx.lineTo(points[i], points[i + 1]);
-    ctx.closePath();
-    ctx.fillStyle = color;
-    ctx.fill();
-  }
   function block(size, base, height, top, left, right) {
     const y = -base,
       z = y - height,
@@ -82,14 +110,7 @@ export function previewBoard(canvas, board) {
     for (let x = 0; x < w; x++) {
       const cell = cells.get(tileId(atFloor([x, y], level)));
       if (cell === "voids") continue;
-      ctx.setTransform(
-        scale,
-        0,
-        0,
-        scale,
-        (h + x - y) * 20 * scale,
-        32 + (x + y) * 9.5 * scale,
-      );
+      place(scale, (h + x - y) * 20 * scale, 32 + (x + y) * 9.5 * scale);
       block(20, 0, 8, floor, "#5e6264", ink);
       if ((x + y) % 2) block(20, 8, 0, "#191a1813");
       if (cell === "walls") {
