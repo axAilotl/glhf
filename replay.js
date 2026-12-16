@@ -100,6 +100,7 @@ export function openLibrary(watch) {
     "Saved replays",
     `<div class="row"><small>This browser · ${films.length} / 12</small>
       <button id="replay-links" class="textbtn">${icon(Link2)} My links</button></div>
+    <a href="/multiplayer?replays" class="textbtn browse-replays" target="_blank" rel="noopener">${icon(Globe)} Multiplayer replays</a>
     <a href="/community?kind=replay" class="textbtn browse-replays" target="_blank" rel="noopener">${icon(Globe)} Browse community replays</a>
     <div class="film-list">${
       films.map(film).join("") ||
@@ -136,7 +137,16 @@ export function openLibrary(watch) {
       const file = e.target.files[0];
       if (!file) return;
       if (file.size > 3000000) throw Error();
-      const tape = normalizeTape(JSON.parse(await file.text()));
+      const raw = JSON.parse(await file.text());
+      if (raw?.version === 4) {
+        sessionStorage.glhfArenaImport = JSON.stringify({
+          kind: "replay",
+          data: raw,
+        });
+        location.href = "/multiplayer?import";
+        return;
+      }
+      const tape = normalizeTape(raw);
       if (!modal.open || !e.target.isConnected) return;
       modal.close();
       watch(tape);

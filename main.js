@@ -1,5 +1,6 @@
 import { movePath } from "./move-path.js";
 import {
+  UsersRound,
   ArrowLeft,
   Volume2,
   VolumeX,
@@ -76,6 +77,12 @@ $("#sound").onclick = () => {
 };
 $("#close").onclick = () => modal.close();
 $("#help").innerHTML = icon(CircleHelp);
+$("#community").insertAdjacentHTML(
+  "beforebegin",
+  '<a href="/multiplayer" id="arena-home" title="Multiplayer and Map Foundry" aria-label="Multiplayer">' +
+    icon(UsersRound) +
+    "<span>Multiplayer</span></a>",
+);
 $("#community").innerHTML = icon(Globe) + "<span>Community</span>";
 $("#history").innerHTML = icon(History) + "<span>Replays</span>";
 $("#history").onclick = () => openLibrary(watch);
@@ -124,6 +131,7 @@ function watch(record, options) {
   );
 }
 function paint() {
+  $("#arena-home").target = key || s.phase !== "setup" ? "_blank" : "_self";
   $("#community").target = key || s.phase !== "setup" ? "_blank" : "_self";
   const action =
     key && !liveSolo

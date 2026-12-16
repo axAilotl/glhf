@@ -1,0 +1,288 @@
+dialog:has(.foundry) {
+  width: min(1110px, 96vw);
+  max-width: 96vw;
+  max-height: 96dvh;
+  padding: clamp(12px, 2.1vw, 25px);
+}
+article:has(.foundry) {
+  gap: 11px;
+}
+.foundry {
+  display: grid;
+  gap: 13px;
+  font-size: 14px;
+  line-height: 1.25;
+  min-width: 0;
+}
+.foundry [hidden] {
+  display: none !important;
+}
+.foundry label {
+  display: grid;
+  gap: 4px;
+  color: #66695e;
+  font-size: 12px;
+  min-width: 0;
+}
+.foundry input,
+.foundry select {
+  font:
+    600 14px Barlow,
+    sans-serif;
+  background: white;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 6px 8px;
+  border-radius: 6px;
+  min-width: 0;
+  height: 34px;
+}
+.foundry button:not(.primary) {
+  font-size: 13px;
+  min-height: 34px;
+  border: 1px solid var(--line);
+  gap: 5px;
+  padding: 5px 9px;
+}
+.foundry button svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.foundry button[aria-pressed="true"] {
+  background: var(--ink);
+  color: white;
+}
+.fy-config {
+  display: grid;
+  grid-template-columns: 1.2fr 1.4fr 0.9fr 1fr 0.85fr 0.9fr auto;
+  gap: 7px;
+  align-items: end;
+}
+.fy-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 284px;
+  gap: 18px;
+}
+.fy-summary,
+.fy-plot {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.fy-tools,
+.fy-readout,
+#fy-editor,
+.fy-details {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.fy-summary .fy-tools select {
+  flex: 1;
+}
+#fy-saved {
+  flex: 1 1 100%;
+}
+.fy-summary .fy-tools button {
+  flex: auto;
+}
+.fy-readout,
+#fy-status,
+#fy-brush-hint,
+#fy-legend,
+.fy-details p {
+  font-size: 12px;
+  color: #565b51;
+}
+.fy-readout {
+  justify-content: space-between;
+  font: var(--mono);
+}
+#fy-position {
+  overflow-wrap: anywhere;
+}
+#fy-status:empty {
+  display: none;
+}
+#fy-editor select,
+.fy-details select {
+  max-width: 100%;
+  flex: 1;
+}
+#fy-price {
+  padding: 13px 16px;
+  color: #fafaf7;
+  background: #1f282a;
+  border-radius: 9px;
+  display: grid;
+  gap: 6px;
+}
+#fy-price strong {
+  font: italic 900 32px "Barlow Condensed";
+  text-transform: uppercase;
+}
+#fy-price p {
+  color: #fbc661;
+  font: var(--mono);
+}
+#fy-price div {
+  font-size: 14px;
+  line-height: 1.4;
+  margin: 4px 0;
+}
+#fy-price small {
+  font: var(--mono);
+  color: #bfc3bc;
+}
+#fy-price.bad {
+  background: #ffe1d6;
+  color: #872b13;
+  line-height: 1.4;
+}
+.fy-files {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+#fy-use {
+  height: 44px;
+  font-size: 20px;
+}
+#fy-scroll {
+  overflow: auto;
+  max-height: 62dvh;
+  container-type: inline-size;
+  border: 4px solid #273035;
+  border-radius: 8px;
+  background: #273035;
+}
+#fy-grid {
+  --tile: #d8dcd7;
+  width: 100%;
+  aspect-ratio: var(--w) / var(--h);
+  display: grid;
+  grid-template-columns: repeat(var(--w), 1fr);
+  grid-template-rows: repeat(var(--h), 1fr);
+  position: relative;
+  user-select: none;
+  cursor: crosshair;
+  outline: none;
+  isolation: isolate;
+}
+#fy-grid[data-theme="warehouse"] {
+  --tile: #ded9ca;
+}
+#fy-grid[data-theme="server"] {
+  --tile: #c2d2de;
+}
+#fy-grid[data-theme="city"] {
+  --tile: #c3ccc7;
+}
+#fy-grid[data-theme="desert"] {
+  --tile: #edd2a7;
+}
+#fy-grid[data-theme="diner"] {
+  --tile: #e7ccc3;
+}
+#fy-grid:is([data-tool="paint"], [data-tool="lock"]) {
+  touch-action: none;
+}
+#fy-grid[data-zoom="true"] {
+  width: 200%;
+}
+#fy-grid span {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  font:
+    700 clamp(7px, 1.6cqw, 15px) Barlow,
+    sans-serif;
+  line-height: 1;
+  box-shadow: inset 0 0 0 0.45px #171d2436;
+  position: relative;
+}
+#fy-grid[data-zoom="true"] span {
+  font-size: clamp(10px, 3cqw, 19px);
+}
+#fy-grid span.locked {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #404caa4d 0 3px,
+    transparent 3px 6px
+  );
+}
+#fy-grid[data-tool="lock"] span:nth-child(6n + 1) {
+  border-left: 2px solid #6042c2;
+}
+#fy-grid[data-tool="lock"] span.room-top {
+  border-top: 2px solid #6042c2;
+}
+#fy-grid span.invalid {
+  background: red !important;
+  outline: 2px solid #ff2f00;
+  z-index: 1;
+}
+#fy-grid svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.84;
+  pointer-events: none;
+}
+#fy-cursor {
+  z-index: 2;
+  position: absolute;
+  inset: 0;
+  outline: 2px solid #191a18;
+  box-shadow: inset 0 0 0 2px white;
+  pointer-events: none;
+}
+#fy-grid:focus-visible #fy-cursor {
+  outline: 3px solid #6336cf;
+}
+@media (max-width: 880px) {
+  .fy-config {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .fy-body {
+    grid-template-columns: 1fr;
+  }
+  .fy-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  #fy-price,
+  .fy-details,
+  #fy-status {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 530px) {
+  .fy-config {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #fy-roll {
+    grid-column: 1/-1;
+  }
+  .fy-summary {
+    display: flex;
+  }
+  .fy-summary > * {
+    width: 100%;
+  }
+  .fy-body {
+    gap: 11px;
+  }
+  .foundry button:not(.primary) {
+    padding: 4px 7px;
+  }
+  .fy-plot .space {
+    display: none;
+  }
+}

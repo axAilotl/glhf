@@ -1,0 +1,242 @@
+import {
+  Flag,
+  MapPin,
+  Timer,
+  Radio,
+  Bot,
+  Gamepad2,
+  ChevronRight,
+  LogOut,
+  Pause,
+  Play,
+  FastForward,
+  StepBack,
+  StepForward,
+  Share2,
+  Download,
+  RotateCw,
+  History,
+} from "lucide";
+import { floorOf } from "./board.js";
+import { icon, safe } from "./ui.js";
+import { modes } from "./foundry/recipes.js";
+
+const shapes = { A1: "●", A2: "◆", B1: "■", B2: "▲" };
+export const badge = (id) =>
+  `<b class="seat-badge side-${id[0]}"><span aria-hidden="true">${shapes[id]}</span>${id}</b>`;
+export const tileName = (p) =>
+  p ? `L${floorOf(p)} · ${p.slice(0, 2)}` : "Off board";
+export function seat(s, id) {
+  return s.seats.find((a) => a.id === id);
+}
+export function caption(s) {
+  const e = s.lastEvent;
+  return e
+    ? [
+        e.message?.startsWith(e.seat + " ") ? "" : e.seat,
+        e.message || e.action,
+        e.stop,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "Match started";
+}
+function zonePin(s, i, kind) {
+  const z = s.board.zones[i],
+    at = z.tiles[Math.floor(z.tiles.length / 2)];
+  return {
+    at,
+    tiles: z.tiles,
+    label: z.name,
+    kind,
+    team: ["A", "B"].includes(s.owners?.[i]) ? s.owners[i] : null,
+    index: i,
+  };
+}
+export function objectives(s) {
+  const b = s.board;
+  if (s.mode === "dom") return b.zones.map((_, i) => zonePin(s, i, "branch"));
+  if (s.mode === "hill") {
+    const pins = [zonePin(s, s.zoneIndex, "meeting")];
+    if (s.nextZoneIndex != null) pins.push(zonePin(s, s.nextZoneIndex, "next"));
+    return pins;
+  }
+  if (s.mode === "ctf")
+    return ["A", "B"]
+      .flatMap((team) => {
+        const flag = s.flags[team];
+        const at = flag.at ?? seat(s, flag.carrier)?.pos;
+        return [
+          {
+            label: team + " flag" + (flag.carrier ? " · " + flag.carrier : ""),
+            at,
+            team,
+            kind: "flag",
+          },
+          { label: team + " chute", at: b.chutes[team], team, kind: "chute" },
+        ];
+      })
+      .filter((pin) => pin.at);
+  if (s.mode === "escort") {
+    const bus = b.bus;
+    const pins = [
+      {
+        at: bus[Math.floor(bus.length / 2)],
+        tiles: bus,
+        label: "Bus",
+        kind: "bus",
+      },
+    ];
+    if (!s.dispatched) {
+      const carrier = s.seats.find((a) => a.parcel);
+      pins.unshift({ at: s.dock, label: "Dispatch", kind: "chute" });
+      const at = s.parcel ?? carrier?.pos;
+      if (at)
+        pins.unshift({
+          label: "Parcel" + (carrier ? " · " + carrier.id : ""),
+          at,
+          kind: "parcel",
+        });
+    }
+    return pins;
+  }
+}
+export function titleBar(s, replay) {
+  const ended = s.phase === "ended";
+  const status = replay
+    ? "Replay"
+    : ended
+      ? "Result"
+      : !s.selfSeat
+        ? "Spectating"
+        : s.selfSeat === s.activeSeat
+          ? "Your turn"
+          : "Waiting";
+  const winner = s.winner;
+  const result =
+    s.mode === "escort"
+      ? winner === "A"
+        ? "Made the bus"
+        : "Missed the bus"
+      : winner === "draw"
+        ? "Draw"
+        : "Team " + winner + " wins";
+  const score =
+    s.mode === "escort"
+      ? `<div class="match-receipts"><strong>Dispatch ${s.dispatched ? "R" + safe(s.dispatched) : "· waiting"}</strong><strong>Night shift · ${safe(s.aboard)}/4</strong></div>`
+      : `<div class="match-score"><b class="side-A">A ${s.score.A}</b><b class="side-B">${s.score.B} B</b></div>`;
+  return `<div class="match-title"><div><small>${safe(s.board.title || s.board.layout)} / ${status}</small><h2>${ended ? safe(result) : modes[s.mode]}</h2></div>${score}</div>
+  <div class="match-ticker">
+    <span>R ${s.round}/${s.roundCap}</span>
+    <span>Turn ${s.turnIndex}/${s.roundCap * s.seats.length}</span>
+    ${
+      ended
+        ? ""
+        : `<span class="seat-order">${badge(s.activeSeat)}${s.nextSeats
+            .slice(0, 2)
+            .map((id) => icon(ChevronRight) + badge(id))
+            .join("")}</span>`
+    }
+    ${ended ? "" : replay ? `<span class="frame-time" title="Recorded turn clock">${Math.ceil((s.lastEvent?.turnIndex === s.turnIndex ? s.lastEvent.remaining : 15000) / 1000)}s</span>` : `<strong id="match-time">${icon(Timer)}<span></span></strong>`}
+  </div>`;
+}
+export function mission(s, pins) {
+  const b = s.board;
+  let clue = "";
+  if (s.mode === "hill") {
+    const room = b.schedule[s.zoneIndex];
+    const next = s.nextZoneIndex == null ? null : b.schedule[s.nextZoneIndex];
+    clue = `Hold ${pins[0].label} through R${room.end} · ${next ? "Next in R" + next.start : "1 point per round"}`;
+  } else if (s.mode === "dom") {
+    clue = "Hold a branch to claim it. Contested branches stop paying.";
+  } else if (s.mode === "ctf") {
+    clue = "Carry the rival flag to your own chute. Both teams get a reply.";
+  } else {
+    clue = `Dispatch the parcel and board at least 2 workers${s.dispatched ? " · Bus leaves after R" + s.departure : ""}.`;
+  }
+  return `<div class="objective-strip">
+  ${pins.map((p, i) => `<button data-pin="${i}" class="${p.team ? "side-" + p.team : ""}" title="${tileName(p.at)}">${icon(p.kind === "flag" ? Flag : MapPin)}${p.kind === "next" ? "Next · " : ""}${safe(p.label)}${p.team && p.kind === "branch" ? " · " + p.team : ""}<b>L${floorOf(p.at)}</b></button>`).join("")}
+  </div><p class="match-clue">${safe(s.phase === "ended" ? s.reason : clue)}</p>`;
+}
+export function roster(s, follow) {
+  return `<div class="match-roster">${["A", "B"]
+    .flatMap((team) =>
+      s.seats
+        .filter((a) => a.team === team)
+        .map((a) => {
+          const cargo =
+            a.carry?.name ||
+            a.carry?.kind ||
+            (a.parcel ? "Parcel" : a.flag ? "Flag " + a.flag : "");
+          const health = a.hp ? `${a.hp}/${a.maxHP} HP` : "Disabled";
+          const human = a.control === "Human";
+          return `<button ${!a.pos && follow !== a.id ? "disabled" : ""} data-follow="${a.id}" aria-pressed="${follow === a.id}" title="Follow ${a.id} · ${human ? "Human" : "Agent"} · ${tileName(a.pos)}" class="member ${s.activeSeat === a.id ? "active" : ""}">
+     ${badge(a.id)}
+     <span><b>${safe(a.name)}${s.selfSeat === a.id ? " · You" : ""}</b><span>${a.bot} · ${safe(health)}${a.pos ? " · L" + floorOf(a.pos) : ""}</span>${cargo ? "<span>↳ " + safe(cargo) + "</span>" : ""}</span>
+     ${icon(follow === a.id ? Radio : human ? Gamepad2 : Bot)}
+    </button>`;
+        }),
+    )
+    .join("")}</div>`;
+}
+function acting(a) {
+  return `${a.bot} · ${a.movesLeft} move${a.movesLeft === 1 ? "" : "s"}${a.sprintLeft ? " + " + a.sprintLeft + " sprint" : ""} · ${a.actionsLeft} action${a.actionsLeft === 1 ? "" : "s"}`;
+}
+export function activeLabel(s, follow) {
+  const a = seat(s, s.activeSeat);
+  return `<div class="current-seat">${a && s.phase !== "ended" ? badge(a.id) + "<strong>" + safe(a.name) + "</strong><span>" + acting(a) + "</span>" : "<strong>Final standings</strong>"}</div>
+    ${roster(s, follow)}`;
+}
+export function shipPreview(s) {
+  const { departure, waiting } = s.options.dispatch;
+  return `Bus leaves after R${departure}. ${waiting.map((w) => safe(w.name) + (w.pos ? " on L" + floorOf(w.pos) : " on forks")).join(" · ")}`;
+}
+export function endControls({ exit, share, download, watch, rematch, replay }) {
+  return `<div class="match-tools">${[
+    ["exit", LogOut, "Exit", exit],
+    ["watch", History, "Replay", !replay && watch],
+    ["share", Share2, "Share", share],
+    ["download", Download, "Save", download],
+    ["rematch", RotateCw, "Rematch", !replay && rematch],
+  ]
+    .filter(([, , , can]) => can)
+    .map(
+      ([id, i, text]) =>
+        `<button data-match-tool="${id}">${icon(i)}${text}</button>`,
+    )
+    .join("")}</div>`;
+}
+function playback({ index, total, playing, speed, moments }) {
+  return `<div class="match-playback"><div class="row">
+    <button data-step="-1" aria-label="Previous frame">${icon(StepBack)}</button>
+    <button id="mp-toggle">${icon(playing ? Pause : Play)}${playing ? "Pause" : "Play"}</button>
+    <button data-step="1" aria-label="Next frame">${icon(StepForward)}</button>
+    <button id="mp-rate">${icon(FastForward)}${speed}×</button>
+    <small id="mp-progress">${index}/${total}</small>
+    </div>
+    <input id="mp-seek" aria-label="Seek replay" type="range" min="0" max="${total}" value="${index}"/>
+    <div class="match-moments">${moments.map((m) => `<button data-seek="${m.index}" aria-current="${m.index === index}"><small>#${m.index}</small>${safe(m.label)}</button>`).join("")}</div>
+    </div>`;
+}
+
+// Preserve the range control during an active drag and keep keyboard focus
+// on transport controls while the rest of the board advances.
+export function syncPlayback(area, replay) {
+  if (!replay) return area.replaceChildren();
+  const seek = area.querySelector("#mp-seek");
+  if (!seek) {
+    area.innerHTML = playback(replay);
+    return;
+  }
+  const { playing, index, total, speed } = replay;
+  seek.value = index;
+  area.querySelector("#mp-toggle").innerHTML =
+    icon(playing ? Pause : Play) + (playing ? "Pause" : "Play");
+  area.querySelector("#mp-rate").innerHTML = icon(FastForward) + speed + "×";
+  area.querySelector("#mp-progress").textContent = index + "/" + total;
+  const old = area.querySelector("[aria-current=true]");
+  if (old) old.setAttribute("aria-current", "false");
+  area
+    .querySelector('[data-seek="' + index + '"]')
+    ?.setAttribute("aria-current", "true");
+}

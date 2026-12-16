@@ -185,6 +185,7 @@ export function openMapLibrary(s, use) {
  <button id="load-map-file" class="outline">${icon(FileUp)} Load map file</button>
  <input id="import-map" type="file" accept=".json,application/json" hidden>
  </div>
+ <a class="textbtn" href="/multiplayer?foundry" target="_blank" rel="noopener">Open multiplayer Map Foundry ${icon(ExternalLink)}</a>
  <a id="browse-maps" class="textbtn" href="/community?kind=map" target="_blank" rel="noopener">Browse community maps ${icon(ExternalLink)}</a>`,
   );
   $("#map-links").onclick = () => openLinks("map", back);
@@ -198,6 +199,15 @@ export function openMapLibrary(s, use) {
     try {
       const { title, data } = await readMapFile(file);
       if (!modal.open || !input.isConnected) return;
+      if (data.mode) {
+        sessionStorage.glhfArenaImport = JSON.stringify({
+          kind: "map",
+          title,
+          data,
+        });
+        location.href = "/multiplayer?import";
+        return;
+      }
       const copy = store(data, title);
       back();
       $(".map-notice").textContent = "Saved “" + copy.title + "” to My maps.";

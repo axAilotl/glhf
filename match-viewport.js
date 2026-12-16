@@ -1,0 +1,364 @@
+import * as T from "three";
+import { boardOrbit } from "./orbit.js";
+import { atFloor, floorOf, same } from "./board.js";
+import { terrainLayer, piecesLayer, courierModel } from "./match-terrain.js";
+import { batchTerrain } from "./terrain-batch.js";
+import { drawPath, markTile } from "./route-layer.js";
+import { badge, seat } from "./match-hud.js";
+import { safe } from "./ui.js";
+
+const differentDeck = (a, b) => floorOf(a) !== floorOf(b);
+
+// Geometry is frozen at launch. Keep both decks cached across seat changes,
+// replacing only the simulation pieces, highlights and projected labels.
+export function createViewport(
+  element,
+  board,
+  { inspect, hover, focusChanged },
+) {
+  const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
+  const canvas = renderer.domElement;
+  canvas.setAttribute("aria-label", "Isometric match board");
+  const labels = document.createElement("div");
+  labels.className = "mp-labels";
+  element.append(canvas, labels);
+  const scene = new T.Scene(),
+    cam = new T.OrthographicCamera();
+  const light = new T.DirectionalLight(0xfff6dc, 2.5);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  // The terrain never moves during a turn. Cache its shadow map until the
+  // next state arrives, so hovering and orbiting need only the color pass.
+  renderer.shadowMap.autoUpdate = false;
+  light.position.set(-9, 29, 14);
+  light.castShadow = true;
+  light.shadow.mapSize.set(1536, 1536);
+  const span = Math.max(board.width, board.height) * 0.73;
+  Object.assign(light.shadow.camera, {
+    left: -span,
+    right: span,
+    top: span,
+    bottom: -span,
+    near: 0.2,
+    far: 64,
+  });
+  light.shadow.normalBias = 0.024;
+  scene.add(light, new T.HemisphereLight(0xfcfff9, 0xc2b8aa, 1.8));
+  const world = new T.Group();
+  scene.add(world);
+  const center = [(board.width - 1) / 2, (board.height - 1) / 2];
+  world.position.set(-center[0], 0, -center[1]);
+  let deck, focus, follow, state, frame, preview;
+  const orbit = boardOrbit(canvas, {
+    width: board.width,
+    height: board.height,
+    maxZoom: 5,
+    refresh: render,
+    active: () => true,
+    inspect: (event) => inspect(hit(event), event.pointerType),
+  });
+  orbit.reset();
+  const decks = new Map();
+  const dynamic = new T.Group(),
+    overlay = new T.Group(),
+    path = new T.Group();
+  const pens = [],
+    robots = [],
+    tags = [];
+  world.add(dynamic, overlay, path);
+  function projectLabels() {
+    const { clientWidth: w, clientHeight: h } = canvas;
+    const used = [];
+    for (const { at, height, el, body } of tags) {
+      const { x, y } = new T.Vector3(
+        (body ? body.position.x : at[0]) - center[0],
+        height,
+        (body ? body.position.z : at[1]) - center[1],
+      ).project(cam);
+      el.hidden = Math.abs(x) > 1.08 || Math.abs(y) > 1.08;
+      if (el.hidden) continue;
+      const width = el.offsetWidth,
+        heightPx = el.offsetHeight;
+      const anchorX = ((x + 1) * w) / 2 - width / 2;
+      const anchorY = ((1 - y) * h) / 2 - heightPx;
+      const trials = body
+        ? [
+            [0, 0],
+            [-0.48, 0],
+            [0.48, 0],
+            [0, -1],
+            [0, -2],
+          ]
+        : el.classList.contains("mp-landmark")
+          ? [[0, 0]]
+          : [
+              [0, 0],
+              [0, -1],
+              [0, 1],
+              [0, -2],
+              [0, 2],
+              [0, -3],
+              [0, 3],
+            ];
+      let placed = false;
+      for (const [dx, dy] of trials) {
+        const left = Math.round(
+          Math.max(0, Math.min(w - width, anchorX + dx * width)),
+        );
+        const top = Math.round(
+          Math.max(0, Math.min(h - heightPx, anchorY + dy * (heightPx + 5))),
+        );
+        const right = left + width,
+          bottom = top + heightPx;
+        if (
+          used.some(
+            (box) =>
+              top < box.bottom + 3 &&
+              bottom > box.top - 3 &&
+              left < box.right + 3 &&
+              right > box.left - 3,
+          )
+        )
+          continue;
+        used.push({ left, right, top, bottom });
+        el.style.transform = `translate(${left}px,${top}px)`;
+        placed = true;
+        break;
+      }
+      el.hidden = !placed;
+    }
+  }
+  function render() {
+    const w = element.clientWidth,
+      h = element.clientHeight;
+    if (!w || !h || !state) return;
+    const ratio = Math.min(window.devicePixelRatio, 2);
+    if (
+      canvas.width !== Math.floor(w * ratio) ||
+      canvas.height !== Math.floor(h * ratio)
+    )
+      renderer.setSize(w * ratio, h * ratio, false);
+    const p = focus ?? center;
+    const { at, from, size } = orbit.frame(
+      w,
+      h,
+      p[0] - center[0],
+      p[1] - center[1],
+      deck,
+    );
+    cam.position.set(...from);
+    cam.lookAt(...at);
+    cam.left = -(cam.right = (size * w) / h / 2);
+    cam.bottom = -(cam.top = size / 2);
+    cam.updateProjectionMatrix();
+    renderer.render(scene, cam);
+    projectLabels();
+  }
+  const resize = new ResizeObserver(render);
+  resize.observe(element);
+  function hit(e) {
+    const rect = canvas.getBoundingClientRect(),
+      ray = new T.Raycaster();
+    ray.setFromCamera(
+      {
+        x: ((e.clientX - rect.left) * 2) / rect.width - 1,
+        y: 1 - ((e.clientY - rect.top) * 2) / rect.height,
+      },
+      cam,
+    );
+    const p = ray.ray.intersectPlane(
+      new T.Plane(new T.Vector3(0, 1, 0), 0),
+      new T.Vector3(),
+    );
+    return atFloor(
+      [Math.round(p.x + center[0]), Math.round(p.z + center[1])],
+      deck,
+    );
+  }
+  canvas.addEventListener("pointermove", (e) => {
+    if (!e.buttons && e.pointerType === "mouse") hover(hit(e));
+  });
+  for (const type of ["pointerleave", "pointerdown", "wheel"])
+    canvas.addEventListener(type, () => hover(null));
+
+  function tag(at, height, html, style, body) {
+    if (!at || floorOf(at) !== deck) return;
+    const el = document.createElement("div");
+    el.innerHTML = html;
+    el.className = style;
+    labels.append(el);
+    tags.push({ el, at, height, body });
+  }
+  function renderTags(pins, pings) {
+    labels.replaceChildren();
+    tags.length = 0;
+    for (const { a, body } of robots)
+      tag(
+        a.pos,
+        a.carry ? 1.9 : 1.34,
+        badge(a.id),
+        a.id === state.activeSeat ? "mp-current" : "",
+        body,
+      );
+    for (const p of pings)
+      tag(p.at, 1.68, p.seat + " · " + safe(p.ping), "mp-ping-label");
+    for (const pin of pins)
+      tag(
+        pin.at,
+        1.15,
+        safe(pin.label),
+        "mp-objective " + (pin.team ? "side-" + pin.team : ""),
+      );
+    for (const w of state.workers)
+      tag(
+        w.pos,
+        1.26,
+        safe(w.name) + (w.leader ? " · " + safe(w.leader) : ""),
+        "mp-staff",
+      );
+    for (const l of board.landmarks)
+      if (
+        !pins.some((p) => same(p.at, l.at)) &&
+        !state.workers.some((w) => same(w.pos, l.at))
+      )
+        tag(l.at, 1.25, safe(l.name), "mp-landmark");
+  }
+  function dispose(batches) {
+    for (const b of batches) b.dispose();
+    batches.length = 0;
+  }
+  function switchFloor() {
+    if (!decks.has(deck)) {
+      const group = new T.Group(),
+        batches = [];
+      batchTerrain(terrainLayer(board, deck), group, batches);
+      decks.set(deck, { group, batches });
+      world.add(group);
+    }
+    for (const [z, { group }] of decks) group.visible = z === deck;
+  }
+  function animate(old, frames) {
+    if (
+      !old ||
+      !frames?.length ||
+      frames.length > 6 ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return render();
+    const motions = [];
+    for (const { a, model, body } of robots) {
+      const points = [old, ...frames].map((s) => seat(s, a.id)?.pos);
+      if (points.some((p) => !p || differentDeck(p, a.pos))) continue;
+      if (
+        points.some(
+          (p, i) =>
+            i &&
+            Math.abs(p[0] - points[i - 1][0]) +
+              Math.abs(p[1] - points[i - 1][1]) >
+              1,
+        )
+      )
+        continue;
+      if (points.some((p) => !same(p, a.pos)))
+        motions.push({ points, model, body });
+    }
+    if (!motions.length) return render();
+    const start = performance.now(),
+      length = frames.length,
+      each = length === 1 ? 195 : 99;
+    function advance(now) {
+      const u = Math.max(0, Math.min(length, (now - start) / each));
+      const index = Math.min(length - 1, Math.floor(u)),
+        t = u - index;
+      for (const { points, model, body } of motions) {
+        const a = points[index],
+          b = points[index + 1],
+          dx = b[0] - a[0],
+          dy = b[1] - a[1];
+        body.position.set(
+          a[0] + t * dx,
+          Math.sin(t * Math.PI) * 0.04,
+          a[1] + t * dy,
+        );
+        if (model && (dx || dy)) {
+          model.rotation.y = Math.atan2(dx, dy);
+          model.userData.stride?.(t);
+        }
+      }
+      if (u === length) renderer.shadowMap.needsUpdate = true;
+      render();
+      if (u < length) frame = requestAnimationFrame(advance);
+    }
+    advance(start);
+  }
+  function update(next, { floor, pins, pings, routes, targets, frames }) {
+    cancelAnimationFrame(frame);
+    const old = state;
+    state = next;
+    deck = floor;
+    if (follow)
+      focus =
+        seat(state, follow === "active" ? state.activeSeat : follow)?.pos ??
+        focus;
+    switchFloor();
+    dynamic.clear();
+    dispose(pens);
+    robots.length = 0;
+    batchTerrain(piecesLayer(state, deck, pins), dynamic, pens);
+    for (const a of state.seats)
+      if (a.pos && floorOf(a.pos) === deck) {
+        const model = courierModel(dynamic, a);
+        model.body.position.set(a.pos[0], 0, a.pos[1]);
+        robots.push({ a, ...model });
+      }
+    renderTags(pins, pings);
+    path.clear();
+    preview = null;
+    overlay.clear();
+    for (const r of routes)
+      if (floorOf(r.to) === deck)
+        markTile(overlay, r.sprint ? "sprint" : "walk", r.to[0], r.to[1], 0.11);
+    for (const p of targets)
+      if (floorOf(p) === deck) markTile(overlay, "target", p[0], p[1], 0.15);
+    renderer.shadowMap.needsUpdate = true;
+    animate(old, frames);
+  }
+  function updateMessages(pins, pings) {
+    renderTags(pins, pings);
+    projectLabels();
+  }
+  function highlight(route) {
+    if (route === preview) return;
+    preview = route;
+    drawPath(path, seat(state, state.selfSeat)?.pos, route, deck);
+    render();
+  }
+  function lookAt(p, id) {
+    focus = p;
+    follow = id;
+    if (p)
+      orbit.focus(
+        Math.min(3, Math.max(1.7, (board.width * 40) / canvas.clientWidth)),
+      );
+    else orbit.rotate(0);
+    focusChanged(follow);
+  }
+  function destroy() {
+    cancelAnimationFrame(frame);
+    resize.disconnect();
+    dispose(pens);
+    for (const { batches } of decks.values()) dispose(batches);
+    light.shadow.dispose();
+    renderer.dispose();
+    element.replaceChildren();
+  }
+  return {
+    update,
+    updateMessages,
+    highlight,
+    destroy,
+    lookAt,
+    rotate: orbit.rotate,
+    zoom: orbit.zoom,
+  };
+}

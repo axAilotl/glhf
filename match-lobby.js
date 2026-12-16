@@ -1,0 +1,320 @@
+import {
+  UsersRound,
+  Radio,
+  Check,
+  Bot,
+  Gamepad2,
+  Clock3,
+  Play,
+  PanelsTopLeft,
+  Link2,
+  Settings2,
+  Flag,
+  BriefcaseBusiness,
+  Bus,
+  Building2,
+  ArrowLeft,
+  Shuffle,
+  Share2,
+  Download,
+  MessageSquare,
+  Clipboard,
+  Warehouse,
+} from "lucide";
+import {
+  bots,
+  weapons,
+  utilities,
+  stats,
+  kitStats,
+  upgrades,
+} from "./catalog.js";
+import { modes, recipes, makeArena } from "./arenas.js";
+import { previewBoard } from "./community-board.js";
+import { safe, show, icon, $, modal, toast } from "./ui.js";
+import "./match-lobby.css";
+
+const choices = {
+  hill: [
+    BriefcaseBusiness,
+    "King of the Hill",
+    "Own the meeting at round close. Two teams in the room means nobody gets paid. The next location appears before the move.",
+  ],
+  ctf: [
+    Flag,
+    "Capture the Flag",
+    "Bring their parcel to your chute. A teammate who accepts a handoff can bank it next round. Both sides get the last word.",
+  ],
+  dom: [
+    Building2,
+    "Domination",
+    "Claim branches at round close. An empty branch keeps paying. An opponent in the same branch freezes the payout.",
+  ],
+  escort: [
+    Bus,
+    "Co-op Escort",
+    "Get two workers onto the bus and dispatch the parcel at the dock. The bus leaves two rounds after dispatch, or at the cap.",
+  ],
+};
+const teams = (board, duel) =>
+  board.mode === "escort"
+    ? ["A1", "A2"]
+    : duel
+      ? ["A1", "B1"]
+      : ["A1", "B1", "A2", "B2"];
+const symbols = { A1: "●", A2: "◆", B1: "■", B2: "▲" };
+const badge = (id) =>
+  `<span class="ticket side${id[0]}">${symbols[id]} ${id}</span>`;
+const button = (id, text, glyph, cls = "outline") =>
+  `<button id="${id}" class="${cls}">${icon(glyph)}${text}</button>`;
+const options = (list, value) =>
+  list
+    .map((k) => `<option ${k === value ? "selected" : ""}>${k}</option>`)
+    .join("");
+export function inviteUrl(state, id, room) {
+  const agent = state.seats.find((a) => a.id === id)?.control === "Agent";
+  return (
+    location.origin +
+    (agent ? "/mcp/arena/" : "/multiplayer#") +
+    room.id +
+    "/" +
+    state.invites[id]
+  );
+}
+export function invitePanel(s, room) {
+  show(
+    "Private invitations",
+    `<section class="mp-form"><p>Send one link to each player. Use the MCP URL for an agent. Anyone with a seat link can rejoin that seat until the room expires.</p>
+ ${Object.keys(s.invites)
+   .map(
+     (id) =>
+       `<label>${id === "watch" ? "Read-only spectator" : id + " · " + (s.seats.find((a) => a.id === id).control === "Agent" ? "Streamable HTTP MCP" : "Browser invitation")}<span class="invite-line"><input id="invite-${id}" readonly value="${inviteUrl(s, id, room)}"><button class="dark" data-copy-invite="${id}" aria-label="Copy ${id}">${icon(Clipboard)}</button></span></label>`,
+   )
+   .join("")}
+ <p>For your agent</p><textarea readonly rows="4">Join Good Luck, Have Fun, a satirical multiplayer game. Observe, choose a name with set_name, choose a kit, and ready up. Watch activeSeat. Each turn lasts 15 seconds. Use move_path for routes and say for team calls. Choose your own strategy.</textarea></section>`,
+  );
+  for (const b of document.querySelectorAll("[data-copy-invite]"))
+    b.onclick = async () => {
+      const input = $("#invite-" + b.dataset.copyInvite);
+      input.select();
+      try {
+        await navigator.clipboard.writeText(input.value);
+        b.innerHTML = icon(Check);
+      } catch {}
+    };
+}
+function loadout(s, update) {
+  const a = s.seats.find((x) => x.id === s.selfSeat);
+  show(
+    "Your courier",
+    `<form class="mp-form" id="kit-form"><label>Public name<input id="player-name" required maxlength="24"></label>
+ ${[
+   ["Chassis", "bot", bots],
+   ["Weapon", "weapon", weapons],
+   ["Utility", "utility", utilities],
+ ]
+   .map(
+     ([title, id, values]) =>
+       `<label>${title}<select id="mp-${id}">${options(values, a[id])}</select></label><small id="about-${id}"></small>`,
+   )
+   .join("")}
+ <button class="dark">Save loadout</button></form>`,
+  );
+  $("#player-name").value = a.name;
+  function describe() {
+    const bot = $("#mp-bot").value,
+      v = stats(bot);
+    $("#about-bot").textContent =
+      v.maxHP +
+      " HP · " +
+      v.maxMoves +
+      " walk · " +
+      (v.maxMoves + 2) +
+      " sprint " +
+      (upgrades[bot]?.detail ?? "");
+    for (const key of ["weapon", "utility"])
+      $("#about-" + key).textContent =
+        kitStats[$("#mp-" + key).value].description;
+  }
+  describe();
+  $("#kit-form").onchange = describe;
+  $("#kit-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const name = $("#player-name").value;
+    const kit = {
+      bot: $("#mp-bot").value,
+      weapon: $("#mp-weapon").value,
+      utility: $("#mp-utility").value,
+    };
+    if (name !== a.name && !(await update("set_name", { displayName: name })))
+      return;
+    if (await update("loadout", kit)) modal.close();
+  };
+}
+function teamSelect(board, config) {
+  const ids = teams(board, config.duel);
+  return `<div class="assignment">${ids.map((id) => `<label>${badge(id)}<select aria-label="${id} control" data-seat="${id}">${options(["Human", "Agent"], config.controls?.[id] ?? "Human")}</select></label>`).join("")}</div>
+ <div class="host-pick"><label>My seat<select id="my-seat">${options([...ids, "Watch"], config.hostSeat === null ? "Watch" : (config.hostSeat ?? "A1"))}</select></label>
+ <label>Opener<select id="opener">${options(board.mode === "escort" ? ["A1", "A2"] : ["A", "B"], board.mode === "escort" ? (config.opener === "B" ? "A2" : "A1") : (config.opener ?? (board.seed % 2 ? "A" : "B")))}</select></label></div>
+ <label>Public brief<textarea rows="2" maxlength="400" placeholder="E.g. Wednesday is bring your forklift to work day." id="mp-brief">${safe(config.brief)}</textarea></label>
+ <label class="allow-maps"><input type="checkbox" id="allow-maps" ${config.allowMaps ? "checked" : ""}> Let invited agents apply map edits</label>`;
+}
+function assignments(board) {
+  const controls = Object.fromEntries(
+    [...document.querySelectorAll("[data-seat]")].map((el) => [
+      el.dataset.seat,
+      el.value,
+    ]),
+  );
+  const hostSeat = $("#my-seat").value;
+  const opener = { A1: "A", A2: "B" }[$("#opener").value] ?? $("#opener").value;
+  return {
+    controls,
+    hostSeat: hostSeat === "Watch" ? null : hostSeat,
+    brief: $("#mp-brief").value,
+    allowMaps: $("#allow-maps").checked,
+    opener,
+  };
+}
+function controlChanged() {
+  for (const el of document.querySelectorAll("[data-seat]"))
+    el.onchange = () => {
+      const select = $("#my-seat");
+      if (el.dataset.seat === select.value && el.value === "Agent")
+        select.value = "Watch";
+    };
+  $("#my-seat").onchange = (e) => {
+    const el = $('[data-seat="' + e.target.value + '"]');
+    if (el) el.value = "Human";
+  };
+}
+function settings(s, api) {
+  const controls = Object.fromEntries(s.seats.map((a) => [a.id, a.control]));
+  show(
+    "Room setup",
+    `<form id="edit-room" class="mp-form">${teamSelect(s.board, { ...s, hostSeat: s.selfSeat, controls })}
+ <p>Changes reset readiness. Switching a seat between Human and Agent replaces its invitation.</p><button class="dark">Apply settings</button></form>`,
+  );
+  controlChanged();
+  $("#edit-room").onsubmit = async (e) => {
+    e.preventDefault();
+    if (await api.update("configure", assignments(s.board))) modal.close();
+  };
+}
+function seats(s) {
+  return ["A", "B"]
+    .flatMap((t) => s.seats.filter((a) => a.team === t))
+    .map(
+      (
+        a,
+      ) => `<div class="seat-strip ${a.id === s.selfSeat ? "mine" : ""}">${badge(a.id)}
+ <div><b>${safe(a.name)} ${a.id === s.selfSeat ? " · You" : ""}</b><small>${a.bot} / ${a.weapon} / ${a.utility}</small></div>
+ <span class="seat-type">${icon(a.control === "Agent" ? Bot : Gamepad2)}${a.control}</span><span class="ready-dot ${a.ready ? "checked" : ""}" title="${a.ready ? "Ready" : "Waiting"}">${icon(a.ready ? Check : Clock3)}</span></div>`,
+    )
+    .join("");
+}
+export function renderLobby(s, api) {
+  const b = s.board,
+    mode = b.mode,
+    setup = !s.phase,
+    editor = setup || s.canHost,
+    me = s.seats?.find((a) => a.id === s.selfSeat),
+    ready = s.seats?.filter((a) => a.ready).length;
+  const [glyph, genre, description] = choices[mode],
+    size = teams(b, s.duel).length,
+    turns = b.roundCap * size;
+  const active = document.activeElement,
+    edited = $("#create-arena") && setup ? assignments(b) : {};
+  const main = $("main");
+  main.className = "arena-lobby";
+  main.innerHTML = `<div class="arena-heading"><div><a href="/">${icon(ArrowLeft)} Solo missions</a><h1>${setup ? "Multiplayer" : s.selfSeat ? "Ready room" : "Watching the lobby"}</h1></div>
+ <div class="arena-tools">${editor ? button("open-foundry", "Map Foundry", PanelsTopLeft) : ""}${setup ? button("open-tapes", "Match replays", Radio) : button("leave-room", "Leave", ArrowLeft)}</div></div>
+ <div class="arena-grid"><div class="mode-list"><h3>${setup ? "Choose a mode" : "Game mode"}</h3>
+ ${Object.entries(modes)
+   .map(
+     ([id, title]) =>
+       `<button data-mode="${id}" class="${id === mode ? "chosen" : ""}" aria-pressed="${id === mode}" ${setup ? "" : "disabled"}>${icon(choices[id][0])}<span><b>${title}</b><small>${choices[id][1]}</small></span><i>${id === "escort" ? "2P" : id === mode && s.duel ? "1v1" : "2v2"}</i></button>`,
+   )
+   .join("")}
+ ${setup && b.mode === "hill" && b.recipe === "packing" && b.size === "compact" ? '<label class="duel-toggle"><input type="checkbox" id="duel" ' + (s.duel ? "checked" : "") + "> 1v1 duel · playtest</label>" : ""}
+ <p>${description}</p></div>
+ <div class="map-sheet"><div class="arena-art" data-map="${b.theme}"><div class="arena-code">${icon(glyph)} ${genre}</div><canvas width="520" height="284"></canvas><small>${b.width} × ${b.height} · 2 FLOORS</small></div>
+ <div class="sheet-label"><div><h2>${safe(b.title)}</h2><small>SEED ${b.seed} · ${b.hash.slice(0, 8)}</small></div>
+ ${setup ? button("roll-map", "Roll", Shuffle) : ""}</div>
+ <div class="clock-budget"><span><b>${b.roundCap}</b> rounds</span><span><b>${turns}</b> turns</span><span><b>${turns / 4}</b> min max</span></div>
+ <div class="place-list">${
+   b.schedule.length
+     ? b.schedule
+         .map((z) => `<span><b>R${z.start}–${z.end}</b> ${safe(z.name)}</span>`)
+         .join("")
+     : b.landmarks
+         .slice(0, 5)
+         .map((l) => `<span><b>L${l.at[2] ?? 0}</b> ${safe(l.name)}</span>`)
+         .join("")
+ }</div>
+ <div class="map-tools">${button("share-arena", "Share map", Share2)}${button("get-arena", "Download", Download)}</div></div>
+ <section class="ready-panel mp-form"><div class="seat-title"><h3>${setup ? "Assign seats" : ready + " / " + size + " ready"}</h3>${s.canHost ? button("room-settings", "Settings", Settings2, "") : ""}</div>
+ ${
+   setup
+     ? teamSelect(b, {
+         ...edited,
+         duel: s.duel,
+         hostSeat:
+           edited.hostSeat && !teams(b, s.duel).includes(edited.hostSeat)
+             ? "A1"
+             : edited.hostSeat,
+       })
+     : `<div>${seats(s)}</div>
+ <small>Opens with ${mode === "escort" ? (s.opener === "A" ? "A1" : "A2") : s.opener + "1"} · 15s per turn</small>
+ ${s.brief ? `<p class="public-brief">${icon(MessageSquare)} ${safe(s.brief)}</p>` : ""}
+ ${me ? `<div class="seat-pair">${button("loadout-seat", "Name & kit", Bot)}${button("ready-seat", me.ready ? "Unready" : "Ready up", Check, me.ready ? "outline" : "dark")}</div>` : ""}
+ ${s.canHost ? button("invite-players", "Copy invitations", Link2) : "<p>Waiting for the host to start.</p>"}`
+ }
+ ${setup ? button("create-arena", "Create private room", UsersRound, "dark") : s.canHost ? button("start-match", "Start match", Play, "dark") : ""}
+ <small>${setup ? "15 seconds per turn. Send seat links after creating the room." : "Anyone with a seat link can rejoin. The clock keeps running."}</small></section></div>`;
+  previewBoard($(".arena-art canvas"), b);
+  $("#share-arena").onclick = () => api.shareMap(b);
+  $("#get-arena").onclick = () => api.download(b);
+  if (editor) $("#open-foundry").onclick = () => api.edit(b);
+  if (setup) {
+    controlChanged();
+    if ($("#duel"))
+      $("#duel").onchange = () => api.select(b, $("#duel").checked);
+    $("#create-arena").onclick = () =>
+      api.create({ board: b, duel: s.duel, ...assignments(b) });
+    $("#open-tapes").onclick = api.library;
+    for (const el of document.querySelectorAll("[data-mode]"))
+      el.onclick = () => {
+        if (el.dataset.mode !== mode)
+          api.select(makeArena({ mode: el.dataset.mode }));
+      };
+    $("#roll-map").onclick = () => {
+      try {
+        api.select(
+          makeArena({
+            ...b,
+            seed: crypto.getRandomValues(new Uint32Array(1))[0],
+            base: b,
+          }),
+        );
+      } catch (e) {
+        toast(e.message);
+      }
+    };
+  } else {
+    $("#leave-room").onclick = api.exit;
+    if (s.canHost) {
+      $("#invite-players").onclick = api.invites;
+      $("#start-match").disabled = ready !== size;
+      $("#start-match").onclick = () => api.update("launch");
+      $("#room-settings").onclick = () => settings(s, api);
+    }
+    if (me) {
+      $("#ready-seat").onclick = () =>
+        api.update("ready", { ready: !me.ready });
+      $("#loadout-seat").onclick = () => loadout(s, api.update);
+    }
+  }
+  if (active?.id)
+    document.getElementById(active.id)?.focus({ preventScroll: true });
+}

@@ -1,0 +1,437 @@
+.arena-lobby {
+  display: block;
+  width: min(1400px, 95%);
+  margin: auto;
+  padding: clamp(18px, 3vw, 48px) 0 36px;
+}
+.arena-heading,
+.arena-tools,
+.sheet-label,
+.map-tools,
+.seat-title,
+.arena-code,
+.host-pick,
+.seat-pair,
+.invite-line,
+.seat-type,
+.ready-dot,
+.assignment label,
+.arena-heading a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.arena-heading,
+.sheet-label,
+.seat-title {
+  justify-content: space-between;
+}
+.arena-heading {
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+}
+.arena-heading a {
+  font-size: 14px;
+  color: #575953;
+  text-decoration: none;
+}
+.arena-heading a:hover {
+  text-decoration: underline;
+}
+.arena-heading a svg {
+  width: 15px;
+}
+.arena-heading h1 {
+  font: italic 900 clamp(40px, 3.9vw, 64px)/1 "Barlow Condensed";
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+}
+.arena-tools button,
+.map-tools button,
+.seat-pair button {
+  font-size: 15px;
+  min-height: 41px;
+}
+.arena-tools button:first-child {
+  background: #ffe0ce;
+  border-color: #f6b491;
+}
+.arena-grid {
+  display: grid;
+  align-items: start;
+  gap: clamp(14px, 1.8vw, 32px);
+  grid-template-columns: minmax(220px, 0.85fr) minmax(300px, 1.5fr) minmax(
+      315px,
+      1.15fr
+    );
+}
+.arena-lobby h3 {
+  font: var(--display);
+  font-size: 24px;
+  margin: 0;
+  text-transform: uppercase;
+}
+.mode-list h3 {
+  margin: 8px 0 15px;
+}
+.mode-list button {
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  width: 100%;
+  margin: 9px 0;
+  padding: 16px 12px;
+  text-align: left;
+  justify-content: flex-start;
+  line-height: 1.1;
+}
+.mode-list button:disabled {
+  opacity: 0.68;
+}
+.mode-list button.chosen {
+  background: var(--ink);
+  color: #fff;
+  opacity: 1;
+  border-color: var(--ink);
+}
+.mode-list button svg {
+  flex-shrink: 0;
+  width: 23px;
+  height: 23px;
+  color: #a5300c;
+}
+.mode-list button.chosen svg {
+  color: #ff753c;
+}
+.mode-list button b {
+  font: var(--display);
+  font-size: clamp(18px, 1.55vw, 23px);
+  display: block;
+}
+.mode-list button i {
+  margin-left: auto;
+  font: var(--mono);
+  text-transform: uppercase;
+}
+.mode-list small,
+.seat-strip small,
+.sheet-label small,
+.mp-form small {
+  font-size: 13px;
+  color: #62635d;
+  display: block;
+  line-height: 1.35;
+}
+.mode-list .chosen small {
+  color: #e2e2da;
+}
+.mode-list p,
+.public-brief {
+  line-height: 1.45;
+  color: #51534e;
+  font-size: 15px;
+  margin-top: 20px;
+  overflow-wrap: anywhere;
+}
+.map-sheet,
+.ready-panel {
+  background: white;
+  border: 1px solid #cccdc5;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.arena-art {
+  position: relative;
+  background:
+    linear-gradient(90deg, #777a6610 1px, transparent 1px),
+    linear-gradient(#777a6610 1px, transparent 1px), #eaeae1;
+  background-size: 24px 24px;
+  isolation: isolate;
+  padding: 30px 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.arena-art[data-map="desert"] {
+  background-color: #ffe7c1;
+}
+.arena-art[data-map="city"],
+.arena-art[data-map="office"] {
+  background-color: #dce4e7;
+}
+.arena-art canvas {
+  width: 100%;
+  display: block;
+  filter: drop-shadow(0 9px 8px #191a1824);
+}
+.arena-code,
+.arena-art small,
+.sheet-label small {
+  font: var(--mono);
+  text-transform: uppercase;
+}
+.arena-code,
+.arena-art small {
+  position: absolute;
+  left: 15px;
+  top: 14px;
+}
+.arena-art small {
+  bottom: 12px;
+  right: 14px;
+  left: auto;
+  top: auto;
+}
+.arena-code svg {
+  width: 16px;
+}
+.sheet-label,
+.clock-budget,
+.place-list,
+.map-tools {
+  margin: 17px 20px;
+}
+.sheet-label h2 {
+  font: italic 900 36px/1 "Barlow Condensed";
+  text-transform: uppercase;
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.clock-budget {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 12px 0;
+  background: #fafaf7;
+  text-align: center;
+  font-size: 13px;
+}
+.clock-budget span + span {
+  border-left: 1px solid var(--line);
+}
+.clock-budget b {
+  font: var(--display);
+  font-size: 25px;
+  display: block;
+}
+.place-list {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.place-list span {
+  border-radius: 5px;
+  padding: 6px;
+  background: #eeeee9;
+}
+.place-list b {
+  color: #9e320c;
+}
+.map-tools button,
+.seat-pair button,
+.host-pick label,
+.assignment select,
+.invite-line input {
+  flex: 1;
+}
+.ready-panel {
+  padding: clamp(14px, 1.5vw, 22px);
+}
+.mp-form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.mp-form label {
+  font-size: 14px;
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+.mp-form input:not([type="checkbox"]),
+.mp-form select,
+.mp-form textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  background: white;
+  font: 600 15px Barlow;
+  border: 1px solid #c4c6be;
+  border-radius: 7px;
+  padding: 9px;
+  margin: 0;
+}
+.mp-form textarea {
+  resize: vertical;
+  cursor: text;
+}
+.mp-form .allow-maps {
+  display: flex;
+  align-items: center;
+}
+.mp-form input[type="checkbox"] {
+  accent-color: var(--orange);
+}
+.assignment {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.mp-form .assignment label {
+  display: flex;
+  flex-wrap: wrap;
+  border-radius: 7px;
+  padding: 7px;
+  background: #f5f5f0;
+}
+.assignment label select {
+  min-width: 74px;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+}
+.ticket {
+  font: var(--mono);
+  border-radius: 5px;
+  white-space: nowrap;
+  padding: 6px;
+}
+.ticket.sideA {
+  color: #184990;
+  background: #d6e8ff;
+}
+.ticket.sideB {
+  color: #a02b09;
+  background: #ffe1cc;
+}
+.seat-strip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 9px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+}
+.seat-strip b {
+  overflow-wrap: anywhere;
+}
+.seat-type,
+.seat-strip small {
+  font-size: 12px;
+}
+.seat-type svg,
+.ready-dot svg {
+  height: 16px;
+  width: 16px;
+}
+.seat-type {
+  gap: 4px;
+}
+.ready-dot {
+  color: #7c7e76;
+}
+.ready-dot.checked {
+  color: #13734d;
+}
+.ready-dot.checked svg {
+  stroke-width: 3;
+}
+.ready-panel button.dark,
+#create-arena {
+  min-height: 44px;
+}
+#start-match:not(:disabled),
+#create-arena {
+  color: #161714;
+  background: #ff6e30;
+}
+#start-match:not(:disabled):hover,
+#create-arena:hover {
+  background: #ff824e;
+}
+header button[hidden] {
+  display: none !important;
+}
+@media (max-width: 1050px) {
+  .arena-grid {
+    grid-template-columns: 1fr minmax(315px, 0.9fr);
+  }
+  .mode-list {
+    grid-column: 1/-1;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+  .mode-list h3 {
+    display: none;
+  }
+  .mode-list button {
+    margin: 0;
+    padding: 12px 9px;
+  }
+  .mode-list p {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+}
+@media (max-width: 830px) {
+  .mode-list {
+    grid-template-columns: 1fr 1fr;
+  }
+  header #community span {
+    display: none;
+  }
+}
+@media (max-width: 690px) {
+  .arena-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .arena-lobby {
+    width: 92%;
+    padding-top: 16px;
+  }
+  .arena-heading {
+    margin-bottom: 16px;
+  }
+  .arena-tools {
+    gap: 5px;
+  }
+  .arena-art canvas {
+    max-width: 320px;
+    margin: auto;
+  }
+  .arena-art {
+    padding-top: 34px;
+  }
+  .mode-list button i {
+    display: none;
+  }
+  .mode-list button b {
+    font-size: 17px;
+  }
+  .mode-list button {
+    gap: 5px;
+  }
+  .mode-list button svg {
+    width: 16px;
+  }
+  .mode-list small {
+    font-size: 12px;
+  }
+  .arena-page header {
+    gap: 4px;
+  }
+  .arena-page .brand {
+    font-size: 25px;
+  }
+}
+.duel-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.duel-toggle input {
+  accent-color: var(--orange);
+}

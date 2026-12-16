@@ -235,3 +235,51 @@
     gap: 12px;
   }
 }
+#arena-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  text-decoration: none;
+  color: var(--ink);
+  padding: 8px;
+  border-radius: 7px;
+  font-size: 15px;
+  font-weight: 700;
+}
+#arena-home:hover {
+  background: #0001;
+}
+#arena-home svg {
+  color: #c23b0e;
+}
+@media (max-width: 850px) {
+  #arena-home span {
+    display: none;
+  }
+}
+@media (max-width: 590px) {
+  header #community span {
+    display: none;
+  }
+  header #community svg {
+    display: block;
+  }
+  header #arena-home,
+  header #community {
+    padding: 4px;
+  }
+}
+@media (max-width: 440px) {
+  header:has(#arena-home) {
+    gap: 3px;
+  }
+  header:has(#arena-home) .brand {
+    font-size: 25px;
+  }
+  header:has(#arena-home) .brand img {
+    width: 30px;
+  }
+  header:has(#arena-home) button {
+    padding-inline: 6px;
+  }
+}
