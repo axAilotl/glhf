@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { publication, overview } from "./publication.js";
+import { communityQuery, listing } from "./community-index.js";
 
 const headers = {
   "Cache-Control": "no-store",
@@ -12,14 +13,28 @@ const missing = () => problem(404, "This link is unavailable.");
 
 // Shared snapshots have their own lifetime. A room closing never deletes a link.
 export class Publication extends DurableObject {
-  async publish(record) {
+  // Listing changes, revocations and heart counts from this one link must
+  // reach the index in order, even while awaiting its RPC. Reads stay free.
+  #pending = Promise.resolve();
+  #mutate(work) {
+    const next = this.#pending.then(work);
+    this.#pending = next.catch(() => {});
+    return next;
+  }
+
+  async publish(record, step) {
     const owner = crypto.randomUUID();
     // Use small binary chunks so long replays don't depend on single-value sizes.
     const bytes = new TextEncoder().encode(JSON.stringify(record));
     const parts = {};
     for (let offset = 0; offset < bytes.length; offset += 100000)
       parts["part" + offset] = bytes.slice(offset, offset + 100000);
-    await this.ctx.storage.put({ owner, preview: overview(record), ...parts });
+    await this.ctx.storage.put({
+      owner,
+      preview: overview(record),
+      step,
+      ...parts,
+    });
     return owner;
   }
   preview() {
@@ -33,27 +48,63 @@ export class Publication extends DurableObject {
       .map(([, v]) => v);
     return new Blob(chunks, { type: "application/json" }).text();
   }
-  // Synchronous reads and writes in one turn keep both keys in sync even when
-  // two viewers react at once. A retry sets the requested state only once.
-  reaction(token, wanted) {
-    const kv = this.ctx.storage.kv;
-    if (!kv.get("owner")) return null;
-    const key = "heart/" + token;
-    let count = kv.get("hearts") ?? 0;
-    let liked = !!token && !!kv.get(key);
-    if (wanted != null && wanted !== liked) {
-      if (wanted) kv.put(key, true);
-      else kv.delete(key);
-      count += wanted ? 1 : -1;
-      kv.put("hearts", count);
-      liked = wanted;
-    }
-    return { count, liked };
+  reaction(kind, id, token, wanted) {
+    return this.#mutate(async () => {
+      const kv = this.ctx.storage.kv;
+      if (!kv.get("owner")) return null;
+      const key = "heart/" + token;
+      let count = kv.get("hearts") ?? 0;
+      let liked = !!token && !!kv.get(key);
+      if (wanted != null && wanted !== liked) {
+        if (wanted) kv.put(key, true);
+        else kv.delete(key);
+        count += wanted ? 1 : -1;
+        kv.put("hearts", count);
+        liked = wanted;
+      }
+      if (wanted != null && kv.get("listed"))
+        await this.env.COMMUNITY.getByName(kind).updateLikes(id, count);
+      return { count, liked };
+    });
   }
-  async remove(owner) {
-    if (!owner || owner !== (await this.ctx.storage.get("owner"))) return false;
-    await this.ctx.storage.deleteAll();
-    return true;
+
+  visibility(kind, id, owner, listed, step) {
+    return this.#mutate(async () => {
+      const kv = this.ctx.storage.kv;
+      if (!owner || owner !== kv.get("owner")) return null;
+      if (listed) {
+        const card = listing(
+          JSON.parse(await this.read()),
+          id,
+          step ?? kv.get("step"),
+        );
+        // Record the cleanup obligation before the RPC. An interrupted
+        // publish can still be unlisted or revoked by this owner.
+        kv.put("listed", true);
+        kv.put("step", card.step);
+        await this.env.COMMUNITY.getByName(kind).publish(
+          card,
+          kv.get("hearts") ?? 0,
+        );
+      } else await this.#unlist(kind, id);
+      return { listed, step: kv.get("step") ?? 0 };
+    });
+  }
+
+  async #unlist(kind, id) {
+    const kv = this.ctx.storage.kv;
+    if (!kv.get("listed")) return;
+    await this.env.COMMUNITY.getByName(kind).remove(id);
+    kv.delete("listed");
+  }
+
+  remove(kind, id, owner) {
+    return this.#mutate(async () => {
+      if (!owner || owner !== this.ctx.storage.kv.get("owner")) return false;
+      await this.#unlist(kind, id);
+      await this.ctx.storage.deleteAll();
+      return true;
+    });
   }
 }
 
@@ -92,8 +143,7 @@ async function page(req, env, kind, post) {
   });
 }
 
-async function readUpload(req) {
-  const limit = 3000000;
+async function readUpload(req, limit = 3000000) {
   if (Number(req.headers.get("content-length")) > limit)
     throw Error("Use a file under 3 MB.");
   const chunks = [];
@@ -107,12 +157,30 @@ async function readUpload(req) {
 }
 
 export async function routeShare(req, env, url) {
+  const read = req.method === "GET" || req.method === "HEAD";
+  if (/^\/community\/?$/.test(url.pathname) && read) {
+    const shell = await env.ASSETS.fetch(new Request(new URL("/", req.url)));
+    const html = (await shell.text()).replace(
+      /<title>.*?<\/title>/,
+      "<title>Community · GLHF</title>",
+    );
+    return new Response(req.method === "HEAD" ? null : html, {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-cache",
+      },
+    });
+  }
+  if (/^\/api\/community\/?$/.test(url.pathname) && read) {
+    const query = communityQuery(url.searchParams);
+    if (!query) return problem(400, "Invalid community search.");
+    return json(await env.COMMUNITY.getByName(query.kind).browse(query));
+  }
   const match = url.pathname.match(
     /^\/(api\/share\/)?(map|replay)(?:\/([a-f0-9]{32})(\/like)?)?\/?$/,
   );
   if (!match) return null;
   const [, api, kind, id, like] = match;
-  const read = req.method === "GET" || req.method === "HEAD";
   if (!read && req.headers.get("Origin") !== url.origin)
     return problem(403, "Use the share button in GLHF.");
   if (api && !id && req.method === "POST") {
@@ -126,9 +194,10 @@ export async function routeShare(req, env, url) {
     });
     if (!success)
       return problem(429, "Too many new links. Try again in a minute.");
-    let record;
+    let body, record;
     try {
-      record = publication(kind, await readUpload(req));
+      body = await readUpload(req);
+      record = publication(kind, body);
     } catch (e) {
       return problem(
         400,
@@ -138,8 +207,25 @@ export async function routeShare(req, env, url) {
       );
     }
     const code = crypto.randomUUID().replaceAll("-", "");
-    const owner = await env.SHARES.getByName(kind + "/" + code).publish(record);
-    return json({ id: code, owner }, 201);
+    const post = env.SHARES.getByName(kind + "/" + code);
+    const listed = body.listed === true;
+    const step =
+      kind === "replay" &&
+      Number.isInteger(body.step) &&
+      body.step > 0 &&
+      body.step <= record.data.events.length
+        ? body.step
+        : 0;
+    const owner = await post.publish(record, step);
+    if (listed) {
+      try {
+        await post.visibility(kind, code, owner, true, step);
+      } catch {
+        await env.SHARES.getByName(kind + "/" + code).remove(kind, code, owner);
+        return problem(503, "Could not publish to Community. Try again.");
+      }
+    }
+    return json({ id: code, owner, listed, step }, 201);
   }
   if (!id) return missing();
   const post = env.SHARES.getByName(kind + "/" + id);
@@ -157,6 +243,8 @@ export async function routeShare(req, env, url) {
       if (!success) return problem(429, "Try again in a minute.");
     }
     const result = await post.reaction(
+      kind,
+      id,
       token,
       read ? null : req.method === "PUT",
     );
@@ -174,8 +262,33 @@ export async function routeShare(req, env, url) {
           },
         });
   }
+  const owner = req.headers.get("X-GLHF-Owner");
+  if (api && req.method === "PATCH") {
+    if (
+      !req.headers.get("Content-Type")?.startsWith("application/json") ||
+      !req.body
+    )
+      return problem(400, "Expected a visibility setting.");
+    const body = await readUpload(req, 1024).catch(() => null);
+    if (typeof body?.listed !== "boolean")
+      return problem(400, "Choose whether to list this link.");
+    if (body.listed) {
+      const { success } = await env.PUBLISH_LIMIT.limit({
+        key: req.headers.get("CF-Connecting-IP") || "local",
+      });
+      if (!success) return problem(429, "Try again in a minute.");
+    }
+    const result = await post.visibility(
+      kind,
+      id,
+      owner,
+      body.listed,
+      body.step,
+    );
+    return result ? json(result) : missing();
+  }
   if (api && req.method === "DELETE") {
-    return (await post.remove(req.headers.get("X-GLHF-Owner")))
+    return (await post.remove(kind, id, owner))
       ? json({ removed: true })
       : missing();
   }

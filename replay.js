@@ -13,6 +13,7 @@ import {
   Download,
   FileUp,
   Film,
+  Globe,
   Link2,
   MessageCircle,
   Pause,
@@ -76,7 +77,7 @@ function film(tape, i) {
       <span class="film-caption">${quote ? "“" + safe(quote) + "”" : safe(date)}</span></span>
     </button>
     <div class="film-actions">
-      <button data-share-film="${i}" aria-label="Share replay" title="Share replay">${icon(Share2)}</button>
+      <button data-share-film="${i}" aria-label="Share replay" title="Share replay">${icon(Share2)} Share</button>
       <button data-download="${i}" aria-label="Download replay" title="Download replay">${icon(Download)}</button>
       <button data-remove="${i}" aria-label="Delete replay" title="Delete replay">${icon(Trash2)}</button>
     </div>
@@ -92,6 +93,7 @@ export function openLibrary(watch) {
     "Saved replays",
     `<div class="row"><small>This browser · ${films.length} / 12</small>
       <button id="replay-links" class="textbtn">${icon(Link2)} My links</button></div>
+    <a href="/community?kind=replay" class="textbtn browse-replays" target="_blank" rel="noopener">${icon(Globe)} Browse community replays</a>
     <div class="film-list">${
       films.map(film).join("") ||
       "<p>Start a mission to record your first replay, or open a replay file below.</p>"

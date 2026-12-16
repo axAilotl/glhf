@@ -15,7 +15,10 @@ const browser = await chromium.launch({
     ...(process.env.MAP ? ["--host-resolver-rules=" + process.env.MAP] : []),
   ],
 });
-const p = await browser.newPage({ viewport: { width: 1360, height: 820 } });
+const context = await browser.newContext({
+  viewport: { width: 1360, height: 820 },
+});
+const p = await context.newPage();
 try {
   p.setDefaultTimeout(30000);
   const errors = [];

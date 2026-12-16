@@ -9,6 +9,7 @@ import { playRoomEvent } from "./director-worker.js";
 export { PicketDirector } from "./director-worker.js";
 import { routeShare } from "./share-worker.js";
 export { Publication } from "./share-worker.js";
+export { CommunityIndex } from "./community-index.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   bots,

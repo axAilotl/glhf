@@ -70,7 +70,9 @@ Place picketers at least seven tiles from spawn, disguises at least six and serv
 
 Give the map a name and choose **Save map** to keep it in **My maps** on this browser. Reopen it to update it or save another copy. **Use map** applies the draft to the current setup. When your agent changes the room during an edit, you can still save your own draft.
 
-Choose **Share** in the editor or **My maps** to create a link. Recipients see a board preview, then can use the map in their own setup, save a copy or remix it. A link includes the board, theme and active picketer count. Your loadout, agent connection and mission brief stay out of the shared map.
+Choose **Share** in the editor or **My maps** to create a link. Recipients can preview both floors, use the map in their own setup, save a copy, download it or remix it. A shared map includes the board, theme and active picketer count. Your loadout, agent connection and mission brief stay private.
+
+To transfer a board without sharing it online, choose **Download** in **My maps**. On another device, use **My maps → Load map file** to import the JSON file. Each import saves a fresh copy, even if a map with the same title already exists.
 
 ## Play with an agent
 
@@ -123,11 +125,19 @@ New recordings store the board once, followed by the visual changes, accepted ev
 
 Use **Voice & notes** to find a line, select the action and choose **Share**. The link can start on that exact moment. Viewers can play from there or rewind to the start. Dialogue is included, notes are optional and sharing the mission brief requires opting in. You can also share directly from the results screen or the replay library.
 
+## Community
+
+Open [Community](https://glhf.cgic.ai/community) in the header to browse public [replays](https://glhf.cgic.ai/community?kind=replay) and [maps](https://glhf.cgic.ai/community?kind=map). Search by title or theme, or try a robot name for replays. Sort by **Newest** or **Most liked**. Watch a replay from the creator’s chosen action or select **Download** on a map to get the playable JSON.
+
+**Saving is private.** To share, choose **Replays** or **My maps**, then **Share** on a saved item. Choose **Create link** for an unlisted URL. To appear in the gallery, check **Publish to Community** and confirm. Anyone can open and download a public post. Review all dialogue, notes and the optional brief before publishing a replay.
+
 ### Manage your links
 
 Tap the heart on a shared map or replay to like it. Tap again to undo. Likes are counted per browser and per link, with no account required.
 
-Maps and replays are unlisted snapshots. Anyone with the URL can open them, even after you disconnect the agent or change the original. Open **My links** in the corresponding library to copy a link again or remove it. The browser that created the link stores the removal key. Clearing site data loses that key. Removing a link does not remove copies other players already saved.
+Previously created links remain unlisted. Open **My links** in the corresponding library or Community tab to copy a URL, publish an existing link, unlist it or remove it. **Unlist** hides the post from Community and keeps the URL working. **Remove link** disables the URL and removes the listing. The browser that created the link stores its management key. Clearing site data loses that key.
+
+Shared snapshots stay available when you disconnect an agent or edit the original. Removing a link leaves copies that other players already downloaded intact.
 
 ## AI allowance
 
@@ -146,6 +156,8 @@ npm run dev
 ```
 
 In a second terminal, run `npm run smoke -- http://127.0.0.1:8787` with the URL Wrangler printed. Set `CHROMIUM` if your browser is outside `/usr/bin/chromium`. The smoke test uses Chromium and an MCP SDK client to share a mission, complete Ghost, check replays and test a custom board. It creates two temporary sharing links, opens them in an independent browser profile and removes them. Run `node floors-smoke.mjs http://127.0.0.1:8787` for the real 15-second timeout, unlocks, two-floor editor, combined gadgets and a co-op ledge shove. Run `node tactics-smoke.mjs http://127.0.0.1:8787` to reproduce the Forklift delivery, verify the passenger’s recorded memory and check all four Hard maps with 24 picketers. An optional second argument saves the capture to a new JSON file. Rebuild after frontend edits.
+
+Run `node community-smoke.mjs http://127.0.0.1:8787` for private saves, opt-in publishing, mobile browsing, map downloads and imports, replay moments and visibility changes. Run `node community-api-smoke.mjs http://127.0.0.1:8787` separately for pagination, sorting and index consistency. Both suites require a local Worker because they create public test posts. The API suite uses most of a minute’s publish allowance, so give it a separate local instance or wait a minute between suites.
 
 The default development command disables remote bindings. Use `node ai-smoke.mjs http://127.0.0.1:8787 --local-only` to exercise the fallback. Running `node ai-smoke.mjs https://glhf.cgic.ai` requests a live order and line, then verifies playback offline. It uses the deployed game’s shared AI allowance.
 

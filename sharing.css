@@ -97,3 +97,141 @@
     display: none;
   }
 }
+
+#community {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px;
+  border-radius: 7px;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 15px;
+  text-decoration: none;
+}
+#community:hover {
+  background: #0000000b;
+}
+#community svg {
+  color: #c23b0e;
+}
+@media (max-width: 600px) {
+  #community {
+    font-size: 14px;
+    padding: 10px 5px;
+  }
+}
+@media (max-width: 495px) {
+  #community svg {
+    display: none;
+  }
+  header #link {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 425px) {
+  header #link:has(span) {
+    gap: 0;
+  }
+  header #link span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  header #link:has(span)::after {
+    content: "Agent";
+    margin-left: 5px;
+  }
+  header #link:not(:has(span)) svg {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
+  header #link:has(span)::after {
+    display: none;
+  }
+  header #link:not(:has(span)) {
+    font-size: 0;
+    gap: 0;
+  }
+  header #link:not(:has(span)) svg {
+    display: block;
+  }
+}
+@media (max-width: 339px) {
+  body:not(.community-page) header {
+    padding-inline: 6px;
+  }
+  body:not(.community-page) .brand {
+    font-size: 26px;
+  }
+}
+.sharing .publish-option {
+  padding: 13px;
+  border-radius: 8px;
+  align-items: flex-start;
+  cursor: pointer;
+  background: #efefe9;
+  border: 1px solid #d5d6cf;
+}
+.sharing .publish-option:has(input:checked) {
+  background: #ffede1;
+  border-color: var(--orange);
+}
+.sharing .publish-option input {
+  flex: none;
+  margin-top: 3px;
+}
+.sharing .publish-option b {
+  display: block;
+}
+#visibility-help {
+  display: block;
+  color: #51524d;
+  line-height: 1.32;
+  margin-top: 3px;
+  font-size: 14px;
+}
+.sharing .manage-hint {
+  font-size: 14px;
+}
+.sharing .listed-on {
+  justify-self: start;
+  color: #0c6657;
+}
+.published-list .row {
+  padding: 4px;
+  gap: 3px;
+}
+.published-list [data-view-link] span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.published-list small {
+  display: block;
+  font-size: 10px;
+  margin-top: 4px;
+  color: #585950;
+}
+.published-list [data-visibility] {
+  min-height: 36px;
+  font-size: 14px;
+}
+@media (max-width: 500px) {
+  dialog:has(.sharing) {
+    padding: 18px;
+  }
+  .published-list [data-view-link] {
+    padding: 5px;
+    gap: 5px;
+  }
+  .published-list [data-view-link] svg {
+    display: none;
+  }
+  .sharing {
+    gap: 12px;
+  }
+}

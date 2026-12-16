@@ -12,12 +12,14 @@
       { "name": "DIRECTOR", "class_name": "PicketDirector" },
       { "name": "ROOM", "class_name": "Room" },
       { "name": "SHARES", "class_name": "Publication" },
+      { "name": "COMMUNITY", "class_name": "CommunityIndex" },
     ],
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Room"] },
     { "tag": "v2", "new_sqlite_classes": ["Publication"] },
     { "tag": "v3", "new_sqlite_classes": ["PicketDirector"] },
+    { "tag": "v4", "new_sqlite_classes": ["CommunityIndex"] },
   ],
   "ratelimits": [
     {

@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Globe,
   Link2,
   Trash2,
   Share2,
@@ -41,12 +42,13 @@ function backButton(onBack) {
   $("article").append(back);
 }
 
-function linkDialog(kind, { title, url, step, onBack }) {
+function linkDialog(kind, { title, url, step, listed, onBack }) {
   show(
     kind === "replay" ? "Replay link" : "Map link",
     `
  <div class="sharing">
  <h3>${safe(title)}</h3>
+ ${listed ? `<a class="listed-on" href="/community?kind=${kind}" target="_blank" rel="noopener">${icon(Globe)} Published to Community ${icon(ExternalLink)}</a>` : listed === false ? "<small>Unlisted · Anyone with the link</small>" : ""}
  ${step > 0 ? `<label><input id="at-step" type="checkbox" checked> Start at action ${step}</label>` : ""}
  <input id="shared-url" aria-label="Share link" readonly>
  <button id="copy-share" class="dark">${icon(Copy)} Copy link</button>
@@ -100,11 +102,15 @@ export function share(
  <form class="sharing" id="new-share">
  <label for="share-name">Title</label>
  <input id="share-name" required maxlength="60" autocomplete="off">
- <p>${film ? "Anyone with the link can watch and download this run, including robot and picketer dialogue." : "Anyone with the link can play or remix a copy of this map. Your loadout and brief stay private."}</p>
+ <p>${film ? "Anyone with the link can watch and download this run, including robot and picketer dialogue." : "Anyone with the link can play, download or remix this map. Your loadout and brief stay private."}</p>
  ${film && data.initial.brief ? '<label><input id="include-brief" type="checkbox"> Include the mission brief</label>' : ""}
  ${film && data.events.some((e) => e.note) ? '<label><input id="include-notes" type="checkbox" checked> Include action notes</label>' : ""}
  ${step > 0 ? `<label><input id="include-step" type="checkbox" checked> Start at action ${step}</label>` : ""}
- <p>The link is unlisted. Remove it from <b>My links</b> in this browser.</p>
+ <label class="publish-option">
+   <input id="list-public" type="checkbox" autocomplete="off" aria-describedby="visibility-help">
+   <span><b>Publish to Community</b><span id="visibility-help">Leave unchecked for an unlisted link. Only people with the link can open it.</span></span>
+ </label>
+ <p class="manage-hint">Change visibility or remove the link in <b>My links</b> on this browser.</p>
  <div class="share-error" role="alert"></div>
  <button class="dark" id="publish">${icon(Link2)} Create link</button>
  </form>`,
@@ -112,6 +118,16 @@ export function share(
   const name = $("#share-name"),
     form = $("#new-share"),
     button = $("#publish");
+  const toggle = $("#list-public");
+  toggle.checked = false;
+  toggle.onchange = () => {
+    $("#visibility-help").textContent = toggle.checked
+      ? "Anyone can find and download this " + kind + " on the Community page."
+      : "Leave unchecked for an unlisted link. Only people with the link can open it.";
+    button.innerHTML = toggle.checked
+      ? icon(Globe) + " Publish to Community"
+      : icon(Link2) + " Create link";
+  };
   name.value = title.slice(0, 60);
   name.focus();
   name.select();
@@ -133,13 +149,19 @@ export function share(
       if (!$("#include-notes")?.checked)
         for (const event of snapshot.events) delete event.note;
     }
-    button.disabled = true;
-    button.textContent = "Creating link…";
+    const listed = toggle.checked;
+    button.disabled = toggle.disabled = true;
+    button.textContent = listed ? "Publishing…" : "Creating link…";
     try {
       const res = await fetch("/api/share/" + kind, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: label, data: snapshot }),
+        body: JSON.stringify({
+          title: label,
+          data: snapshot,
+          step: start,
+          listed,
+        }),
       });
       const saved = await res.json();
       if (!res.ok) throw Error(saved.error || "Could not create the link.");
@@ -163,12 +185,13 @@ export function share(
           title: label,
           url: route(kind, entry.id),
           step: start,
+          listed: saved.listed === true,
           onBack,
         });
     } catch (e) {
       error.textContent = e.message;
-      button.disabled = false;
-      button.textContent = "Try again";
+      button.disabled = toggle.disabled = false;
+      if (form.isConnected) toggle.onchange();
     }
   };
 }
@@ -183,19 +206,74 @@ async function revoke({ kind, id, owner }) {
   localStorage.removeItem(prefix + id);
 }
 
+async function changeVisibility(item, listed) {
+  const res = await fetch("/api/share" + route(item.kind, item.id), {
+    method: "PATCH",
+    headers: { "X-GLHF-Owner": item.owner, "Content-Type": "application/json" },
+    body: JSON.stringify({ listed, step: item.step }),
+  });
+  const update = await res.json();
+  if (!res.ok) throw Error(update.error || "Could not change visibility.");
+  localStorage.setItem(
+    prefix + item.id,
+    JSON.stringify({ ...item, listed: update.listed, step: update.step }),
+  );
+}
+
+function confirmChange(item, remove, refresh) {
+  const publish = !item.listed;
+  const label = remove
+    ? "Remove link"
+    : publish
+      ? "Publish to Community"
+      : "Unlist from Community";
+  const warning = remove
+    ? "This removes it from Community and disables the link. Copies already downloaded stay available."
+    : publish
+      ? "Anyone will be able to find and download this " +
+        item.kind +
+        " from Community." +
+        (item.kind === "replay"
+          ? " That includes all dialogue, notes and any brief saved in this link."
+          : "")
+      : "This hides it from Community. Anyone with the link can still open it.";
+  show(
+    label + "?",
+    `<div class="sharing"><h3>${safe(item.title)}</h3><p>${warning}</p>
+    <a href="${linkTo(route(item.kind, item.id), item.step)}" target="_blank" rel="noopener noreferrer">Review ${item.kind} ${icon(ExternalLink)}</a>
+    <div class="share-error" role="alert"></div><button id="${remove ? "revoke" : "confirm-visibility"}" class="dark">${label}</button></div>`,
+  );
+  backButton(refresh);
+  const button = $(".sharing button"),
+    error = $(".share-error");
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      if (remove) await revoke(item);
+      else await changeVisibility(item, publish);
+      window.dispatchEvent(new Event("shares-changed"));
+      if (button.isConnected && modal.open) refresh();
+    } catch (e) {
+      button.disabled = false;
+      error.textContent = e.message;
+    }
+  };
+}
+
 export function openLinks(kind, onBack) {
   const entries = owned(kind);
   show(
     "My links",
     `
  <div class="sharing">
- <p>${kind === "map" ? "Map" : "Replay"} links created in this browser. Removing a link leaves local copies intact.</p>
+ <p>${kind === "map" ? "Map" : "Replay"} links created in this browser. Unlisted links work for anyone with the URL.</p>
  <div class="published-list">${
    entries
      .map(
        (item, i) => `<div class="row">
- <button data-view-link="${i}">${icon(Link2)}<span>${safe(item.title)}<small>${new Date(item.created).toLocaleString()}</small></span></button>
- <button data-remove-link="${i}" aria-label="Remove link">${icon(Trash2)}</button>
+ <button data-view-link="${i}">${icon(item.listed ? Globe : Link2)}<span>${safe(item.title)}<small>${item.listed ? "Public" : "Unlisted"} · ${new Date(item.created).toLocaleDateString()}</small></span></button>
+ <button class="outline" data-visibility="${i}">${item.listed ? "Unlist" : "Publish"}</button>
+ <button data-remove-link="${i}" aria-label="Remove link" title="Remove link">${icon(Trash2)}</button>
  </div>`,
      )
      .join("") || "No links yet."
@@ -204,25 +282,16 @@ export function openLinks(kind, onBack) {
   const refresh = () => openLinks(kind, onBack);
   entries.forEach((item, i) => {
     $(`[data-view-link="${i}"]`).onclick = () =>
-      linkDialog(kind, { ...item, url: route(kind, item.id), onBack: refresh });
-    $(`[data-remove-link="${i}"]`).onclick = () => {
-      show(
-        "Remove link?",
-        `<p>People with the link to <b>${safe(item.title)}</b> will lose access. Downloaded copies stay available.</p><div class="share-error" role="alert"></div><button id="revoke" class="dark">Remove link</button>`,
-      );
-      backButton(refresh);
-      const button = $("#revoke");
-      button.onclick = async () => {
-        button.disabled = true;
-        try {
-          await revoke(item);
-          if (button.isConnected && modal.open) refresh();
-        } catch (e) {
-          button.disabled = false;
-          $(".share-error").textContent = e.message;
-        }
-      };
-    };
+      linkDialog(kind, {
+        ...item,
+        listed: !!item.listed,
+        url: route(kind, item.id),
+        onBack: refresh,
+      });
+    $(`[data-visibility="${i}"]`).onclick = () =>
+      confirmChange(item, false, refresh);
+    $(`[data-remove-link="${i}"]`).onclick = () =>
+      confirmChange(item, true, refresh);
   });
   backButton(onBack);
 }

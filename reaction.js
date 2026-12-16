@@ -2,17 +2,37 @@ import { Heart } from "lucide";
 import { icon } from "./ui.js";
 import "./reaction.css";
 
-export function likeButton() {
-  const path = location.pathname.replace(/\/$/, "");
+export function likeButton(
+  path = location.pathname.replace(/\/$/, ""),
+  initialCount,
+) {
+  const onCard = initialCount != null;
   const endpoint = "/api/share" + path + "/like";
   const key = "glhf-heart:" + path;
   const button = document.createElement("button");
-  button.id = "like-share";
+  button.className = "like-share";
+  if (!onCard) button.id = "like-share";
   button.type = "button";
-  button.innerHTML =
-    icon(Heart) + '<span id="like-count" aria-live="polite">…</span>';
+  button.innerHTML = icon(Heart) + '<span aria-live="polite">…</span>';
   const label = button.querySelector("span");
+  if (!onCard) label.id = "like-count";
   const subject = path.startsWith("/map/") ? "map" : "replay";
+
+  function render(liked, count) {
+    label.textContent = String(count);
+    button.setAttribute("aria-pressed", String(liked));
+    button.setAttribute(
+      "aria-label",
+      (liked ? "Unlike" : "Like") + " this " + subject,
+    );
+    button.title =
+      (liked ? "Unlike" : "Like") +
+      " this " +
+      subject +
+      " · " +
+      count +
+      (count === 1 ? " like" : " likes");
+  }
 
   async function update(method) {
     button.disabled = true;
@@ -39,16 +59,7 @@ export function likeButton() {
             : "Likes unavailable.",
         );
       const { liked, count } = await response.json();
-      label.textContent = String(count);
-      button.setAttribute("aria-pressed", String(liked));
-      button.setAttribute("aria-label", "Like this " + subject);
-      button.title =
-        (liked ? "Unlike" : "Like") +
-        " this " +
-        subject +
-        " · " +
-        count +
-        (count === 1 ? " like" : " likes");
+      render(liked, count);
     } catch (error) {
       button.title = error.message;
       label.textContent = "!";
@@ -58,6 +69,8 @@ export function likeButton() {
   }
   button.onclick = () =>
     update(button.getAttribute("aria-pressed") === "true" ? "DELETE" : "PUT");
-  update("GET");
+  if (onCard) render(false, initialCount);
+  // A new visitor can use the indexed count. Check only previously liked links.
+  if (!onCard || localStorage.getItem(key)) update("GET");
   return button;
 }

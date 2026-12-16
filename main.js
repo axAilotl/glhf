@@ -6,6 +6,7 @@ import {
   Clipboard,
   CircleHelp,
   History,
+  Globe,
 } from "lucide";
 import { BOX_STEPS } from "./board.js";
 import {
@@ -73,6 +74,7 @@ $("#sound").onclick = () => {
 };
 $("#close").onclick = () => modal.close();
 $("#help").innerHTML = icon(CircleHelp);
+$("#community").innerHTML = icon(Globe) + "<span>Community</span>";
 $("#history").innerHTML = icon(History) + "<span>Replays</span>";
 $("#history").onclick = () => openLibrary(watch);
 $("#help").onclick = () =>
@@ -91,7 +93,7 @@ $("#help").onclick = () =>
 <p><b>Utilities.</b> Transpose trades places without direct damage. Double copies up to three of your recent movements. Picketers will chase a nearby decoy. Forklift picks up or releases a worker, picketer or bot. T throws your passenger up to three tiles straight. Contact shoves the first unit and anyone behind it. Use Help to evacuate a carried worker.</p>
 <p><b>Items.</b> Green repairs up to 2 HP, gold adds 2 moves this round and pink refills ranged ammo. Each preset has two blue boxes. Carry both and use one at a time out of sight for ${BOX_STEPS} hidden steps. Occupied tiles are always blocked.</p>
 <p>Delivery has no penalty for combat. Ghost fails on an alarm. Asking, shoving, throwing, breaking crates and using gear or specials make noise. Pacifist forbids Use, specials and clearing picketers. Rush leaves six extra rounds. Complete a delivery to unlock Boinger.</p>
-<p>Your last 12 runs stay on this browser. Share a replay from any action, or save a custom board in My maps and share it for others to remix. Manage published links under My links.</p><button class="dark" id="ok">Got it</button>`,
+<p>Your last 12 runs and saved maps stay in this browser. Open Replays or My maps and choose Share. Create an unlisted link or select Publish to Community for anyone to find. You can change visibility or remove a link under My links.</p><button class="dark" id="ok">Got it</button>`,
   );
 modal.addEventListener("click", (e) => {
   if (e.target.id === "ok" || e.target === modal) modal.close();
@@ -99,8 +101,10 @@ modal.addEventListener("click", (e) => {
 function watch(record, options) {
   if (watching || busy) return;
   watching = true;
+  $("#community").target = "_blank";
   clearTimeout(drain);
   $("#history").disabled = true;
+  $("#link").title = options?.url ? "Back to GLHF" : "Back to game";
   $("#link").innerHTML =
     icon(ArrowLeft) + (options?.url ? "Back to GLHF" : "Back to game");
   $("#viewer").classList.add("playing");
@@ -117,13 +121,15 @@ function watch(record, options) {
   );
 }
 function paint() {
-  $("#link").innerHTML =
-    icon(PlugZap) +
-    (key && !liveSolo
+  $("#community").target = key || s.phase !== "setup" ? "_blank" : "_self";
+  const action =
+    key && !liveSolo
       ? connected
         ? "Agent online"
         : "Agent link"
-      : "Connect agent");
+      : "Connect agent";
+  $("#link").title = action;
+  $("#link").innerHTML = icon(PlugZap) + `<span>${action}</span>`;
   $("#viewer").classList.toggle("playing", s.phase !== "setup");
   if (s.phase === "setup")
     lobby(s, {
@@ -466,7 +472,16 @@ async function openLink([, kind, id]) {
   }
 }
 if (incoming) openLink(incoming);
-else paint();
+else {
+  paint();
+  const library = new URLSearchParams(location.search).get("library");
+  if (["map", "replay", "editor"].includes(library)) {
+    history.replaceState(null, "", "/");
+    $(
+      { map: "#my-maps", replay: "#history", editor: "#edit" }[library],
+    ).click();
+  }
+}
 async function poll() {
   if (
     key &&

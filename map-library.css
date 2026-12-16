@@ -9,7 +9,21 @@
   white-space: nowrap;
 }
 dialog:has(.saved-maps) {
-  width: min(575px, 95vw);
+  width: min(615px, 95vw);
+}
+.map-library-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+#browse-maps {
+  display: inline-flex;
+  align-items: center;
+  justify-self: center;
+  color: var(--ink);
+}
+#browse-maps:hover {
+  color: #b33211;
 }
 .map-notice:empty {
   display: none;
@@ -50,7 +64,12 @@ dialog:has(.saved-maps) {
   gap: 2px;
 }
 .saved-map .row button {
+  font-size: 14px;
+  gap: 6px;
   padding: 8px;
+}
+.saved-map [data-share-map] {
+  color: #b33211;
 }
 .saved-map [data-delete-map]:hover {
   color: #b33211;
@@ -118,7 +137,7 @@ dialog:has(.saved-maps) {
 .map-key span:nth-child(3)::before {
   background: #51dfab;
 }
-@media (max-width: 520px) {
+@media (max-width: 600px) {
   dialog:has(.saved-maps),
   dialog:has(.shared-map) {
     padding: 19px;
@@ -131,20 +150,37 @@ dialog:has(.saved-maps) {
     padding: 4px;
   }
   .saved-map .row {
-    padding-left: 100px;
-    justify-content: flex-start;
-    gap: 8px;
+    gap: 6px;
   }
   .saved-map .row button {
     background: #eeefe9;
-    flex: 1;
+    min-height: 40px;
+    padding: 6px;
+    flex: 1 0 auto;
   }
+  .map-library-actions button,
   .shared-map .outline {
     padding: 7px;
     font-size: 14px;
     gap: 5px;
   }
+}
+@media (max-width: 520px) {
   .map-stage-tools {
     gap: 11px;
+  }
+}
+@media (max-width: 405px) {
+  .shared-map-actions .outline {
+    flex-direction: column;
+  }
+}
+@media (max-width: 350px) {
+  .map-library-actions {
+    grid-template-columns: 1fr;
+  }
+  .saved-map .row button {
+    padding-inline: 4px;
+    gap: 4px;
   }
 }

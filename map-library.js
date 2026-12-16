@@ -1,8 +1,20 @@
 import { likeButton } from "./reaction.js";
-import { Check, Link2, Pencil, Save, Share2, Trash2, ArrowRight } from "lucide";
+import {
+  Check,
+  Download,
+  ExternalLink,
+  FileUp,
+  Link2,
+  Pencil,
+  Save,
+  Share2,
+  Trash2,
+  ArrowRight,
+} from "lucide";
 import { MAP_FIELDS, HEIGHT, WIDTH, floorOf } from "./board.js";
 import { openEditor, mapPreview } from "./editor.js";
 import { normalizeMap, mapThemes as themes } from "./shared-map.js";
+import { downloadMap, readMapFile } from "./map-file.js";
 import { share, openLinks } from "./sharing.js";
 import { $, icon, modal, show, safe } from "./ui.js";
 import "./map-library.css";
@@ -112,7 +124,8 @@ function row({ title, data }, index, difficulty) {
   </button>
   <div class="row">
    <button data-edit-map="${index}" title="Edit map" aria-label="Edit map">${icon(Pencil)}</button>
-   <button data-share-map="${index}" title="Share map" aria-label="Share map">${icon(Share2)}</button>
+   <button data-share-map="${index}" title="Share map" aria-label="Share map">${icon(Share2)} Share</button>
+   <button data-download-map="${index}" title="Download map file" aria-label="Download map">${icon(Download)} Download</button>
    <button data-delete-map="${index}" title="Delete map" aria-label="Delete map">${icon(Trash2)}</button>
   </div>
  </div>`;
@@ -165,12 +178,34 @@ export function openMapLibrary(s, use) {
     `<div class="row map-library-tools">
  <small>Saved on this browser</small>
  <button class="textbtn" id="map-links">${icon(Link2)} My links</button></div>
- <div class="saved-maps">${maps.map((record, i) => row(record, i, s.difficulty)).join("") || "<p>Edit the current map and choose Save map to keep it here.</p>"}</div>
+ <div class="saved-maps">${maps.map((record, i) => row(record, i, s.difficulty)).join("") || "<p>Save a map in the editor or load a map file to keep a copy here.</p>"}</div>
  <p class="map-notice" aria-live="polite"></p>
- <button id="edit-current" class="outline">${icon(Pencil)} Edit current map</button>`,
+ <div class="map-library-actions">
+ <button id="edit-current" class="outline">${icon(Pencil)} Edit current map</button>
+ <button id="load-map-file" class="outline">${icon(FileUp)} Load map file</button>
+ <input id="import-map" type="file" accept=".json,application/json" hidden>
+ </div>
+ <a id="browse-maps" class="textbtn" href="/community?kind=map" target="_blank" rel="noopener">Browse community maps ${icon(ExternalLink)}</a>`,
   );
   $("#map-links").onclick = () => openLinks("map", back);
   $("#edit-current").onclick = () => editMap(s, use, savedMap(s));
+  const input = $("#import-map");
+  $("#load-map-file").onclick = () => input.click();
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    input.value = "";
+    try {
+      const { title, data } = await readMapFile(file);
+      if (!modal.open || !input.isConnected) return;
+      const copy = store(data, title);
+      back();
+      $(".map-notice").textContent = "Saved “" + copy.title + "” to My maps.";
+    } catch (error) {
+      if (modal.open && input.isConnected)
+        $(".map-notice").textContent = error.message;
+    }
+  };
   maps.forEach((record, i) => {
     const { data, title } = record;
     $('[data-load-map="' + i + '"]').onclick = () =>
@@ -179,6 +214,13 @@ export function openMapLibrary(s, use) {
       editMap({ ...data, difficulty: s.difficulty }, use, record);
     $('[data-share-map="' + i + '"]').onclick = () =>
       publish(data, title, back);
+    $('[data-download-map="' + i + '"]').onclick = () => {
+      try {
+        downloadMap(title, data);
+      } catch (error) {
+        $(".map-notice").textContent = error.message;
+      }
+    };
     $('[data-delete-map="' + i + '"]').onclick = () =>
       confirmDelete(record, back);
   });
@@ -203,9 +245,10 @@ export function openSharedMap({ title, data }, change, difficulty) {
    }
    ${mapPreview(preview, false, floorOf(board.start))}
    <div class="map-key"><span>Robot</span><span>Parcel</span><span>Dock</span></div>
-   <div class="row">
+   <div class="row shared-map-actions">
    <button class="outline" id="copy-map">${icon(Save)} Save copy</button>
    <button class="outline" id="remix-map">${icon(Pencil)} Remix</button>
+   <button class="outline" id="download-map" aria-label="Download map">${icon(Download)} Download</button>
    </div>
    <p class="map-notice" aria-live="polite"></p>
    <button class="primary" id="play-map">Use map ${icon(ArrowRight)}</button>
@@ -226,11 +269,13 @@ export function openSharedMap({ title, data }, change, difficulty) {
   let copy;
   $("#play-map").onclick = () => applyMap(use, board, copy);
   $("#remix-map").onclick = () => editMap(preview, use, null, name);
+  $("#download-map").onclick = () => downloadMap(name, board);
   $("#copy-map").onclick = (e) => {
     try {
       copy = store(board, name);
       e.currentTarget.disabled = true;
-      e.currentTarget.innerHTML = icon(Check) + "Saved to My maps";
+      e.currentTarget.innerHTML = icon(Check) + "Saved";
+      $(".map-notice").textContent = "Saved to My maps.";
     } catch (error) {
       $(".map-notice").textContent = error.message;
     }

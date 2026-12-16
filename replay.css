@@ -210,3 +210,34 @@ dialog .film-list {
     padding: 9px 7px;
   }
 }
+
+.browse-replays {
+  color: var(--ink);
+  margin-top: -10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+}
+.film-actions [data-share-film] {
+  font-size: 14px;
+  font-weight: 700;
+  gap: 5px;
+}
+@media (max-width: 430px) {
+  .film-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: 10px;
+  }
+  .film-row img {
+    display: block;
+  }
+  .film-actions {
+    gap: 6px;
+  }
+  .film-actions button {
+    flex: 1;
+    background: #eeefe9;
+  }
+}
