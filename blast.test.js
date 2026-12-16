@@ -221,7 +221,7 @@ test("the picture shows exactly the units a shell hit, live and in a recording",
     A1.pos = [5, 5];
     A2.pos = [11, 5];
     // It walks up and shoves A2 towards the area every round.
-    Object.assign(s.patrol[0], { pos: [13, 5], hp: 5, maxHP: 5 });
+    Object.assign(s.patrol[0], { pos: [13, 5], tier: 3 });
   });
   const live = [r.state],
     entries = [{ delta: frameDelta(null, r.state) }];
