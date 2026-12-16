@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { lobbyState, seatRequest, seatView } from "./match-room.js";
 import { turnMs } from "./turn-clock.js";
-import { readySeat } from "./test-kits.js";
+import { readySeat } from "./any-kit.js";
 
 function game(mode = "dom", grace) {
   const r = lobbyState({

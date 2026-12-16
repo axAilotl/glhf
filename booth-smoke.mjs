@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { matchFrames, normalizeMatchTape } from "./match-tape.js";
 import { arenaPath } from "./board-size.js";
 import { same } from "./board.js";
-import { anyKit } from "./test-kits.js";
+import { anyKit } from "./any-kit.js";
 
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:8787").origin;
 const production = base === "https://glhf.cgic.ai";

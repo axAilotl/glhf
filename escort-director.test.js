@@ -7,7 +7,7 @@ import { escortSignal, picketCall } from "./escort-director.js";
 import { playMatch } from "./match.js";
 import { metered, budget } from "./allowance.js";
 import { clef } from "./director.js";
-import { anyKit, readySeat } from "./test-kits.js";
+import { anyKit, readySeat } from "./any-kit.js";
 
 function start(mode = "escort") {
   const room = privateLobby({

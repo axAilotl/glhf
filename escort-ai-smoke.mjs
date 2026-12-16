@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { anyKit } from "./test-kits.js";
+import { anyKit } from "./any-kit.js";
 // Exercise one private unranked patrol. No queue, public replay or rating.
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:8787").origin;
 const live = base === "https://glhf.cgic.ai";

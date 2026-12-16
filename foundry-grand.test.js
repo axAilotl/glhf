@@ -8,7 +8,7 @@ import { lobbyState, seatRequest, expireTurn } from "./match-room.js";
 import { matchFrames, matchTape } from "./match-tape.js";
 import { publication } from "./publication.js";
 import { atFloor, floorOf } from "./board.js";
-import { readySeat } from "./test-kits.js";
+import { readySeat } from "./any-kit.js";
 
 const seeds = Array.from({ length: 12 }, (_, i) => i + 1);
 const ground = (b) => new Set([...b.walls, ...b.crates].map(String));

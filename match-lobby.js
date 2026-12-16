@@ -1,5 +1,5 @@
 import { radioBrief } from "./agent-radio.js";
-import { kitDetails } from "./gear-facts.js";
+import { botDetails, kitDetails } from "./gear-facts.js";
 import { privateClock } from "./match-effort.js";
 import { matchMinutes, turnMs, agentGraceMs } from "./turn-clock.js";
 import {
@@ -26,14 +26,7 @@ import {
   Maximize2,
   Warehouse,
 } from "lucide";
-import {
-  bots,
-  weapons,
-  utilities,
-  stats,
-  upgrades,
-  chassisTier,
-} from "./catalog.js";
+import { bots, weapons, utilities } from "./catalog.js";
 import { modes, recipes, makeArena } from "./arenas.js";
 import {
   formatName,
@@ -128,19 +121,7 @@ function loadout(s, update) {
   );
   $("#player-name").value = a.name;
   function describe() {
-    const bot = $("#mp-bot").value,
-      v = stats(bot);
-    $("#about-bot").textContent =
-      "Tier " +
-      chassisTier(bot) +
-      " · " +
-      v.maxHP +
-      " HP · " +
-      v.maxMoves +
-      " walk · " +
-      (v.maxMoves + 2) +
-      " sprint " +
-      (upgrades[bot]?.detail ?? "");
+    $("#about-bot").textContent = botDetails($("#mp-bot").value);
     for (const key of ["weapon", "utility"])
       $("#about-" + key).textContent = kitDetails($("#mp-" + key).value);
   }

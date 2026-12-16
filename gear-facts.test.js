@@ -169,6 +169,11 @@ test("every chassis, item and action in the game has facts", () => {
   const without = (names, facts) => names.filter((name) => !facts[name]);
   assert.deepEqual(without(gear, gearFacts), [], "add to gearFacts");
   assert.deepEqual(without(Object.keys(gearFacts), kitStats), []);
+  assert.deepEqual(
+    bots.filter((bot) => specials[bot] === undefined),
+    [],
+    "add to specials",
+  );
   for (const bot of Object.keys(specials)) assert.ok(bots.includes(bot), bot);
   // Anything the engine can offer, found in its source.
   const offered = ["match-actions.js", "escort.js"].flatMap((file) =>

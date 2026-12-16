@@ -5,7 +5,7 @@ import { utilities } from "./catalog.js";
 import { launch, step } from "./game.js";
 import { seatRequest, seatView } from "./match-room.js";
 import { matchOptions, playMatch } from "./match.js";
-import { anyKit, readySeat } from "./test-kits.js";
+import { anyKit, readySeat } from "./any-kit.js";
 
 function room(utility, mode = "hill", bot = "Dusty") {
   const r = privateLobby({

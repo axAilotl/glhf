@@ -5,7 +5,7 @@ import { QueueStore, leaseMs } from "./matchmaking-store.js";
 import { roomLifetime } from "./room-clock.js";
 import { agentDigest, fixtureDigest, issueAgent } from "./agent-identity.js";
 import { publicLobby, registration } from "./agent-games.js";
-import { anyKit } from "./test-kits.js";
+import { anyKit } from "./any-kit.js";
 
 function open(t) {
   const db = new DatabaseSync(":memory:");

@@ -4,7 +4,7 @@ import { boothLine } from "./match-booth.js";
 import { privateLobby } from "./agent-games.js";
 import { seatRequest } from "./match-room.js";
 import { playMatch } from "./match.js";
-import { anyKit, readySeat } from "./test-kits.js";
+import { anyKit, readySeat } from "./any-kit.js";
 
 function hill() {
   const r = privateLobby({

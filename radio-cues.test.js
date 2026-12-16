@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { privateLobby } from "./agent-games.js";
 import { seatRequest, seatView } from "./match-room.js";
-import { anyKit, anyWalk, readySeat } from "./test-kits.js";
+import { anyKit, anyWalk, readySeat } from "./any-kit.js";
 
 function start(mode, duel = false) {
   const room = privateLobby({ ...anyKit, name: "Juno", mode, duel, seed: 1 });

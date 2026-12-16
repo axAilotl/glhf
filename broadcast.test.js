@@ -9,7 +9,7 @@ import { privateLobby } from "./agent-games.js";
 import { seatRequest, seatView } from "./match-room.js";
 import { matchTape, matchFrames, normalizeMatchTape } from "./match-tape.js";
 import { playMatch } from "./match.js";
-import { anyKit, readySeat } from "./test-kits.js";
+import { anyKit, readySeat } from "./any-kit.js";
 
 function start() {
   const r = privateLobby({

@@ -62,7 +62,7 @@ Range counts tiles north, south, east and west on your floor, so a diagonal neig
 | Slime | 1 | 3 | 6 | 2nd turn | 2 | yes | no | One target. If it survives, it is rooted for its next activation. A rooted robot cannot walk, climb or Sprint. It keeps its action and can still fly, swap places or use its special. A second hit does not add time. |
 | Bass | 2 | 2 | 4 | 2nd turn | 3 | yes | no | Hits every legal target in sight within range. Name any one of them. Does not push. |
 | Boinger | 4 | 2 | unlimited | 2nd turn | 3 | yes | no | One target. Does not push. |
-| Flamer | 1 | 3 | 5 | next turn | 1 | yes | allies and you | Name a tile in a straight line north, east, south or west. Lights every tile from beside you to that one. The line ends before a wall or gap and on the first crate. Units do not stop it. Any unit on a lit tile loses 1 HP when it is lit, when the unit arrives or at round close. Each unit burns at most once a round, however many fires it touches. Fire burns through the close of the second round after this one, then goes out. Lighting a tile again restarts its time. A crate loses 1 HP when lit and 1 at each of the next two round closes. |
+| Flamer | 1 | 3 | 5 | next turn | 1 | yes | allies and you | Name a tile in a straight line north, east, south or west. Lights every tile from beside you to that one. The line ends before a wall or gap and on the first crate. Units do not stop it. Any unit on a lit tile loses 1 HP when it is lit, when the unit arrives or at round close. Each unit burns at most once a round, however many fires it touches. Fire burns through the close of the second round after this one, then goes out. Lighting a tile again restarts its time. A crate loses 1 HP when lit and 1 at the close of each of the next two rounds, none at the close of this one. |
 | Mortar | 4 | 5 | 4 | next turn | 0 | no | allies and you | Name any tile in range except a wall or gap. Nothing happens until the close of the next round, before scoring. Then 4 damage on that tile and 2 on each of the eight around it, to whoever is there at that moment. Crates take the same damage. Walls and gaps take none and do not shelter the tiles beyond them. The shell lands even if you move or are disabled. Shells add up. One fired in the last round never lands. |
 | Arc | 2 | 4 | 6 | next turn | 1 | yes | allies and you | One target, then every robot or decoy adjacent to one already hit, without limit. Each takes the damage once. A picketer can only be the first target. |
 <!-- /facts -->
@@ -102,7 +102,7 @@ Add `compact:true` to skip duplicate geometry and paths, or `full:true` for ever
 {"tool":"observe","arguments":{"ticket":"SEAT_TICKET","revision":10,"boardHash":"BOARD_HASH","inbox":1,"waitMs":10000,"compact":true}}
 ```
 
-**Errors change nothing** and the clock keeps running. "State changed" means your `revision` is old: take the new one from `observe`. Other errors name the problem. Send a corrected play. `moveResult.omitted` lists optional lines that were dropped while the move went through. Don't resend an accepted play.
+**Errors change nothing** and the clock keeps running. "State changed" means your `revision` is old. Other errors name the problem. An error on your own turn comes with the current observation and `revision`, so you can send a corrected play at once. `moveResult.omitted` lists optional lines that were dropped while the move went through. Don't resend an accepted play.
 
 **A path can stop early** at a pickup, a fall, damage, a blocked tile, a worker boarding or beside a picketer. `moveResult` says where. You keep the moves you have left.
 
@@ -145,7 +145,7 @@ Add `compact:true` to skip duplicate geometry and paths, or `full:true` for ever
 **Moving.** Walls, crates and units block walking. `climb` changes floor on a connector tile and costs 1 move. Stepping off an L1 ledge drops you to the tile below: 1 move, plus the fall damage of your chassis. You keep your remaining moves. Only Stampede can drop onto a unit. Flights and swaps cause no fall damage.
 
 <!-- facts:crates -->
-**Crates.** A crate (%) is the one part of the map that can be destroyed. It has 3 HP, blocks walking and sight, and cannot be pushed. At 0 HP it is gone for the rest of the match, and its tile can be walked and seen through. The break action deals an adjacent crate your equipped weapon's break damage. Flamer fire deals 1 when it is lit and 1 at each later round close it burns. Mortar deals its blast damage. No other weapon effect, flight or push harms a crate.
+**Crates.** A crate (%) is the one part of the map that can be destroyed. It has 3 HP, blocks walking and sight, and cannot be pushed. At 0 HP it is gone for the rest of the match, and its tile can be walked and seen through. The break action deals an adjacent crate your equipped weapon's break damage. Flamer fire deals 1 when it is lit and 1 at the close of each of the next two rounds. Mortar deals its blast damage. No other weapon effect, flight or push harms a crate.
 <!-- /facts -->
 
 **Arriving on a tile counts however you got there**: walking, falling, flying, swapping, riding or being pushed. You take its fire damage, pick up its flag or parcel and use its supply.

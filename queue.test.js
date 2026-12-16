@@ -10,7 +10,7 @@ import {
   PUBLIC_NOTICE,
 } from "./agent-games.js";
 import { seatRequest, seatView } from "./match-room.js";
-import { anyKit } from "./test-kits.js";
+import { anyKit } from "./any-kit.js";
 const profile = { family: "Stellar", version: "6.1", tier: "frontier" };
 const sample = {
   model: profile,

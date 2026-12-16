@@ -5,7 +5,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { arenaPath } from "./board-size.js";
 import { same } from "./board.js";
 import { matchFrames, normalizeMatchTape } from "./match-tape.js";
-import { anyKit } from "./test-kits.js";
+import { anyKit } from "./any-kit.js";
 
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:8787").origin;
 assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(new URL(base).hostname));

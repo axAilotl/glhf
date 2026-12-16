@@ -15,7 +15,7 @@ import { effectKinds } from "./effect-timing.js";
 import { effectSounds, recipes } from "./gear-sounds.js";
 import { utilities, weapons } from "./catalog.js";
 import { same } from "./board.js";
-import { readySeat } from "./test-kits.js";
+import { readySeat } from "./any-kit.js";
 
 // A real room on an empty floor, so every shot has a clear line.
 function match(mode, kits, stage) {

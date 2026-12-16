@@ -4,7 +4,7 @@ import { lobbyState, seatRequest, expireTurn } from "./match-room.js";
 import { matchFrames, matchTape, normalizeMatchTape } from "./match-tape.js";
 import { agentPublication, publication } from "./publication.js";
 import { exchange } from "./broadcast.js";
-import { readySeat } from "./test-kits.js";
+import { readySeat } from "./any-kit.js";
 for (const mode of ["hill", "ctf", "dom", "escort"])
   test(
     mode +

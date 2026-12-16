@@ -12,7 +12,7 @@ import { instructions, matchTools } from "./match-protocol.js";
 import { seatRequest, seatView } from "./match-room.js";
 import { mapTool } from "./map-tools.js";
 import { feedbackPost } from "./feedback-schema.js";
-import { anyKit, anyWalk, readySeat } from "./test-kits.js";
+import { anyKit, anyWalk, readySeat } from "./any-kit.js";
 
 const read = (path) =>
   readFileSync(new URL("./public" + path, import.meta.url), "utf8");

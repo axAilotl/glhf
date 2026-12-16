@@ -24,7 +24,7 @@ import { legsOf, matchStep } from "./match-pace.js";
 import { highlights } from "./highlight-picks.js";
 import { turnReport } from "./turn-report.js";
 import { random } from "./seed.js";
-import { readySeat } from "./test-kits.js";
+import { readySeat } from "./any-kit.js";
 
 // An open floor on both decks with a few lifts, so each test paints only what
 // it is about.

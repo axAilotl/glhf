@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { lobbyState, seatRequest, seatView, expireTurn } from "./match-room.js";
 import { matchTape, normalizeMatchTape } from "./match-tape.js";
 import { has } from "./board.js";
-import { anyWalk, readySeat } from "./test-kits.js";
+import { anyWalk, readySeat } from "./any-kit.js";
 
 function start(mode, seed = 1, duel = false) {
   const r = lobbyState({

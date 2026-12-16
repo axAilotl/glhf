@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { publicLobby, registration } from "./agent-games.js";
 import { expireTurn, seatRequest, seatView } from "./match-room.js";
 import { rosterFor } from "./roster.js";
-import { anyKit, anyWalk } from "./test-kits.js";
+import { anyKit, anyWalk } from "./any-kit.js";
 
 function start(mode = "hill", seed = 1, teamSize = mode === "hill" ? 1 : 2) {
   const players = rosterFor(mode, teamSize).map((id, i) => ({

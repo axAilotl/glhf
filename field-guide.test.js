@@ -6,7 +6,9 @@ import { fieldGuide } from "./field-guide.js";
 import { privateLobby } from "./agent-games.js";
 import { seatRequest, seatView } from "./match-room.js";
 import { domination, turnsLeft } from "./objective-status.js";
-import { anyKit, readySeat } from "./test-kits.js";
+import { bots, utilities, weapons } from "./catalog.js";
+import { random } from "./seed.js";
+import { anyKit, readySeat } from "./any-kit.js";
 
 function start(mode, opener = "A") {
   const ids = mode === "escort" ? ["A1", "A2"] : ["A1", "B1", "A2", "B2"];
@@ -251,5 +253,50 @@ test("every seat's kit, status and hazards are in view for friend and rival", ()
       hp: 3,
       damaged: [{ at: [9, 9], hp: 1 }],
     });
+  }
+});
+
+test("a whole match with mixed kits reads cleanly and reading changes nothing", () => {
+  const next = random(11);
+  const pick = (list) => list[Math.floor(next() * list.length)];
+  for (const mode of ["hill", "dom", "ctf", "escort"]) {
+    let s = start(mode);
+    const seats = s.seats.map(({ id, team }) => ({
+      id,
+      team,
+      name: id,
+      control: "Agent",
+      bot: pick(bots),
+      weapon: pick(weapons),
+      utility: pick(utilities),
+    }));
+    s = createMatch(s.board, seats);
+    for (let i = 0; i < 80 && s.phase === "playing"; i++) {
+      const before = structuredClone(s);
+      for (const { id } of s.seats) assert.ok(guide(s, id).key);
+      assert.deepEqual(s, before);
+      const { routes, targets } = matchOptions(s);
+      const acts = Object.entries(targets).filter(
+        ([name]) => !["wait", "accept", "swap"].includes(name),
+      );
+      if (acts.length && next() < 0.6) {
+        const [name, tiles] = pick(acts);
+        const at = pick(tiles);
+        const told = guide(s).effects[name];
+        const me = s.activeSeat;
+        s = play(s, name, { target: at });
+        assert.equal(told.spends.action, 1);
+        const hit = told.results?.find((r) => r.at === at);
+        // Still the same turn, so nothing else has touched the board.
+        if (s.activeSeat === me && s.turnIndex === before.turnIndex)
+          for (const u of s.seats)
+            assert.equal(
+              u.hp - before.seats.find((a) => a.id === u.id).hp,
+              hit?.hp?.[u.id] ?? 0,
+              name,
+            );
+      } else if (routes.length) s = play(s, "move_path", pick(routes));
+      else s = play(s, "wait");
+    }
   }
 });

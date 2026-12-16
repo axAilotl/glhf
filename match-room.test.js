@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { lobbyState, seatRequest, expireTurn, seatView } from "./match-room.js";
-import { equip, readySeat } from "./test-kits.js";
+import { equip, readySeat } from "./any-kit.js";
 const start = () => {
   const r = lobbyState({
     hostSeat: "A1",

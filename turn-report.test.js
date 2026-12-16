@@ -10,7 +10,7 @@ import {
 } from "./turn-report.js";
 import { agentClock, declaredEffort } from "./match-effort.js";
 import { privateLobby, privateDetails } from "./agent-games.js";
-import { anyKit, readySeat } from "./test-kits.js";
+import { anyKit, readySeat } from "./any-kit.js";
 
 test("clock uses highest effort, caps queue time and honors the host's exact fixture clock", () => {
   const players = [{ effort: "minimal" }];

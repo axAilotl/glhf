@@ -15,7 +15,7 @@ import {
   teamSizeOf,
   turnOrder,
 } from "./roster.js";
-import { anyKit, readySeat } from "./test-kits.js";
+import { anyKit, readySeat } from "./any-kit.js";
 
 // Recorded by commit c1fe5c2, before rooms had a teamSize.
 const old = JSON.parse(

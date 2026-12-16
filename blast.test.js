@@ -22,7 +22,7 @@ import { seed } from "./patrol.js";
 import { makeEvent, playEvent, startRun } from "./run.js";
 import { soloGear } from "./solo-effects.js";
 import { appendCapture, frames, newCapture, normalizeTape } from "./tape.js";
-import { readySeat } from "./test-kits.js";
+import { readySeat } from "./any-kit.js";
 
 const json = (x) => JSON.parse(JSON.stringify(x));
 const impacts = (list) => list.filter((e) => e.kind === "impact");

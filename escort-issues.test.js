@@ -4,7 +4,7 @@ import { privateLobby } from "./agent-games.js";
 import { rememberRejection } from "./escort-issues.js";
 import { expireTurn, seatRequest, seatView } from "./match-room.js";
 import { matchTape } from "./match-tape.js";
-import { anyKit, readySeat } from "./test-kits.js";
+import { anyKit, readySeat } from "./any-kit.js";
 
 function start(mode = "escort") {
   const room = privateLobby({

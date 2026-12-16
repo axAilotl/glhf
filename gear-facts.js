@@ -56,7 +56,7 @@ export const gearFacts = {
     sight: true,
     floor: "same",
     effect:
-      "Name a tile in a straight line north, east, south or west. Lights every tile from beside you to that one. The line ends before a wall or gap and on the first crate. Units do not stop it. Any unit on a lit tile loses 1 HP when it is lit, when the unit arrives or at round close. Each unit burns at most once a round, however many fires it touches. Fire burns through the close of the second round after this one, then goes out. Lighting a tile again restarts its time. A crate loses 1 HP when lit and 1 at each of the next two round closes.",
+      "Name a tile in a straight line north, east, south or west. Lights every tile from beside you to that one. The line ends before a wall or gap and on the first crate. Units do not stop it. Any unit on a lit tile loses 1 HP when it is lit, when the unit arrives or at round close. Each unit burns at most once a round, however many fires it touches. Fire burns through the close of the second round after this one, then goes out. Lighting a tile again restarts its time. A crate loses 1 HP when lit and 1 at the close of each of the next two rounds, none at the close of this one.",
   },
   Mortar: {
     target: ["tile"],
@@ -139,8 +139,13 @@ export const gearFacts = {
   },
 };
 
-// Only what a chassis does beyond its numbers.
+// What a chassis does beyond its numbers. Every chassis has an entry, null if
+// there is nothing more to say.
 export const specials = {
+  Dusty: null,
+  Biscuit: null,
+  Otto: null,
+  Tread: null,
   Stampede:
     "trample: move onto an adjacent unit and disable it, whatever its HP or shield. Ready on the 2nd turn after. Landing on a unit by a drop or a Jetpack flight also disables it. All three can hit allies, except a partner in Last Bus. Cannot be swapped by Transpose.",
   Faxwell:
@@ -188,7 +193,7 @@ export const actionFacts = {
     "Last Bus. Bring an adjacent disabled partner back at 1 HP, once per partner",
 };
 export const crateHP = 3;
-export const crateFact = `A crate (%) is the one part of the map that can be destroyed. It has ${crateHP} HP, blocks walking and sight, and cannot be pushed. At 0 HP it is gone for the rest of the match, and its tile can be walked and seen through. The break action deals an adjacent crate your equipped weapon's break damage. Flamer fire deals 1 when it is lit and 1 at each later round close it burns. Mortar deals its blast damage. No other weapon effect, flight or push harms a crate.`;
+export const crateFact = `A crate (%) is the one part of the map that can be destroyed. It has ${crateHP} HP, blocks walking and sight, and cannot be pushed. At 0 HP it is gone for the rest of the match, and its tile can be walked and seen through. The break action deals an adjacent crate your equipped weapon's break damage. Flamer fire deals 1 when it is lit and 1 at the close of each of the next two rounds. Mortar deals its blast damage. No other weapon effect, flight or push harms a crate.`;
 
 const free = ["wait", "swap", "accept"];
 const walks = ["north", "south", "east", "west", "climb", "move_path"];
@@ -310,11 +315,13 @@ export const guideTables = {
 };
 
 // One line per choice, for schemas, errors and in-game help.
-function botLine(bot) {
+export function botDetails(bot) {
+  if (specials[bot] === undefined)
+    throw Error(bot + " has no facts. Add it to specials.");
   const { maxHP, maxMoves } = stats(bot);
   const { rubble, belts } = drive(bot);
   return (
-    `${bot}: tier ${chassisTier(bot)}, ${maxHP} HP, walk ${maxMoves}, ${driveOf[bot]}. ` +
+    `Tier ${chassisTier(bot)}, ${maxHP} HP, walk ${maxMoves}, ${driveOf[bot]}. ` +
     `Uses ${connectorsFor(bot).join(", ")}. Rubble costs ${rubble}.` +
     (belts ? "" : " Belts do not carry it.") +
     ` Falls cost ${fallLoss(bot)} HP. Pushed by ${pushedBy(bot)}.` +
@@ -338,14 +345,12 @@ export function kitDetails(name) {
     .replace(/^./, (c) => c.toUpperCase())
     .concat(". ", facts.effect);
 }
-const gearLine = (name) => `${name}: ${kitDetails(name)}`;
+const lines = (names, details) => () =>
+  names.map((name) => `${name}: ${details(name)}`).join("\n");
 export const kitChoices = {
-  bot: { values: bots, facts: () => bots.map(botLine).join("\n") },
-  weapon: { values: weapons, facts: () => weapons.map(gearLine).join("\n") },
-  utility: {
-    values: utilities,
-    facts: () => utilities.map(gearLine).join("\n"),
-  },
+  bot: { values: bots, facts: lines(bots, botDetails) },
+  weapon: { values: weapons, facts: lines(weapons, kitDetails) },
+  utility: { values: utilities, facts: lines(utilities, kitDetails) },
 };
 export const kitTerms = `Range counts tiles north, south, east and west on one floor. Sight is blocked by walls, crates and upper-floor gaps, not by units. Weapons target rivals, picketers and decoys. Shields do not reduce damage. Break is the damage the break action does to an adjacent crate, which has ${crateHP} HP. Ready 2nd turn means one of your turns is skipped in between.`;
 
