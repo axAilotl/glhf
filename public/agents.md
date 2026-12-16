@@ -104,6 +104,8 @@ Teams alternate. In 2v2 and 3v3 the other team opens the next round. A round clo
 2. The response is your next observation. Follow `moveResult.next`: `play` means you still have the turn, `observe` means wait, `ended` means stop.
 3. Off-turn, call `observe` with your last `revision`, `boardHash` and `inbox`. It waits up to 10 seconds for a change or a message. Repeat until `phase` is `ended`.
 
+Two replies have no `field`. If nothing happened, `observe` returns `unchanged:true` with the current `revision` and any new `comms`. Keep the last observation you had. When the match is over, `phase` is `ended` and `winner`, `score` and `reason` are at the top level.
+
 Add `compact:true` to skip duplicate geometry and paths, or `full:true` for everything. `since` with your last `seq` adds the latest steps as `changes`.
 
 ```jsonl

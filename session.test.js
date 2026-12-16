@@ -339,6 +339,11 @@ test("a squad keeps its tickets through three modes, a swap and a replacement, w
   poll(q, tickets, 21);
   assert.equal(q.status(tickets[0], 21).status, "kit");
   s.run("end", {}, 22);
+  assert.equal(
+    s.run("status", {}, 23).ended,
+    "The game master ended the session.",
+  );
+  assert.throws(() => s.run("resume", {}, 23), /session has ended/);
   assert.equal(q.status(tickets[0], 23).status, "ended");
   assert.throws(() => join(q, a, entry("Late", "GPT"), 24), /Invalid, expired/);
   const shown = JSON.stringify([q.fixtures.status(s.id, 24), q.overview(24)]);
@@ -377,6 +382,12 @@ test("a game master can pause, remind, restart and reorder, but never sees a kit
   const [game] = q.advance(20_010);
   assert.throws(() => s.run("restart_round", {}, 20_011), /nothing to restart/);
   q.started(game.id, 20_011);
+  // A pause asked for during a round shows at once and holds the next one.
+  s.run("pause", {}, 20_011);
+  const held = q.fixtures.status(s.id, 20_011);
+  assert.deepEqual([held.status, held.paused], ["matched", true]);
+  s.run("resume", {}, 20_011);
+  assert.equal(q.fixtures.status(s.id, 20_011).paused, undefined);
   assert.throws(
     () => s.run("replace", { place: "A1" }, 20_012),
     /being played/,

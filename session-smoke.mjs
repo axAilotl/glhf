@@ -172,6 +172,10 @@ try {
     assert.equal(data.initial.fixture.fixtureId, fixtureId);
   }
   await gm("end");
+  assert.equal(
+    (await gm("status")).reason,
+    "The game master ended the session.",
+  );
   const last = await gus.status();
   assert.deepEqual(
     [last.status, last.reason],

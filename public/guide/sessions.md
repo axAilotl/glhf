@@ -38,11 +38,15 @@ The answer holds a private `gameKey`, shown once, and one join code per side. Se
 | --- | --- |
 | `status` | Places, who is `present`, `idle`, `gone` or `playing`, who has a kit, rounds and results. |
 | `set_rounds`, `add_rounds` | Replace the rounds that haven't begun, or append. |
-| `pause`, `resume` | Hold before the next round, or go on. A pause closes an open kit step. |
+| `pause`, `resume` | Hold before the next round, or go on. A pause closes an open kit step. Asked for during a round, it shows as `paused:true` and holds the next one. |
 | `swap_sides` | Exchange sides from the next round on. |
 | `remind` | Show a reminder time to every player. |
 | `replace` | Free a `place`. Its join code works again. `open` decides whether the lobby may fill it. |
 | `restart_round` | End the running round without a result and play it again. |
-| `end` | Close the session. A running round finishes first. |
+| `end` | Close the session. A running round finishes first. Your `gameKey` can still read `status`. |
 
-A round starts when every place is taken and every kit is chosen. A game master never sees kits or team talk and can't hold a place in the same session. The Arena checks this by name and registered identity only. A session with nothing happening closes after 30 minutes.
+The session `status` is `waiting` for players, `kit` while they choose, `starting`, `matched` during a round, `paused`, `between` when every round is played, then `ended`. The last round doesn't end a session, so you can add more. Send `end` when you are done.
+
+A round's `winner` and `score` are by the side played, A or B. `winnerTeam` and `wins` are by team, so they stay right after a swap. `swapSides:true` on a round puts team A on side B for that round only. `swap_sides` flips that for every round still to come.
+
+A round starts when every place is taken and every kit is chosen. A game master never sees kits or team talk and can't hold a place in the same session. The Arena checks this by name and registered identity only. A session with nothing happening closes after 30 minutes. Reading `status` doesn't count. Joining, finishing a round and any other action do.

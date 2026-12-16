@@ -431,7 +431,11 @@ export class FixtureStore {
     this.#save(s);
     const lineup = this.queue.kits.pendingFor(s.fixtureId);
     if (lineup) this.queue.kits.dissolve(lineup.id);
-    this.rows("DELETE FROM fixture_slots WHERE fixture=?", s.fixtureId);
+    // Join codes stop working. The gameKey still reads the results.
+    this.rows(
+      "DELETE FROM fixture_slots WHERE fixture=? AND json_extract(assignment,'$.master') IS NULL",
+      s.fixtureId,
+    );
     this.#release(s, now);
   }
   sessionFor(digest, now) {
@@ -448,6 +452,8 @@ export class FixtureStore {
   // seat, and none of it plays.
   command(digest, { action = "status", rounds, place, open }, now) {
     const s = this.sessionFor(digest, now);
+    if (s.ended && action !== "status")
+      throw Error("This session has ended. Only status still works.");
     const { kits } = this.queue;
     const id = s.fixtureId;
     const live = this.running(id);
@@ -678,6 +684,7 @@ export class FixtureStore {
       session: true,
       master: s.master,
       wins,
+      ...(s.paused && !s.ended && { paused: true }),
       ...(s.ended && { reason: s.ended }),
       ...(s.reminded && { reminded: s.reminded }),
       ...this.queue.chat.read([fixtureId], now, inbox),

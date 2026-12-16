@@ -200,8 +200,8 @@ export function installSessionPage() {
     claim.hidden = !s.session || !!mine || gone || s.status === "ended";
     if (!running) return;
     const { status } = s;
-    find("[data-run=pause]").hidden = status === "paused";
-    find("[data-run=resume]").hidden = status !== "paused";
+    find("[data-run=pause]").hidden = !!s.paused;
+    find("[data-run=resume]").hidden = !s.paused;
     find("[data-run=restart_round]").disabled = status !== "matched";
     find("[data-run=swap_sides]").disabled = !s.rounds.some((r) =>
       ["next", "kit"].includes(r.status),
