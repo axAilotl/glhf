@@ -10,9 +10,10 @@ import "./routes.css";
 // What a shell aimed here would hit, with the damage on every tile.
 export function drawBlast(group, tiles, deck) {
   group.clear();
-  for (const { at, damage } of tiles)
+  for (const [i, { at, damage }] of tiles.entries())
     if (floorOf(at) === deck)
-      markTile(group, "damage " + damage, at[0], at[1], 0.17);
+      markTile(group, (i ? "damage " : "core ") + damage, at[0], at[1], 0.17);
+  for (const tile of group.children) tile.renderOrder = 20;
 }
 const pen = (color) =>
   new T.MeshBasicMaterial({

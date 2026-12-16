@@ -121,12 +121,15 @@ export function sauce(g, covered, remaining) {
 // board position. A rail runs around each blast, and the clock on the marked
 // tile carries a lamp for every round left.
 export function blastLayer(board, marks, tile, covered) {
-  const painted = [];
+  // Two areas can overlap. The marked tiles win, and nothing is painted twice.
+  const centers = marks.map((m) => m.at),
+    painted = [];
   for (const mark of marks) {
     const tiles = blastTiles(board, mark).map((t) => t.at);
     for (const p of tiles) {
       const g = tile(p);
-      if (mark.splash && !has(painted, p)) markTile(g, "blast", 0, 0, 0.09);
+      if (mark.splash && !has(painted, p))
+        markTile(g, has(centers, p) ? "mark" : "blast", 0, 0, 0.09);
       painted.push(p);
       if (!mark.splash) continue;
       for (const d of sides) {
