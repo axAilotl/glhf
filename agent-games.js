@@ -144,9 +144,10 @@ export function privateDetails(origin, roomId, room) {
   };
 }
 // Queue seeds take turns on every recipe that plays their mode. A duel keeps
-// its compact Packing Slip, and every pool keeps the size it has always played.
-function queueRecipe(mode, teamSize, seed) {
-  if (teamSize === 1) return "packing";
+// its compact Packing Slip, an organizer's fixture keeps its mode's own recipe
+// and every pool keeps the size it has always played.
+function queueRecipe(mode, { teamSize, fixture, seed }) {
+  if (teamSize === 1 || fixture) return defaultRecipe[mode];
   const list = Object.keys(recipes).filter((k) =>
     recipes[k].modes.includes(mode),
   );
@@ -170,7 +171,7 @@ export function publicLobby({
     generate: {
       mode,
       seed,
-      recipe: queueRecipe(mode, pool.teamSize, seed),
+      recipe: queueRecipe(mode, { teamSize: pool.teamSize, fixture, seed }),
       size: pool.teamSize === 3 ? "grand" : recipes[defaultRecipe[mode]].size,
     },
     teamSize: pool.teamSize,

@@ -376,8 +376,8 @@ export function renderLobby(s, api) {
         api.select(
           makeArena({
             ...b,
-            // The seed picks a theme to suit its layout.
-            theme: undefined,
+            // The seed picks a theme to suit its layout, unless rooms stay.
+            theme: b.locks.length ? b.theme : undefined,
             generatorVersion: generator,
             seed: crypto.getRandomValues(new Uint32Array(1))[0],
             base: b,

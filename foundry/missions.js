@@ -368,8 +368,12 @@ function ridgeMission({ b, n, sign, style }) {
   if (b.mode === "dom") levelCentre(b);
   if (b.mode === "hill") {
     const x = b.width / 2 - n(0, 1);
+    const [, summit] = b.zones.map(middleOf).find((p) => p[2]);
+    // A grand map is too tall to walk from the summit to the far edge in time.
+    const pull = b.size === "grand" ? 0.8 : 1;
     b.zones = b.zones.map((z, i) => {
-      const [, j, floor] = middleOf(z);
+      const [, row, floor] = middleOf(z);
+      const j = summit + Math.round((row - summit) * pull);
       return square(
         z.name,
         i === 1 ? b.width - 1 - x : x,
@@ -390,6 +394,18 @@ function ridgeMission({ b, n, sign, style }) {
     b.teamRamps = { A: [east], B: [west] };
     b.stairs = [];
   }
+  // A walk to either flank or the summit takes the nearest way up.
+  const links = [
+    ...b.elevators,
+    ...b.ramps,
+    ...Object.values(b.teamRamps ?? {}).flat(),
+  ];
+  const stops =
+    b.mode === "ctf" ? [b.flags.A, b.flags.B] : b.zones.map(middleOf);
+  const decks = stops
+    .filter((p) => p[2])
+    .map((site) => ({ sites: [site], links }));
+  affordable(b, decks, b.pads.A[0], stops);
 }
 
 // Couriers who share connectors and rubble prices share a walk. The first has

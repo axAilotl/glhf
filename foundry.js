@@ -100,7 +100,7 @@ export function openFoundry(initial, onUse, onShare) {
         ${btn("convert-go", "Convert board", Repeat2)}
         <p>Keeps the walls, gaps, lifts and name. Places new pads and objectives you can paint.</p>
       </div>
-      <div class="fy-how">Roll a new layout or enter a seed to reproduce one. Seeds from older maps use the original generator. Reroll unlocked keeps marked rooms. Seed 1 loads the preset.</div>
+      <div class="fy-how">Roll a new layout or enter a seed to reproduce one. For a seed from an older map, choose the original generator. Reroll unlocked keeps marked rooms. Seed 1 loads the preset.</div>
       <div class="fy-body">
         <div class="fy-plot">
           <div class="fy-tools">
