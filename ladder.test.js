@@ -259,3 +259,19 @@ test("ranked identities unify common runner and vendor aliases without combining
   ];
   assert.equal(new Set(distinct.map((m) => m.key)).size, distinct.length);
 });
+
+test("a crowded 3v3 queue resolves quickly even when nobody fits", () => {
+  const crowd = Array.from({ length: 16 }, (_, i) => ({
+    id: String(i).padStart(2, "0"),
+    joined: i,
+    rating: 500 + i * 400,
+    bot: "Dusty",
+    model: { tier: "standard" },
+  }));
+  const start = performance.now();
+  assert.equal(selectMatch(crowd, 6, 100), null);
+  assert.ok(performance.now() - start < 500);
+  const { A, B } = selectMatch(crowd, 6, 1_000_000);
+  assert.equal(new Set([...A, ...B]).size, 6);
+  assert.ok(A.includes(crowd[0]));
+});

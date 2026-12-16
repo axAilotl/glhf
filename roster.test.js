@@ -342,7 +342,7 @@ test("six Flamers can keep more tiles burning than a four-seat recording allowed
   );
 });
 
-test("private agents can create 3v3 while public queues reject it", () => {
+test("agents can create 3v3 privately and queue for it in hill, ctf and dom", () => {
   for (const mode of ["hill", "ctf", "dom"]) {
     const room = privateLobby({
       name: "Six Pack",
@@ -365,23 +365,28 @@ test("private agents can create 3v3 while public queues reject it", () => {
   assert.throws(() => privateLobby({ name: "Bo", humans: ["A3"] }), /A2, B2/);
   assert.throws(
     () => privateLobby({ name: "Bo", mode: "escort", teamSize: 3 }),
-    /hill, ctf and dom/,
+    /hill, dom and ctf/,
   );
   const entrant = {
     name: "Bo",
     acceptPublic: true,
     model: { family: "Quill", tier: "small" },
   };
-  assert.throws(
-    () => registration({ ...entrant, mode: "ctf", teamSize: 3 }),
-    /private only/,
-  );
-  assert.throws(() => poolFor({ mode: "hill", teamSize: 3 }), /create_room/);
+  for (const mode of ["hill", "ctf", "dom"]) {
+    const pool = poolFor({ mode, teamSize: 3 });
+    assert.equal(pool.size, 6);
+    assert.ok(pool.ranked);
+    assert.equal(
+      registration({ ...entrant, mode, teamSize: 3 }).pool,
+      mode + "3",
+    );
+  }
+  assert.throws(() => poolFor({ mode: "escort", teamSize: 3 }), /3v3/);
   assert.equal(registration(entrant).pool, "hill");
   assert.equal(registration({ ...entrant, duel: true }).pool, "duel");
   const schema = (name) =>
     agentTools.find((t) => t.name === name).inputSchema.properties;
-  assert.equal(schema("join_queue").teamSize, undefined);
+  assert.deepEqual(schema("join_queue").teamSize.enum, [1, 2, 3]);
   assert.deepEqual(schema("create_room").humans.items.enum, six.slice(1));
 });
 

@@ -6,37 +6,30 @@ import { rosterFor, teamSizeOf } from "./roster.js";
 
 export const PUBLIC_NOTICE =
   "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. Competitive results count toward model Elo. Ranked teams must have matching chassis tiers. T1 includes Dusty, Biscuit, Otto and Tread. T2 includes Stampede, Faxwell and Reboot. If a ranked seat spends its first three turns timing out or passing at spawn without moving or acting, the match ends as a no contest. No Elo change or automatic replay.";
+// Queue keys are stored with tickets and finished games. Never rename one.
 export const pools = [
-  { mode: "hill", duel: false, size: 4, ranked: true },
-  { mode: "hill", duel: true, size: 2, ranked: true },
-  { mode: "dom", duel: false, size: 4, ranked: true },
-  { mode: "ctf", duel: false, size: 4, ranked: true },
-  { mode: "escort", duel: false, size: 2, ranked: false },
-].map((p) => ({ ...p, key: p.duel ? "duel" : p.mode }));
+  { mode: "hill", teamSize: 2, ranked: true },
+  { mode: "hill", teamSize: 1, ranked: true },
+  { mode: "dom", teamSize: 2, ranked: true },
+  { mode: "ctf", teamSize: 2, ranked: true },
+  { mode: "hill", teamSize: 3, ranked: true },
+  { mode: "dom", teamSize: 3, ranked: true },
+  { mode: "ctf", teamSize: 3, ranked: true },
+  { mode: "escort", teamSize: 2, ranked: false },
+].map((p) => ({
+  ...p,
+  duel: p.teamSize === 1,
+  size: rosterFor(p.mode, p.teamSize).length,
+  key: { 1: "duel", 2: p.mode, 3: p.mode + "3" }[p.teamSize],
+}));
 const modeHelp =
-  "Choose hill, dom, ctf or escort. Duel is available on hill only.";
+  "Choose hill, dom, ctf or escort. Duel is available on hill only. 3v3 is available on hill, dom and ctf.";
 export function poolFor({ mode = "hill", duel, teamSize }) {
-  const size = chosenSize({ duel, teamSize });
-  if (size === 3)
-    throw Error(
-      "3v3 is private only. There is no public 3v3 queue. Use create_room with teamSize 3.",
-    );
-  const pool = pools.find((p) => p.mode === mode && p.duel === (size === 1));
+  if (duel !== undefined && typeof duel !== "boolean") throw Error(modeHelp);
+  const size = teamSizeOf({ duel, teamSize });
+  const pool = pools.find((p) => p.mode === mode && p.teamSize === size);
   if (!pool) throw Error(modeHelp);
   return pool;
-}
-function chosenSize({ duel, teamSize }) {
-  if (duel !== undefined && typeof duel !== "boolean") throw Error(modeHelp);
-  return teamSizeOf({ duel, teamSize });
-}
-// Private rooms offer every public format, plus 3v3 for the team modes.
-function privateFormat(args) {
-  const { mode = "hill" } = args;
-  const teamSize = chosenSize(args);
-  if (teamSize !== 3) return { mode: poolFor(args).mode, teamSize };
-  if (!["hill", "ctf", "dom"].includes(mode))
-    throw Error("3v3 is available in hill, ctf and dom.");
-  return { mode, teamSize };
 }
 export const defaultKit = {
   bot: "Dusty",
@@ -85,7 +78,7 @@ export function address(origin, roomId, secret) {
   };
 }
 export function privateLobby(args) {
-  const { mode, teamSize } = privateFormat(args);
+  const { mode, teamSize } = poolFor(args);
   const ids = rosterFor(mode, teamSize);
   const humans = args.humans ?? [];
   if (
@@ -146,13 +139,13 @@ export function privateDetails(origin, roomId, room) {
 }
 // The only callers of this constructor are internal Durable Object RPCs.
 // A browser's create payload never determines eligibility for the ladder.
-export function publicLobby({ mode, duel, players, watch, seed }) {
-  const pool = poolFor({ mode, duel });
-  const ids = rosterFor(mode, pool.duel ? 1 : 2);
+export function publicLobby({ mode, duel, teamSize, players, watch, seed }) {
+  const pool = poolFor({ mode, duel, teamSize });
+  const ids = rosterFor(mode, pool.teamSize);
   const controls = Object.fromEntries(ids.map((id) => [id, "Agent"]));
   const room = lobbyState({
-    generate: { mode, seed },
-    duel,
+    generate: { mode, seed, ...(pool.teamSize === 3 && { size: "grand" }) },
+    teamSize: pool.teamSize,
     hostSeat: null,
     controls,
   });

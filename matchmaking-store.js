@@ -26,10 +26,11 @@ const clearPlayer = ({ id, team, model, rating, name, bot }) => ({
   bot,
 });
 const lobbyInfo = ({ id, players, pool, watch, started }) => {
-  const { mode, duel, ranked } = poolByKey(pool);
+  const { mode, duel, teamSize, ranked } = poolByKey(pool);
   return {
     mode,
     duel,
+    teamSize,
     ranked,
     started,
     players: JSON.parse(players).map(clearPlayer),
@@ -171,7 +172,8 @@ export class QueueStore {
         seed,
       );
     });
-    return { id, players, watch, seed, mode: pool.mode, duel: pool.duel };
+    const { mode, duel, teamSize } = pool;
+    return { id, players, watch, seed, mode, duel, teamSize };
   }
   pending(id) {
     const game = one(
@@ -181,7 +183,7 @@ export class QueueStore {
       ),
     );
     if (!game) return;
-    const { mode, duel } = poolByKey(game.pool);
+    const { mode, duel, teamSize } = poolByKey(game.pool);
     return {
       id,
       players: JSON.parse(game.players),
@@ -189,6 +191,7 @@ export class QueueStore {
       seed: game.seed,
       mode,
       duel,
+      teamSize,
     };
   }
   started(id, now) {
@@ -204,11 +207,12 @@ export class QueueStore {
   status(ticket, now) {
     const t = this.find(ticket, now);
     if (!t) return { status: "expired" };
-    const { mode, duel, size, ranked } = poolByKey(t.pool);
+    const { mode, duel, teamSize, size, ranked } = poolByKey(t.pool);
     const common = {
       ticket,
       mode,
       duel,
+      teamSize,
       size,
       ranked,
       publicMatch: true,
@@ -218,7 +222,7 @@ export class QueueStore {
       const { bot, model: declared } = JSON.parse(t.agent);
       const { model, rating } = this.model(declared);
       const queue = this.queues(now).find(
-        (q) => q.mode === mode && q.duel === duel,
+        (q) => q.mode === mode && q.teamSize === teamSize,
       );
       return {
         ...common,
@@ -294,7 +298,7 @@ export class QueueStore {
       "SELECT pool,json_extract(agent,'$.bot') AS bot,COUNT(*) AS n FROM tickets WHERE room IS NULL AND expires>? GROUP BY pool,bot",
       now,
     );
-    return pools.map(({ key, mode, duel, size, ranked }) => {
+    return pools.map(({ key, mode, duel, teamSize, size, ranked }) => {
       const waitingByTier = { 1: 0, 2: 0 };
       for (const row of waiting)
         if (row.pool === key) waitingByTier[chassisTier(row.bot)] += row.n;
@@ -310,6 +314,7 @@ export class QueueStore {
       return {
         mode,
         duel,
+        teamSize,
         size,
         ranked,
         waiting: total,
