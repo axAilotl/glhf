@@ -877,8 +877,9 @@ main.match-screen {
   border-radius: 6px;
 }
 #match-log .log-counts {
-  display: flex;
-  justify-content: space-around;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  row-gap: 8px;
   text-align: center;
   font-size: 13px;
   background: #efefe9;
@@ -915,4 +916,80 @@ main.match-screen {
 #match-log [data-frame] small {
   font: var(--mono);
   color: #64655e;
+}
+
+/* While watching, keep the radio next to transport controls, above the
+   roster, and let a courier's note travel with every step of its move. */
+.watching .match-moments {
+  max-height: 96px;
+  scrollbar-width: thin;
+}
+.watching #mp-lines {
+  height: clamp(148px, 21dvh, 220px);
+  max-height: none;
+  line-height: 1.28;
+}
+#mp-chat .mp-channels {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.mp-channels button {
+  flex: auto;
+  justify-content: center;
+}
+#mp-lines > div + div {
+  border-top: 1px solid var(--line);
+}
+#mp-lines > .line-Note {
+  background: #fff4d5;
+  padding-inline: 4px;
+}
+#mp-lines .line-Note strong,
+.mp-note strong {
+  color: #86410a;
+}
+#mp-lines .line-Booth {
+  color: #40584e;
+}
+.seat-badge.booth,
+#match-log .seat-badge.booth {
+  --team: #14614f;
+}
+.seat-badge.picket,
+#match-log .seat-badge.picket {
+  --team: #922633;
+}
+#mp-lines [data-jump] {
+  display: inline;
+  font: inherit;
+  color: #425854;
+  padding: 1px 4px;
+  margin-left: 4px;
+}
+.mp-note {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+#mp-bottom .mp-note > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@media (max-width: 850px) {
+  .watching .match-moments {
+    max-height: 64px;
+  }
+  .mp-note {
+    font-size: 13px;
+  }
+  #mp-caption:not([hidden]) {
+    font-size: 14px;
+    padding: 6px 9px;
+  }
 }

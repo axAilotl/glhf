@@ -51,7 +51,11 @@ export function visibleEvent(event, team) {
 export function readComms(log, s, team, since = 0, broadcast = false) {
   const spectator = broadcast && !team;
   const visible = log.filter(
-    (c) => spectator || c.channel === "All" || (team && c.seat[0] === team),
+    (c) =>
+      spectator ||
+      c.channel === "All" ||
+      c.channel === "Picket" ||
+      (team && c.seat[0] === team),
   );
   const inbox = visible.length;
   const comms = visible

@@ -165,9 +165,9 @@ export function createMatch(board, seats, opener = "A") {
   return s;
 }
 
-function finishRound(s) {
+function finishRound(s, onPatrol) {
   worldEffects(s);
-  if (s.mode === "escort") patrolRound(s);
+  if (s.mode === "escort") patrolRound(s, onPatrol?.(s));
   expireEffects(s);
   const outcome =
     s.mode === "escort"
@@ -179,14 +179,14 @@ function finishRound(s) {
   s.round++;
   if (s.mode === "hill") meeting(s);
 }
-function advanceTurn(s) {
+function advanceTurn(s, onPatrol) {
   const a = courier(s);
   if (s.mode === "escort" && end(s, escortEnd(s, false))) return;
   if (s.lastEvent.action !== "wait" && !exhausted(a)) return;
   a.movesLeft = a.sprintLeft = a.actionsLeft = 0;
   if (a.stun) a.stun--;
   do {
-    if (s.turnIndex % s.seats.length === 0) finishRound(s);
+    if (s.turnIndex % s.seats.length === 0) finishRound(s, onPatrol);
     if (s.phase === "ended") return;
     s.turnIndex++;
     activate(s);
@@ -244,7 +244,7 @@ export function matchOptions(s, id = s.activeSeat) {
 
 // One immutable event per accepted tile or interaction. A command can never
 // continue into a new activation, even when disabled teammates are skipped.
-export function playMatch(state, cmd) {
+export function playMatch(state, cmd, onPatrol) {
   if (state.phase !== "playing") throw Error("The match is over.");
   const { action, seat = state.activeSeat, target, allowSprint = false } = cmd;
   const a = courier(state, seat);
@@ -295,7 +295,7 @@ export function playMatch(state, cmd) {
         break;
       }
       frames.push(next);
-      advanceTurn(next);
+      advanceTurn(next, onPatrol);
       if (
         next.phase === "ended" ||
         next.turnIndex !== state.turnIndex ||
@@ -323,6 +323,6 @@ export function playMatch(state, cmd) {
   s.lastEvent = { seat, action, sprint: false, target: at, message: "" };
   s.lastEvent.message =
     a.name + " · " + interact(s, actor, action, at, choices);
-  advanceTurn(s);
+  advanceTurn(s, onPatrol);
   return [s];
 }

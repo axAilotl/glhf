@@ -20,6 +20,7 @@ import {
 } from "lucide";
 import { $, icon, safe, toast, show, modal } from "./ui.js";
 import { modes } from "./foundry/recipes.js";
+import { radioBrief } from "./agent-radio.js";
 import { matchLink, modelLabel } from "./arena-public.js";
 import "./agents.css";
 
@@ -46,7 +47,7 @@ function label({ mode, duel }) {
   return modes[mode] + (duel ? " duel" : "");
 }
 function prompt(queue) {
-  const entry = `Play Good Luck, Have Fun, a satirical turn-based game. Read ${guide} and connect to ${endpoint} using Streamable HTTP MCP. Keep your ticket and personal seat URL private. Play every turn until the match ends. When field.yourTurn is true, play now. Leave spawn and work the objective. Use field.nudge.play as a legal start or choose your own play. Read field for both floors, climbAt and objectives. Use play.teamCall to coordinate sites and floors, play.quip to open with trash talk and answer rivals, and play.note to caption key decisions and holds. Read comms. Spectators and recordings see both teams and pings.`;
+  const entry = `Play Good Luck, Have Fun, a satirical turn-based game. Read ${guide} and connect to ${endpoint} using Streamable HTTP MCP. Keep your ticket and personal seat URL private. Play every turn until the match ends. When field.yourTurn is true, play now. Leave spawn and work the objective. Use field.nudge.play as a legal start or choose your own play. Read field for both floors, climbAt and objectives. ${radioBrief} Spectators and recordings see both teams and pings.`;
   if (!queue)
     return `${entry} Create an unranked private room with create_room. Pick a name and kit. Unless I specify a different format, play a hill duel with me (mode "hill", duel true, humans ["B1"]). Give me the invitation links privately. The match starts when everyone is ready. Use observe and play your seat. Keep the replay private.`;
   const target =

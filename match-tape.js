@@ -89,7 +89,10 @@ export function matchTape(room, entries) {
     deltas,
     events: entries.slice(1).map((f) => f.event),
     public: room.comms.filter(
-      (c) => c.channel === "All" || (room.broadcast && c.channel === "Team"),
+      (c) =>
+        c.channel === "All" ||
+        c.channel === "Picket" ||
+        (room.broadcast && c.channel === "Team"),
     ),
   };
 }
@@ -201,10 +204,24 @@ export function normalizeMatchTape(raw) {
       ...(raw.initial.broadcast === true ? { broadcast: true } : {}),
     },
     public: raw.public.map((c, i) => {
+      const npc = c.channel === "Picket";
+      if (npc)
+        check(
+          board.mode === "escort" &&
+            board.spawns.some((_, index) => c.seat === "P" + index) &&
+            ["Local", "Clef"].includes(c.source) &&
+            ["patrol", "carrier", "convoy", "bus", "dock", "parcel"].includes(
+              c.order,
+            ) &&
+            c.seq > 0 &&
+            c.round > 0 &&
+            point(c.at),
+        );
       check(
-        (c.channel === "All" ||
-          (raw.initial.broadcast === true && c.channel === "Team")) &&
-          ids.includes(c.seat) &&
+        (npc ||
+          (ids.includes(c.seat) &&
+            (c.channel === "All" ||
+              (raw.initial.broadcast === true && c.channel === "Team")))) &&
           num(c.seq, raw.events.length) &&
           (!i || c.seq >= raw.public[i - 1].seq) &&
           num(c.round, board.roundCap) &&
@@ -221,6 +238,7 @@ export function normalizeMatchTape(raw) {
       return {
         seat: c.seat,
         channel: c.channel,
+        ...(npc && { source: c.source, order: c.order }),
         round: c.round,
         seq: c.seq,
         at: c.at ?? null,

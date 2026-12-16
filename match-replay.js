@@ -125,7 +125,7 @@ export function watchMatch(tape, exit, { url, step = 0 } = {}) {
     speed: 1,
     playing: false,
     moments: moments(frames),
-    ...replayLog(tape),
+    ...replayLog(tape, frames),
     seek(i, id) {
       this.playing = false;
       this.focusSeat = id;
@@ -172,6 +172,14 @@ export function watchMatch(tape, exit, { url, step = 0 } = {}) {
         () => draw(replay.index + 1, true),
         Math.max(
           frame.lastEvent?.from ? 330 : 750,
+          frame.lastEvent?.note
+            ? Math.min(2900, 900 + frame.lastEvent.note.length * 28)
+            : 0,
+          replay.log.some(
+            (c) => c.seq === replay.index && c.channel === "Booth",
+          )
+            ? 2400
+            : 0,
           frame.comms
             .filter((c) => c.seq === replay.index && c.text)
             .reduce(

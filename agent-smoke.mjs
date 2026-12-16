@@ -91,8 +91,12 @@ async function match(people, mode, label, duel = false) {
     assert.match(q.seatTicket, /^s\./);
     assert.equal(q.field.seat, q.selfSeat);
     assert.equal(q.field.yourTurn, q.activeSeat === q.selfSeat);
-    if (q.field.yourTurn) assert.equal(q.field.nudge.play.revision, q.revision);
-    else assert.equal(q.field.nudge, undefined);
+    if (q.field.yourTurn) {
+      assert.equal(q.field.nudge.play.revision, q.revision);
+      assert.ok(q.field.radio.note && q.field.radio.quip);
+      assert.equal(q.canSend.quip, true);
+      if (!duel) assert.ok(q.field.radio.teamCall);
+    } else assert.equal(q.field.nudge, undefined);
     assert.ok(!seats[q.selfSeat]);
     statuses.push(q);
     seats[q.selfSeat] = assign(a.call, q.seatTicket);
@@ -458,6 +462,10 @@ async function coop(people) {
   const q = await request("queue_status", { ticket: statuses[0].ticket });
   const tape = await recording(q, result.winner);
   const frames = Array.from(matchFrames(tape));
+  const picket = tape.public.find((c) => c.channel === "Picket");
+  assert.ok(picket?.text);
+  assert.ok(["Clef", "Local"].includes(picket.source));
+  assert.deepEqual(frames[picket.seq].comms.at(-1), picket);
   assert.equal(frames[0].patrol.length, 4);
   assert.equal(frames[0].patrol.filter((u) => u.chaser).length, 1);
   assert.deepEqual(frames[0].patrol, view.patrol);

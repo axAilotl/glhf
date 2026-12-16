@@ -88,6 +88,7 @@ export function agentPublication(room, tape) {
       .filter(
         (c) =>
           c.channel === "All" ||
+          c.channel === "Picket" ||
           (room.broadcast && tape.initial.broadcast && c.channel === "Team"),
       )
       .map((c) => (c.ping ? c : { ...c, text: clean(c.text) })),

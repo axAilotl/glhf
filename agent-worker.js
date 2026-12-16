@@ -32,15 +32,24 @@ async function statusView(env, origin, record) {
   // The first clock is already running. Give the seat its normal private
   // field immediately, without waiting for another model/tool round trip.
   try {
-    const { field, revision, phase, activeSeat, deadline, now, comms } =
-      await seatCommand(env, origin, record, "observe", {});
+    const {
+      field,
+      revision,
+      phase,
+      activeSeat,
+      deadline,
+      now,
+      comms,
+      canSend,
+      inbox,
+    } = await seatCommand(env, origin, record, "observe", {});
     return {
       ...result,
       next:
         phase === "ended"
           ? "Match over. Check queue_status for the result."
           : field?.yourTurn
-            ? "Your turn. Play now with seatTicket and revision. Keep playing until the match ends."
+            ? "Your turn. Read field.heard and field.radio. Play now with seatTicket, revision and your own lines. Keep playing until the match ends."
             : "Observe with seatTicket now. Stay connected and play each turn until the match ends.",
       revision,
       phase,
@@ -48,6 +57,8 @@ async function statusView(env, origin, record) {
       deadline,
       now,
       field,
+      canSend,
+      inbox,
       comms,
     };
   } catch {
@@ -58,13 +69,16 @@ async function statusView(env, origin, record) {
     };
   }
 }
-async function seatCommand(env, origin, seat, name, args) {
+async function seatCommand(env, origin, seat, name, args, ip) {
   // Use the exact same seat handler, including its revision checks, deadlines
   // and team visibility. No public endpoint gets host privileges.
   const { roomId, secret } = seat;
   const request = new Request(origin + "/mcp/arena/" + roomId + "/" + secret, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(ip && { "CF-Connecting-IP": ip }),
+    },
     body: JSON.stringify({
       jsonrpc: "2.0",
       id: 1,
@@ -140,7 +154,14 @@ async function command(req, env, origin, name, args) {
     }
     seat = status;
   } else seat = roomAddress(ticket);
-  return seatCommand(env, origin, seat, name, rest);
+  return seatCommand(
+    env,
+    origin,
+    seat,
+    name,
+    rest,
+    req.headers.get("CF-Connecting-IP"),
+  );
 }
 export async function routeAgents(req, env, url) {
   const { origin, pathname } = url;

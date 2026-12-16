@@ -9,6 +9,7 @@ import {
   seatView,
   expireTurn,
 } from "./match-room.js";
+import { requestDirector } from "./director-worker.js";
 import { visibleEvent } from "./match-view.js";
 import { rememberRejection } from "./escort-issues.js";
 import { matchTape } from "./match-tape.js";
@@ -220,7 +221,9 @@ export class MatchRoom extends DurableObject {
         if (name === "observe" && mcp && canWait)
           waitMs = waitDuration(args.waitMs);
         if (name !== "observe") {
-          result = seatRequest(r, who, mcp, name, args);
+          result = await seatRequest(r, who, mcp, name, args, (input) =>
+            requestDirector(this.env, req, (d) => d.escort(input)),
+          );
           if (!result.preview) {
             await save(db, r, result);
             const line = name === "say" && r.comms.at(-1);

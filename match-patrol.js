@@ -79,7 +79,7 @@ function search(s, u, graph, goal) {
 
 // A signal crosses floors, a bump cannot. Route to an open tile beside
 // the target, never through its occupied tile or through another unit.
-function chase(s, u, graph) {
+function chase(s, u, graph, order) {
   const { dist, prev } = search(s, u, graph);
   let best;
   for (const target of [...s.doubles, ...s.seats]) {
@@ -92,9 +92,17 @@ function chase(s, u, graph) {
       if (steps < 0) continue;
       const decoy = target.kind === "double";
       if (decoy && steps > 3) continue;
-      // Doubles inside the lure radius take priority even at contact range.
-      if (!best || (decoy === best.decoy ? steps < best.steps : decoy))
-        best = { target, index, steps, decoy };
+      // A decoy or an immediate bump outranks any radio instruction.
+      const requested =
+        (order === "carrier" && target.parcel) ||
+        (order === "convoy" && s.workers.some((w) => w.leader === target.id));
+      const priority = decoy ? 3 : !steps ? 2 : requested ? 1 : 0;
+      if (
+        !best ||
+        priority > best.priority ||
+        (priority === best.priority && steps < best.steps)
+      )
+        best = { target, index, steps, priority };
     }
   }
   if (best)
@@ -114,7 +122,7 @@ function walk(s, u, path) {
   }
 }
 
-function patrol(s, u, i, graph, solid) {
+function patrol(s, u, i, graph, solid, posts) {
   const candidates = [...s.doubles, ...s.seats, ...s.workers].filter(
     (a) => a.hp && a.pos && !a.cover,
   );
@@ -136,6 +144,17 @@ function patrol(s, u, i, graph, solid) {
   if (u.memory) {
     const { prev } = search(s, u, graph, u.memory.target);
     to = trace(s.board, prev, tileIndex(s.board, u.memory.target))[0];
+  }
+  if (!to && posts?.length && !u.memory) {
+    if (posts.some((p) => same(p, u.pos))) return;
+    const { prev, dist } = search(s, u, graph);
+    let closest;
+    for (const p of posts) {
+      const index = tileIndex(s.board, p);
+      if (dist[index] > 0 && (closest == null || dist[index] < dist[closest]))
+        closest = index;
+    }
+    if (closest != null) to = trace(s.board, prev, closest)[0];
   }
   if (!to) {
     for (let n = 0; n < 4; n++) {
@@ -180,13 +199,21 @@ function bump(s, u, victim) {
 
 // One shared patrol phase after both couriers act. Keep the actual route
 // and impacts on the frame so a replay never has to rerun pathfinding.
-export function patrolRound(s) {
+export function patrolRound(s, order = "patrol") {
   if (!s.patrol.length) return;
   const b = { ...s.board, crates: s.crates };
   const graph = arenaGraph(b, "Picketer");
   const solid = new Set(
     [...b.walls, ...b.voids, ...b.crates].map((p) => tileIndex(b, p)),
   );
+  const posts =
+    order === "bus"
+      ? s.board.bus
+      : order === "dock"
+        ? [s.dock]
+        : order === "parcel" && s.parcel
+          ? [s.parcel]
+          : null;
   const hits = [];
   const carrier = s.seats.find((a) => a.parcel);
   for (const [i, u] of s.patrol.entries()) {
@@ -197,14 +224,14 @@ export function patrolRound(s) {
       u.stun--;
       continue;
     }
-    const plan = u.chaser && chase(s, u, graph);
+    const plan = u.chaser && chase(s, u, graph, order);
     let victim;
     if (plan) {
       u.pursuit = plan.target.id;
       walk(s, u, plan.path);
       if (adjacent(u.pos, plan.target.pos)) victim = plan.target;
     } else {
-      victim = patrol(s, u, i, graph, solid);
+      victim = patrol(s, u, i, graph, solid, posts);
     }
     if (!u.hp || !victim) continue;
     u.pursuit = victim.id;

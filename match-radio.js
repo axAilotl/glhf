@@ -8,6 +8,7 @@ export function matchRadio(caption) {
     active,
     queue = [],
     seen,
+    still,
     wasPlaying = false,
     lastIndex;
   function stop() {
@@ -18,7 +19,10 @@ export function matchRadio(caption) {
     duck(false);
     caption(null);
   }
-  const unsubscribe = onSilence(stop);
+  const unsubscribe = onSilence(() => {
+    stop();
+    caption(still);
+  });
   async function next() {
     if (active || !queue.length) return;
     if (!audible("voices")) return stop();
@@ -38,9 +42,18 @@ export function matchRadio(caption) {
       source = audio.createBufferSource();
       source.buffer = buffer;
       source.playbackRate.value =
-        { A1: 1.09, A2: 1.19, B1: 0.92, B2: 1.01 }[line.seat] ?? 1;
+        line.channel === "Picket"
+          ? 0.86
+          : ({ A1: 1.09, A2: 1.19, B1: 0.92, B2: 1.01, Booth: 1.04 }[
+              line.seat
+            ] ?? 1);
       const pan = audio.createStereoPanner();
-      pan.pan.value = line.seat[0] === "A" ? -0.24 : 0.24;
+      pan.pan.value =
+        line.channel === "Booth" || line.channel === "Picket"
+          ? 0
+          : line.seat[0] === "A"
+            ? -0.24
+            : 0.24;
       source.connect(pan).connect(bus.voices);
       source.onended = finish;
       caption(line);
@@ -50,11 +63,12 @@ export function matchRadio(caption) {
       finish();
     }
   }
-  function update(messages, replay, muted) {
+  function update(messages, replay, muted, seq) {
     const lines = messages.filter(
-      (c) => c.text && ["Team", "All"].includes(c.channel),
+      (c) => c.text && ["Team", "All", "Picket", "Booth"].includes(c.channel),
     );
     const allowed = (c) => !muted.has(c.channel);
+    still = lines.findLast((c) => c.seq === seq && allowed(c));
     let fresh = [];
     if (
       replay &&
@@ -75,8 +89,22 @@ export function matchRadio(caption) {
     lastIndex = replay?.index;
     const waiting = queue.filter(allowed);
     if (active && !allowed(active)) stop();
-    if (!audible("voices")) return;
-    queue = waiting.concat(fresh.filter(allowed)).slice(-8);
+    if (!audible("voices") || (replay && !replay.playing && !replay.finished)) {
+      caption(still);
+      return;
+    }
+    if (!active) caption(null);
+    // A runner can send the same line to All and Team in one move.
+    // Keep both records visible, but only speak it once.
+    const spoken = new Set();
+    const incoming = fresh.filter((c) => {
+      if (!allowed(c)) return false;
+      const key = c.seq + "/" + c.seat + "/" + c.text;
+      if (spoken.has(key)) return false;
+      spoken.add(key);
+      return true;
+    });
+    queue = waiting.concat(incoming).slice(-8);
     next();
   }
   return {

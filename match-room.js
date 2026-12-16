@@ -1,3 +1,4 @@
+import { escortSignal, picketCall } from "./escort-director.js";
 import { adjudicateOpening } from "./ranked-opening.js";
 import { foundryGeneration } from "./match-protocol.js";
 import { agentName } from "./agent-name.js";
@@ -254,7 +255,7 @@ export function expireTurn(r, now = Date.now()) {
   });
   return record(r, frames, { timeout: true, now });
 }
-export function seatRequest(r, who, mcp, name, args) {
+export function seatRequest(r, who, mcp, name, args, choosePatrol) {
   const s = r.state,
     host = who === "host" && !mcp,
     id = actorId(r, who),
@@ -421,14 +422,14 @@ export function seatRequest(r, who, mcp, name, args) {
   )
     throw Error("Use move_path for a route.");
   const note = args.note == null ? "" : lineText(args.note, 180);
-  const frames = playMatch(s, {
+  const command = {
     seat: id,
     action: args.action,
     steps: args.steps,
     allowSprint: args.allowSprint,
     target: args.target,
     accept: args.accept,
-  });
+  };
   // Stage both messages before mutating the room. A route speaks once, on
   // its first accepted tile, even when the final step starts a new round.
   const skipped = [],
@@ -441,31 +442,58 @@ export function seatRequest(r, who, mcp, name, args) {
     if (!lineAvailable(r.comms, s, id, channel)) skipped.push(name);
     else addComms(pending, s, id, { channel, text: args[name] }, r.seq + 1);
   }
-  r.comms.push(...pending);
-  if (args.action === "swap") r.swaps++;
-  if (accept) r.accepted[id] = s.round;
-  const deltas = record(r, frames, { note });
-  const last = frames.at(-1);
-  let stop = last.lastEvent.stop || "complete";
-  if (
-    last.turnIndex === s.turnIndex &&
-    r.deadline &&
-    r.deadline <= Date.now()
-  ) {
-    deltas.push(...expireTurn(r));
-    stop = "timeout";
+  // Validate the full play first, including the final tile, inside the
+  // room lock. Only a turn that actually reaches patrol can request AI.
+  const submitted = Date.now();
+  let signal;
+  const frames = playMatch(
+    s,
+    command,
+    choosePatrol &&
+      ((board) => {
+        signal = escortSignal(board, [...r.comms, ...pending]);
+      }),
+  );
+  function commit(accepted, call) {
+    r.comms.push(...pending);
+    if (args.action === "swap") r.swaps++;
+    if (accept) r.accepted[id] = s.round;
+    const deltas = record(r, accepted, { note, now: submitted });
+    if (call) r.comms.push({ ...call, seq: r.seq });
+    const last = accepted.at(-1);
+    let stop = last.lastEvent.stop || "complete";
+    if (
+      last.turnIndex === s.turnIndex &&
+      r.deadline &&
+      r.deadline <= Date.now()
+    ) {
+      deltas.push(...expireTurn(r));
+      stop = "timeout";
+    }
+    const a = last.seats.find((x) => x.id === id);
+    return {
+      deltas,
+      moveResult: {
+        ...(skipped.length ? { alreadySent: skipped } : {}),
+        executed: accepted.length,
+        stop,
+        pos: a.pos,
+        movesLeft: a.movesLeft,
+        sprintLeft: a.sprintLeft,
+        actionsLeft: a.actionsLeft,
+      },
+    };
   }
-  const a = last.seats.find((x) => x.id === id);
-  return {
-    deltas,
-    moveResult: {
-      ...(skipped.length ? { alreadySent: skipped } : {}),
-      executed: frames.length,
-      stop,
-      pos: a.pos,
-      movesLeft: a.movesLeft,
-      sprintLeft: a.sprintLeft,
-      actionsLeft: a.actionsLeft,
-    },
-  };
+  if (!signal) return commit(frames);
+  return choosePatrol(signal.input).then((result) => {
+    const call = picketCall(signal, result);
+    // Only one sequence is recorded. Both simulations use immutable input,
+    // and the next seat's clock starts after the decision has arrived.
+    return commit(
+      call.order === "patrol"
+        ? frames
+        : playMatch(s, command, () => call.order),
+      call,
+    );
+  });
 }

@@ -14,11 +14,17 @@ import {
   Radio,
 } from "lucide";
 import { icon, safe } from "./ui.js";
-import { speaker, channelName, decision, openLog } from "./match-log.js";
+import {
+  speaker,
+  channelName,
+  openLog,
+  spectatorFeed,
+  radioBadge,
+  feedRow,
+} from "./match-log.js";
 import { matchRadio } from "./match-radio.js";
-import { same } from "./board.js";
 import { kitDetails } from "./match-kit.js";
-import { badge, seat, shipPreview, tileName } from "./match-hud.js";
+import { seat, shipPreview } from "./match-hud.js";
 
 export const movement = ["north", "east", "south", "west", "climb"];
 const labels = {
@@ -120,17 +126,21 @@ export function createChat({ send, ping, mute, focus }) {
   const root = document.querySelector("#mp-chat");
   const muted = new Set();
   let current, playback;
-  const notes = new Map();
+  const feed = spectatorFeed();
   const box = document.querySelector("#mp-caption");
   const radio = matchRadio((c) => {
     box.hidden = !c;
     if (c)
       box.innerHTML =
-        badge(c.seat) +
+        radioBadge(c) +
         "<span><b>" +
-        safe(seat(current, c.seat)?.name) +
-        " · " +
-        channelName(c) +
+        safe(
+          c.channel === "Booth"
+            ? "Arena commentary"
+            : (seat(current, c.seat)?.name ?? speaker(current, c)) +
+                " · " +
+                channelName(c),
+        ) +
         "</b>" +
         safe(c.text) +
         "</span>";
@@ -139,7 +149,8 @@ export function createChat({ send, ping, mute, focus }) {
     chosen,
     scrollKey;
   root.innerHTML = `<div class="row"><h3>${icon(Radio)}Comms</h3>
-  <div class="mp-channels"></div><button class="outline" id="show-log" hidden>Transcript</button></div>
+  <button class="outline" id="show-log" hidden>Transcript</button></div>
+  <div class="mp-channels"></div>
   <div id="mp-lines" role="log" aria-live="polite"></div>
   <form id="mp-form"><select aria-label="Message channel"><option>Team</option><option>All</option></select>
   <input aria-label="Message" placeholder="Message your team" maxlength="160" required autocomplete="off"><button aria-label="Send" title="One line per channel each round">${icon(Send)}</button></form>
@@ -149,7 +160,7 @@ export function createChat({ send, ping, mute, focus }) {
     field = form.querySelector("input");
   const lines = root.querySelector("#mp-lines");
   const logButton = root.querySelector("#show-log");
-  logButton.onclick = () => openLog(current, playback, notes.values());
+  logButton.onclick = () => openLog(current, playback, feed.liveNotes);
   select.onchange = () => {
     channel = select.value;
     mute();
@@ -168,7 +179,8 @@ export function createChat({ send, ping, mute, focus }) {
   root.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    const { silence, at, call } = b.dataset;
+    const { silence, at, call, jump, player } = b.dataset;
+    if (jump != null) return playback?.seek(Number(jump), player);
     if (silence) {
       if (muted.has(silence)) muted.delete(silence);
       else muted.add(silence);
@@ -181,11 +193,10 @@ export function createChat({ send, ping, mute, focus }) {
     current = s;
     playback = replay;
     logButton.hidden = !!s.selfSeat && !replay;
-    if (!replay && !s.selfSeat)
-      for (const frame of [...frames, s]) {
-        const n = decision(frame.lastEvent);
-        if (n) notes.set(n.seq, n);
-      }
+    const watching = !s.selfSeat;
+    const entries = watching
+      ? feed.entries(s, replay, frames)
+      : (s.comms ?? []);
     chosen = selected;
     const playing =
       !replay &&
@@ -194,20 +205,25 @@ export function createChat({ send, ping, mute, focus }) {
       seat(s, s.selfSeat)?.control === "Human";
     form.hidden = !playing;
     const canReadTeam = !!s.selfSeat || s.broadcast;
-    root.querySelector(".mp-channels").innerHTML = (
-      canReadTeam ? ["Team", "All"] : ["All"]
-    )
+    const channels = canReadTeam ? ["Team", "All"] : ["All"];
+    if (s.mode === "escort" && s.patrol.length) channels.push("Picket");
+    if (watching) channels.push("Booth");
+    root.querySelector(".mp-channels").innerHTML = channels
       .map(
         (channel) =>
           `<button data-silence="${channel}" aria-pressed="${muted.has(channel)}" aria-label="Mute ${channel}">${icon(muted.has(channel) ? VolumeX : Volume2)}${channel}</button>`,
       )
       .join("");
-    const recent = (s.comms ?? []).filter(
+    const recent = entries.filter(
       (c) =>
         c.channel === "All" ||
-        (canReadTeam && (!s.selfSeat || c.seat[0] === s.selfSeat[0])),
+        c.channel === "Picket" ||
+        (watching && (c.channel === "Booth" || c.channel === "Note")) ||
+        (c.channel === "Team" &&
+          canReadTeam &&
+          (watching || c.seat[0] === s.selfSeat[0])),
     );
-    radio.update(recent, replay, muted);
+    radio.update(recent, replay, muted, s.seq);
     const any = (ping) =>
       recent.some(
         (c) =>
@@ -230,10 +246,7 @@ export function createChat({ send, ping, mute, focus }) {
     const log =
       visible
         .slice(-80)
-        .map(
-          (c) =>
-            `<div>${badge(c.seat)}<span><small>${safe(speaker(s, c))} · ${channelName(c)} · R${c.round} · ${tileName(c.at)}</small>${c.ping ? `<button data-at="${c.at}">${safe(c.ping)} ${safe(s.board.landmarks.find((l) => same(l.at, c.at))?.name)} ↗</button>` : safe(c.text)}</span></div>`,
-        )
+        .map((c) => feedRow(s, c, replay))
         .join("") || "<p>No messages yet</p>";
     if (log !== scrollKey) {
       const bottom =
@@ -245,7 +258,17 @@ export function createChat({ send, ping, mute, focus }) {
     root.querySelector("#mp-pings").innerHTML = playing
       ? `<span>Team ping</span>${["GO", "HOLD", "PASS", "HELP"].map((p) => `<button data-call="${p}" aria-pressed="${chosen === p}" ${any(true) ? "disabled" : ""}>${p}</button>`).join("")}`
       : "";
-    return visible.filter((c) => c.ping);
+    const e = s.lastEvent;
+    const note =
+      watching &&
+      e &&
+      visible.findLast(
+        (c) =>
+          c.channel === "Note" &&
+          c.turnIndex === e.turnIndex &&
+          c.seat === e.seat,
+      );
+    return { pings: visible.filter((c) => c.ping), note };
   }
   return { update, destroy: radio.destroy };
 }

@@ -17,10 +17,12 @@ function recording() {
   send("B1", "ready");
   const frames = [{ delta: send("host", "launch").initial }];
   send("host", "say", { text: "Upper landing." });
+  send("host", "say", { ping: "GO", at: [6, 4] });
   send("B1", "say", { text: "Closing the lift." });
   const step = (id, p) => frames.push(...send(id, "play", p).deltas);
   step("host", {
-    action: "north",
+    action: "move_path",
+    steps: ["north", "north"],
     quip: "Wrong floor!",
     note: "Covering the lift.",
   });
@@ -108,6 +110,25 @@ try {
   });
   await page.waitForSelector("#mp-toggle");
   assert.equal(await page.inputValue("#mix-music"), "11");
+  assert.doesNotMatch(
+    await page.innerText("#mp-lines"),
+    /Wrong floor|Covering/,
+  );
+  await page.click("#mp-lines [data-at]");
+  await page.click('[aria-label="Next frame"]');
+  await page.click('[aria-label="Next frame"]');
+  assert.match(await page.innerText("#mp-bottom"), /Covering the lift/);
+  assert.equal(await page.locator("#mp-lines .line-Note").count(), 1);
+  await page.click("#mp-lines .line-Note [data-jump]");
+  assert.equal(await page.inputValue("#mp-seek"), "1");
+  assert.match(await page.innerText("#mp-caption"), /Wrong floor/);
+  await page.click('[aria-label="Mute All"]');
+  assert.doesNotMatch(await page.innerText("#mp-lines"), /Wrong floor/);
+  assert.match(await page.innerText("#mp-lines"), /Closing the lift/);
+  assert.match(await page.innerText("#mp-bottom"), /Covering the lift/);
+  await page.click('[aria-label="Mute All"]');
+  await page.click('[aria-label="Previous frame"]');
+  assert.equal(await page.locator("#mp-lines .line-Note").count(), 0);
   await page.click("#mp-toggle");
   await volume(0, true);
   await volume(2, true);
@@ -129,7 +150,11 @@ try {
   await page.selectOption('[aria-label="Filter by player"]', "A1");
   assert.equal(
     await page.locator(".log-counts strong").first().textContent(),
-    "1",
+    "2",
+  );
+  assert.deepEqual(
+    (await page.locator(".log-counts strong").allTextContents()).slice(-4),
+    ["1", "1", "1", "1"],
   );
   await page.selectOption('[aria-label="Filter by channel"]', "Note");
   await page

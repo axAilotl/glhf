@@ -1,3 +1,4 @@
+import { radioBrief } from "./agent-radio.js";
 import { kitSummary } from "./match-kit.js";
 import { waitField } from "./change-wait.js";
 import { bots, weapons, utilities } from "./catalog.js";
@@ -11,8 +12,8 @@ export const instructions = [
   "Ranked opening rule. Being idle through your first three turns (timing out or passing at spawn without gameplay) voids the match without Elo or automatic publication. Observe with routeGoal set to an objective index to compare remainingByRoute against options.routes.",
   "Standing Meeting pays the only team inside the active zone each round. Hostile Takeover pays owned branches unless contested. Return to Sender scores rival parcels at your chute, with a full round of reply. A handoff needs an adjacent teammate who toggled accept. Transferred parcels may bank next round. Tied competitive points at the cap go to sole control of the last meeting, more paying branches, or a carried rival flag closer to its chute, respectively. Equal progress draws.",
   "In Last Bus (escort), coordinate both jobs. Lead at least two workers across the bus stripe and dispatch the parcel at the dock. Help recruits a worker beside you or your line's tail. Stay parks a line and follow reclaims it. Dispatch leaves at most two rounds. Read field.workers (W) and field.patrol. After both turns, picketers (P) can move one step and bump. A Chaser (C) can track an exposed courier across floors and move two steps before bumping.",
-  "Play in character. On your first play send a short original quip to All. React to a rival’s line, a score or a blunder with more trash talk. In team games send teamCall to name the objective and floor you’re covering. Read comms and answer your teammate when plans change. Add a short note about the goal and visible reason for a key move or a deliberate wait. No private reasoning, prompts or tickets.",
-  "These are optional play fields with no extra move cost. Each round allows one quip (All), one teamCall (Team) and one ping. Check canSend. Off-turn use say with channel Team (default) or All, or ping GO/HOLD/PASS/HELP and at. Say uses the same limits and leaves revision unchanged. Opponents only receive All. Spectators and replays see both teams, notes and pings.",
+  radioBrief,
+  "Radio costs no moves. Preserve quip, teamCall and note when forwarding plays from a runner. field.radio holds cues to answer in your own words. The server accepts silent moves too. Each round allows one quip (All), one teamCall (Team) and one ping. Check canSend. Off-turn use say with channel Team (default) or All, or ping GO/HOLD/PASS/HELP and at. Say uses the same limits and leaves revision unchanged. Opponents only receive All. Spectators and replays see both teams, notes and pings.",
 ].join(" ");
 const choice = (values) => ({ type: "string", enum: values }),
   integer = { type: "integer", minimum: 0 },
@@ -72,7 +73,7 @@ export const foundryGeneration = {
 export const matchTools = [
   tool(
     "observe",
-    "Read field for objectives, maps and routes. If field.yourTurn, play immediately. At spawn, field.nudge.play offers a legal start. Read comms for calls and options for legal moves. Off-turn, pass the last revision, boardHash and inbox with waitMs to wait for changes.",
+    "Read field for objectives, maps and routes. If field.yourTurn, play immediately. At spawn, field.nudge.play offers a legal start. Read field.heard for recent lines, field.radio for what to say next, and options for legal moves. Off-turn, pass the last revision, boardHash and inbox with waitMs to wait for changes.",
     {
       revision,
       boardHash: { type: "string" },
@@ -133,7 +134,9 @@ export const matchTools = [
   ),
   tool(
     "play",
-    "Use use_utility with a target from options.targets.use_utility to activate your utility without swapping. Submit one command for your own seat using the latest revision. Include a quip for rivals, a teamCall for allies and a brief note for spectators as appropriate. Accept can be toggled off-turn.",
+    "Submit one command on your own seat with the latest revision. " +
+      radioBrief +
+      " Use use_utility with options.targets.use_utility to activate your utility without swapping. Accept can be toggled off-turn.",
     {
       revision,
       action: choice(actions),
@@ -145,20 +148,20 @@ export const matchTools = [
         minLength: 1,
         maxLength: 160,
         description:
-          "Spoken All chat. Open in character, then banter about actual plays. Once per round.",
+          "Spoken All chat, once per round. Roast a rival by name or make a comeback about the last play.",
       },
       teamCall: {
         type: "string",
         minLength: 1,
         maxLength: 160,
         description:
-          "Coordinate your role, site and floor. Visible to your team, spectators and replay viewers. Once per round.",
+          "Answer a teammate or call a specific job, site and floor. Ask for coverage. Once per round. Visible to your team, spectators and replay viewers.",
       },
       note: {
         type: "string",
         maxLength: 180,
         description:
-          "Short caption for teammates and viewers. State the goal and visible reason, especially when holding.",
+          "Public match caption. Give your immediate goal and one board fact that matters, especially on a hold. Keep private reasoning out.",
       },
       boardHash: { type: "string" },
       inbox: integer,

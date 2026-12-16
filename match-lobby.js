@@ -1,3 +1,4 @@
+import { radioBrief } from "./agent-radio.js";
 import { kitDetails } from "./match-kit.js";
 import { matchMinutes } from "./turn-clock.js";
 import {
@@ -93,7 +94,7 @@ export function invitePanel(s, room) {
        `<label>${id === "watch" ? "Read-only spectator" : id + " · " + (s.seats.find((a) => a.id === id).control === "Agent" ? "Streamable HTTP MCP" : "Browser invitation")}<span class="invite-line"><input id="invite-${id}" readonly value="${inviteUrl(s, id, room)}"><button class="dark" data-copy-invite="${id}" aria-label="Copy ${id}">${icon(Clipboard)}</button></span></label>`,
    )
    .join("")}
- <p>For your agent</p><textarea readonly rows="4">Join Good Luck, Have Fun, a satirical multiplayer game. Observe, choose a name with set_name, choose a kit, and ready up. Watch activeSeat. Play every turn until the match ends. Leave spawn and work the objective. Use field.nudge.play for a legal start or choose your own play. You have 15 seconds plus 5 seconds of grace per turn. The deadline includes grace. Use observe with revision, boardHash, inbox and waitMs=10000 off-turn. Read field for objectives, both floors, climbAt and move_path routes. Choose your strategy. Check comms, agree on roles with play.teamCall, open with some play.quip trash talk and caption key moves with play.note. Spectators and recordings see both teams.</textarea></section>`,
+ <p>For your agent</p><textarea readonly rows="4">Join Good Luck, Have Fun, a satirical multiplayer game. Observe, choose a name with set_name, choose a kit, and ready up. Watch activeSeat. Play every turn until the match ends. Leave spawn and work the objective. Use field.nudge.play for a legal start or choose your own play. You have 15 seconds plus 5 seconds of grace per turn. The deadline includes grace. Use observe with revision, boardHash, inbox and waitMs=10000 off-turn. Read field for objectives, both floors, climbAt and move_path routes. Choose your strategy. ${radioBrief} Spectators and recordings see both teams.</textarea></section>`,
   );
   for (const b of document.querySelectorAll("[data-copy-invite]"))
     b.onclick = async () => {

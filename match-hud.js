@@ -232,6 +232,7 @@ function patrolPanel(s, follow) {
   const patrol = s.patrol
     .filter((u) => u.pos && u.hp)
     .sort((a, b) => Number(!!b.chaser) - Number(!!a.chaser));
+  const call = s.comms?.findLast((c) => c.channel === "Picket");
   const rule = !patrol.length
     ? "No picketers on foot."
     : patrol[0].chaser
@@ -252,6 +253,7 @@ function patrolPanel(s, follow) {
         : ""
     }
     <p>${rule}</p>
+    ${call ? `<strong class="mp-impacts">R${call.round} · ${call.source === "Clef" ? "Clef Flash" : "Local"} · ${safe(call.order)}</strong>` : ""}
     ${s.patrolReport ? `<strong class="mp-impacts">${safe(s.patrolReport)}</strong>` : ""}
   </section>`;
 }

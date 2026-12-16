@@ -1,8 +1,24 @@
+import { same } from "./board.js";
 import { $, safe, show, modal } from "./ui.js";
 import { badge, tileName, seat } from "./match-hud.js";
 import { modelLabel } from "./arena-public.js";
+import { boothLine } from "./match-booth.js";
 
+// Keep spectator commentary and the picket line distinct from player speech.
+export function radioBadge(c) {
+  if (c.channel === "Booth") return '<b class="seat-badge booth">Booth</b>';
+  if (c.channel === "Picket")
+    return '<b class="seat-badge picket">' + safe(c.seat) + "</b>";
+  return badge(c.seat);
+}
 export function speaker(s, c) {
+  if (c.channel === "Booth") return "Arena commentary";
+  if (c.channel === "Picket") {
+    const u = s.patrol.find((u) => u.id === c.seat);
+    return [u?.chaser ? "Chaser" : (u?.name ?? "Picketer"), c.source, c.order]
+      .filter(Boolean)
+      .join(" · ");
+  }
   const a = seat(s, c.seat);
   const name = a?.name ?? c.seat;
   return a?.model ? name + " · " + modelLabel(a.model) : name;
@@ -16,6 +32,7 @@ export function decision(e) {
     seat: e.seat,
     round: e.round,
     seq: e.seq,
+    turnIndex: e.turnIndex,
     channel: e.timeout ? "Timeout" : e.note ? "Note" : "Wait",
     text: e.idleAtSpawn
       ? [e.message, e.note].filter(Boolean).join(" · ")
@@ -25,7 +42,7 @@ export function decision(e) {
     action: e.action,
   };
 }
-export function replayLog(tape) {
+export function replayLog(tape, frames = []) {
   const log = [...tape.public],
     turns = new Map();
   for (const e of tape.events) {
@@ -46,10 +63,15 @@ export function replayLog(tape) {
       log.push(entry);
     }
   }
+  for (const [i, frame] of frames.entries()) {
+    const line = boothLine(frame, frames[i - 1]);
+    if (line) log.push(line);
+  }
   return {
     log: log.sort((a, b) => a.seq - b.seq),
     summary(id) {
       const rows = tape.events.filter((e) => !id || e.seat === id);
+      const calls = tape.public.filter((c) => !id || c.seat === id);
       const passes = rows.filter(
         (e) =>
           e.action === "wait" &&
@@ -61,6 +83,13 @@ export function replayLog(tape) {
         [rows.filter((e) => e.action === "climb").length, "Climbs"],
         [passes.length, "Wait only"],
         [rows.filter((e) => e.timeout).length, "Timeouts"],
+        [calls.filter((c) => c.channel === "All").length, "All chat"],
+        [
+          calls.filter((c) => c.channel === "Team" && !c.ping).length,
+          "Team calls",
+        ],
+        [calls.filter((c) => c.ping).length, "Pings"],
+        [rows.filter((e) => e.note).length, "Notes"],
       ];
     },
   };
@@ -74,9 +103,9 @@ export function openLog(s, replay, liveNotes) {
   show(
     "Match transcript",
     `<div id="match-log">
- <div class="row"><select aria-label="Filter by player"><option value="">Every player</option>${s.seats.map((a) => `<option value="${a.id}">${a.id} · ${safe(a.name)}</option>`).join("")}</select>
- <select aria-label="Filter by channel"><option value="">Every channel</option>${[...new Set(items.map(channelName))].map((k) => `<option>${k}</option>`).join("")}</select></div>
- <p>${s.broadcast ? "Team and All chat." : "This match captured All chat only."} ${replay ? "Select a line to jump to that frame." : "Live snapshot · notes since joining"}</p>
+ <div class="row"><select aria-label="Filter by player"><option value="">Everyone</option>${s.seats.map((a) => `<option value="${a.id}">${a.id} · ${safe(a.name)}</option>`).join("")}</select>
+ <select aria-label="Filter by channel"><option value="">Every channel</option>${[...new Set(items.map(channelName))].map((k) => `<option>${safe(k)}</option>`).join("")}</select></div>
+ <p>${s.broadcast ? "Team and All chat." : "This match captured All chat only."} ${replay ? "Select a line to jump to that frame." : "Live snapshot · notes since joining"}${items.some((c) => c.channel === "Booth") ? " Booth is game commentary." : ""}</p>
  <div class="log-counts"></div>
  <div class="log-entries"></div></div>`,
   );
@@ -99,8 +128,8 @@ export function openLog(s, replay, liveNotes) {
         .map(
           (
             c,
-          ) => `<${tag} data-frame="${c.seq}" data-player="${c.seat}">${badge(c.seat)}
-   <span><small>R${c.round} · #${c.seq} · ${channelName(c)}${c.action ? " · " + safe(c.action) : ""}</small><strong>${safe(speaker(s, c))}</strong>
+          ) => `<${tag} data-frame="${c.seq}" ${c.channel === "Booth" ? "" : `data-player="${c.seat}"`}>${radioBadge(c)}
+   <span><small>R${c.round} · #${c.seq} · ${safe(channelName(c))}${c.action ? " · " + safe(c.action) : ""}</small><strong>${safe(speaker(s, c))}</strong>
    ${safe(c.text ?? c.ping + " · " + tileName(c.at))}</span></${tag}>`,
         )
         .join("") || "<p>No entries yet.</p>";
@@ -114,4 +143,48 @@ export function openLog(s, replay, liveNotes) {
       modal.close();
       replay.seek(Number(row.dataset.frame), row.dataset.player);
     };
+}
+
+// Replay data includes future turns. The running feed and voice queue only
+// get rows up to the cursor. A movement note belongs to the whole command,
+// even when a multi-step sprint arrives in a single live update.
+export function spectatorFeed() {
+  const notes = [];
+  let prior;
+  return {
+    liveNotes: notes,
+    entries(s, replay, frames) {
+      if (replay) return replay.log.filter((c) => c.seq <= replay.index);
+      for (const frame of [...frames, s]) {
+        if (prior && prior.seq >= frame.seq) continue;
+        const note = decision(frame.lastEvent);
+        if (note) notes.push(note);
+        const line = boothLine(
+          frame === s
+            ? s
+            : { ...frame, comms: s.comms.filter((c) => c.seq <= frame.seq) },
+          prior,
+        );
+        if (line) notes.push(line);
+        prior = frame;
+      }
+      return [...s.comms, ...notes].sort((a, b) => a.seq - b.seq);
+    },
+  };
+}
+export function feedRow(s, c, replay) {
+  const channel = c.channel === "Booth" ? "Commentary" : channelName(c);
+  const who =
+    c.channel === "Booth"
+      ? ""
+      : safe(seat(s, c.seat)?.name ?? speaker(s, c)) + " · ";
+  const action = c.action ? " · " + safe(c.action) : "";
+  const meta = `R${c.round}${c.at ? " · " + tileName(c.at) : ""}`;
+  const tag = replay
+    ? `<button data-jump="${c.seq}" ${c.channel === "Booth" ? "" : `data-player="${c.seat}"`} title="Jump to step ${c.seq}">#${c.seq}</button>`
+    : "";
+  const body = c.ping
+    ? `<button data-at="${c.at}">${safe(c.ping)} ${safe(s.board.landmarks.find((l) => same(l.at, c.at))?.name)} ↗</button>`
+    : safe(c.text);
+  return `<div class="line-${c.channel}">${radioBadge(c)}<span><small>${who}<strong>${safe(channel)}</strong>${action} · ${meta}${tag}</small>${body}</span></div>`;
 }

@@ -308,6 +308,8 @@ async function mixed() {
     );
     v = check(await client("ready", { revision: v.revision, ready: true }));
   }
+  // Wait for the final ready revision, which follows the name change.
+  await host.locator(".ready-dot.checked").nth(1).waitFor();
   await host.getByText("Courier B2").first().waitFor();
   await host.click("#loadout-seat");
   await host.fill("#player-name", "Mailroom Supervisor");

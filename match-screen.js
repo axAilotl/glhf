@@ -95,6 +95,10 @@ function createScreen(initial) {
     <section id="mp-chat"></section>
     <div id="mp-tools"></div>
    </aside>`;
+  if (!initial.selfSeat) {
+    main.classList.add("watching");
+    $("#mp-roster").before($("#mp-playback"), $("#mp-chat"));
+  }
   let state,
     api,
     me,
@@ -272,7 +276,7 @@ function createScreen(initial) {
       })
       .join("");
   }
-  function bottomBar() {
+  function bottomBar(note) {
     const focus =
       !state.activeSeat && !follow
         ? ""
@@ -290,11 +294,13 @@ function createScreen(initial) {
           : ""
       }
       <button id="mp-cancel">${icon(X)}Cancel</button>`;
+    if (note)
+      return `<div class="mp-note">${badge(note.seat)}<span><strong>${safe(seat(state, note.seat)?.name)} · Note</strong> ${safe(note.text)}</span></div>${focus}`;
     return `${canMove ? routeKey({ ...me, sprintEnabled: true, sprintReason: state.options.sprintReason }) + '<button id="mp-route" aria-label="Preview routes">' + icon(Route) + "Routes</button>" : "<span>Drag to rotate · Shift-drag to pan · Pinch to zoom</span>"}${focus}`;
   }
   function report() {
     const e = state.lastEvent;
-    return `<small>Match feed</small><p>${safe(caption(state))}</p>${e?.note ? "<p>" + safe(e.note) + "</p>" : ""}${e?.announcement ? "<b>" + safe(e.announcement) + "</b>" : ""}`;
+    return `<small>Match feed</small><p>${safe(caption(state))}</p>${me && e?.note ? "<p>" + safe(e.note) + "</p>" : ""}${e?.announcement ? "<b>" + safe(e.announcement) + "</b>" : ""}`;
   }
   function paint(frames) {
     const replay = api.replay;
@@ -327,7 +333,8 @@ function createScreen(initial) {
     $("#mp-tools").innerHTML = endControls(
       state.phase === "ended" || replay ? api : { exit: api.exit },
     );
-    $("#mp-bottom").innerHTML = bottomBar();
+    const { pings, note } = chat.update(state, ping, replay, frames);
+    $("#mp-bottom").innerHTML = bottomBar(note);
     $("#mp-floors").innerHTML = deckBar();
     $("#mp-hint").replaceChildren();
     const button = $("#mp-route");
@@ -343,7 +350,6 @@ function createScreen(initial) {
         const i = e.target.value;
         if (i !== "") submit({ action: aim, target: targets()[Number(i)] });
       };
-    const pings = chat.update(state, ping, replay, frames);
     viewport.update(state, {
       floor,
       pins,
@@ -473,7 +479,7 @@ function createScreen(initial) {
     if (e.target.id === "mp-seek") api.replay.seek(Number(e.target.value));
   }
   function refreshMessages() {
-    const pings = chat.update(state, ping, api.replay);
+    const { pings } = chat.update(state, ping, api.replay);
     viewport.updateMessages(pins, pings);
   }
   function update(next, callbacks) {
@@ -513,7 +519,7 @@ function createScreen(initial) {
     api = callbacks;
     me = seat(state, state.selfSeat);
     if (callbacks.replay?.focusSeat) {
-      const target = seat(state, callbacks.replay.focusSeat);
+      const target = actor(state, callbacks.replay.focusSeat);
       if (target?.pos) {
         viewport.lookAt(target.pos);
         floor = floorOf(target.pos);
@@ -550,7 +556,7 @@ function createScreen(initial) {
     clearInterval(interval);
     viewport.destroy();
     chat.destroy();
-    main.classList.remove("match-screen");
+    main.classList.remove("match-screen", "watching");
   }
   return { hash: initial.board.hash, update, destroy };
 }
