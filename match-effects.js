@@ -2,14 +2,14 @@
 // play, spectators and replays all come through here. Only a Mortar landing
 // records its hits, since units move before and after it. Effects are plain data in board coordinates. `wait` is in ms.
 import { airRoutes } from "./air-paths.js";
-import { atFloor, distance, floorOf, has, offset, same } from "./board.js";
+import { atFloor, floorOf, has, offset, same } from "./board.js";
 import { blastTiles } from "./blast.js";
 import { isRubble } from "./ground.js";
 import { adjacent } from "./escort.js";
 import { slimed } from "./slime-coat.js";
 import { landsAt, slideMs } from "./effect-timing.js";
 import { weapons } from "./catalog.js";
-import { kitStats } from "./match-kit.js";
+import { areaRivals, isRadial } from "./match-area.js";
 
 const actions = new Set(["shove", "throw", "ask", "box", "handoff", "special"]);
 const flights = new Set(["Portal", "Jetpack", "Grapple"]);
@@ -105,18 +105,10 @@ export function matchGear(before, after) {
     else if (gear === "Arc") {
       const { units, arcs } = circuit(before, from, target);
       primary = add(gear, { ...single, arcs, hits: claim(units) });
-    } else if (gear === "Bass" || gear === "Chainsword")
+    } else if (isRadial(gear))
       primary = add(gear, {
         ...single,
-        hits: claim(
-          [...lost.values()].filter(
-            (u) =>
-              u.pos &&
-              u.team !== a.team &&
-              u.kind !== "worker" &&
-              distance(u.pos, from) <= kitStats[gear].range,
-          ),
-        ),
+        hits: claim(areaRivals(before, a, [...lost.values()])),
       });
     else if (gear === "Flamer") {
       const tiles = lane(from, target);

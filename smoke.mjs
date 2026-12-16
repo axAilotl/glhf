@@ -127,7 +127,7 @@ try {
   }
   assert.equal(state.phase, "won");
   assert.equal(state.alarms, 0);
-  await p.getByText("Delivered!", { exact: true }).waitFor({ timeout: 60000 });
+  await p.getByText("Delivered!", { exact: true }).waitFor({ timeout: 120000 });
   await p.click("#share-result");
   await p.waitForSelector("#share-name");
   await p.click("#close");

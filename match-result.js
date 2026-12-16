@@ -1,0 +1,108 @@
+import { ArrowLeft, Flag, History, RotateCw, Trophy, X } from "lucide";
+import { bots } from "./catalog.js";
+import { genres } from "./foundry/recipes.js";
+import { matchOutcome } from "./match-outcome.js";
+import { icon, safe } from "./ui.js";
+import "./match-result.css";
+
+function teamRow(s, team, decided) {
+  const escort = s.mode === "escort";
+  const won = s.winner === team;
+  const name = s.fixture?.["team" + team];
+  const players = s.seats
+    .filter((a) => a.team === team)
+    .map(
+      (a) =>
+        safe(a.name) + (a.id === s.selfSeat ? " <strong>(you)</strong>" : ""),
+    )
+    .join(" · ");
+  const status = decided ? (won ? icon(Trophy) + " Won" : "Lost") : "";
+  return `<div class="result-team result-team-${team}">
+    <div><div class="result-label">${escort ? "Couriers" : "Team " + team}${name ? " · " + safe(name) : ""}
+      ${status ? `<span>${status}</span>` : ""}</div>
+      <p>${players}</p></div>
+    <div class="result-score">${escort ? safe(s.aboard) + "/4<small>aboard</small>" : safe(s.score[team])}</div>
+  </div>`;
+}
+
+function content(s, api, outcome, title) {
+  const headline =
+    outcome === "victory" ? "Victory" : outcome === "defeat" ? "Defeat" : title;
+  const decided = outcome !== "no-contest" && outcome !== "draw";
+  const me = s.seats.find((a) => a.id === s.selfSeat);
+  const bot = (me ?? s.seats.find((a) => a.team === s.winner))?.bot;
+  const teams =
+    s.mode === "escort"
+      ? ["A"]
+      : s.winner === "B" && decided
+        ? ["B", "A"]
+        : ["A", "B"];
+  return `<div class="result-banner">
+      ${bots.includes(bot) ? `<img src="/community-art/${bot}.webp" alt="">` : icon(Flag)}
+      <div class="result-copy">
+        <div class="result-kicker">${icon(Flag)} Match complete</div>
+        <h2 id="result-title" tabindex="-1">${safe(headline)}</h2>
+        <p>${safe(genres[s.mode])} · Round ${safe(s.round)}</p>
+      </div>
+      <button class="result-close" data-result="dismiss" aria-label="Close results">${icon(X)}</button>
+    </div>
+    <div class="result-body">
+      <div class="result-standings">${teams.map((team) => teamRow(s, team, decided)).join("")}</div>
+      ${s.reason ? `<p class="result-reason">${safe(s.reason)}</p>` : ""}
+      <div class="result-links">
+        <button data-result="dismiss">Review board</button>
+        ${!api.replay && !s.noContest && api.watch ? `<button data-result="watch">${icon(History)} Replay</button>` : ""}
+        ${api.rematch ? `<button data-result="rematch">${icon(RotateCw)} Rematch</button>` : ""}
+      </div>
+      <button data-result="home">${icon(ArrowLeft)} ${api.replay ? "Exit replay" : "Back to multiplayer"}</button>
+    </div>`;
+}
+
+export function createResults() {
+  const panel = document.createElement("dialog");
+  panel.id = "match-result";
+  panel.setAttribute("aria-labelledby", "result-title");
+  let shown = false;
+  panel.onclose = () => {
+    if (!panel.open) panel.remove();
+  };
+  function show(s, api) {
+    if (s.phase !== "ended" || panel.open) return;
+    shown = true;
+    const { outcome, title } = matchOutcome(s);
+    panel.dataset.outcome = outcome;
+    panel.dataset.winner = s.winner ?? "";
+    panel.innerHTML = content(s, api, outcome, title);
+    panel.onclick = (e) => {
+      const action = e.target.closest("button")?.dataset.result;
+      if (!action) return;
+      panel.close();
+      if (action === "home") api.exit();
+      if (action === "rematch") api.rematch();
+      if (action === "watch") api.watch();
+    };
+    document.body.append(panel);
+    panel.showModal();
+    panel.querySelector("h2").focus({ preventScroll: true });
+  }
+  return {
+    show,
+    get open() {
+      return panel.open;
+    },
+    settled(s, api) {
+      if (s.phase !== "ended") {
+        shown = false;
+        if (panel.open) panel.close();
+        return;
+      }
+      // Seeking a recording or cutting to the next highlight must stay uninterrupted.
+      if (!shown && (!api.replay || (api.replay.finished && !api.replay.clip)))
+        show(s, api);
+    },
+    destroy() {
+      panel.close();
+      panel.remove();
+    },
+  };
+}

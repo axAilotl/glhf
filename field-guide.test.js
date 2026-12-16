@@ -212,7 +212,7 @@ test("effects list what each legal action costs and changes, without playing it"
   assert.deepEqual(effects.use, {
     gear: "Bass",
     spends: { action: 1, ammo: 1, cooldown: 2 },
-    results: [{ at: [11, 8], hp: { B1: -2 }, out: ["B1"] }],
+    results: [{ at: [10, 8], hp: { B1: -2 }, out: ["B1"] }],
   });
   assert.deepEqual(effects.break.results, [
     { at: [9, 8], crates: [{ at: [9, 8], hp: 0 }] },

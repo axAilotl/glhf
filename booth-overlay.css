@@ -8,6 +8,8 @@
 #mp-booth {
   position: absolute;
   inset: auto 0 0;
+  /* Raised arms may reach past the edge without making the page scroll. */
+  overflow-x: clip;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: clamp(10px, 16cqw, 240px);
@@ -18,7 +20,7 @@
 .booth-host {
   --light: #94ffde;
   --accent: #ffcf54;
-  --size: clamp(75px, 9cqw, 99px);
+  --size: clamp(82px, 9.6cqw, 112px);
   --direction: 1;
   display: flex;
   align-items: flex-end;
@@ -34,18 +36,19 @@
 .booth-mic {
   flex: none;
   width: var(--size);
-  filter: drop-shadow(0 3px 2px #111b2c33);
 }
-.booth-mic svg {
+/* The picture is wider than its name strap, with room for raised arms. */
+.booth-mic canvas,
+.booth-mic img {
   display: block;
-  width: 100%;
-  height: auto;
-  stroke-width: 3.2;
-  overflow: visible;
-  transform-origin: 50% 100%;
-  transition: transform 0.2s ease-out;
+  width: calc(var(--size) * 1.44);
+  height: calc(var(--size) * 1.44);
+  margin: 0 calc(var(--size) * -0.22);
 }
+/* The strap covers the near edge of the desk. */
 .booth-mic b {
+  position: relative;
+  margin-top: calc(var(--size) * -0.1);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -128,7 +131,7 @@
 }
 @container (width < 580px) {
   .booth-host {
-    --size: 59px;
+    --size: 66px;
     gap: 8px;
   }
   .booth-host p {
@@ -182,21 +185,6 @@
   .booth-host p {
     animation: booth-call 200ms cubic-bezier(0.22, 1.54, 0.53, 1);
   }
-  .booth-eyes {
-    transform-origin: center;
-    transform-box: fill-box;
-    animation: booth-blink 5.4s infinite;
-  }
-  .booth-host.color .booth-eyes {
-    animation-delay: -2s;
-  }
-  .booth-host.speaking svg {
-    transform: scale(1.08);
-  }
-  .booth-host.speaking .booth-head {
-    transform-origin: 50% 75%;
-    animation: booth-bob 570ms ease-in-out infinite alternate;
-  }
 }
 .booth-host.speaking i {
   box-shadow: 0 0 6px 2px var(--light);
@@ -205,26 +193,5 @@
   from {
     opacity: 0;
     transform: translateX(calc(var(--direction) * -9px)) scale(0.91);
-  }
-}
-@keyframes booth-blink {
-  0%,
-  92%,
-  97%,
-  100% {
-    transform: scaleY(1);
-  }
-  94% {
-    transform: scaleY(0.08);
-  }
-}
-@keyframes booth-bob {
-  0%,
-  65% {
-    transform: translateY(1px) rotate(calc(var(--direction) * -2deg));
-  }
-  36%,
-  100% {
-    transform: translateY(-3px) rotate(calc(var(--direction) * 3deg));
   }
 }

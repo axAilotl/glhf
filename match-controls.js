@@ -89,7 +89,7 @@ export function controls(s, { aim, sprint, canMove, replay }) {
   const actions = parts
     .map(
       (k) =>
-        `<button data-do="${k}" aria-pressed="${aim === k}">${targets[k].length > 1 ? icon(Crosshair) : ""}${actionName(a, k)}</button>`,
+        `<button data-do="${k}" ${k === "use" ? 'title="' + safe(kitDetails(a.gear)) + '"' : ""} aria-pressed="${aim === k}">${targets[k].length > 1 ? icon(Crosshair) : ""}${actionName(a, k)}</button>`,
     )
     .join("");
   const buttons = movement
@@ -224,6 +224,7 @@ export function createChat({ send, ping, mute, focus }) {
           (watching || c.seat[0] === s.selfSeat[0])),
     );
     booth.show(watching && !muted.has("Booth"));
+    if (watching) booth.frame(s, replay);
     radio.update(recent, replay, muted, s.seq, s.seats);
     const any = (ping) =>
       recent.some(
@@ -271,5 +272,12 @@ export function createChat({ send, ping, mute, focus }) {
       );
     return { pings: visible.filter((c) => c.ping), note };
   }
-  return { update, destroy: radio.destroy };
+  return {
+    update,
+    stepped: booth.stepped,
+    destroy() {
+      radio.destroy();
+      booth.destroy();
+    },
+  };
 }

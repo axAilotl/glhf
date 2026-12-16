@@ -83,7 +83,7 @@ export function actionEffects(s, me, targets) {
       const next = copyMatch(s);
       next.lastEvent = { seat: me.id, action, target: at };
       const actor = courier(next, me.id);
-      interact(next, actor, action, at, choices);
+      interact(next, actor, action, at);
       row.spends ??= price(me, actor);
       // A shell does nothing until it lands. options.area has its pattern.
       if (kitStats[gear]?.splash && action !== "break") break;

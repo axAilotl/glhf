@@ -1,4 +1,5 @@
-import { same } from "./board.js";
+import { areaTiles, isRadial } from "./match-area.js";
+import { has, same } from "./board.js";
 import { turnOrder } from "./roster.js";
 import { inside } from "./board-size.js";
 import { courierStats, kitStats } from "./match-kit.js";
@@ -234,6 +235,7 @@ export function matchOptions(s, id = s.activeSeat) {
   const result = {
     routes: active ? routes(s) : [],
     targets,
+    ...(targets.use && isRadial(a.gear) && { area: areaTiles(s, a) }),
     sprintReason: reason,
     canSprint: active && (!reason || a.sprintLeft > 0),
   };
@@ -340,7 +342,16 @@ export function playMatch(state, cmd, onPatrol) {
   const actor = courier(s);
   const options = actionTargets(s, actor);
   const choices = Object.hasOwn(options, action) ? options[action] : [];
-  const at = target == null && choices.length === 1 ? choices[0] : target;
+  let at = target == null && choices.length === 1 ? choices[0] : target;
+  // Older clients can still point at a tile in the sweep. Never move its center.
+  if (
+    action === "use" &&
+    isRadial(actor.gear) &&
+    inside(s.board, at) &&
+    !same(actor.pos, at) &&
+    has(areaTiles(s, actor), at)
+  )
+    at = actor.pos;
   if (
     typeof action !== "string" ||
     !inside(s.board, at) ||
@@ -352,7 +363,6 @@ export function playMatch(state, cmd, onPatrol) {
     throw error;
   }
   s.lastEvent = { seat, action, sprint: false, target: at, message: "" };
-  s.lastEvent.message =
-    a.name + " · " + interact(s, actor, action, at, choices);
+  s.lastEvent.message = a.name + " · " + interact(s, actor, action, at);
   return [s, ...advanceTurn(s, onPatrol)];
 }
