@@ -200,7 +200,7 @@ test("Ask never looks like slime, whichever comes first", () => {
   const start = () =>
     match(
       "escort",
-      { A1: { weapon: "Slime" }, A2: { weapon: "Slime" } },
+      { A1: { weapon: "Slime" }, A2: { bot: "Biscuit", weapon: "Slime" } },
       (s) => {
         put(s, { A1: [5, 5], A2: [5, 7], P0: [5, 6] });
         Object.assign(s.patrol[0], { hp: 5, maxHP: 5 });
@@ -336,8 +336,8 @@ test("a shared recording derives exactly the effects shown live", () => {
     {
       A1: { weapon: "Slime", utility: "Bubble" },
       B1: { weapon: "Mortar", utility: "Portal" },
-      A2: { weapon: "Flamer", utility: "Jetpack" },
-      B2: { weapon: "Arc", utility: "Transpose" },
+      A2: { bot: "Biscuit", weapon: "Flamer", utility: "Jetpack" },
+      B2: { bot: "Biscuit", weapon: "Arc", utility: "Transpose" },
     },
     (s) => {
       put(s, { A1: [5, 5], B1: [7, 5], A2: [5, 8], B2: [8, 7] });

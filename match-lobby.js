@@ -28,6 +28,7 @@ import {
 } from "lucide";
 import { bots, weapons, utilities } from "./catalog.js";
 import { generator, modes, recipes, makeArena } from "./arenas.js";
+import { freeChassis } from "./crew-rules.js";
 import {
   formatName,
   formatProblem,
@@ -104,6 +105,16 @@ export function invitePanel(s, room) {
 }
 function loadout(s, update) {
   const a = s.seats.find((x) => x.id === s.selfSeat);
+  // A ready teammate's chassis is theirs. Offer the next free one instead.
+  const mates = s.seats
+    .filter((x) => x !== a && x.team === a.team && x.ready)
+    .map(({ id, bot }) => ({ seat: id, bot }));
+  const free = freeChassis(mates);
+  const bot = free.includes(a.bot) ? a.bot : free[0];
+  const label = (v) => {
+    const holder = mates.find((m) => m.bot === v);
+    return holder ? `${v} · ${holder.seat} has it` : v;
+  };
   show(
     "Your courier",
     `<form class="mp-form" id="kit-form"><label>Public name<input id="player-name" required maxlength="24"></label>
@@ -114,7 +125,7 @@ function loadout(s, update) {
  ]
    .map(
      ([title, id, values]) =>
-       `<label>${title}<select id="mp-${id}">${options(values, a[id])}</select></label><small id="about-${id}"></small>`,
+       `<label>${title}<select id="mp-${id}">${id === "bot" ? values.map((v) => `<option value="${v}" ${v === bot ? "selected" : ""} ${free.includes(v) ? "" : "disabled"}>${label(v)}</option>`).join("") : options(values, a[id])}</select></label><small id="about-${id}"></small>`,
    )
    .join("")}
  <button class="dark">Save loadout</button></form>`,

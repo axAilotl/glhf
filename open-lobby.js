@@ -1,7 +1,7 @@
 // The open lobby's rules, free of storage and clocks of its own. Players wait
 // in one place, then a size, a mode, a map and two teams are drawn for them.
 import { makeArena } from "./arenas.js";
-import { chassisTier } from "./catalog.js";
+import { clashes, tierLimit } from "./crew-rules.js";
 import {
   defaultRecipe,
   generator,
@@ -116,12 +116,8 @@ export function drawMode({ size, units, players }, random) {
   return suits.includes(vote) ? vote : pick(suits, random);
 }
 
-export const tierLimit = (mode, teamSize) =>
-  mode === "escort" ? null : teamSize === 3 ? 2 : 1;
-const heavy = (p) => !!p.bot && chassisTier(p.bot) === 2;
-
 // Random sides with every party whole. Among the splits, prefer those where
-// kits chosen in advance already respect the Tier 2 limit.
+// the fewest kits chosen in advance have to be chosen again.
 export function drawTeams({ size, units }, mode, random) {
   if (mode === "escort")
     return new Map(
@@ -136,7 +132,12 @@ export function drawTeams({ size, units }, mode, random) {
     if (A.length !== half) continue;
     const B = units.filter((_, i) => !(mask & (1 << i))).flat();
     const excess = [A, B].reduce(
-      (n, team) => n + Math.max(0, team.filter(heavy).length - limit),
+      (n, team) =>
+        n +
+        clashes(
+          team.filter((p) => p.bot),
+          limit,
+        ).length,
       0,
     );
     if (excess > least) continue;

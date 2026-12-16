@@ -32,7 +32,7 @@ function room(mode, stage) {
   for (const { id } of r.state.seats) {
     seatRequest(r, id, false, "loadout", {
       revision: r.revision,
-      bot: "Reboot",
+      bot: id[1] === "1" ? "Reboot" : "Faxwell",
       weapon: "Mortar",
       utility: "Bubble",
     });
@@ -40,6 +40,8 @@ function room(mode, stage) {
   }
   seatRequest(r, "host", false, "launch", { revision: r.revision });
   const s = r.state;
+  // Teammates differ, but every count below starts from the same 7 HP.
+  for (const a of s.seats) a.hp = a.maxHP = 7;
   const none = { walls: [], voids: [], crates: [], props: [] };
   s.board = { ...s.board, ...none };
   Object.assign(s, {

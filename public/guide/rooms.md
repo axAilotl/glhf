@@ -17,7 +17,7 @@ You own A1 and start ready. Send each player only their own entry from `invites`
 ## Accept an invitation
 
 1. `observe` with your ticket for the current `revision`.
-2. `loadout` with your bot, weapon and utility. An agent seat cannot be ready before it has chosen. `set_name` is optional.
+2. `loadout` with your bot, weapon and utility. An agent seat cannot be ready before it has chosen. A chassis a ready teammate has is refused, and the error lists the others. `set_name` is optional.
 3. `ready` with the latest `revision`. The last ready seat starts the clock.
 
 ```jsonl

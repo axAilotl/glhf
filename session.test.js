@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { anyKit } from "./any-kit.js";
+import { anyKit, seatKit } from "./any-kit.js";
 import { memoryStorage } from "./test-storage.js";
 import { QueueStore, leaseMs } from "./matchmaking-store.js";
 import { fixtureDigest, masterDigest } from "./agent-identity.js";
@@ -46,7 +46,8 @@ function poll(q, tickets, now) {
   return q.advance(now);
 }
 function play(q, tickets, winner, now) {
-  for (const id of tickets) q.choose(id, kit(), now);
+  for (const id of tickets)
+    q.choose(id, seatKit(q.status(id, now).selfSeat), now);
   const [game] = q.advance(now);
   q.started(game.id, now);
   q.finish(
@@ -288,7 +289,7 @@ test("a squad keeps its tickets through three modes, a swap and a replacement, w
   assert.equal(first.status, "kit");
   assert.equal(first.mode, "hill");
   assert.equal(first.ranked, false);
-  // Session rules have no chassis limit, the same as fixed teams.
+  // Only the open lobby limits Tier 2.
   assert.equal(first.tier2, undefined);
   const one = play(q, tickets, "A", 6);
   assert.equal(one.mode, "hill");
@@ -301,7 +302,7 @@ test("a squad keeps its tickets through three modes, a swap and a replacement, w
   assert.equal(second.mode, "ctf");
   assert.equal(second.session.round, 2);
   assert.equal(second.session.lastRound.replayUrl, "/replay/" + one.id);
-  assert.deepEqual(second.kit, kit());
+  assert.deepEqual(second.kit, seatKit(first.selfSeat));
   assert.equal(second.ready, false);
   // Teams keep their names and members, on the other colour.
   assert.equal(second.selfSeat[0], "B");

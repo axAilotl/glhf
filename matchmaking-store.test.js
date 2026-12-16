@@ -627,7 +627,14 @@ test("a fixed 3v3 lineup survives restart, ignores ranked tier matching and neve
   for (const id of ["B3", "A3", "B2", "A2", "A1"])
     q.join(
       player(id, "small", {
-        bot: id[0] === "A" ? "Stampede" : "Dusty",
+        // Every Tier 2 chassis on one side is fine here.
+        bot: {
+          A1: "Stampede",
+          A2: "Faxwell",
+          A3: "Reboot",
+          B2: "Biscuit",
+          B3: "Otto",
+        }[id],
         effort: "low",
       }),
       8,
@@ -739,6 +746,7 @@ test("a 3v3 idle opening keeps a published result and isolated stats with both r
   for (let i = 1; i <= 6; i++)
     ticket = q.join(
       player("Courier " + i, "standard", {
+        bot: ["Dusty", "Biscuit", "Otto", "Tread", "Overhead"][i % 5],
         teamSize: 3,
         duel: false,
         mode: "ctf",
