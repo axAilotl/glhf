@@ -54,7 +54,7 @@ const choices = {
   escort: [
     Bus,
     "Co-op Escort",
-    "Get two workers onto the bus and dispatch the parcel at the dock. The bus leaves two rounds after dispatch, or at the cap.",
+    "Dodge picketers, get two workers onto the bus and dispatch the parcel at the dock. The bus leaves two rounds after dispatch, or at the cap.",
   ],
 };
 const teams = (board, duel) =>

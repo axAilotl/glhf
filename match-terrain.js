@@ -170,9 +170,6 @@ export function piecesLayer(s, deck, pins) {
       pickup(tileGroup(g, p), kind, false);
   for (const w of s.workers)
     if (visible(w.pos)) worker(tileGroup(g, w.pos), w.hp);
-  for (const unit of s.patrol)
-    if (visible(unit.pos))
-      picketer(tileGroup(g, unit.pos), { face: 0, ...unit }, false, false);
   for (const u of s.doubles)
     if (visible(u.pos)) {
       const d = tileGroup(g, u.pos);
@@ -198,6 +195,23 @@ export function piecesLayer(s, deck, pins) {
   for (const { at } of s.marks)
     if (visible(at)) markTile(tileGroup(g, at), "target", 0, 0, 0.13);
   return g;
+}
+export function patrolModel(parent, unit) {
+  const body = tileGroup(parent, unit.pos);
+  const ring = unit.stun ? 0x47ffff : 0xf02e20;
+  cyl(body, ring, 0, 0.075, 0, 0.49, 0.075, "y", 8);
+  cyl(body, ink, 0, 0.106, 0, unit.chaser ? 0.31 : 0.37, 0.024, "y", 8);
+  const { person, bar } = picketer(
+    body,
+    { ...unit, face: 0 },
+    !!unit.chaser,
+    !!unit.pursuit,
+  );
+  person.position.y = 0.115;
+  // Health faces the camera even as the person turns a corner.
+  body.add(bar);
+  bar.position.y += person.position.y;
+  return { body, model: person, bar };
 }
 export function courierModel(parent, a) {
   const body = group(parent);

@@ -18,9 +18,71 @@ const rules = {
   hill: "Finish each round as the only team in the active meeting. A contest scores zero. Watch the rotation.",
   dom: "Claim branches at round close. Owned branches pay even when empty. Contested branches pay nobody.",
   ctf: "Collect the rival flag and return to your chute. Both teams get a reply. Handoffs require accept and bank next round at earliest.",
-  escort:
-    "Help adjacent workers and lead at least two onto the bus. Bring the parcel to the dock and dispatch. Dispatch shortens the deadline to two rounds.",
 };
+
+function escortGoal(s) {
+  const workers =
+    s.aboard < 2
+      ? "Use help and lead at least two workers across the bus stripe."
+      : "Worker quota met.";
+  const boarding = workers + " " + s.aboard + "/4 aboard. ";
+  if (s.dispatched)
+    return (
+      boarding + "Parcel dispatched. Bus leaves after R" + s.departure + "."
+    );
+  const carrier = s.seats.find((a) => a.parcel);
+  return (
+    boarding +
+    (carrier ? carrier.id + " has the parcel." : "Collect the parcel.") +
+    " Dispatch at the dock. Dispatch leaves at most two more rounds."
+  );
+}
+
+function escortBrief(s) {
+  const workers = s.workers.map(
+    ({ id, name, pos, hp, leader, group, order, aboard }) => ({
+      id,
+      name,
+      pos,
+      hp,
+      ...(leader && { leader, order }),
+      ...(group && { group, order }),
+      ...(aboard && { aboard }),
+      carriedBy: s.seats.find((a) => a.carry?.id === id)?.id,
+    }),
+  );
+  const patrol = s.patrol
+    .filter((u) => u.pos)
+    .map(({ id, name, pos, tier, hp, stun, chaser, pursuit }) => ({
+      id,
+      name,
+      pos,
+      tier,
+      hp,
+      stun,
+      chaser,
+      pursuit,
+    }));
+  const chase = patrol.some((u) => u.chaser);
+  const next = s.seats.find((a) => a.id === s.nextSeats[0]);
+  const patrolAfter =
+    s.turnIndex % s.seats.length && next?.hp ? next.id : s.activeSeat;
+  return {
+    goal: escortGoal(s),
+    workers,
+    patrol,
+    ...(patrol.length > 0 && {
+      patrolAfter,
+      patrolRule:
+        "After both turns, picketers can move one tile and bump a worker or courier for 1 HP and a possible push." +
+        (chase
+          ? " The Chaser tracks the nearest reachable exposed courier across floors and moves up to two tiles. Boxes mask you, nearby doubles distract and shields block bumps."
+          : ""),
+    }),
+    ...(s.patrolReport && { patrolReport: s.patrolReport }),
+  };
+}
+
 function goals(s) {
   const b = s.board;
   if (s.mode === "hill" || s.mode === "dom")
@@ -116,11 +178,14 @@ function diagrams(s, me, targets) {
     s.fires.map((f) => f.at),
     "!",
   );
-  for (const u of occupied(s))
-    mark(
-      [u.pos],
-      u.id === me.id ? "@" : u.team ? (u.team === me.team ? "+" : "X") : "o",
-    );
+  for (const u of occupied(s)) {
+    let symbol = "o";
+    if (u.id === me.id) symbol = "@";
+    else if (u.team) symbol = u.team === me.team ? "+" : "X";
+    else if (u.kind === "worker") symbol = "W";
+    else if (u.kind === "picketer") symbol = u.chaser ? "C" : "P";
+    mark([u.pos], symbol);
+  }
   return Object.fromEntries(
     Array.from({ length: floors }, (_, z) => [
       "L" + z,
@@ -229,7 +294,7 @@ export function fieldGuide(s, me, options, { deadline, revision, spawnIdle }) {
     score: s.score,
     ...(active ? { msLeft: Math.max(0, deadline - Date.now()) } : {}),
     ...(nudge ? { nudge } : {}),
-    goal: rules[s.mode],
+    ...(s.mode === "escort" ? escortBrief(s) : { goal: rules[s.mode] }),
     you: {
       bot: me.bot,
       pos: me.pos,
@@ -258,7 +323,10 @@ export function fieldGuide(s, me, options, { deadline, revision, spawnIdle }) {
       [me.weapon]: kitStats[me.weapon],
       [me.utility]: kitStats[me.utility],
     },
-    key: "x east from 0, y south from 0. @ you + ally X rival o NPC * objective # wall ~ gap % crate ! fire E elevator R ramp S stairs L ladder. Lowercase inaccessible.",
+    key:
+      "x east from 0, y south from 0. @ you + ally X rival o decoy " +
+      (s.mode === "escort" ? "W worker P picketer C Chaser " : "") +
+      "* objective # wall ~ gap % crate ! fire E elevator R ramp S stairs L ladder. Lowercase connectors inaccessible.",
     ...diagrams(s, me, targets),
   };
 }

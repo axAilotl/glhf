@@ -18,6 +18,8 @@ import { keyboardRoutes, routeKey, routeText } from "./route-layer.js";
 import { createViewport } from "./match-viewport.js";
 import {
   seat,
+  actor,
+  patrolLabel,
   objectives,
   titleBar,
   mission,
@@ -171,7 +173,12 @@ function createScreen(initial) {
         : "";
     return [
       marker?.label ?? b.landmarks.find((l) => same(l.at, p))?.name,
-      unit ? (unit.name || "Picketer") + " · " + unit.hp + " HP" : "",
+      unit
+        ? (unit.kind === "picketer" ? patrolLabel(state, unit) : unit.name) +
+          " · " +
+          unit.hp +
+          " HP"
+        : "",
       link ? linkLabels[link] : "",
       crate >= 0 ? "Crate · " + state.crateHP[crate] + " HP" : "",
       has(state.pickups, p)
@@ -254,8 +261,12 @@ function createScreen(initial) {
       .slice(0, state.board.floors)
       .map((z) => {
         const here = state.seats.filter((a) => a.pos && floorOf(a.pos) === z);
+        const enemies = state.patrol.filter(
+          (u) => u.pos && u.hp && floorOf(u.pos) === z,
+        ).length;
         const count = targets().filter((p) => floorOf(p) === z).length;
         return `<button data-deck="${z}" aria-pressed="${floor === z}">${icon(Layers)}L${z}
+      ${enemies ? `<span class="mp-enemy-count" title="${enemies} picketers" aria-label="${enemies} picketers">!${enemies}</span>` : ""}
       ${count ? "<b>" + count + " targets</b>" : here.map((a) => badge(a.id)).join("")}
       </button>`;
       })
@@ -265,7 +276,7 @@ function createScreen(initial) {
     const focus =
       !state.activeSeat && !follow
         ? ""
-        : `<button title="Follow the active seat" id="mp-follow" aria-pressed="${follow === "active"}">${icon(Radio)}${follow ? "Following " + (follow === "active" ? "turn" : follow) : "Follow turn"}</button>`;
+        : `<button title="Follow the active seat" id="mp-follow" aria-pressed="${follow === "active"}">${icon(Radio)}${follow ? "Following " + (follow === "active" ? "turn" : safe(actor(state, follow)?.chaser ? "Chaser" : follow)) : "Follow turn"}</button>`;
     if (aim || ping)
       return `<b>${ping || actionName(me, aim)} · choose a tile</b>
       ${
@@ -372,7 +383,7 @@ function createScreen(initial) {
         viewport.lookAt(null);
         return paint();
       }
-      return center(seat(state, d.follow)?.pos, d.follow);
+      return center(actor(state, d.follow)?.pos, d.follow);
     }
     if (d.pin != null) return center(pins[d.pin].at);
     if (d.do) return action(d.do);
@@ -517,13 +528,17 @@ function createScreen(initial) {
     )
       floor = floorOf(state.lastEvent.to);
     if (follow) {
-      const actor = seat(
+      const tracked = actor(
         state,
         follow === "active" ? state.activeSeat : follow,
       );
-      if (actor?.pos) floor = floorOf(actor.pos);
+      if (tracked?.pos) floor = floorOf(tracked.pos);
+      else if (follow !== "active") viewport.lookAt(null);
     }
-    paint(callbacks.frames ?? (callbacks.replay?.playing ? [next] : []));
+    paint(
+      callbacks.frames ??
+        (callbacks.replay?.playing || callbacks.replay?.finished ? [next] : []),
+    );
   }
   main.addEventListener("click", click);
   main.addEventListener("input", seek);

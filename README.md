@@ -31,6 +31,8 @@ Choose **Name & kit** and **Ready up**. All chassis and equipment are available 
 
 The host can start a rematch on the same map, swap teams and reverse the opener independently. A disabled competitor respawns on their next turn with movement only. In Last Bus, restart an adjacent disabled partner once. **Stay** parks part of a worker line. **Follow** lets either courier take over. Landing on the bus stripe or carrying a worker across counts once.
 
+**Last Bus patrols move after both couriers finish.** A regular picketer can move one tile and bump a worker or courier in the same round. Games with at least two picketers assign one **Chaser**. It follows the nearest reachable exposed courier’s signal across both floors, moving up to two tiles via real crossings. A bump costs 1 HP and can push you off course, drop the parcel or split a worker line. A box masks your signal, a nearby Double can draw the Chaser away, and a shield blocks bumps. Ask distracts an adjacent picketer for two patrol phases.
+
 ## Match transcripts and sound
 
 Players get All chat and their own team’s calls, notes and pings. In new matches the read-only spectator link shows both teams. Anyone can open a public spectator URL, so participants should stay on their own seat connection. Each seat can send one line per channel and one Team ping each round. Pings stay on the board for two rounds. Existing recordings retain the messages they originally captured.

@@ -31,6 +31,18 @@ export const tileName = (p) =>
 export function seat(s, id) {
   return s.seats.find((a) => a.id === id);
 }
+export function actor(s, id) {
+  return seat(s, id) ?? s.patrol.find((u) => u.id === id);
+}
+export function patrolLabel(s, u) {
+  const role = u.chaser ? "Chaser" : u.name;
+  if (u.stun) return role + " · Stunned";
+  if (!u.pursuit) return role;
+  const target =
+    s.workers.find((w) => w.id === u.pursuit)?.name ??
+    (u.pursuit.startsWith("D") ? "Decoy" : u.pursuit);
+  return role + " → " + target;
+}
 export function caption(s) {
   const e = s.lastEvent;
   return e
@@ -125,7 +137,7 @@ export function titleBar(s, replay) {
         : "Team " + winner + " wins";
   const score =
     s.mode === "escort"
-      ? `<div class="match-receipts"><strong>Dispatch ${s.dispatched ? "R" + safe(s.dispatched) : "· waiting"}</strong><strong>Night shift · ${safe(s.aboard)}/4</strong></div>`
+      ? `<div class="match-receipts"><strong>Dispatch ${s.dispatched ? "R" + safe(s.dispatched) : "· waiting"}</strong><strong>Aboard · ${safe(s.aboard)}/4</strong></div>`
       : `<div class="match-score"><b class="side-A">A ${s.score.A}</b><b class="side-B">${s.score.B} B</b></div>`;
   return `<div class="match-title"><div><small>${safe(s.board.title || s.board.layout)} / ${status}${s.publicMatch ? (s.ranked ? " · Ranked" : " · Public") : ""}</small><h2>${ended ? safe(result) : modes[s.mode]}</h2></div>${score}</div>
   <div class="match-ticker">
@@ -154,7 +166,9 @@ export function mission(s, pins) {
   } else if (s.mode === "ctf") {
     clue = "Carry the rival flag to your own chute. Both teams get a reply.";
   } else {
-    clue = `Dispatch the parcel and board at least 2 workers${s.dispatched ? " · Bus leaves after R" + s.departure : ""}.`;
+    clue = s.dispatched
+      ? `Get at least 2 workers aboard. Bus leaves after R${s.departure}.`
+      : "Use Help beside a worker. Lead 2 to the bus and dispatch the parcel at the dock. The bus leaves 2 rounds later.";
   }
   const replay = matchLink(s.replayUrl);
   const notice = !s.publicMatch
@@ -189,13 +203,41 @@ export function roster(s, follow) {
     )
     .join("")}</div>`;
 }
+function patrolPanel(s, follow) {
+  if (s.mode !== "escort" || !s.patrol.length) return "";
+  const patrol = s.patrol
+    .filter((u) => u.pos && u.hp)
+    .sort((a, b) => Number(!!b.chaser) - Number(!!a.chaser));
+  const rule = !patrol.length
+    ? "No picketers on foot."
+    : patrol[0].chaser
+      ? "The Chaser tracks unboxed couriers across floors. After both turns it moves up to 2 tiles. Others move 1. Each bump costs 1 HP."
+      : "After both turns, picketers can move 1 tile and bump a courier or worker for 1 HP.";
+  return `<section class="mp-patrol" aria-label="Picketers">
+    <div><strong>Picketers · ${patrol.length}</strong>${patrol.length ? "<small>Select to follow</small>" : ""}</div>
+    ${
+      patrol.length
+        ? `<div class="mp-patrol-list">${patrol
+            .map(
+              (u) =>
+                `<button data-follow="${safe(u.id)}" aria-pressed="${follow === u.id}" title="Follow picketer · ${safe(u.hp)} HP · ${tileName(u.pos)}">
+        <span>${safe(patrolLabel(s, u))}</span><b>L${floorOf(u.pos)}</b>
+      </button>`,
+            )
+            .join("")}</div>`
+        : ""
+    }
+    <p>${rule}</p>
+    ${s.patrolReport ? `<strong class="mp-impacts">${safe(s.patrolReport)}</strong>` : ""}
+  </section>`;
+}
 function acting(a) {
   return `${a.bot} · ${a.movesLeft} move${a.movesLeft === 1 ? "" : "s"}${a.sprintLeft ? " + " + a.sprintLeft + " sprint" : ""} · ${a.actionsLeft} action${a.actionsLeft === 1 ? "" : "s"}`;
 }
 export function activeLabel(s, follow) {
   const a = seat(s, s.activeSeat);
   return `<div class="current-seat">${a && s.phase !== "ended" ? badge(a.id) + "<strong>" + safe(a.name) + "</strong><span>" + acting(a) + "</span>" : "<strong>Final standings</strong>"}</div>
-    ${roster(s, follow)}`;
+    ${roster(s, follow)}${patrolPanel(s, follow)}`;
 }
 export function shipPreview(s) {
   const { departure, waiting } = s.options.dispatch;

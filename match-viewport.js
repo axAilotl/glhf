@@ -1,13 +1,42 @@
 import * as T from "three";
 import { boardOrbit } from "./orbit.js";
-import { atFloor, floorOf, same } from "./board.js";
-import { terrainLayer, piecesLayer, courierModel } from "./match-terrain.js";
+import { atFloor, floorOf, same, distance } from "./board.js";
+import {
+  terrainLayer,
+  piecesLayer,
+  courierModel,
+  patrolModel,
+} from "./match-terrain.js";
 import { batchTerrain } from "./terrain-batch.js";
 import { drawPath, markTile } from "./route-layer.js";
-import { badge, seat } from "./match-hud.js";
+import { actor, badge, patrolLabel, seat } from "./match-hud.js";
 import { safe } from "./ui.js";
 
-const differentDeck = (a, b) => floorOf(a) !== floorOf(b);
+// Only split a patrol phase at a recorded turn in the path. A later courier
+// event may still contain the previous patrol's path, e.g. after a shove.
+function motionFrames(old, frames) {
+  const steps = [old];
+  for (const next of frames) {
+    const prior = steps.at(-1);
+    if (next.round !== prior.round || next.phase !== prior.phase) {
+      const chaser = next.patrol.find((a) => a.chaser && a.path?.length === 2);
+      const from = chaser && actor(prior, chaser.id)?.pos;
+      if (
+        from &&
+        same(chaser.path[1], chaser.pos) &&
+        distance(from, chaser.pos) === 2
+      )
+        steps.push({
+          ...next,
+          patrol: prior.patrol.map((a) =>
+            a.id === chaser.id ? { ...a, pos: chaser.path[0] } : a,
+          ),
+        });
+    }
+    steps.push(next);
+  }
+  return steps;
+}
 
 // Geometry is frozen at launch. Keep both decks cached across seat changes,
 // replacing only the simulation pieces, highlights and projected labels.
@@ -64,6 +93,7 @@ export function createViewport(
     path = new T.Group();
   const pens = [],
     robots = [],
+    patrol = [],
     tags = [];
   world.add(dynamic, overlay, path);
   function projectLabels() {
@@ -86,8 +116,13 @@ export function createViewport(
             [0, 0],
             [-0.48, 0],
             [0.48, 0],
+            [-0.85, 0],
+            [0.85, 0],
             [0, -1],
+            [-0.48, -1],
+            [0.48, -1],
             [0, -2],
+            [0, -3],
           ]
         : el.classList.contains("mp-landmark")
           ? [[0, 0]]
@@ -122,6 +157,14 @@ export function createViewport(
           continue;
         used.push({ left, right, top, bottom });
         el.style.transform = `translate(${left}px,${top}px)`;
+        if (body) {
+          // Keep displaced labels connected to the person in a crowd.
+          const dx = anchorX - left;
+          const dy = anchorY - top + 6;
+          const line = Math.hypot(dx, dy);
+          el.style.setProperty("--leader", line > 13 ? line + "px" : "0px");
+          el.style.setProperty("--angle", Math.atan2(dy, dx) + "rad");
+        }
         placed = true;
         break;
       }
@@ -151,6 +194,7 @@ export function createViewport(
     cam.left = -(cam.right = (size * w) / h / 2);
     cam.bottom = -(cam.top = size / 2);
     cam.updateProjectionMatrix();
+    for (const { bar } of patrol) bar.quaternion.copy(cam.quaternion);
     renderer.render(scene, cam);
     projectLabels();
   }
@@ -200,6 +244,16 @@ export function createViewport(
         a.id === state.activeSeat ? "mp-current" : "",
         body,
       );
+    for (const { a, body } of patrol)
+      tag(
+        a.pos,
+        1.86,
+        safe(patrolLabel(state, a)),
+        "mp-picketer" +
+          (a.chaser ? " mp-chaser" : "") +
+          (a.stun ? " mp-stunned" : ""),
+        body,
+      );
     for (const p of pings)
       tag(p.at, 1.68, p.seat + " · " + safe(p.ping), "mp-ping-label");
     for (const pin of pins)
@@ -218,7 +272,9 @@ export function createViewport(
       );
     for (const l of board.landmarks)
       if (
-        !pins.some((p) => same(p.at, l.at)) &&
+        !pins.some(
+          (p) => same(p.at, l.at) || (p.kind === "bus" && l.name === "Bus"),
+        ) &&
         !state.workers.some((w) => same(w.pos, l.at))
       )
         tag(l.at, 1.25, safe(l.name), "mp-landmark");
@@ -245,27 +301,19 @@ export function createViewport(
       matchMedia("(prefers-reduced-motion: reduce)").matches
     )
       return render();
+    const steps = motionFrames(old, frames);
     const motions = [];
-    for (const { a, model, body } of robots) {
-      const points = [old, ...frames].map((s) => seat(s, a.id)?.pos);
-      if (points.some((p) => !p || differentDeck(p, a.pos))) continue;
-      if (
-        points.some(
-          (p, i) =>
-            i &&
-            Math.abs(p[0] - points[i - 1][0]) +
-              Math.abs(p[1] - points[i - 1][1]) >
-              1,
-        )
-      )
-        continue;
+    for (const { a, model, body } of [...robots, ...patrol]) {
+      const points = steps.map((s) => actor(s, a.id)?.pos);
+      if (points.some((p) => !p || floorOf(p) !== deck)) continue;
+      if (points.some((p, i) => i && distance(p, points[i - 1]) > 1)) continue;
       if (points.some((p) => !same(p, a.pos)))
         motions.push({ points, model, body });
     }
     if (!motions.length) return render();
     const start = performance.now(),
-      length = frames.length,
-      each = length === 1 ? 195 : 99;
+      length = steps.length - 1,
+      each = frames.length === 1 ? (length === 1 ? 195 : 155) : 99;
     function advance(now) {
       const u = Math.max(0, Math.min(length, (now - start) / each));
       const index = Math.min(length - 1, Math.floor(u)),
@@ -298,18 +346,25 @@ export function createViewport(
     deck = floor;
     if (follow)
       focus =
-        seat(state, follow === "active" ? state.activeSeat : follow)?.pos ??
+        actor(state, follow === "active" ? state.activeSeat : follow)?.pos ??
         focus;
     switchFloor();
     dynamic.clear();
     dispose(pens);
     robots.length = 0;
+    patrol.length = 0;
     batchTerrain(piecesLayer(state, deck, pins), dynamic, pens);
     for (const a of state.seats)
       if (a.pos && floorOf(a.pos) === deck) {
         const model = courierModel(dynamic, a);
         model.body.position.set(a.pos[0], 0, a.pos[1]);
         robots.push({ a, ...model });
+      }
+    for (const a of state.patrol)
+      if (a.pos && floorOf(a.pos) === deck) {
+        const unit = { a, ...patrolModel(dynamic, a) };
+        if (a.chaser) patrol.unshift(unit);
+        else patrol.push(unit);
       }
     renderTags(pins, pings);
     path.clear();

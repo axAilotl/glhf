@@ -202,6 +202,21 @@ main.match-screen {
   white-space: nowrap;
   filter: drop-shadow(0 2px 3px #1f243933);
 }
+.mp-labels > div::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 100%;
+  left: 50%;
+  width: var(--leader, 0px);
+  height: 1px;
+  background: var(--a);
+  transform-origin: 0 0;
+  transform: rotate(var(--angle, 0deg));
+}
+.mp-labels > .mp-picketer::after {
+  background: #922633;
+}
 .mp-labels .seat-badge {
   border: 1px solid #fff;
   padding: 2px 4px;
@@ -214,6 +229,7 @@ main.match-screen {
 .mp-objective,
 .mp-landmark,
 .mp-staff,
+.mp-picketer,
 .mp-ping-label {
   padding: 3px 5px;
   border-radius: 4px;
@@ -227,7 +243,26 @@ main.match-screen {
   border-bottom: 3px solid #ffbf13;
 }
 .mp-staff {
-  background: #703f11;
+  background: #116346;
+}
+.mp-picketer {
+  background: #922633;
+  border-bottom: 2px solid #ff7864;
+}
+.mp-picketer::before {
+  content: "!";
+  margin-right: 3px;
+  font-weight: 700;
+}
+.mp-picketer.mp-chaser {
+  background: #cf2816;
+  outline: 1px solid #fff;
+  font-weight: 700;
+}
+.mp-picketer.mp-stunned {
+  color: #10333c;
+  background: #93f4f4;
+  border-color: #14767b;
 }
 .mp-landmark {
   color: #191d1c;
@@ -398,6 +433,54 @@ main.match-screen {
 }
 .member svg {
   opacity: 0.68;
+}
+.mp-enemy-count {
+  background: #922633;
+  color: white;
+  border-radius: 4px;
+  padding: 2px 4px;
+  font: var(--mono);
+  font-size: 11px;
+}
+.mp-patrol {
+  display: grid;
+  gap: 6px;
+  background: #fbece3;
+  color: #8a281f;
+  border-radius: 8px;
+  padding: 9px;
+  font-size: 13px;
+}
+.mp-patrol > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.mp-patrol-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+.mp-patrol-list button {
+  justify-content: space-between;
+  padding: 6px;
+  border-color: #e6b6a6;
+  color: inherit;
+  font-size: 13px;
+}
+.mp-patrol-list b {
+  font: var(--mono);
+  font-size: 11px;
+}
+.mp-patrol p {
+  color: #5a3934;
+  line-height: 1.25;
+}
+.mp-impacts {
+  border-top: 1px solid #e6b6a6;
+  padding-top: 5px;
 }
 .match-controls {
   display: grid;

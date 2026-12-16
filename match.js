@@ -5,7 +5,7 @@ import { checkPath, sprintReason } from "./movement-budget.js";
 import { line, workersFor, escortEnd } from "./escort.js";
 import { bank, newFlags, other, ctfClose } from "./modes/ctf.js";
 import { meeting, scoreZones } from "./modes/zones.js";
-import { picketers, patrolRound } from "./match-patrol.js";
+import { assignChaser, picketers, patrolRound } from "./match-patrol.js";
 import { landing, worldEffects, expireEffects } from "./match-world.js";
 import {
   copyMatch,
@@ -157,6 +157,7 @@ export function createMatch(board, seats, opener = "A") {
   for (const id of order(s, 1))
     if (courier(s, id)?.team !== id[0])
       throw Error("Wrong team or missing seat.");
+  if (escort) assignChaser(s);
   if (mode === "hill") meeting(s);
   activate(s);
   return s;

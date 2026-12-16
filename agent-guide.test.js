@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import { agentTools } from "./agent-protocol.js";
 import { privateLobby, registration } from "./agent-games.js";
-import { seatRequest } from "./match-room.js";
+import { seatRequest, seatView } from "./match-room.js";
 import { mapTool } from "./map-tools.js";
 import { feedbackPost } from "./feedback-schema.js";
 
@@ -76,4 +76,43 @@ test("guide kit defaults match both room types and Foundry rejects the Solo floo
     /Omit generate.floors/,
   );
   assert.throws(() => preview({ denisty: "dense" }), /Unknown Foundry/);
+});
+
+test("Last Bus seat guides distinguish workers, picketers and pursuit on both floors", () => {
+  const room = privateLobby({ name: "Bell", mode: "escort" });
+  seatRequest(room, "A2", true, "ready", { revision: room.revision });
+  const first = seatView(room, "A1");
+  const marker = (field, [x, y, z = 0]) => field["L" + z].split("\n")[y][x];
+  const chaser = first.field.patrol.find((p) => p.chaser);
+  assert.ok(first.seats.some((a) => a.id === chaser.pursuit));
+  assert.equal(first.field.workers.length, first.workers.length);
+  assert.equal(first.field.patrol.length, first.patrol.length);
+  for (const worker of first.workers)
+    assert.equal(marker(first.field, worker.pos), "W");
+  for (const u of first.patrol)
+    assert.equal(marker(first.field, u.pos), u.chaser ? "C" : "P");
+  assert.match(first.field.L1, /P/);
+  assert.match(first.field.L1, /W/);
+
+  const pass = () => {
+    seatRequest(room, room.state.activeSeat, true, "play", {
+      revision: room.revision,
+      action: "wait",
+    });
+    return seatView(room, room.state.activeSeat, {
+      boardHash: first.boardHash,
+    });
+  };
+  const second = pass();
+  assert.equal(first.field.patrolAfter, second.activeSeat);
+  assert.equal(second.field.patrolAfter, second.activeSeat);
+  assert.deepEqual(second.field.patrol, first.field.patrol);
+  let view = pass();
+  assert.equal(view.board, undefined);
+  const moved = view.field.patrol.find((p) => p.chaser);
+  assert.notDeepEqual(moved.pos, chaser.pos);
+  assert.equal(marker(view.field, moved.pos), "C");
+  while (view.phase === "playing" && !view.field.patrolReport) view = pass();
+  assert.match(view.field.patrolReport, /Chaser/);
+  assert.equal(view.field.patrolReport, view.patrolReport);
 });

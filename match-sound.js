@@ -87,6 +87,11 @@ export function matchEffects(before, after, t = 0) {
     sound("noise", 580, 3900, 0.15, 0.31, t);
     hit(0.1);
   }
+  if (
+    after.patrolReport &&
+    (before.round !== after.round || after.phase === "ended")
+  )
+    hit(0.18);
   if (e.disabled?.length) sound("sawtooth", 350, 44, 0.53, 0.072, t + 0.17);
   if (after.phase === "ended" && before.phase !== "ended")
     chord(

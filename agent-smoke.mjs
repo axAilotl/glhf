@@ -401,7 +401,17 @@ async function coop(people) {
   const { seats, statuses, view } = await match(people, "escort", "Bus");
   const result = await finish(seats, view);
   const q = await request("queue_status", { ticket: statuses[0].ticket });
-  await recording(q, result.winner);
+  const tape = await recording(q, result.winner);
+  const frames = Array.from(matchFrames(tape));
+  assert.equal(frames[0].patrol.length, 4);
+  assert.equal(frames[0].patrol.filter((u) => u.chaser).length, 1);
+  assert.deepEqual(frames[0].patrol, view.patrol);
+  assert.ok(
+    frames.some((s) => s.patrol.some((u) => u.chaser && u.path?.length === 2)),
+  );
+  assert.ok(frames.some((s) => /Chaser → A[12]/.test(s.patrolReport)));
+  assert.deepEqual(frames.at(-1).patrol, result.patrol);
+  assert.equal(frames.at(-1).patrolReport, result.patrolReport);
   assert.equal(q.ratings, undefined);
   assert.ok(
     !(await request("arena")).models.some(

@@ -1,5 +1,5 @@
 import { distance, same, offset } from "./board.js";
-import { arenaGraph, tileIndex, flood, trace } from "./board-size.js";
+import { arenaGraph, inside, tileIndex, flood, trace } from "./board-size.js";
 import { adjacent } from "./escort.js";
 import { tiers, tierFor, clearLine } from "./patrol.js";
 import {
@@ -29,6 +29,29 @@ export function picketers(board) {
   });
 }
 
+// Keep the authored spawns and ranks. In a group the closest picketer
+// takes the radio, leaving at least one regular patrol on worker duty.
+export function assignChaser(s) {
+  if (s.patrol.length < 2) return;
+  const graph = arenaGraph(s.board, "Picketer");
+  const { dist } = flood(
+    graph,
+    s.seats.map((a) => tileIndex(s.board, a.pos)),
+  );
+  let closest,
+    best = Infinity;
+  for (const u of s.patrol) {
+    const steps = dist[tileIndex(s.board, u.pos)];
+    if (steps >= 0 && steps < best) {
+      closest = u;
+      best = steps;
+    }
+  }
+  const chaser = closest ?? s.patrol[0];
+  chaser.chaser = true;
+  chaser.pursuit = chase(s, chaser, graph)?.target.id ?? null;
+}
+
 // Senior picketers who saw the lift doors close search the other landing.
 // The target stays at that tile until they actually see the courier again.
 export function observeClimb(s, a, from) {
@@ -37,6 +60,7 @@ export function observeClimb(s, a, from) {
   for (const u of s.patrol) {
     if (
       u.pos &&
+      !u.chaser &&
       u.tier > 1 &&
       !u.stun &&
       distance(u.pos, from) <= tiers[u.tier].range &&
@@ -46,8 +70,116 @@ export function observeClimb(s, a, from) {
   }
 }
 
-// Shared local patrol phase. A unit can move then make contact in the same
-// phase, but never once per courier. No live director calls in matches.
+function search(s, u, graph, goal) {
+  const blocked = occupied(s)
+    .filter((a) => a !== u && !same(a.pos, goal))
+    .map((a) => tileIndex(s.board, a.pos));
+  return flood(graph, [tileIndex(s.board, u.pos)], new Set(blocked));
+}
+
+// A signal crosses floors, a bump cannot. Route to an open tile beside
+// the target, never through its occupied tile or through another unit.
+function chase(s, u, graph) {
+  const { dist, prev } = search(s, u, graph);
+  let best;
+  for (const target of [...s.doubles, ...s.seats]) {
+    if (!target.hp || !target.pos || target.cover) continue;
+    for (const d of cardinal) {
+      const p = offset(target.pos, d);
+      if (!inside(s.board, p)) continue;
+      const index = tileIndex(s.board, p);
+      const steps = dist[index];
+      if (steps < 0) continue;
+      const decoy = target.kind === "double";
+      if (decoy && steps > 3) continue;
+      // Doubles inside the lure radius take priority even at contact range.
+      if (!best || (decoy === best.decoy ? steps < best.steps : decoy))
+        best = { target, index, steps, decoy };
+    }
+  }
+  if (best)
+    return {
+      target: best.target,
+      path: trace(s.board, prev, best.index).slice(0, 2),
+    };
+}
+
+function walk(s, u, path) {
+  for (const to of path) {
+    if (!open(s, to)) break;
+    u.pos = to;
+    u.path.push(to);
+    contact(s, u);
+    if (!u.hp) break;
+  }
+}
+
+function patrol(s, u, i, graph, solid) {
+  const candidates = [...s.doubles, ...s.seats, ...s.workers].filter(
+    (a) => a.hp && a.pos && !a.cover,
+  );
+  const nearest = () => candidates.find((a) => adjacent(u.pos, a.pos));
+  const adjacentUnit = nearest();
+  if (adjacentUnit) return adjacentUnit;
+  const focus = candidates
+    .filter(
+      (a) =>
+        distance(a.pos, u.pos) <= tiers[u.tier].range &&
+        clearLine(u.pos, a.pos, solid, s.board),
+    )
+    .sort((a, v) => distance(a.pos, u.pos) - distance(v.pos, u.pos))[0];
+  if (focus) {
+    u.memory = { target: focus.pos, expires: s.round + u.tier - 1 };
+    u.pursuit = focus.id;
+  } else if (u.memory?.expires < s.round) delete u.memory;
+  let to;
+  if (u.memory) {
+    const { prev } = search(s, u, graph, u.memory.target);
+    to = trace(s.board, prev, tileIndex(s.board, u.memory.target))[0];
+  }
+  if (!to) {
+    for (let n = 0; n < 4; n++) {
+      const next = offset(
+        u.pos,
+        cardinal[(i + Math.floor((s.round - 1) / 3) + n) % 4],
+      );
+      if (open(s, next)) {
+        to = next;
+        break;
+      }
+    }
+  }
+  if (to) walk(s, u, [to]);
+  return nearest();
+}
+
+function bump(s, u, victim) {
+  const name = u.chaser ? "Chaser" : u.name;
+  const who =
+    victim.kind === "worker"
+      ? victim.name
+      : victim.kind === "double"
+        ? "Decoy"
+        : victim.id;
+  if (victim.shield) return who + " blocked " + name;
+  const d = [victim.pos[0] - u.pos[0], victim.pos[1] - u.pos[1]];
+  const plan = pushPlan(s, victim.pos, d, u.tier);
+  const hp = victim.hp;
+  damage(s, victim, 1);
+  if (victim.hp && plan) push(s, plan);
+  return (
+    name +
+    " → " +
+    who +
+    " −" +
+    (hp - victim.hp) +
+    " HP" +
+    (victim.hp ? "" : " · out")
+  );
+}
+
+// One shared patrol phase after both couriers act. Keep the actual route
+// and impacts on the frame so a replay never has to rerun pathfinding.
 export function patrolRound(s) {
   if (!s.patrol.length) return;
   const b = { ...s.board, crates: s.crates };
@@ -55,64 +187,39 @@ export function patrolRound(s) {
   const solid = new Set(
     [...b.walls, ...b.voids, ...b.crates].map((p) => tileIndex(b, p)),
   );
+  const hits = [];
+  const carrier = s.seats.find((a) => a.parcel);
   for (const [i, u] of s.patrol.entries()) {
+    u.path = [];
+    u.pursuit = null;
     if (!u.pos) continue;
     if (u.stun) {
       u.stun--;
       continue;
     }
-    const candidates = [...s.doubles, ...s.seats, ...s.workers].filter(
-      (a) => a.hp && a.pos && !a.cover,
-    );
-    const nearest = () => candidates.find((a) => adjacent(u.pos, a.pos));
-    let victim = nearest();
-    if (!victim) {
-      const focus = candidates
-        .filter(
-          (a) =>
-            distance(a.pos, u.pos) <= tiers[u.tier].range &&
-            clearLine(u.pos, a.pos, solid, b),
-        )
-        .sort((a, v) => distance(a.pos, u.pos) - distance(v.pos, u.pos))[0];
-      if (focus)
-        u.memory = { target: focus.pos, expires: s.round + u.tier - 1 };
-      else if (u.memory?.expires < s.round) delete u.memory;
-      let to;
-      if (u.memory) {
-        const occupiedTiles = occupied(s)
-          .filter((a) => a !== u && !same(a.pos, u.memory.target))
-          .map((a) => tileIndex(b, a.pos));
-        const { prev } = flood(
-          graph,
-          [tileIndex(b, u.pos)],
-          new Set(occupiedTiles),
-        );
-        to = trace(b, prev, tileIndex(b, u.memory.target))[0];
-      }
-      if (!to) {
-        for (let n = 0; n < 4; n++) {
-          const next = offset(
-            u.pos,
-            cardinal[(i + Math.floor((s.round - 1) / 3) + n) % 4],
-          );
-          if (open(s, next)) {
-            to = next;
-            break;
-          }
-        }
-      }
-      if (to && open(s, to)) {
-        u.pos = to;
-        contact(s, u);
-      }
-      if (!u.hp) continue;
-      victim = nearest();
+    const plan = u.chaser && chase(s, u, graph);
+    let victim;
+    if (plan) {
+      u.pursuit = plan.target.id;
+      walk(s, u, plan.path);
+      if (adjacent(u.pos, plan.target.pos)) victim = plan.target;
+    } else {
+      victim = patrol(s, u, i, graph, solid);
     }
-    if (!victim || victim.shield) continue;
-    const d = [victim.pos[0] - u.pos[0], victim.pos[1] - u.pos[1]];
-    const plan = pushPlan(s, victim.pos, d, u.tier);
-    damage(s, victim, 1);
-    if (victim.hp && plan) push(s, plan);
-    s.lastEvent.announcement = u.name + " bumped " + victim.name + ".";
+    if (!u.hp || !victim) continue;
+    u.pursuit = victim.id;
+    hits.push(bump(s, u, victim));
   }
+  if (carrier && !carrier.parcel)
+    hits.unshift(carrier.id + " dropped the parcel");
+  // Custom arenas can have 24 picketers. Keep both strings within the
+  // capture limit even when every one of them makes contact.
+  s.patrolReport =
+    hits.length > 12
+      ? [...hits.slice(0, 12), "+" + (hits.length - 12) + " more"].join(" · ")
+      : hits.join(" · ");
+  if (hits.length)
+    s.lastEvent.announcement = [s.lastEvent.announcement, s.patrolReport]
+      .filter(Boolean)
+      .join(" · ");
 }

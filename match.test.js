@@ -651,3 +651,144 @@ test("CTF at equal captures rewards active carriers, then the shorter legal rout
   const longer = command(pass(command(wall, "east"), 1), "west");
   assert.equal(pass(longer, 3).winner, "B");
 });
+
+function pursuit(fields = {}, utility = "Bubble") {
+  return fixture(
+    "escort",
+    {
+      workers: [
+        [18, 3],
+        [18, 4],
+        [18, 5],
+        [18, 6],
+      ],
+      spawns: [
+        [23, 13],
+        [4, 1],
+      ],
+      ...fields,
+    },
+    "Dusty",
+    utility,
+  );
+}
+
+test("one Chaser walks twice after both turns, bumps once and can break a delivery", () => {
+  const s = pursuit();
+  s.seats[0].parcel = true;
+  s.parcel = null;
+  assert.equal(s.patrol.filter((u) => u.chaser).length, 1);
+  assert.equal(s.patrol[1].pursuit, "A1");
+  const halfway = pass(s, 1);
+  assert.deepEqual(halfway.patrol, s.patrol);
+  const after = pass(halfway, 1);
+  assert.deepEqual(after.patrol[1].path, [
+    [3, 1],
+    [2, 1],
+  ]);
+  assert.equal(after.patrol[0].path.length, 1);
+  assert.equal(after.seats[0].hp, 1);
+  assert.deepEqual(after.seats[0].pos, [0, 1]);
+  assert.deepEqual(after.parcel, [1, 1]);
+  assert.match(after.patrolReport, /Chaser → A1 −1 HP/);
+  assert.match(after.patrolReport, /A1 dropped the parcel/);
+  assert.equal(after.lastEvent.announcement, after.patrolReport);
+  assert.equal(pass(after, 1).patrolReport, after.patrolReport);
+});
+
+test("the Chaser follows a signal through a real landing and never walks through obstacles", () => {
+  const s = pursuit({
+    spawns: [
+      [23, 13],
+      [4, 1, 1],
+    ],
+    stairs: [[3, 1]],
+    walls: [[2, 1]],
+    crates: [[3, 0]],
+    voids: [[4, 1]],
+  });
+  const down = pass(s, 2);
+  assert.deepEqual(down.patrol[1].path, [
+    [3, 1, 1],
+    [3, 1],
+  ]);
+  assert.equal(down.seats[0].hp, 2);
+  const around = pass(down, 2);
+  assert.deepEqual(around.patrol[1].path, [
+    [3, 2],
+    [2, 2],
+  ]);
+  assert.equal(around.patrol[1].pursuit, "A2");
+  assert.equal(around.seats[1].hp, 1);
+  const noLink = pass(
+    pursuit({
+      spawns: [
+        [23, 13, 1],
+        [4, 1, 1],
+      ],
+    }),
+    2,
+  );
+  assert.ok(noLink.patrol.every((u) => u.pos[2] === 1 && !u.pursuit));
+});
+
+test("boxes redirect the signal, shields stop the push and a Double can take the bump", () => {
+  const s = pursuit();
+  s.seats[0].boxes = 1;
+  const hidden = pass(command(s, "box"), 2);
+  assert.equal(hidden.patrol[1].pursuit, "A2");
+  assert.equal(hidden.seats[0].hp, 2);
+  const shielded = pass(command(command(s, "swap"), "use"), 2);
+  assert.equal(shielded.seats[0].hp, 2);
+  assert.deepEqual(shielded.seats[0].pos, [1, 1]);
+  assert.match(shielded.patrolReport, /A1 blocked Chaser/);
+  let echo = command(pursuit({}, "Double"), "east");
+  echo = command(command(echo, "swap"), "use", [3, 2]);
+  echo = pass(echo, 2);
+  assert.equal(echo.patrol[1].pursuit, "DA1");
+  assert.equal(echo.seats[0].hp, 2);
+  assert.match(echo.patrolReport, /Chaser → Decoy/);
+});
+
+test("confusion, a forklift ride and contact on the first tile interrupt a chase", () => {
+  const close = pursuit(
+    {
+      spawns: [
+        [23, 13],
+        [2, 1],
+      ],
+    },
+    "Forklift",
+  );
+  const stunned = pass(command(close, "ask", [2, 1]), 4);
+  assert.equal(stunned.seats[0].hp, 2);
+  assert.equal(stunned.patrol[1].stun, 0);
+  assert.equal(pass(stunned, 2).seats[0].hp, 1);
+  const carried = pass(command(command(close, "swap"), "use", [2, 1]), 2);
+  assert.equal(carried.patrol[1].pos, null);
+  assert.equal(carried.seats[0].hp, 2);
+  const hot = pursuit();
+  hot.patrol[1].hp = 1;
+  hot.fires = [{ at: [3, 1], remaining: 3 }];
+  const stopped = pass(hot, 2);
+  assert.deepEqual(stopped.patrol[1].path, [[3, 1]]);
+  assert.equal(stopped.patrol[1].pos, null);
+  assert.equal(stopped.seats[0].hp, 2);
+});
+
+test("a courier and a worker can be hit in the same patrol and both impacts survive", () => {
+  const both = pass(
+    pursuit({
+      spawns: [
+        [17, 3],
+        [4, 1],
+      ],
+    }),
+    2,
+  );
+  assert.equal(both.workers[0].hp, 1);
+  assert.equal(both.seats[0].hp, 1);
+  assert.match(both.patrolReport, /Mo −1 HP/);
+  assert.match(both.patrolReport, /A1 −1 HP/);
+  assert.equal(both.lastEvent.announcement, both.patrolReport);
+});

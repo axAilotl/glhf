@@ -9,7 +9,7 @@ import { agentGraceMs, turnBudget, turnMs } from "./turn-clock.js";
 // Geometry is immutable. Store just the fields that changed and individual
 // courier patches. No game engine, model or running timer during playback.
 const fields =
-  "phase activeSeat nextSeats round turnIndex score winner reason zoneIndex nextZoneIndex owners flags tiedCaptures parcel dock workers patrol dispatched departure aboard crates crateHP repairs boosts ammoPacks pickups fires marks doubles".split(
+  "phase activeSeat nextSeats round turnIndex score winner reason zoneIndex nextZoneIndex owners flags tiedCaptures parcel dock workers patrol patrolReport dispatched departure aboard crates crateHP repairs boosts ammoPacks pickups fires marks doubles".split(
     " ",
   );
 const seatFields =
@@ -126,7 +126,7 @@ const num = (n, max = 4096) => Number.isInteger(n) && n >= 0 && n <= max;
 const array = (x, max = 128) => Array.isArray(x) && x.length <= max;
 const nested = new Set(
   (
-    "A B at queue memory expires fresh burned trample carrier dropRound handoffRound id team leader pos kind name hp maxHP order parked group boarded aboard tier stun turn owner remaining trail index path from to moves steps route age heat source duration target active cooldowns special " +
+    "A B at queue memory expires fresh burned trample carrier dropRound handoffRound id team leader pos kind name hp maxHP order parked group boarded aboard tier chaser pursuit stun turn owner remaining trail index path from to moves steps route age heat source duration target active cooldowns special " +
     [...utilities, ...weapons].join(" ")
   ).split(" "),
 );
@@ -347,7 +347,20 @@ export function normalizeMatchTape(raw) {
     for (const k of ["crates", "repairs", "boosts", "ammoPacks", "pickups"])
       check(array(s[k], 1320) && s[k].every(point));
     check(
-      s.patrol.every((u) => num(u.tier, 3) && u.tier > 0 && num(u.hp, 5)) &&
+      (s.patrolReport == null || typeof s.patrolReport === "string") &&
+        s.patrol.every(
+          (u, i) =>
+            u.id === "P" + i &&
+            typeof u.name === "string" &&
+            num(u.tier, 3) &&
+            u.tier > 0 &&
+            num(u.hp, 5) &&
+            (u.chaser == null || typeof u.chaser === "boolean") &&
+            (u.pursuit == null ||
+              (typeof u.pursuit === "string" &&
+                /^(D?A[12]|W[1-4])$/.test(u.pursuit))) &&
+            (u.path == null || (array(u.path, 2) && u.path.every(point))),
+        ) &&
         s.workers.every((u) => typeof u.name === "string" && num(u.hp, 5)),
     );
     if (s.mode === "hill")
