@@ -11,6 +11,7 @@ import {
   History,
   Film,
 } from "lucide";
+import { dailyPath } from "./clip-link.js";
 import { $, icon } from "./ui.js";
 import "./navigation.css";
 
@@ -22,11 +23,30 @@ const labels = {
   feedback: "Feedback",
 };
 const section = location.pathname.split("/")[1];
-const page = document.querySelector("meta[name=glhf][content=multiplayer]")
-  ? "multiplayer"
-  : Object.hasOwn(labels, section)
-    ? section
-    : "solo";
+const arena = !!document.querySelector("meta[name=glhf][content=multiplayer]");
+export const daily = location.pathname.replace(/\/$/, "") === dailyPath;
+export const communityPlayer = daily || (arena && section === "replay");
+const page = communityPlayer
+  ? "community"
+  : arena
+    ? "multiplayer"
+    : Object.hasOwn(labels, section)
+      ? section
+      : "solo";
+const returnLabels = {
+  ...labels,
+  daily: "Daily top five",
+  clip: "Clip",
+  recording: "Replay",
+};
+const clip = new URLSearchParams(location.search).has("clip");
+const source = daily
+  ? "daily"
+  : communityPlayer
+    ? clip
+      ? "clip"
+      : "recording"
+    : page;
 const game = page === "solo" || page === "multiplayer";
 const pending = "glhf-next-page";
 const back = $("#nav-back");
@@ -38,7 +58,7 @@ try {
   sessionStorage.removeItem(pending);
   if (
     from?.path === location.pathname &&
-    Object.hasOwn(labels, from.page) &&
+    Object.hasOwn(returnLabels, from.page) &&
     Date.now() - from.time < 30000 &&
     performance.getEntriesByType("navigation")[0]?.type === "navigate"
   ) {
@@ -58,10 +78,10 @@ export function returnToPreviousPage() {
 }
 function syncBack() {
   const previous = history.state?.returnTo;
-  back.hidden = !Object.hasOwn(labels, previous);
+  back.hidden = !Object.hasOwn(returnLabels, previous);
   if (!back.hidden) {
     back.innerHTML =
-      icon(ArrowLeft) + "<span>Back to " + labels[previous] + "</span>";
+      icon(ArrowLeft) + "<span>Back to " + returnLabels[previous] + "</span>";
     back.onclick = returnToPreviousPage;
   }
 }
@@ -93,10 +113,15 @@ if (game) {
   button.innerHTML = link.innerHTML;
   button.title = button.textContent;
   link.replaceWith(button);
+} else if (communityPlayer) {
+  $("#site-actions").replaceChildren($("#sound"));
+  const kind = daily || clip ? "highlight" : "replay";
+  nav
+    .querySelector(`a[href="/community?kind=${kind}"]`)
+    .setAttribute("aria-current", "page");
 } else $("#site-actions").replaceChildren();
 
-// Ordinary page navigation stays in this tab. Keep a running mission or
-// replay alive if someone follows a link while watching or playing.
+// Only protect an active game. Recordings and the gallery use ordinary links.
 export function keepGameOpen(on) {
   for (const link of nav.querySelectorAll("a")) {
     link.target = on ? "_blank" : "_self";
@@ -161,7 +186,7 @@ document.addEventListener("click", (e) => {
   try {
     sessionStorage.setItem(
       pending,
-      JSON.stringify({ page, path: link.pathname, time: Date.now() }),
+      JSON.stringify({ page: source, path: link.pathname, time: Date.now() }),
     );
   } catch {}
 });

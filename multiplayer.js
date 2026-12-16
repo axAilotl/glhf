@@ -1,6 +1,5 @@
-import { keepGameOpen, localTool, returnToPreviousPage } from "./navigation.js";
+import { keepGameOpen, localTool } from "./navigation.js";
 import { installMixer, music } from "./mixer.js";
-import { linkedClip } from "./feature-clips.js";
 import { matchEffects } from "./match-sound.js";
 import { coatMatch } from "./slime-coat.js";
 import { CircleHelp, Link2 } from "lucide";
@@ -32,7 +31,7 @@ let room,
   film,
   publicLink;
 const query = new URLSearchParams(location.search);
-const shared = location.pathname.match(/^\/(map|replay)\/([a-f0-9]{32})\/?$/);
+const shared = /^\/map\/[a-f0-9]{32}\/?$/.test(location.pathname);
 const key = location.hash.match(/^#([a-f0-9]{32})\/([a-f0-9]{32})$/);
 const home = () => location.assign("/multiplayer");
 localTool("foundry", "#open-foundry");
@@ -55,29 +54,23 @@ installMixer();
 function header() {
   const host = state?.canHost && !playingBack;
   if (!playingBack) music(state?.phase === "playing");
-  keepGameOpen(playingBack || state?.phase === "playing");
+  keepGameOpen(!playingBack && state?.phase === "playing");
   $("#link").hidden = !host;
   $("#link").setAttribute("aria-label", "Invites");
   $("#link").innerHTML = icon(Link2) + "Invites";
   $("#link").onclick = api.invites;
   $("#history").disabled = playingBack || state?.phase === "playing";
 }
-function watch(tape, opts, back) {
+function watch(tape) {
   playingBack = true;
   header();
-  watchMatch(
-    tape,
-    () => {
-      if (back) return back();
-      if (shared && returnToPreviousPage()) return;
-      playingBack = false;
-      if (shared || query.has("import")) return home();
-      render();
-    },
-    opts,
-  );
+  watchMatch(tape, () => {
+    playingBack = false;
+    if (query.has("import")) return home();
+    render();
+  });
 }
-const library = () => matchLibrary((t) => watch(t));
+const library = () => matchLibrary(watch);
 $("#history").onclick = library;
 async function request(body) {
   const response = await fetch(
@@ -311,21 +304,8 @@ async function start() {
       select(board);
       if (!shared) api.edit(board);
     } else {
-      const tape = normalizeMatchTape(item.data);
-      const url = shared ? location.origin + location.pathname : null;
-      const clip =
-        url && query.has("clip") && linkedClip(tape, query.get("clip"));
-      watch(tape, {
-        url,
-        step: Number(query.get("at")),
-        ...(clip && { reel: [{ tape, url, clip }] }),
-      });
+      watch(normalizeMatchTape(item.data));
     }
-  } else if (query.has("highlights")) {
-    playingBack = true;
-    header();
-    const { highlightStudio } = await import("./highlight-studio.js");
-    await highlightStudio(watch);
   } else {
     const previous = history.state?.lobby;
     if (previous) {

@@ -126,3 +126,31 @@ export function localBooth(frames) {
   }
   return track;
 }
+
+// A call can land several steps after the play. If the cut has no hosts,
+// let the first exchange from the rest of this turn or the next one play
+// over the final shot. Keep later moves, notes and player chat off the reel.
+export function replayTrack(tape, frames, clip) {
+  // Resolve the same track as the full replay before trimming a legacy
+  // capture. A recorded empty track explicitly means silence.
+  const calls = tape.booth ?? localBooth(frames);
+  if (!clip) return { events: tape.events, public: tape.public, booth: calls };
+  const { start, end } = clip;
+  const inside = ({ seq }) => seq >= start && seq <= end;
+  const track = {
+    events: tape.events.filter(inside),
+    public: tape.public.filter(inside),
+    booth: calls.filter(inside),
+  };
+  if (track.booth.length) return track;
+
+  const next = calls.find((line) => line.seq > end);
+  if (!next) return track;
+  const turn = tape.events[end - 1].turnIndex;
+  const callTurn = tape.events[next.seq - 1].turnIndex;
+  if (Number.isInteger(turn) && (callTurn === turn || callTurn === turn + 1))
+    track.booth = calls
+      .filter((line) => line.seq === next.seq)
+      .map((line) => ({ ...line, seq: end }));
+  return track;
+}

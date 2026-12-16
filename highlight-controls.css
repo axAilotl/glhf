@@ -29,3 +29,9 @@
 .match-screen .mp-highlight button.clip-out:hover {
   color: #ffc198;
 }
+
+#cut-progress {
+  grid-column: 1/-1;
+  margin: 5vh auto;
+  color: #53564b;
+}

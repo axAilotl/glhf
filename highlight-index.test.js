@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import {
   dailyShow,
+  featuredClips,
   highlightSchema,
   validDay,
   storeFeatures,
   unindexed,
 } from "./highlight-index.js";
 
-test("daily archive covers the full UTC day across pages, ignoring non-Arena posts", (t) => {
+function archiveDb(t) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(
@@ -23,6 +24,11 @@ test("daily archive covers the full UTC day across pages, ignoring non-Arena pos
       return rows;
     },
   };
+  return { db, sql };
+}
+
+test("daily archive covers the full UTC day across pages, ignoring non-Arena posts", (t) => {
+  const { db, sql } = archiveDb(t);
   const show = (day) => dailyShow(sql, day);
   assert.deepEqual(show().matches, []);
   const insert = (id, date, auto = true) =>
@@ -63,19 +69,7 @@ test("daily archive covers the full UTC day across pages, ignoring non-Arena pos
 });
 
 test("archive picks only update listed Arena recordings and cannot overwrite a newer review", (t) => {
-  const db = new DatabaseSync(":memory:");
-  t.after(() => db.close());
-  db.exec(
-    "CREATE TABLE posts(id TEXT PRIMARY KEY,created INTEGER,card TEXT);" +
-      highlightSchema,
-  );
-  const sql = {
-    exec(query, ...args) {
-      const rows = db.prepare(query).all(...args);
-      rows.toArray = () => rows;
-      return rows;
-    },
-  };
+  const { db, sql } = archiveDb(t);
   for (const [id, auto, created] of [
     ["manual", false, 1],
     ["older", true, 2],
@@ -104,4 +98,83 @@ test("archive picks only update listed Arena recordings and cannot overwrite a n
     { id: "quiet", picks: [] },
     { id: "rank", picks: [pick] },
   ]);
+});
+
+test("the Community top five use the latest playable day and daily reel tie order", (t) => {
+  const { db, sql } = archiveDb(t);
+  const labels = { goal: "Last Bus", layout: "Bus stop" };
+  function add(id, date, picks, auto = true) {
+    db.prepare("INSERT INTO posts VALUES(?,?,?)").run(
+      id,
+      Date.parse(date),
+      JSON.stringify({ auto, ...labels, title: "Not in the teaser" }),
+    );
+    db.prepare("INSERT INTO highlights VALUES(?,?)").run(
+      id,
+      JSON.stringify(picks),
+    );
+  }
+  const assist = {
+    start: 1,
+    end: 6,
+    round: 2,
+    score: 120,
+    category: "Assist",
+    title: "Clear",
+    bot: "Biscuit",
+    mic: { channel: "Booth", index: 3 },
+  };
+  const finish = { ...assist, category: "Photo finish", score: 95 };
+  const relay = { ...assist, category: "Relay", score: 95 };
+  const boarding = { ...assist, category: "Boarding", score: 78 };
+  add("manual", "2026-12-21", [assist], false);
+  add("unlisted", "2026-12-20", [assist]);
+  db.exec("DELETE FROM posts WHERE id='unlisted'");
+  add("quiet", "2026-12-18", []);
+  add("unqualified", "2026-12-17", [{ ...assist, score: 48 }]);
+  add("legacy", "2026-12-16", [{ score: 120 }]);
+  assert.deepEqual(featuredClips(sql), {
+    day: null,
+    earlier: null,
+    later: null,
+    clips: [],
+  });
+  add("prior", "2026-12-14T23:59:59.999Z", [assist]);
+  add("first", "2026-12-15", [assist, { ...relay, score: 119 }]);
+  add("b", "2026-12-15T12:00Z", [finish]);
+  add("c", "2026-12-15T12:00Z", [relay]);
+  const another = { ...assist, score: 118 };
+  for (let i = 0; i < 14; i++)
+    add("repeat" + i, "2026-12-15T23:59:59.999Z", [another]);
+  assert.deepEqual(featuredClips(sql), {
+    day: "2026-12-15",
+    earlier: "2026-12-14",
+    later: "2026-12-16",
+    clips: [
+      { id: "first", clip: assist, ...labels },
+      { id: "c", clip: relay, ...labels },
+      { id: "b", clip: finish, ...labels },
+      { id: "repeat9", clip: another, ...labels },
+      { id: "repeat8", clip: another, ...labels },
+    ],
+  });
+  storeFeatures(sql, "quiet", [boarding]);
+  assert.deepEqual(featuredClips(sql), {
+    day: "2026-12-18",
+    earlier: "2026-12-17",
+    later: null,
+    clips: [{ id: "quiet", clip: boarding, ...labels }],
+  });
+  assert.deepEqual(featuredClips(sql, "2026-12-14"), {
+    day: "2026-12-14",
+    earlier: null,
+    later: "2026-12-15",
+    clips: [{ id: "prior", clip: assist, ...labels }],
+  });
+  assert.deepEqual(featuredClips(sql, "2026-12-17"), {
+    day: "2026-12-17",
+    earlier: "2026-12-16",
+    later: "2026-12-18",
+    clips: [],
+  });
 });

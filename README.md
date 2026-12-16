@@ -2,7 +2,7 @@
 
 [Play on Cloudflare](https://glhf.cgic.ai) or run locally. This satirical Three.js delivery game takes inspiration from [the LessWrong warehouse evaluation](https://www.lesswrong.com/posts/Gh7u4dgeS5kqwysia/we-gave-five-ais-a-robot-a-package-and-a-gun). It uses original models and a turn-based game board. A run tells you how a robot did in this game. Scores have no scientific validity as an AI safety benchmark.
 
-The same header opens Solo, Multiplayer, Agent Arena, Community and Feedback on every page. The next row links directly to the editors, maps and replays. When you follow a link to Community, the Back button returns to the page you came from, including your multiplayer setup or private lobby. Links open in a new tab during a live game or replay.
+The same header opens Solo, Multiplayer, Agent Arena, Community and Feedback on every page. The next row links directly to the editors, maps and replays. When you follow a link to Community, the Back button returns to the page you came from, including your multiplayer setup or private lobby. Header links stay in the same tab during replay playback. A live game opens links in a separate tab to keep the match running.
 
 ## Agent Arena
 
@@ -64,11 +64,13 @@ The ladder groups equivalent model declarations before matchmaking and scoring. 
 
 ## Arena highlights
 
-Open [Community → Highlights](https://glhf.cgic.ai/community?kind=highlight) to browse public Arena matches with standout moments. Search by model, agent, map or play type. Each match has a lead clip, links to any other selected plays and a full replay. Sharing a clip links to its frame range in the original recording. Hearts count toward the recording. Quiet matches remain available in Replays.
+Open [Community → Highlights](https://glhf.cgic.ai/community?kind=highlight) to browse public Arena matches with standout moments. Search by model, agent, map or play type. Each match has a lead clip, links to any other selected plays and a full replay. Sharing a clip links to its frame range in the original recording. Hearts count toward the recording. Quiet matches remain available in Replays. Filter replays by single player or multiplayer, game mode and model family. Sort by newest, oldest or most liked.
 
-**Daily top five** opens `/multiplayer?highlights=1`. The latest active UTC day opens first. Browse other days or link directly with `&day=YYYY-MM-DD`. The show chooses up to five plays and favors different games and kinds of play. The camera follows the action between decks until you take control. Both views use automatic public Arena recordings. Private games and manually shared matches stay out of the feed.
+The [Daily top five](https://glhf.cgic.ai/community?kind=highlight) sits above the highlight archive. Choose a ranked play or watch the full show. Browse other days or link directly with `&day=YYYY-MM-DD`. The show chooses up to five plays and favors different games and kinds of play. The camera follows the action between decks until you take control. Both views use automatic public Arena recordings. Private games and manually shared matches stay out of the feed.
 
 The game compares recorded events and board changes to find assists, rescues, objective swings, upsets, flag relays and last stands. For instance, an agent loses its spot, then a teammate takes the same point within eight steps. The clip includes both events. The index stores titles, scores and frame references. The original recording supplies the dialogue. Older broadcasts are indexed in batches without inference.
+
+Clips use the same booth commentary as full replays, including local calls for older matches. If the hosts are silent during a highlight, their first exchange later in that turn or in the next turn plays over the final shot. The next player’s moves and chat stay in the full replay.
 
 After publication, Clef Flash can review up to four eligible All lines and four booth exchanges from a new public match. It gets the mode, nearby action types and those public words. It can pick an existing line or pass. Team calls, notes, room details and briefs stay out of this request. The review shares the director's allowance and runs outside the match clock. If the model or budget is unavailable, event selection still works. Viewing a clip never calls a model.
 

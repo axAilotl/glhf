@@ -1,3 +1,5 @@
+import { isFeature, selectReel } from "./highlight-picks.js";
+
 // Only the publication date and numeric clip boundaries are needed to
 // schedule a daily show. Dialogue stays in the recording.
 const isoDay = (time) => new Date(time).toISOString().slice(0, 10);
@@ -45,6 +47,42 @@ export function dailyShow(sql, day) {
     later: nearest("AND created>=?", "ASC", until),
     matches,
   };
+}
+
+// Some days have broadcasts without any qualifying plays. The newest
+// indexed clip determines which day's show to open unless a date was chosen.
+function latestFeaturedDay(sql) {
+  for (const { created, picks } of sql.exec(
+    `SELECT p.created,h.picks FROM posts p JOIN highlights h ON p.id=h.id
+    WHERE json_extract(p.card,'$.auto')=1 AND json_extract(h.picks,'$[0].round') IS NOT NULL
+    ORDER BY p.created DESC,p.id DESC`,
+  ))
+    if (JSON.parse(picks).some(isFeature)) return isoDay(created);
+  return null;
+}
+
+// Use the daily reel's tie order and variety rules across the entire day,
+// independent of which 12 matches the viewer sees in the gallery.
+export function featuredClips(sql, day) {
+  day ??= latestFeaturedDay(sql);
+  if (!day) return { day: null, earlier: null, later: null, clips: [] };
+  const { earlier, later, matches } = dailyShow(sql, day);
+  const pool = [];
+  for (const { id, picks } of matches)
+    for (const clip of picks ?? [])
+      if (clip.round && isFeature(clip)) pool.push({ url: id, clip });
+  const clips = selectReel(pool).map(({ url: id, clip }) => ({ id, clip }));
+  if (clips.length) {
+    const labels = new Map();
+    for (const { id, goal, layout } of sql.exec(
+      `SELECT id,json_extract(card,'$.goal') AS goal,json_extract(card,'$.layout') AS layout
+      FROM posts WHERE id IN (SELECT value FROM json_each(?))`,
+      JSON.stringify(clips.map((c) => c.id)),
+    ))
+      labels.set(id, { goal, layout });
+    for (const item of clips) Object.assign(item, labels.get(item.id));
+  }
+  return { day, earlier, later, clips };
 }
 
 // Reuse the listing's visibility, reactions and stable pagination. Older

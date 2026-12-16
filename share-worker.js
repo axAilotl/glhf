@@ -1,3 +1,4 @@
+import { dailyPath } from "./clip-link.js";
 import { featureIndex } from "./feature-clips.js";
 import { chooseMoment } from "./highlight-editor.js";
 import { validDay } from "./highlight-index.js";
@@ -229,11 +230,14 @@ export async function readUpload(req, limit = 3000000) {
 
 export async function routeShare(req, env, url) {
   const read = req.method === "GET" || req.method === "HEAD";
-  if (/^\/community\/?$/.test(url.pathname) && read) {
+  const path = url.pathname.replace(/\/$/, "");
+  if ((path === "/community" || path === dailyPath) && read) {
     const shell = await env.ASSETS.fetch(new Request(new URL("/", req.url)));
     const html = (await shell.text()).replace(
       /<title>.*?<\/title>/,
-      "<title>Community · GLHF</title>",
+      path === dailyPath
+        ? "<title>Daily top five · Community · GLHF</title>"
+        : "<title>Community · GLHF</title>",
     );
     return new Response(req.method === "HEAD" ? null : html, {
       headers: {

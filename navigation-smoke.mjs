@@ -178,6 +178,104 @@ async function returnToLobby() {
   await page.close();
 }
 
+// The daily picks belong to the gallery even on days with no recordings.
+async function communityHighlights() {
+  const page = await open("/agents", 1440);
+  page.context().on("page", () => errors.push("Community opened a new tab"));
+  const gallery = "/community?kind=highlight";
+  async function checkDaily() {
+    await page.waitForSelector("main [data-kind=highlight][aria-current=page]");
+    await page
+      .locator("#daily-picks")
+      .getByRole("heading", { name: /daily top five/i })
+      .waitFor();
+    assert.equal(new URL(page.url()).pathname, "/community");
+    assert.equal(new URL(page.url()).searchParams.get("kind"), "highlight");
+    assert.doesNotMatch(await page.title(), /multiplayer/i);
+    assert.equal(
+      await page.getAttribute("#site-pages [aria-current=page]", "href"),
+      "/community",
+    );
+    assert.equal(
+      await page.getAttribute(link(gallery), "aria-current"),
+      "page",
+    );
+    assert.equal(await page.locator('header a[target="_blank"]').count(), 0);
+  }
+
+  await page.getByRole("link", { name: "Watch highlights" }).click();
+  await checkDaily();
+  await page.waitForSelector("#daily-picks .daily-header");
+  // Local archives can be empty. With recordings, exercise both playback
+  // entry points and the return trip through the main navigation.
+  const picks = page.locator("#daily-picks [data-clip]");
+  const count = await picks.count();
+  assert.ok(count <= 5);
+  if (count) {
+    for (const control of [picks.first(), page.locator("#cut-play")]) {
+      await control.click();
+      await page.waitForSelector(".mp-highlight", { timeout: 30000 });
+      assert.equal(
+        await page.getAttribute(link(gallery), "aria-current"),
+        "page",
+      );
+      assert.equal(
+        await page.getAttribute("#site-pages [aria-current=page]", "href"),
+        "/community",
+      );
+      assert.equal(await page.locator('header a[target="_blank"]').count(), 0);
+      assert.doesNotMatch(await page.title(), /multiplayer/i);
+      await page.click("[data-match-tool=exit]");
+      await checkDaily();
+      await picks.first().waitFor();
+    }
+  }
+  await page.click("#community");
+  await page.waitForSelector("main [data-kind=replay][aria-current=page]");
+  await go(page, "/agents", true);
+
+  const day = "2026-12-16";
+  await page.goto(origin + "/multiplayer?highlights=1&day=" + day);
+  await checkDaily();
+  assert.equal(new URL(page.url()).searchParams.get("day"), day);
+  await page.click(link("/community?kind=replay"));
+  await page.waitForSelector("main [data-kind=replay][aria-current=page]");
+  assert.equal(await page.isVisible("#daily-picks"), false);
+  assert.equal(new URL(page.url()).searchParams.has("day"), false);
+  await replayFilters(page);
+  await page.close();
+}
+
+async function replayFilters(page) {
+  await page.selectOption("#players", "multi");
+  await page.selectOption("#mode", "hill");
+  await page.selectOption("#sort", "old");
+  await page.fill("#query", "courier");
+  await page.waitForURL((url) => url.searchParams.get("q") === "courier");
+  const url = new URL(page.url());
+  assert.equal(url.searchParams.get("players"), "multi");
+  assert.equal(url.searchParams.get("mode"), "hill");
+  assert.equal(url.searchParams.get("sort"), "old");
+  await page.reload();
+  await page.waitForSelector("#players");
+  assert.equal(await page.inputValue("#players"), "multi");
+  assert.equal(await page.inputValue("#mode"), "hill");
+  assert.equal(await page.inputValue("#sort"), "old");
+  assert.equal(await page.inputValue("#query"), "courier");
+
+  await page.selectOption("#players", "solo");
+  assert.equal(await page.inputValue("#mode"), "");
+  await page.selectOption("#mode", "Ghost");
+  assert.equal(new URL(page.url()).searchParams.get("mode"), "Ghost");
+  await page.click("#clear-filters");
+  assert.equal(await page.inputValue("#players"), "");
+  assert.equal(await page.inputValue("#mode"), "");
+  assert.equal(await page.inputValue("#sort"), "new");
+  assert.equal(await page.inputValue("#query"), "");
+  for (const key of ["players", "mode", "sort", "q"])
+    assert.equal(new URL(page.url()).searchParams.has(key), false, key);
+}
+
 async function mobile() {
   const page = await open("/agents", 390);
   await go(page, "/feedback");
@@ -208,10 +306,11 @@ async function mobile() {
 try {
   await coldNavigation();
   await returnToLobby();
+  await communityHighlights();
   await mobile();
   assert.deepEqual(errors, []);
   console.log(
-    "Shared header, contextual back, multiplayer draft, mobile maps and replay libraries passed",
+    "Shared header, contextual back, multiplayer draft, same-tab Community highlights, replay filters, mobile maps and replay libraries passed",
   );
 } finally {
   await browser.close();
