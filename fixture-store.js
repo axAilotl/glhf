@@ -461,7 +461,8 @@ export class FixtureStore {
       case "set_rounds":
       case "add_rounds": {
         const list = sessionRounds(rounds, s.teamSize, !!s.coop);
-        if (!list.length) throw Error("Supply at least one round.");
+        if (!list.length && action === "add_rounds")
+          throw Error("Supply at least one round.");
         s.rounds =
           action === "add_rounds"
             ? [...s.rounds, ...list]

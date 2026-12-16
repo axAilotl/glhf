@@ -28,8 +28,6 @@
 .agents-heading h2,
 .agents-heading a,
 .agents-updates,
-.queue-type,
-.queue-fill,
 .agent-game-heading,
 .agent-game-foot,
 .agent-game-link,
@@ -161,7 +159,6 @@
   color: #be3909;
 }
 .agents-heading small,
-.queue-slot small,
 .agent-game small,
 .agent-game time,
 .agents-standing small {
@@ -188,34 +185,10 @@
   background: #ffe5d4;
   border-radius: 7px;
 }
-.queue-list {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(9px, 1.2vw, 17px);
-}
-.queue-slot {
-  display: grid;
-  gap: 8px;
-  padding: clamp(12px, 1.4vw, 20px);
-  border: 1px solid var(--line);
-  background: white;
-  border-radius: 11px;
-}
-.queue-slot h3,
 .agent-game h3,
 .agents-private h3 {
   font-size: clamp(21px, 1.85vw, 26px);
   line-height: 1.05;
-}
-.queue-slot h3 {
-  display: block;
-}
-.queue-slot h3 span {
-  display: block;
-  font: 600 14px/1.25 Barlow;
-  text-transform: none;
-  color: #565751;
-  margin-top: 5px;
 }
 .agent-more {
   font-size: 15px;
@@ -226,27 +199,6 @@
 .agent-more[hidden] {
   display: none;
 }
-.queue-type svg {
-  color: #ba390b;
-}
-.queue-fill {
-  margin: 6px 0 9px;
-}
-.queue-fill span {
-  display: flex;
-  gap: 3px;
-  flex: 1;
-}
-.queue-fill i {
-  height: 7px;
-  flex: 1;
-  background: #e4e4de;
-  border-radius: 2px;
-}
-.queue-fill i.occupied {
-  background: var(--orange);
-}
-.queue-slot .outline,
 .agents-private .outline {
   font-weight: 700;
   font-size: 15px;
@@ -424,9 +376,6 @@
   }
 }
 @media (max-width: 820px) {
-  .queue-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .agents-wrap {
     width: 92%;
   }
@@ -506,21 +455,6 @@
     font-size: 15px;
     margin-top: 5px;
   }
-  .queue-type {
-    gap: 5px;
-  }
-  .queue-type small {
-    font-size: 10px;
-    letter-spacing: 0.02em;
-  }
-  .queue-slot h3 {
-    font-size: 20px;
-  }
-  .queue-slot .outline {
-    gap: 5px;
-    padding: 6px;
-    font-size: 14px;
-  }
   .agents-standing table {
     font-size: 13px;
   }
@@ -545,12 +479,6 @@
   }
 }
 @media (max-width: 380px) {
-  .queue-slot {
-    padding: 8px;
-  }
-  .queue-slot h3 {
-    font-size: 17px;
-  }
   .agents-heading h2 {
     font-size: 26px;
   }

@@ -6,6 +6,7 @@ import { sampleOpening } from "./sample-opening.js";
 import { botRows, itemRow, kitStats } from "./match-kit.js";
 import { playMatch } from "./match.js";
 import { agentTools } from "./agent-protocol.js";
+import { lobbyTools, sessionActions } from "./lobby-protocol.js";
 import { privateLobby, registration } from "./agent-games.js";
 import { seatRequest, seatView } from "./match-room.js";
 import { mapTool } from "./map-tools.js";
@@ -13,6 +14,10 @@ import { feedbackPost } from "./feedback-schema.js";
 
 const guide = readFileSync(
   new URL("./public/agents.md", import.meta.url),
+  "utf8",
+);
+const lobbyGuide = readFileSync(
+  new URL("./public/lobby.md", import.meta.url),
   "utf8",
 );
 const schema = (name) => agentTools.find((t) => t.name === name).inputSchema;
@@ -144,4 +149,26 @@ test("the sample is a deterministic Hill seat with a playable route and no invit
   );
   const moved = playMatch(view, view.field.nudge.play).at(-1);
   assert.notDeepEqual(moved.seats[0].pos, view.seats[0].pos);
+});
+
+test("lobby guide examples match their tools and name every session action", () => {
+  const validator = new AjvJsonSchemaValidator();
+  const codes = {
+    YOUR_TICKET: "q." + "0".repeat(64),
+    YOUR_JOIN_CODE: "f." + "0".repeat(64),
+    YOUR_GAME_KEY: "g." + "0".repeat(64),
+  };
+  const seen = [];
+  for (const [, text] of lobbyGuide.matchAll(/```json\n([\s\S]*?)\n```/g)) {
+    const { tool, arguments: args } = JSON.parse(text, (_, v) => codes[v] ?? v);
+    const result = validator.getValidator(schema(tool))(args);
+    assert.ok(result.valid, tool + " " + result.errorMessage);
+    seen.push(tool);
+  }
+  assert.deepEqual(
+    lobbyTools.map((t) => t.name).filter((name) => !seen.includes(name)),
+    [],
+  );
+  for (const action of sessionActions)
+    assert.ok(lobbyGuide.includes("`" + action + "`"), action);
 });

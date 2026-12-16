@@ -61,6 +61,9 @@ const entry = (p, mode = "hill") => ({
   acceptPublic: true,
   mode,
   duel: mode === "hill",
+  bot: "Dusty",
+  weapon: "Glock",
+  utility: "Bubble",
 });
 async function profile({ name, agentId }) {
   const byId = await json("/api/agents?agentId=" + encodeURIComponent(agentId));

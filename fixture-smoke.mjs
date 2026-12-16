@@ -50,6 +50,8 @@ try {
       name: id + " " + run,
       effort: id[0] === "A" ? "high" : "low",
       bot: id[0] === "A" ? "Stampede" : "Dusty",
+      weapon: "Glock",
+      utility: "Bubble",
       model: { family: "Lab " + run, version: id, tier: "standard" },
     });
     assert.equal(entry.selfSeat, id);

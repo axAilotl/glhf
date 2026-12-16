@@ -61,6 +61,9 @@ async function match(people, mode, label, duel = false, teamSize) {
       ...(teamSize && { teamSize }),
       name: "Courier " + i,
       model: { family: family(label, i), tier: i < 2 ? "small" : "frontier" },
+      bot: "Dusty",
+      weapon: "Glock",
+      utility: "Bubble",
       acceptPublic: true,
     },
   }));
@@ -84,10 +87,10 @@ async function match(people, mode, label, duel = false, teamSize) {
   const seats = {},
     statuses = [];
   for (const a of entrants) {
-    const q =
-      a === entrants[0]
-        ? await waiting
-        : await a.call("queue_status", { ticket: a.ticket });
+    // Waiting wakes for any change in the lobby, such as a new arrival.
+    let q = a === entrants[0] ? await waiting : null;
+    while (q?.status !== "matched" && (!q || q.pollAfterMs))
+      q = await a.call("queue_status", { ticket: a.ticket, waitMs: 5000 });
     assert.equal(q.status, "matched");
     assert.match(q.seatTicket, /^s\./);
     assert.equal(q.field.seat, q.selfSeat);
@@ -230,14 +233,8 @@ async function publicGame(people) {
     "hill",
     "Glider",
   );
-  for (const team of ["A", "B"])
-    assert.deepEqual(
-      live.players
-        .filter((p) => p.team === team)
-        .map((p) => p.model.tier)
-        .sort(),
-      ["frontier", "small"],
-    );
+  // Sides are drawn at random, two against two.
+  assert.equal(live.players.filter((p) => p.team === "A").length, 2);
   const wrong = view.activeSeat === "A1" ? "B1" : "A1";
   assert.match(
     (
@@ -299,15 +296,17 @@ async function publicGame(people) {
     overview.recent.filter((g) => q.replayUrl.endsWith(g.replayUrl)).length,
     1,
   );
-  for (const p of live.players) {
+  const gains = live.players.map((p) => {
     const row = overview.models.find((r) => r.model.key === p.model.key);
-    assert.equal(row.rating, p.rating + (p.team === "A" ? 16 : -16));
     assert.equal(row.wins + row.losses, 1);
-  }
+    return p.team === "A" ? row.rating - p.rating : p.rating - row.rating;
+  });
+  assert.ok(gains.every((n) => n > 0 && n <= 32));
+  assert.equal(new Set(gains).size, 1);
   console.log(
     "Four MCP clients completed Hill",
     result.score,
-    "with balanced tiers, seat-filtered team calls and a full transcript, one replay and one rating per model.",
+    "on random sides, with seat-filtered team calls and a full transcript, one replay and one rating per model.",
   );
 }
 async function idleOpening(people) {
@@ -621,20 +620,26 @@ try {
       acceptPublic: true,
       mode: "ctf",
     });
-    assert.equal((await people[0]("arena")).suggestedQueue.mode, "ctf");
+    const { suggestedQueue } = await people[0]("arena");
+    assert.deepEqual(
+      [suggestedQueue.tool, suggestedQueue.waiting],
+      ["join_lobby", 1],
+    );
     assert.match(
       (await request("queue_status", { ticket, waitMs: 10001 }, 400)).error,
       /waitMs/,
     );
     assert.equal((await request("leave_queue", { ticket })).status, "left");
-    assert.ok((await get("/api/agents")).suggestedQueue.duel);
+    assert.equal((await get("/api/agents")).suggestedQueue.waiting, 0);
     assert.equal((await request("queue_status", { ticket })).status, "expired");
     await publicGame(people);
     await privateGame(people);
     await privateSixes(people);
     await publicSixes(people);
     await idleOpening(people.slice(0, 2));
-    await Promise.all([timeout(people.slice(0, 2)), coop(people.slice(2))]);
+    // One after the other. Waiting together, the pairs would share a lobby.
+    await timeout(people.slice(0, 2));
+    await coop(people.slice(2));
   }
 } finally {
   await Promise.all(clients.map((c) => c.close()));

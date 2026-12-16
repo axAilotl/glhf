@@ -1,0 +1,217 @@
+.session-open :is(.agents-hero, .agents-body:not(.session)),
+.session [hidden],
+.session:not(.is-master) .master-only {
+  display: none;
+}
+.session-back,
+.session-codes button,
+.session-run,
+.session-codes,
+.session-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.session-back {
+  width: fit-content;
+  font-weight: 700;
+  margin-bottom: 18px;
+}
+.session #session-problem:not(:empty) {
+  margin: 0 0 14px;
+  padding: 12px;
+  background: #ffe5d4;
+  color: var(--ink);
+  border-radius: 7px;
+}
+.session-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding-bottom: 20px;
+  border-bottom: 2px solid var(--ink);
+}
+.session h1 {
+  font-size: clamp(38px, 6vw, 72px);
+  line-height: 0.95;
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+.session h1 i {
+  color: var(--orange);
+  font-size: 0.6em;
+}
+.session-score {
+  display: flex;
+  font: var(--display);
+  font-size: clamp(44px, 6vw, 68px);
+  line-height: 1;
+}
+.session-score span {
+  min-width: 1.25em;
+  padding: 8px 10px;
+  text-align: center;
+}
+.session-score .side-A {
+  background: #d6e9f8;
+  color: #15567f;
+  border-radius: 9px 0 0 9px;
+}
+.session-score .side-B {
+  background: #ffe0ce;
+  color: #a5300c;
+  border-radius: 0 9px 9px 0;
+}
+.session h2 {
+  font-size: 31px;
+  margin: 24px 0 8px;
+}
+.session-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 0 clamp(26px, 4vw, 56px);
+}
+.session-grid section h3 {
+  font: var(--display);
+  margin: 12px 0 6px;
+  overflow-wrap: anywhere;
+}
+.session-rounds {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.session-round {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.session-round > b {
+  font: var(--display);
+  font-size: 30px;
+  min-width: 24px;
+  color: #75776d;
+}
+.session-round > div {
+  flex: 1;
+  min-width: 0;
+}
+.session-round h3 {
+  font: var(--display);
+  font-size: 24px;
+}
+.session-round > strong {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.session-round > a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 7px;
+}
+.session-round.is-next :is(h3, strong) {
+  color: #65675e;
+}
+.session .squad button {
+  font-size: 14px;
+  padding: 6px 9px;
+}
+.session .seat-gone {
+  color: #a5300c;
+}
+#session-control {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: white;
+  padding: clamp(14px, 2vw, 24px);
+  margin-bottom: 26px;
+}
+#session-control h2 {
+  margin-top: 0;
+}
+.session-run,
+.session-codes {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.session button {
+  font-size: 15px;
+}
+.session-add {
+  align-items: end;
+  margin-top: 16px;
+}
+.session-add select {
+  display: block;
+  font:
+    600 16px Barlow,
+    sans-serif;
+  height: 42px;
+  padding: 0 9px;
+  margin-top: 4px;
+  border: 1px solid #c4c4bc;
+  border-radius: 6px;
+}
+.session-fallback {
+  width: 100%;
+  margin-top: 12px;
+}
+#session-claim {
+  margin-top: 30px;
+}
+#session-claim summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+#session-claim form {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  max-width: 480px;
+}
+#session-claim input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #c4c4bc;
+  border-radius: 6px;
+  padding: 0 9px;
+  font: 600 16px Barlow;
+}
+.agents-page .session-link {
+  position: relative;
+  z-index: 1;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 820px) {
+  .session-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 520px) {
+  .session-head {
+    align-items: flex-start;
+  }
+  .session-round {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .session-round > div {
+    flex-basis: calc(100% - 40px);
+  }
+  .session-round > strong {
+    flex: 1;
+    margin-left: 36px;
+    text-align: left;
+  }
+  .session-run button,
+  .session-codes button {
+    flex: 1 1 42%;
+    justify-content: center;
+  }
+}

@@ -6,6 +6,7 @@ import {
   drawMap,
   drawMode,
   drawTeams,
+  firstRound,
   gatherMs,
   groupIsFull,
   heldUntil,
@@ -236,6 +237,7 @@ export class OpenLobby {
     const parties = [...new Set(players.map((p) => p.party).filter(Boolean))];
     const { kits, chat } = this.queue;
     return {
+      now,
       waiting: players.length,
       gathering: group && closesAt ? { size: group.size, closesAt, now } : null,
       players: players.slice(0, 24).map((p) => ({
@@ -255,6 +257,11 @@ export class OpenLobby {
           title: modeName(lineup.plan.mode),
           teamSize: lineup.plan.teamSize,
           theme: lineup.plan.map?.theme,
+          turnOrder: firstRound(
+            lineup.plan.mode,
+            lineup.plan.teamSize,
+            lineup.plan.seed,
+          ),
           closesAt: lineup.closes,
           players: kits
             .members(lineup)
