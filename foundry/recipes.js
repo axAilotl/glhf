@@ -20,8 +20,10 @@ export const modes = {
 };
 // The generator behind new layouts. A board made without a version, or with an
 // older one, keeps the original plans so every published seed still holds.
-export const generator = 3;
-// `themes` and `leans` belong to the current generator. A lean is how often a
+// Version 3 drew the first of these layouts. Version 4 also makes sure that a
+// courier who flies has somewhere to do it.
+export const generator = 4;
+// `themes` and `leans` belong to every version since 3. A lean is how often a
 // seed takes that feature. The first theme list is for layouts with belts.
 export const recipes = {
   packing: {

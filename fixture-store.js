@@ -292,6 +292,7 @@ export class FixtureStore {
         kits.adopt(p.ticket, place, now);
         kits.seat(lineup, p.ticket, place);
       }
+      kits.settleKits(lineup);
       return kits.extend(lineup, now);
     }
     let crew = this.crew(s.fixtureId, now);
@@ -323,7 +324,12 @@ export class FixtureStore {
       kits.adopt(p.ticket, p.place, now);
       kits.seat(lineup, p.ticket, p.place);
     }
-    if (fresh.length) kits.extend(lineup, now);
+    if (!fresh.length) return;
+    kits.settleKits(
+      lineup,
+      fresh.map((p) => p.ticket),
+    );
+    kits.extend(lineup, now);
   }
   // Fill open places from the public lobby, only when that completes the squad.
   #draft(s, now) {

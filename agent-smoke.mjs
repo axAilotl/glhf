@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { matchFrames, normalizeMatchTape } from "./match-tape.js";
 import { same } from "./board.js";
 import { arenaPath } from "./board-size.js";
-import { anyKit, anyWalk } from "./any-kit.js";
+import { anyKit, anyWalk, seatKit } from "./any-kit.js";
 const base = new URL(process.argv[2] || "http://127.0.0.1:8787").origin;
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname));
 const run = crypto.randomUUID().slice(0, 8);
@@ -64,6 +64,7 @@ async function match(people, mode, label, duel = false, teamSize) {
       effort: "low",
       acceptPublic: true,
       ...anyKit,
+      bot: ["Dusty", "Biscuit", "Otto", "Tread", "Overhead"][i % 5],
     },
   }));
   let waiting;
@@ -566,7 +567,7 @@ async function privateSixes(people) {
   for (const { id } of lobby.invites) {
     const lobby = await seats[id]("observe");
     const { revision } = await seats[id]("loadout", {
-      ...anyKit,
+      ...seatKit(id),
       revision: lobby.revision,
     });
     state = await seats[id]("ready", { ready: true, revision });

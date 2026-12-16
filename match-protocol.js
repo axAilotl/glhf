@@ -80,11 +80,11 @@ export const foundryGeneration = {
     locks: { type: "array", items: integer },
     generatorVersion: {
       ...integer,
-      enum: [2, generator],
+      enum: Array.from({ length: generator - 1 }, (_, i) => i + 2),
       description:
         "Defaults to " +
         generator +
-        ". Use 2 to rebuild a seed from the original generator.",
+        ". Use the number on an older map to rebuild its seed. 2 is the original generator.",
     },
   },
 };

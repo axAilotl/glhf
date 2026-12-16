@@ -246,7 +246,7 @@ export function matchOptions(s, id = s.activeSeat) {
     result.tail = convoy.map((w) => w.pos);
     if (convoy.length) {
       const splits = {};
-      for (const key of ["trample", "grapple", "use", "use_utility"]) {
+      for (const key of ["trample", "grapple", "jump", "use", "use_utility"]) {
         if (!targets[key]) continue;
         if (
           (key === "use" || key === "use_utility") &&

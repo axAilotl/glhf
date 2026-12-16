@@ -6,7 +6,7 @@ import { cardinal } from "./units.js";
 import { airRoutes } from "./air-paths.js";
 import { clearLine } from "./patrol.js";
 import { isRadial, areaRivals } from "./match-area.js";
-import { kitStats } from "./match-kit.js";
+import { jump as hop, kitStats } from "./match-kit.js";
 import { shell } from "./blast.js";
 import {
   hitAt,
@@ -33,6 +33,8 @@ export function actionTargets(s, a) {
   if (s.mode === "escort") escortOptions(s, a, add);
   if (s.mode === "ctf") for (const p of handoffTargets(s, a)) add("handoff", p);
   if (a.resetReady) add("special", a.pos);
+  if (a.bot === hop.bot && !a.cooldowns.jump)
+    for (const p of airLandings(s, a, hop.path)) add("jump", p);
   if (a.bot === "Faxwell")
     for (const p of flights(s, a, "Grapple")) add("grapple", p);
   for (const d of cardinal) {
@@ -79,6 +81,9 @@ function flights(s, a, gear) {
       atFloor(a.pos, 1 - floorOf(a.pos)),
     ].filter((p) => open(s, p));
   if (gear === "Jetpack" && !a.jetCharges) return [];
+  return airLandings(s, a, gear);
+}
+function airLandings(s, a, gear) {
   return airRoutes({ ...s.board, pos: a.pos }, gear)
     .map((r) => r.to)
     .filter(
@@ -216,8 +221,10 @@ export function interact(s, a, action, p) {
       );
     }
     case "grapple":
+    case "jump":
     case "trample":
       if (action === "trample") a.cooldowns.trample = 2;
+      if (action === "jump") a.cooldowns.jump = hop.cooldown;
       jump(s, a, p);
       return action + " to " + p + ".";
   }

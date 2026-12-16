@@ -15,7 +15,7 @@ import {
   teamSizeOf,
   turnOrder,
 } from "./roster.js";
-import { anyKit, readySeat } from "./any-kit.js";
+import { anyKit, readySeat, seatKit } from "./any-kit.js";
 
 // Recorded by commit c1fe5c2, before rooms had a teamSize.
 const old = JSON.parse(
@@ -40,6 +40,7 @@ function launch(board, { kit, ...config } = {}) {
     if (kit)
       seatRequest(room, id, true, "loadout", {
         revision: room.revision,
+        ...seatKit(id),
         ...kit,
       });
     readySeat(room, id, true);
@@ -233,7 +234,7 @@ test("a disabled third courier returns on its own pad", () => {
 // and filling each caption and channel with three-byte characters.
 test("the busiest full-length 3v3 CTF fits every recording limit", (t) => {
   const { room, entries } = launch(large("ctf", { recipe: "duty", seed: 16 }), {
-    kit: { bot: "Dusty", weapon: "Flamer", utility: "Bubble" },
+    kit: { weapon: "Flamer", utility: "Bubble" },
   });
   const cap = room.state.roundCap;
   const line = (n) => "荷".repeat(n);

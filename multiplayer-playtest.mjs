@@ -177,8 +177,8 @@ function run(board, { flip, opener, rule, stalls, duel }) {
     const bot = duel
       ? duel[a.team === "A" ? 0 : 1]
       : (coop ? a.id === "A1" : a.team === heavy)
-        ? "Stampede"
-        : "Dusty";
+        ? ["Stampede", "Faxwell"][a.id[1] - 1]
+        : ["Dusty", "Biscuit"][a.id[1] - 1];
     call(a.id, "loadout", {
       bot,
       weapon: coop ? "Boomer" : "Glock",

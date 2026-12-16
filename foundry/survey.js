@@ -92,7 +92,7 @@ export function surveyor(b, { bot, speed = stats(bot).maxMoves, team }) {
           atFloor(p, 1 - (p[2] ?? 0)),
         ].filter(onMap)
       : airRoutes({ ...b, pos: p }, gear).map((r) => r.to);
-  const flight = (gear, i) =>
+  const landingsFrom = (gear, i) =>
     (flights[gear][i] ??= landings(gear, points[i])
       .map(id)
       .filter((j) => !graph.closed[j]));
@@ -116,11 +116,17 @@ export function surveyor(b, { bot, speed = stats(bot).maxMoves, team }) {
     return left;
   }
   // Rounds until the courier stands on a goal. A gadget takes the action, so
-  // that activation has no Sprint. Cooldowns and charges carry over.
-  function rounds({ from, to, loaded }, { gear, drops, belts } = {}) {
+  // that activation has no Sprint. Cooldowns and charges carry over. A chassis
+  // flies for itself with `flight`, a gadget's path on a cooldown of its own.
+  function rounds(
+    { from, to, loaded },
+    { gear, flight: own, drops, belts } = {},
+  ) {
     const goals = new Set(to.map(id));
     if (from.some((p) => goals.has(id(p)))) return 0;
+    const path = own?.path ?? gear;
     const charges = gear === "Jetpack" ? 3 : 0;
+    const cooldown = own?.cooldown ?? kitStats[gear]?.cooldown ?? 0;
     const key = (i, used) => used * size + i;
     let front = from.map((p) => key(id(p), 0));
     const seen = new Set(front);
@@ -135,7 +141,7 @@ export function surveyor(b, { bot, speed = stats(bot).maxMoves, team }) {
         const tiles = keys.map((k) => (belts ? ride(k % size) : k % size));
         const on = (n) => tiles.map((i) => [i, n]);
         // `used` counts spent charges, or activations left on the cooldown.
-        const ready = gear && (charges ? used < charges : used <= 1);
+        const ready = path && (charges ? used < charges : used <= 1);
         const plain = walk(on(speed), drops);
         settle(
           loaded ? plain : walk(on(speed + 2), drops),
@@ -145,11 +151,8 @@ export function surveyor(b, { bot, speed = stats(bot).maxMoves, team }) {
         const flown = [];
         for (let i = 0; i < size; i++)
           if (plain[i] >= 0)
-            for (const j of flight(gear, i)) flown.push([j, plain[i]]);
-        settle(
-          walk(flown, drops),
-          charges ? used + 1 : (kitStats[gear].cooldown ?? 0),
-        );
+            for (const j of landingsFrom(path, i)) flown.push([j, plain[i]]);
+        settle(walk(flown, drops), charges ? used + 1 : cooldown);
       }
       for (const k of next) {
         if (goals.has(k % size)) return round;

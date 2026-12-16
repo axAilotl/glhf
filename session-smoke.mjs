@@ -83,6 +83,10 @@ try {
   // nothing about their kits.
   const heavy = kit("Stampede");
   await players[0].choose(heavy);
+  await players[1].refused(/already has Stampede.*You can take/, "choose_kit", {
+    ticket: players[1].ticket,
+    ...heavy,
+  });
   await players[0].say("Lift first, then the desk.", "Team");
   const seen = await gm("status");
   assert.equal(seen.seats.filter((s) => s.ready).length, 1);
@@ -92,11 +96,7 @@ try {
   assert.ok((await players[1].status()).session.reminded);
   const opening = await round(1, "hill", [
     heavy,
-    kit(),
-    kit(),
-    kit(),
-    kit(),
-    kit(),
+    ...["Biscuit", "Otto", "Dusty", "Biscuit", "Otto"].map(kit),
   ]);
   await Promise.all(players.map((p) => p.play(3)));
   const restarted = await gm("restart_round");
@@ -132,18 +132,18 @@ try {
     ticket: gus.ticket,
     keep: true,
   });
-  const change = [kit("Biscuit"), , kit("Otto")];
+  const change = [kit("Overhead"), , kit("Otto")];
   const second = await round(2, "ctf", change, squad);
   assert.equal(second[0].selfSeat[0], "B", "sides did not swap");
   const two = await Promise.all(squad.map((p) => p.play()));
   const botOf = (p) => two[0].seats.find((s) => s.name === p.name).bot;
   assert.deepEqual(squad.map(botOf), [
+    "Overhead",
     "Biscuit",
-    "Dusty",
     "Otto",
     "Dusty",
-    "Dusty",
-    "Dusty",
+    "Biscuit",
+    "Otto",
   ]);
   await round(3, "dom", undefined, squad);
   await Promise.all(squad.map((p) => p.play()));

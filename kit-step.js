@@ -2,17 +2,29 @@
 // order, then chooses a kit. Deadlines and choices are stored, so a restart
 // resumes the same step. Nothing here starts a room.
 import { makeArena } from "./arenas.js";
-import { chassisByTier, chassisTier } from "./catalog.js";
+import { chassisTier } from "./catalog.js";
+import {
+  chassisProblem,
+  clashes,
+  freeChassis,
+  requireFree,
+  tierLimit,
+} from "./crew-rules.js";
 import { requireKit } from "./gear-facts.js";
 import { agentClock } from "./match-effort.js";
 import { profile } from "./ladder.js";
-import { firstRound, kitMs, publicMap, tierLimit } from "./open-lobby.js";
+import { firstRound, kitMs, publicMap } from "./open-lobby.js";
 
 export const leaseMs = 60000;
 // If the Worker was away at the deadline, players get this long to return.
 const recoveryMs = 20_000;
 const latenessMs = 5_000;
 const rival = { A: "B", B: "A" };
+// Only the open lobby balances tiers. One of each chassis applies everywhere.
+const limitFor = ({ source, plan }) =>
+  source === "lobby" ? tierLimit(plan.mode, plan.teamSize) : null;
+const matesOf = (crew, me) =>
+  crew.filter((p) => p !== me && p.seat[0] === me.seat[0] && p.ready);
 
 export class KitStep {
   #boards = new Map();
@@ -140,15 +152,20 @@ export class KitStep {
     this.rows("DELETE FROM lineups WHERE id=?", id);
     this.#boards.delete(id);
   }
-  // Too many Tier 2 kits chosen in advance land on one side. The earliest
-  // arrivals keep theirs, the rest choose again.
-  settleTiers(lineup) {
-    const limit = tierLimit(lineup.plan.mode, lineup.plan.teamSize);
-    if (limit == null || lineup.source !== "lobby") return;
-    const count = { A: 0, B: 0 };
-    for (const p of this.members(lineup))
-      if (p.ready && chassisTier(p.bot) === 2 && ++count[p.seat[0]] > limit)
-        this.rows("UPDATE entries SET ready=0 WHERE ticket=?", p.ticket);
+  // Kits chosen in advance may not fit together on one side. The earliest
+  // arrivals keep theirs, the rest choose again. Someone who takes a place in
+  // an open step comes after the players already in it.
+  settleKits(lineup, newcomers = []) {
+    const late = (p) => newcomers.includes(p.ticket);
+    const crew = this.members(lineup)
+      .filter((p) => p.ready)
+      .sort((a, b) => late(a) - late(b));
+    for (const side of ["A", "B"])
+      for (const { ticket } of clashes(
+        crew.filter((p) => p.seat[0] === side),
+        limitFor(lineup),
+      ))
+        this.rows("UPDATE entries SET ready=0 WHERE ticket=?", ticket);
   }
   // Runs in one synchronous turn with the read of the side's other kits.
   choose(lineup, ticket, args) {
@@ -161,23 +178,7 @@ export class KitStep {
     if (args.keep && [args.bot, args.weapon, args.utility].some(Boolean))
       throw Error("Send keep or a new kit, not both.");
     const kit = requireKit(args.keep ? me : args);
-    const { mode, teamSize } = lineup.plan;
-    const limit = lineup.source === "lobby" ? tierLimit(mode, teamSize) : null;
-    const taken = crew.filter(
-      (p) =>
-        p !== me &&
-        p.seat[0] === me.seat[0] &&
-        p.ready &&
-        chassisTier(p.bot) === 2,
-    );
-    if (limit != null && chassisTier(kit.bot) === 2 && taken.length >= limit)
-      throw Error(
-        `Each side fields at most ${limit} Tier 2 chassis in this format. ` +
-          taken.map((p) => p.seat + " has " + p.bot).join(" and ") +
-          ". Tier 1 chassis are " +
-          chassisByTier(1).join(", ") +
-          ".",
-      );
+    requireFree(kit.bot, matesOf(crew, me), limitFor(lineup));
     this.rows(
       "UPDATE tickets SET agent=json_set(agent,'$.bot',?,'$.weapon',?,'$.utility',?) WHERE id=?",
       kit.bot,
@@ -196,7 +197,9 @@ export class KitStep {
     const crew = this.members(lineup);
     const me = crew.find((p) => p.ticket === ticket);
     const { mode, teamSize, seed } = lineup.plan;
-    const limit = lineup.source === "lobby" ? tierLimit(mode, teamSize) : null;
+    const limit = limitFor(lineup);
+    const mates = matesOf(crew, me);
+    const clash = !me.ready && me.bot && chassisProblem(me.bot, mates, limit);
     const board = this.board(lineup);
     return {
       selfSeat: me.seat,
@@ -214,6 +217,10 @@ export class KitStep {
         lineup.source === "lobby" ? undefined : lineup.plan,
       ),
       turnOrder: firstRound(mode, teamSize, seed),
+      // What your teammates have left for you, and why an earlier kit of yours
+      // no longer fits.
+      freeChassis: freeChassis(mates, limit),
+      ...(clash && { clash }),
       ...(limit != null && {
         tier2: {
           perSide: limit,

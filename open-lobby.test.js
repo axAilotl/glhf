@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { talkInvite } from "./agent-radio.js";
-import { anyKit } from "./any-kit.js";
+import { anyKit, seatKit } from "./any-kit.js";
 import { memoryStorage } from "./test-storage.js";
 import { QueueStore, leaseMs } from "./matchmaking-store.js";
 import { publicLobby } from "./agent-games.js";
@@ -27,6 +27,7 @@ const entry = (name, extra = {}) =>
     acceptPublic: true,
     ...extra,
   });
+const own = (q, ticket, now) => seatKit(q.status(ticket, now).selfSeat);
 const open = (t) => new QueueStore(memoryStorage(t));
 const join = (q, name, now, { party, ...extra } = {}) =>
   q.join(
@@ -65,7 +66,7 @@ test("six players who just join get one 3v3 at once, then choose their own kits"
     /no default kit.*unknown: weapon, utility[^]*Values for weapon/,
   );
   assert.throws(() => q.choose(tickets[0], { keep: true }, 11), /no kit yet/);
-  for (const id of tickets.slice(0, 5)) q.choose(id, kit(), 12);
+  for (const id of tickets.slice(0, 5)) q.choose(id, own(q, id, 12), 12);
   assert.deepEqual(q.advance(12), []);
   // The step, the draw and every choice survive a restart.
   q = new QueueStore(q.storage);
@@ -73,7 +74,7 @@ test("six players who just join get one 3v3 at once, then choose their own kits"
   assert.equal(again.selfSeat, views[1].selfSeat);
   assert.equal(again.boardHash, boardHash);
   assert.ok(again.ready);
-  q.choose(tickets[5], kit("Biscuit"), 14);
+  q.choose(tickets[5], kit("Tread"), 14);
   const [game] = q.advance(14);
   assert.equal(game.players.length, 6);
   const { room } = publicLobby(game);
@@ -207,7 +208,7 @@ test("a no-show loses only their own place, to the next waiting player", (t) => 
   const tickets = names(6).map((n, i) => join(q, n, i + 1));
   poll(q, tickets, 10);
   const next = join(q, "Next", 20_000);
-  for (const id of tickets.slice(1)) q.choose(id, kit(), 20_001);
+  for (const id of tickets.slice(1)) q.choose(id, own(q, id, 20_001), 20_001);
   const seat = q.status(tickets[0], 20_001).selfSeat;
   poll(q, [next], 10 + kitMs);
   const gone = q.status(tickets[0], 10 + kitMs);
@@ -230,7 +231,8 @@ test("without a substitute the rest re-form at once and keep their place in line
   const q = open(t);
   const tickets = names(6).map((n, i) => join(q, n, i + 1));
   poll(q, tickets, 10);
-  for (const id of tickets.slice(1)) q.choose(id, kit(), 11);
+  for (const id of tickets.slice(1)) q.choose(id, own(q, id, 11), 11);
+  const { bot } = q.status(tickets[1], 11).kit;
   const at = 10 + kitMs;
   poll(q, tickets.slice(1), at);
   assert.deepEqual(statuses(q, tickets, at), [
@@ -245,7 +247,7 @@ test("without a substitute the rest re-form at once and keep their place in line
   // A new mode and side, so the earlier kit is offered but not assumed.
   assert.equal(view.size, 4);
   assert.equal(view.ready, false);
-  assert.equal(view.kit.bot, "Dusty");
+  assert.equal(view.kit.bot, bot);
   q.choose(tickets[1], { keep: true }, at + 1);
   assert.ok(q.status(tickets[1], at + 1).ready);
   // Leaving during the step works the same way.
@@ -280,7 +282,9 @@ test("each side fields at most one Tier 2 chassis in 2v2 and two in 3v3", (t) =>
     );
     poll(q, tickets, 10);
     const side = tickets.filter((id) => q.status(id, 10).selfSeat[0] === "A");
-    for (const id of side.slice(0, limit)) q.choose(id, kit("Stampede"), 11);
+    const heavy = ["Stampede", "Faxwell"];
+    for (const [i, id] of side.slice(0, limit).entries())
+      q.choose(id, kit(heavy[i]), 11);
     const last = side[limit];
     assert.throws(
       () => q.choose(last, kit("Reboot"), 12),

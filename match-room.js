@@ -4,6 +4,7 @@ import { adjudicateOpening } from "./ranked-opening.js";
 import { formatProblem, rosterFor, teamSizeOf } from "./roster.js";
 import { foundryGeneration } from "./match-protocol.js";
 import { agentName } from "./agent-name.js";
+import { requireFree } from "./crew-rules.js";
 import { generator, makeArena, normalizeArena } from "./arenas.js";
 import { weapons, utilities } from "./catalog.js";
 import { requireKit } from "./gear-facts.js";
@@ -43,6 +44,11 @@ function chooseTeamSize(r, config, board) {
   if (explicit || (size === 3 && board.mode !== "escort")) throw Error(problem);
   return 2;
 }
+// A chassis is taken once its courier is ready. Until then it's only a thought.
+const readyMates = (s, seat) =>
+  s.seats
+    .filter((a) => a !== seat && a.team === seat.team && a.ready)
+    .map(({ id, bot }) => ({ seat: id, bot }));
 function configure(r, config) {
   rejectAgentKey(config.brief);
   if (config.turnSeconds !== undefined) {
@@ -428,12 +434,16 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
       case "ready":
         if (seat.needsKit && args.ready !== false)
           requireKit({}, "Send them with loadout, then ready.");
+        if (args.ready !== false) requireFree(seat.bot, readyMates(s, seat));
         seat.ready = args.ready !== false;
         break;
-      case "loadout":
-        Object.assign(seat, requireKit(args), { ready: false });
+      case "loadout": {
+        const kit = requireKit(args);
+        requireFree(kit.bot, readyMates(s, seat));
+        Object.assign(seat, kit, { ready: false });
         delete seat.needsKit;
         break;
+      }
       case "set_name":
         seat.name = agentName(args.displayName ?? args.name);
         seat.ready = false;

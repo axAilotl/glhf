@@ -354,7 +354,8 @@ test("solo keeps its own couriers, tools and speeds", () => {
   for (const bot of bots) {
     const { maxHP, maxMoves } = courierStats(bot);
     assert.equal(maxHP, stats(bot).maxHP);
-    assert.equal(maxMoves, bot === "Dusty" ? 6 : stats(bot).maxMoves);
+    const quicker = { Dusty: 6, Overhead: 4 };
+    assert.equal(maxMoves, quicker[bot] ?? stats(bot).maxMoves);
   }
   const run = launch({ bot: "Overhead", utility: "Hotfix" });
   assert.ok(soloBots.includes(run.bot) && soloUtilities.includes(run.utility));

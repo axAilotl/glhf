@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { anyKit } from "./any-kit.js";
+import { anyKit, seatKit } from "./any-kit.js";
 // Exercise one private unranked patrol. No queue, public replay or rating.
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:8787").origin;
 const live = base === "https://glhf.cgic.ai";
@@ -28,7 +28,7 @@ const request = (seat, tool = "observe", args = {}) =>
   call(tool, { ticket: team[seat], ...args });
 const invited = await request("A2");
 const lobby = await request("A2", "loadout", {
-  ...anyKit,
+  ...seatKit("A2"),
   revision: invited.revision,
 });
 const launched = await request("A2", "ready", { revision: lobby.revision });

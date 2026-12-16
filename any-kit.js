@@ -3,6 +3,11 @@
 import { seatRequest } from "./match-room.js";
 
 export const anyKit = { bot: "Dusty", weapon: "Glock", utility: "Bubble" };
+// A team fields each chassis once, so full sides need a different one per place.
+export const seatKit = (seat) => ({
+  ...anyKit,
+  bot: ["Dusty", "Biscuit", "Otto"][seat[1] - 1],
+});
 export function equip(room, id, mcp = true) {
   const { bot, weapon, utility } = room.state.seats.find((a) => a.id === id);
   seatRequest(room, id, mcp, "loadout", {

@@ -10,6 +10,7 @@ import { slimed } from "./slime-coat.js";
 import { landsAt, slideMs } from "./effect-timing.js";
 import { weapons } from "./catalog.js";
 import { areaRivals, isRadial } from "./match-area.js";
+import { jump } from "./match-kit.js";
 
 const actions = new Set(["shove", "throw", "ask", "box", "handoff", "special"]);
 const flights = new Set(["Portal", "Jetpack", "Grapple"]);
@@ -47,9 +48,11 @@ const gearOf = (a, action) =>
     ? a.utility
     : action === "grapple"
       ? "Grapple"
-      : ["use", "break"].includes(action)
-        ? a.gear
-        : null;
+      : action === "jump"
+        ? jump.path
+        : ["use", "break"].includes(action)
+          ? a.gear
+          : null;
 
 export function matchGear(before, after) {
   const e = after?.lastEvent;
@@ -99,7 +102,7 @@ export function matchGear(before, after) {
         ...trip(target),
         ...(path ? { path } : {}),
         hits: claim([unitAt(before, target)].filter((u) => u !== a)),
-        ...(e.action === "grapple" ? { special: true } : {}),
+        ...(["grapple", "jump"].includes(e.action) ? { special: true } : {}),
       });
     } else if (e.action === "break") primary = add(gear, single);
     else if (gear === "Arc") {

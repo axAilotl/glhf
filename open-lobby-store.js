@@ -14,9 +14,8 @@ import {
   modeName,
   partyLimit,
   partySizes,
-  tierLimit,
 } from "./open-lobby.js";
-import { chassisTier } from "./catalog.js";
+import { chassisProblem, tierLimit } from "./crew-rules.js";
 import { leaseMs, lineupPlayer } from "./kit-step.js";
 import { rosterFor } from "./roster.js";
 
@@ -122,7 +121,7 @@ export class OpenLobby {
       kits.seat(lineup, p.ticket, seat);
     }
     kits.extend(lineup, now);
-    kits.settleTiers(lineup);
+    kits.settleKits(lineup);
   }
   // Settle one open kit step. Anyone who chose a kit keeps their seat, or
   // their place in line if the seats can't be filled.
@@ -151,21 +150,20 @@ export class OpenLobby {
     const spare = lobbyUnits(this.waiting(now, effort), now).filter(
       (party) => party.length === 1 && party[0].sizes.includes(roster.length),
     );
-    // Prefer someone whose advance kit fits this side's Tier 2 limit.
+    // Prefer someone whose advance kit fits beside this side's others.
     const limit = tierLimit(mode, teamSize);
     if (crew.length && spare.length >= free.length) {
+      const joined = [];
       for (const seat of free) {
-        const heavy = crew.filter(
-          (p) => p.seat[0] === seat[0] && p.ready && chassisTier(p.bot) === 2,
-        ).length;
-        const fits = ([p]) =>
-          limit == null || heavy < limit || !p.bot || chassisTier(p.bot) === 1;
+        const mates = crew.filter((p) => p.seat[0] === seat[0] && p.ready);
+        const fits = ([p]) => !p.bot || !chassisProblem(p.bot, mates, limit);
         const [[p]] = spare.splice(Math.max(0, spare.findIndex(fits)), 1);
         kits.adopt(p.ticket, null, now);
         kits.seat(lineup, p.ticket, seat);
+        joined.push(p.ticket);
       }
       kits.extend(lineup, now);
-      kits.settleTiers(lineup);
+      kits.settleKits(lineup, joined);
       return;
     }
     // Back to the lobby with their original place in line. They already
