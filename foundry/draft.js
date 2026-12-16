@@ -14,13 +14,19 @@ import {
   sameRound,
   walkers,
 } from "./missions.js";
-import { lockAt, middleOf, recipes, skeleton } from "./recipes.js";
+import { generator, lockAt, middleOf, recipes, skeleton } from "./recipes.js";
 import { fitRidge, ridgeDeck, sealPockets } from "./ridge.js";
-import { coverDeck, digTrench, layBelts, layRubble } from "./shortcuts.js";
+import {
+  coverDeck,
+  cutFlyway,
+  digTrench,
+  layBelts,
+  layRubble,
+} from "./shortcuts.js";
 import { surveyor, trips } from "./survey.js";
 import { pairOn } from "./symmetry.js";
 
-// The current generator. A seed first picks what its map is about, a few
+// Every version since 3. A seed first picks what its map is about, a few
 // features out of many, and the rest of the plan follows from them.
 function styleFor(b, attempt) {
   const { leans, salt } = recipes[b.recipe];
@@ -68,10 +74,10 @@ const missionKeys = [
   ...CONNECTORS,
 ];
 
-export function draft(options, attempt = 0) {
+export function draft(options, attempt = 0, version = generator) {
   const { base } = options;
   const b = skeleton(options);
-  b.generatorVersion = 3;
+  b.generatorVersion = version;
   b.attempt = attempt;
   const style = styleFor(b, attempt);
   const { salt, themes } = recipes[b.recipe];
@@ -181,6 +187,7 @@ export function draft(options, attempt = 0) {
   if (!base) sealPockets(plan);
   if (b.recipe !== "ridge") coverDeck(plan);
   if (style.trench) digTrench(plan);
+  if (version >= 4) cutFlyway(plan);
   if (style.rubble) layRubble(plan);
   if (style.belts) layBelts(plan);
   if (!base) placeSupplies(plan);

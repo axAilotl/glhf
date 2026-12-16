@@ -131,9 +131,9 @@ export function layRubble(plan) {
 }
 
 // A cut across the short way that only a flight or a Portal can cross.
-export function digTrench(plan) {
+export function digTrench(plan, { most = 16, worth = () => true } = {}) {
   const { b, pick, n, rng } = plan;
-  for (let tries = 0; tries < 16; tries++) {
+  for (let tries = 0; tries < most; tries++) {
     const trip = pick(walks(b));
     const path = pathFor(b, trip).filter((p) => !floorOf(p));
     if (path.length < 8) continue;
@@ -160,12 +160,36 @@ export function digTrench(plan) {
           round <= plain + 8 &&
           proveAccess(b) &&
           noIslands(b) &&
-          fairStart(b)
+          fairStart(b) &&
+          worth()
         );
       },
     );
     if (kept) return;
   }
+}
+
+// A courier with a flight of its own, as the maps count on it. These numbers
+// shape published seeds, so they stay put if the chassis is rebalanced.
+const flyer = {
+  bot: "Overhead",
+  speed: 4,
+  flight: { path: "Jetpack", cooldown: 3 },
+};
+// Rounds a flight saves over the same courier's walks.
+function flightPays(b) {
+  const s = surveyor(b, { ...flyer, team: "A" });
+  const on = { drops: true, belts: true };
+  return walks(b).reduce(
+    (sum, t) => sum + s.rounds(t, on) - s.rounds(t, { ...on, ...flyer }),
+    0,
+  );
+}
+// Cut the short way where flying over saves a round, unless some trip already
+// rewards it. A hover courier then has work whatever else the seed picked.
+export function cutFlyway(plan) {
+  const worth = () => flightPays(plan.b) >= 1;
+  if (!worth()) digTrench(plan, { most: 60, worth });
 }
 
 // Belts run along a walk, through a gap in the walls, or off a ledge. Keep the

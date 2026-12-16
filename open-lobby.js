@@ -179,6 +179,8 @@ export function drawMap(mode, teamSize, random) {
       // come with a theme that suits them.
       map: {
         recipe: pick(names, random),
+        // A deploy between the kit step and the launch must not move a wall.
+        generatorVersion: generator,
         ...(mode === "escort" && { theme: pick(themes, random) }),
       },
     };

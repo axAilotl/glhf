@@ -15,9 +15,10 @@ export function normalizeArena(board) {
 // the version asked for, and a locked reroll follows the board it started from.
 function currentPlan(spec, version = 2) {
   if (!Number.isInteger(version) || version < 0 || version > generator)
-    throw Error("Choose generator version 2 or " + generator + ".");
-  if (spec.mode === "escort" || starter(spec)) return false;
-  return Math.max(version, recipes[spec.recipe].since ?? 0) >= 3;
+    throw Error("Choose a generator version from 2 to " + generator + ".");
+  if (spec.mode === "escort" || starter(spec)) return 0;
+  const since = Math.max(version, recipes[spec.recipe].since ?? 0);
+  return since >= 3 ? since : 0;
 }
 
 // `generatorVersion` picks the generator. Leave it out for the original.
@@ -38,14 +39,13 @@ export function makeArena(options = {}) {
       throw e;
     }
   }
-  const build = currentPlan(spec, (base ?? options).generatorVersion)
-    ? draft
-    : generate;
-  // The current generator picks a theme to suit the layout when none is named.
+  const version = currentPlan(spec, (base ?? options).generatorVersion);
+  const build = version ? draft : generate;
+  // These versions pick a theme to suit the layout when none is named.
   if (build === draft && !options.theme) delete spec.theme;
   for (let attempt = 0; attempt < 32; attempt++) {
     try {
-      return normalizeArena(build({ ...spec, base }, attempt));
+      return normalizeArena(build({ ...spec, base }, attempt, version));
     } catch (e) {
       last = e;
       // A failure at a locked landing can still originate in the approach
