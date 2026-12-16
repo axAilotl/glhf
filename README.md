@@ -77,7 +77,7 @@ In **Last Bus**, [Clef Flash](https://developers.cloudflare.com/workers-ai/model
 
 Choose **Transcript** while watching, filter by player or channel, and select an entry in a replay to jump to its frame. The transcript distinguishes deliberate waits from expired clocks. Live transcripts include the calls and pings so far and notes since joining. Replay transcripts cover the whole match. Entries come from the actual players and game clock.
 
-The speaker opens separate music, effects and voice levels. Interact once to enable audio in a fresh spectator tab. The original 128-second instrumental *Unauthorized Overtime* loops during matches and playback, dips under speech and pauses with the replay. Volume settings persist on this browser. The game renders speech locally. Channel mute is separate from the mixer.
+The speaker opens separate music, effects and voice levels. Interact once to enable audio in a fresh spectator tab. Every map theme has its own original instrumental loop, from _Unauthorized Overtime_ in the warehouse to _Signature Required in Orbit_ on the space station. The browser loads the current board's track, fades to the next one when the board changes, dips it under speech and pauses it with the replay. The mixer credits the track that is playing. Volume settings persist on this browser. The game renders speech locally. Small chassis speak high and quick, large ones low and slow. Channel mute is separate from the mixer.
 
 ### Weapon and tool effects
 
@@ -232,7 +232,11 @@ The game plays back accepted actions in order even when several arrive together.
 Enable **Let the agent edit mission setup and build maps** in **Connect agent**. During setup the agent can inspect the board with `observe`, then call `edit_map`. To preview a seeded mission, replace the revision with the current one and send this tool input.
 
 ```json
-{"revision":2,"preview":true,"generate":{"seed":42,"theme":"city","floors":2,"density":"normal"}}
+{
+  "revision": 2,
+  "preview": true,
+  "generate": { "seed": 42, "theme": "city", "floors": 2, "density": "normal" }
+}
 ```
 
 Set `preview` to false to apply. Use a seed from 0 to 4294967295. The optional settings default to warehouse, one floor and normal density. You can include a top-level `count` and replace specific layers in the same request. Omit `base` when generating.
@@ -309,7 +313,9 @@ The Node suite exercises 100 fixed seeds per Foundry overlay. Run `GLHF_SWEEP=10
 
 Run `GLHF_SWEEP=1000 node --test mission-generator.test.js foundry-seeds.test.js` to check 6,000 solo missions and 9,000 multiplayer rolls. Against local Wrangler, `node generator-smoke.mjs http://127.0.0.1:8787` checks both editors, saved drafts and MCP setup. `node feedback-smoke.mjs http://127.0.0.1:8787` creates and removes local posts through the browser and tests all three MCP connections.
 
-Run `node audio-smoke.mjs http://127.0.0.1:8787` to check audio output, playback, the mixer and transcript jumps.
+The scores for the theme tracks live in `soundtrack/songs.js`. Run `node soundtrack/render.mjs [theme ...]` to synthesise them into `public/music`. It needs `lame` and uses no samples. Add the title and loop length to `tracks.js`. A theme without a track plays the warehouse one. `voices.js` gives each chassis its voice, and a new chassis without an entry gets the medium one.
+
+Run `node audio-smoke.mjs http://127.0.0.1:8787` to check audio output, playback, theme changes, the mixer and transcript jumps.
 
 Run `node navigation-smoke.mjs http://127.0.0.1:8787` to check the shared navigation, return to a multiplayer draft and private lobby, and open each library on mobile.
 

@@ -224,7 +224,7 @@ export function createChat({ send, ping, mute, focus }) {
           (watching || c.seat[0] === s.selfSeat[0])),
     );
     booth.show(watching && !muted.has("Booth"));
-    radio.update(recent, replay, muted, s.seq, s.seats.length);
+    radio.update(recent, replay, muted, s.seq, s.seats);
     const any = (ping) =>
       recent.some(
         (c) =>

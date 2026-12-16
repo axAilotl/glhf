@@ -153,6 +153,7 @@ export function watchMatch(
     watchMatch(tape, exit, { url, step, speed: replay.speed });
   }
   const frames = coatFrames(matchFrames(tape), coatMatch);
+  const { theme } = tape.initial.board;
   // Keep transcript counts, captions and audio on the same segment.
   // Older recordings have no booth track. Don't write one into a clip.
   const inClip = (row) => row.seq >= clip.start && row.seq <= clip.end;
@@ -223,7 +224,7 @@ export function watchMatch(
     },
     exit: () => {
       clearTimeout(timer);
-      music(false);
+      music(false, theme);
       closeMatch();
       exit();
     },
@@ -241,7 +242,7 @@ export function watchMatch(
       replay.index === replay.total && clip && position + 1 < clips.length;
     if (replay.index === replay.total && !cut) replay.playing = false;
     replay.animated = advance || replay.playing;
-    music(replay.playing);
+    music(replay.playing, theme);
     renderMatch(frame, controls);
     if (!replay.playing) return;
     // Let the action run under commentary. Hold only the time the hosts

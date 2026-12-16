@@ -53,7 +53,7 @@ $("#help").onclick = () =>
 installMixer();
 function header() {
   const host = state?.canHost && !playingBack;
-  if (!playingBack) music(state?.phase === "playing");
+  if (!playingBack) music(state?.phase === "playing", state?.board?.theme);
   keepGameOpen(playingBack || state?.phase === "playing");
   $("#link").hidden = !host;
   $("#link").setAttribute("aria-label", "Invites");

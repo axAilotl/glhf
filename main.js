@@ -107,7 +107,7 @@ function watch(record, options) {
   );
 }
 function paint() {
-  music(s.phase === "playing");
+  music(s.phase === "playing", s.theme);
   keepGameOpen(!!key || s.phase !== "setup");
   const action =
     key && !liveSolo

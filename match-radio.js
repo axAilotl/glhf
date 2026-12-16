@@ -8,6 +8,7 @@ import {
   prepareAudio,
 } from "./mixer.js";
 import { prepareVoices, voiceData } from "./voice-data.js";
+import { courierVoice } from "./voices.js";
 
 // These are different voices in the bundled Flite bank. Pan each toward its
 // portrait. Player and picket voices keep their own positions in the mix.
@@ -35,10 +36,20 @@ export function matchRadio(caption, onBooth) {
     seen,
     still = [],
     lines = [],
+    couriers = [],
     fade,
     speed = 1,
     paused = false,
     lastIndex;
+
+  // Two couriers on one chassis still sound a little different.
+  function voiceOf(line) {
+    if (hosts[line.host]) return hosts[line.host];
+    if (line.channel === "Picket") return { voice: "kal", rate: 0.86 };
+    const speaker = couriers.find((a) => a.id === line.seat);
+    const same = couriers.filter((a) => a.bot === speaker?.bot);
+    return courierVoice(speaker?.bot, Math.max(0, same.indexOf(speaker)));
+  }
 
   function show(seq, talking = null, hold = 0) {
     clearTimeout(fade);
@@ -80,6 +91,7 @@ export function matchRadio(caption, onBooth) {
     const job = (active = { line: queue.shift() });
     const { line } = job;
     const host = hosts[line.host];
+    const voice = voiceOf(line);
     const finish = () => {
       if (active !== job) return;
       active = null;
@@ -95,25 +107,26 @@ export function matchRadio(caption, onBooth) {
       next();
     };
     try {
-      const data = await voiceData(line.text, host?.voice);
+      // A faster replay shortens a courier's line without raising its pitch.
+      const pace = Math.min(1.2, Math.max(1, speed));
+      const { stretch } = voice;
+      const data = await voiceData(
+        line.text,
+        stretch ? { ...voice, stretch: stretch / pace } : voice,
+      );
       if (active !== job) return;
       const buffer = await audio.decodeAudioData(data);
       if (active !== job) return;
       const source = (job.source = audio.createBufferSource());
       source.buffer = buffer;
-      const rate =
-        host?.rate ??
-        (line.channel === "Picket"
-          ? 0.86
-          : ({ A1: 1.09, A2: 1.19, A3: 1.29, B1: 0.92, B2: 1.01, B3: 0.83 }[
-              line.seat
-            ] ?? 1));
-      source.playbackRate.value = rate * Math.min(1.2, Math.max(1, speed));
+      source.playbackRate.value = voice.rate * (stretch ? 1 : pace);
       const pan = audio.createStereoPanner();
       pan.pan.value =
         host?.pan ??
         (line.channel === "Picket" ? 0 : line.seat[0] === "A" ? -0.24 : 0.24);
-      source.connect(pan).connect(bus.voices);
+      const level = audio.createGain();
+      level.gain.value = voice.gain ?? 1;
+      source.connect(pan).connect(level).connect(bus.voices);
       source.onended = finish;
       if (host) show(line.seq, line.host);
       else caption(line);
@@ -124,6 +137,7 @@ export function matchRadio(caption, onBooth) {
     }
   }
   function update(messages, replay, muted, seq, seats) {
+    couriers = seats;
     const allowed = (c) => !muted.has(c.channel);
     const resume = replay?.playing && (paused || seq < lastIndex);
     paused = !!replay && !replay.playing && !replay.finished;
@@ -174,7 +188,9 @@ export function matchRadio(caption, onBooth) {
     const pending = waiting.concat(fresh);
     const latest = pending.findLast(booth);
     // Everyone can open with one line per channel on the same frame.
-    queue = pending.filter((c) => !booth(c)).slice(-Math.max(8, seats * 2));
+    queue = pending
+      .filter((c) => !booth(c))
+      .slice(-Math.max(8, seats.length * 2));
     if (latest)
       queue.push(...pending.filter((c) => booth(c) && c.seq === latest.seq));
     next();
