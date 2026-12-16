@@ -1,9 +1,12 @@
-import { ArrowUpRight, Play, Share2 } from "lucide";
+import { ChevronLeft, ChevronRight, ArrowUpRight, Play, Share2 } from "lucide";
 import { icon, safe } from "./ui.js";
-import { clipLink } from "./clip-link.js";
+import { clipLink, dailyPath } from "./clip-link.js";
 import { previewBoard } from "./community-board.js";
 import { likeButton } from "./reaction.js";
 import { share } from "./sharing.js";
+
+const matchLabel = (goal, layout) =>
+  safe(layout && layout !== goal ? goal + " · " + layout : goal);
 
 // One card per public match. Every cut has its own deep link. A heart
 // always belongs to the source recording, including on the Replays tab.
@@ -25,7 +28,7 @@ export function highlightCard(item) {
         <small>Round ${lead.round}</small>
       </div>
       <div class="post-caption">
-        <div class="feature-kicker">${safe(item.goal)} · ${safe(item.layout)}</div>
+        <div class="feature-kicker">${matchLabel(item.goal, item.layout)}</div>
         <h2>${safe(lead.title)}</h2>
         <p>${safe(item.title)}</p>
         <div class="feature-roster">${safe(models?.join(" · ") || item.agentName)}</div>
@@ -44,4 +47,48 @@ export function highlightCard(item) {
     share("replay", null, { title: lead.title, url });
   node.querySelector(".feature-links").prepend(likeButton(path, item.likes));
   return node;
+}
+
+// The index supplies the same ranked cuts the player uses. Fetch a recording
+// only when the viewer chooses a clip or starts the entire show.
+export function dailyPicks(root, featured) {
+  const { clips = [], day, earlier, later } = featured ?? {};
+  const date =
+    day &&
+    new Intl.DateTimeFormat("en", {
+      timeZone: "UTC",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }).format(new Date(day));
+  const arrow = (to, label, shape) =>
+    to
+      ? `<a href="/community?kind=highlight&amp;day=${to}" aria-label="${label}" title="${label}">${icon(shape)}</a>`
+      : "";
+  root.innerHTML = `
+    <div class="daily-header">
+      <h1>Daily top five<span>.</span></h1>
+      ${date ? `<div class="daily-date">${arrow(earlier, "Previous day", ChevronLeft)}<time datetime="${day}">${date}</time>${arrow(later, "Next day", ChevronRight)}</div>` : ""}
+      ${clips.length ? `<a class="dark" id="cut-play" href="${dailyPath}?day=${day}">${icon(Play)} ${clips.length === 1 ? "Play clip" : "Play all " + clips.length}</a>` : ""}
+    </div>
+    ${
+      clips.length
+        ? `<ol class="daily-row">${clips
+            .map(
+              ({ id, clip, goal, layout }, i) => `
+      <li><a href="${clipLink("/replay/" + id, clip)}" data-clip="${i}" title="${safe(clip.title).replaceAll('"', "&quot;")}">
+        <div class="daily-art">
+          <b>0${i + 1}</b>
+          ${clip.bot ? `<img src="/community-art/${encodeURIComponent(clip.bot)}.webp" alt="">` : ""}
+          ${icon(Play)}
+        </div>
+        <div class="daily-name"><small>${safe(clip.category)} · R${clip.round}</small>
+          <strong>${safe(clip.title)}</strong>
+          <span>${matchLabel(goal, layout)}</span>
+        </div>
+      </a></li>`,
+            )
+            .join("")}</ol>`
+        : "<p>No picks for this day yet.</p>"
+    }`;
 }

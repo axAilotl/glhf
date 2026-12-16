@@ -1,4 +1,6 @@
-import { highlightCard } from "./community-highlights.js";
+import { validDay } from "./highlight-index.js";
+import { replayFilters } from "./community-filters.js";
+import { highlightCard, dailyPicks } from "./community-highlights.js";
 import {
   Bot,
   ArrowUpRight,
@@ -10,6 +12,8 @@ import {
   Play,
   Search,
   Share2,
+  ListFilter,
+  X,
   ArrowDown,
   Clapperboard,
   SearchX,
@@ -48,11 +52,23 @@ $("main").innerHTML = `
       <form role="search">
         <label>${icon(Search)}<input id="query" type="search" maxlength="60" autocomplete="off"></label>
         <select id="sort" aria-label="Sort posts">
-          <option value="new">Newest</option><option value="top">Most liked</option>
+          <option value="new">Newest</option><option value="old">Oldest</option><option value="top">Most liked</option>
         </select>
       </form>
     </div>
-    <p id="clip-notice" hidden>Standout plays from public Arena matches. Choose a clip to watch the moment or open its full replay.</p>
+    <div id="replay-filters" role="group" aria-label="Replay filters" hidden>
+      <span>${icon(ListFilter)} Filters</span>
+      <select id="players" aria-label="Game type">
+        <option value="">All game types</option>
+        <option value="solo">Single player</option>
+        <option value="multi">Multiplayer</option>
+      </select>
+      <select id="mode" aria-label="Game mode"></select>
+      <select id="family" aria-label="Model family"></select>
+      <button id="clear-filters" hidden>${icon(X)} Reset</button>
+    </div>
+    <section id="daily-picks" aria-label="Daily highlights" hidden></section>
+    <h2 id="clip-notice" hidden>All highlights</h2>
     <div id="posts"></div>
     <div id="feed-status" aria-live="polite"></div>
     <button class="outline" id="more-posts" hidden>${icon(ArrowDown)} Load more</button>
@@ -63,12 +79,14 @@ const search = $("#query"),
   posts = $("#posts"),
   more = $("#more-posts"),
   status = $("#feed-status");
+const daily = $("#daily-picks");
+const filters = replayFilters(apply);
 const tabs = document.querySelectorAll(".community-tools nav [data-kind]");
 const shortcut = (tab) =>
   document.querySelector(
     '#site-tools a[href="' + tab.getAttribute("href") + '"]',
   );
-let kind, request, debounce, cursor, archiveTimer, loadedKind;
+let kind, request, debounce, cursor, archiveTimer, loadedKind, day;
 const seen = new Set();
 const plural = (n, noun) => n + " " + noun + (n === 1 ? "" : "s");
 
@@ -116,6 +134,16 @@ function message(symbol, title, detail, action) {
 }
 
 function empty() {
+  if (kind === "replay" && filters.active()) {
+    message(
+      SearchX,
+      "No matching replays",
+      "Try a different game type, mode or model family.",
+      '<button class="outline">Reset filters</button>',
+    );
+    status.querySelector("button").onclick = () => $("#clear-filters").click();
+    return;
+  }
   if (search.value.trim()) {
     message(
       SearchX,
@@ -154,6 +182,15 @@ function empty() {
   );
 }
 
+function feedParams() {
+  const params = new URLSearchParams({ kind });
+  if (sort.value !== "new") params.set("sort", sort.value);
+  if (search.value.trim()) params.set("q", search.value.trim());
+  if (kind === "replay") filters.write(params);
+  if (kind === "highlight" && day) params.set("day", day);
+  return params;
+}
+
 async function load(append = false) {
   clearTimeout(archiveTimer);
   request?.abort();
@@ -166,19 +203,17 @@ async function load(append = false) {
   }
   status.textContent =
     posts.childElementCount && !append ? "" : "Loading " + kind + "s…";
-  const params = new URLSearchParams({
-    kind,
-    sort: sort.value,
-    q: search.value.trim(),
-  });
+  const params = feedParams();
   if (cursor) params.set("cursor", cursor);
   try {
     const response = await fetch("/api/community?" + params, {
       signal: controller.signal,
     });
     if (!response.ok) throw Error();
-    const { items, next, indexing } = await response.json();
+    const { items, next, indexing, families, featured } = await response.json();
     if (controller.signal.aborted) return;
+    if (!append && families) filters.updateFamilies(families);
+    if (!append && !daily.hidden) dailyPicks(daily, featured);
     const cards = items.filter((item) => !seen.has(item.id)).map(card);
     for (const item of items) seen.add(item.id);
     if (append) posts.append(...cards);
@@ -201,22 +236,21 @@ async function load(append = false) {
     }
   } catch {
     if (controller.signal.aborted) return;
+    if (!append && !daily.hidden) daily.hidden = true;
     message(
       TriangleAlert,
       "Couldn't load " + kind + "s",
       "Check your connection and try again.",
       `<button class="outline">${icon(RotateCcw)} Retry</button>`,
     );
-    status.querySelector("button").onclick = () => load(append);
+    status.querySelector("button").onclick = () =>
+      append ? load(true) : render();
   }
 }
 
 function apply(push = false) {
   clearTimeout(debounce);
-  const params = new URLSearchParams({ kind });
-  if (sort.value !== "new") params.set("sort", sort.value);
-  if (search.value.trim()) params.set("q", search.value.trim());
-  const url = "/community?" + params;
+  const url = "/community?" + feedParams();
   if (push)
     history.pushState(
       { ...history.state, depth: (history.state?.depth ?? 0) + 1 },
@@ -233,9 +267,17 @@ function render() {
   kind = ["highlight", "map"].includes(params.get("kind"))
     ? params.get("kind")
     : "replay";
-  sort.value = params.get("sort") === "top" ? "top" : "new";
+  sort.value = ["top", "old"].includes(params.get("sort"))
+    ? params.get("sort")
+    : "new";
+  day =
+    kind === "highlight" && validDay(params.get("day"))
+      ? params.get("day")
+      : null;
+  $("#replay-filters").hidden = kind !== "replay";
   const q = (params.get("q") || "").slice(0, 60);
   if (search.value.trim() !== q) search.value = q;
+  filters.restore(params);
   search.placeholder = "Search " + kind + "s";
   search.setAttribute("aria-label", search.placeholder);
   for (const tab of tabs) {
@@ -245,13 +287,18 @@ function render() {
     }
   }
   const clips = kind === "highlight";
+  $(".community-hero").hidden = clips;
   $("#clip-notice").hidden = !clips;
-  $("#share-mine").href = clips
-    ? "/multiplayer?highlights=1"
-    : "/?library=" + kind;
-  $("#share-mine").innerHTML = clips
-    ? icon(Play) + " Daily top five"
-    : icon(Share2) + " Share a " + kind;
+  $("#clip-notice").textContent = q ? "Matching highlights" : "All highlights";
+  const showDaily = clips && !q;
+  if (showDaily && (daily.hidden || daily.dataset.day !== (day || ""))) {
+    daily.dataset.day = day || "";
+    daily.innerHTML =
+      "<h1>Daily top five<span>.</span></h1><p>Loading clips…</p>";
+  }
+  daily.hidden = !showDaily;
+  $("#share-mine").href = "/?library=" + kind;
+  $("#share-mine").innerHTML = icon(Share2) + " Share a " + kind;
   document.title = "Community " + kind + "s · GLHF";
   load();
 }
@@ -261,10 +308,20 @@ for (const tab of tabs)
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
       return;
     event.preventDefault();
-    if (kind === tab.dataset.kind) return;
+    if (
+      kind === tab.dataset.kind &&
+      (kind !== "highlight" || (!day && !search.value && sort.value === "new"))
+    ) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    day = null;
+    sort.value = "new";
+    if (tab.dataset.kind === "replay") filters.restore(new URLSearchParams());
     kind = tab.dataset.kind;
     search.value = "";
     apply(true);
+    window.scrollTo(0, 0);
   };
 // The header shortcuts and local tabs share one filter history. Returning
 // from either takes the player to the page that opened Community.
@@ -275,6 +332,11 @@ for (const tab of tabs)
     event.preventDefault();
     tab.click();
   });
+$("#community").addEventListener("click", (event) => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  $('main [data-kind="replay"]').click();
+});
 sort.onchange = () => apply();
 $("form").onsubmit = (e) => {
   e.preventDefault();

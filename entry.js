@@ -1,4 +1,4 @@
-import "./navigation.js";
+import { communityPlayer } from "./navigation.js";
 
 // Decode the fonts already embedded in the stylesheet while the route
 // loads. If a face fails, show its fallback with the rest of the page.
@@ -7,7 +7,8 @@ Promise.allSettled(Array.from(document.fonts, (face) => face.load())).then(() =>
 );
 
 // Browsing or downloading doesn't need WebGL, audio, or an active game room.
-if (/^\/community\/?$/.test(location.pathname)) import("./community.js");
+if (communityPlayer) import("./community-player.js");
+else if (/^\/community\/?$/.test(location.pathname)) import("./community.js");
 else if (/^\/feedback\/?$/.test(location.pathname)) import("./feedback.js");
 else if (/^\/agents\/?$/.test(location.pathname)) import("./agents.js");
 else if (

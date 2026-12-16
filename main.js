@@ -85,7 +85,7 @@ modal.addEventListener("click", (e) => {
 function watch(record, options) {
   if (watching || busy) return;
   watching = true;
-  keepGameOpen(true);
+  keepGameOpen(false);
   clearTimeout(drain);
   $("#history").disabled = true;
   $("#link").title = options?.url ? "Close replay" : "Back to game";
@@ -108,7 +108,7 @@ function watch(record, options) {
 }
 function paint() {
   music(s.phase === "playing");
-  keepGameOpen(!!key || s.phase !== "setup");
+  keepGameOpen(!!key || s.phase === "playing");
   const action =
     key && !liveSolo
       ? connected

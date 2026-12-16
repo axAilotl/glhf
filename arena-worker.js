@@ -35,6 +35,13 @@ export async function routeArena(req, env, url) {
     /^\/multiplayer\/?$/.test(url.pathname) &&
     ["GET", "HEAD"].includes(req.method)
   ) {
+    // Keep existing shared daily-show links, including their archive date.
+    if (url.searchParams.has("highlights")) {
+      const target = new URL("/community?kind=highlight", url);
+      const day = url.searchParams.get("day");
+      if (day) target.searchParams.set("day", day);
+      return Response.redirect(target, 302);
+    }
     const shell = await env.ASSETS.fetch(new Request(new URL("/", req.url)));
     return new Response(req.method === "HEAD" ? null : shell.body, {
       headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },

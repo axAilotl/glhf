@@ -1,36 +1,19 @@
 import {
   dailyShow,
+  featuredClips,
   highlightSchema,
   storeFeatures,
   unindexed,
 } from "./highlight-index.js";
+import { browsePosts, fold } from "./community-query.js";
+export { communityQuery } from "./community-query.js";
+import { splitName } from "./model-names.js";
 import { modelLabel } from "./arena-public.js";
 import { modes } from "./arenas.js";
 import { recordedName } from "./agent-name.js";
 import { DurableObject } from "cloudflare:workers";
 import { maps } from "./board.js";
 import { mapThemes, normalizeMap } from "./shared-map.js";
-
-const pageSize = 12;
-const fold = (text) => text.trim().normalize("NFKC").toLowerCase();
-
-export function communityQuery(params) {
-  const kind = params.get("kind") ?? "replay";
-  const sort = params.get("sort") ?? "new";
-  const q = fold(params.get("q") ?? "");
-  const cursor = params.get("cursor");
-  if (
-    !["map", "replay", "highlight"].includes(kind) ||
-    !["new", "top"].includes(sort) ||
-    q.length > 120
-  )
-    return null;
-  if (!cursor) return { kind, sort, q };
-  const match = /^(\d{1,15})-(\d{1,15})-([0-9a-f]{32})$/.exec(cursor);
-  if (!match) return null;
-  const [, likes, created, id] = match;
-  return { kind, sort, q, after: { likes: +likes, created: +created, id } };
-}
 
 // Build the card from the validated, saved snapshot only. No dialogue, notes,
 // mission briefs, replay IDs, room details or owner keys belong in the index.
@@ -53,9 +36,13 @@ export function listing({ kind, title, data, auto }, id, step) {
       const seats = Object.values(data.deltas[0].seats);
       if (auto === true) {
         card.auto = true;
-        card.models = seats
-          .filter((a) => a.model)
-          .map(({ model }) => modelLabel(model));
+        const models = seats.map((a) => a.model).filter(Boolean);
+        card.models = models.map(modelLabel);
+        card.families = [
+          ...new Set(
+            models.map(({ family, version }) => splitName(family, version)[0]),
+          ),
+        ];
       }
       card.agentName = seats.map((a) => a.name).join(" · ");
       if (Number.isInteger(step) && step > 0 && step <= card.actions)
@@ -155,7 +142,12 @@ export class CommunityIndex extends DurableObject {
   }
   async gallery(query) {
     const indexing = await this.#scan();
-    return { ...this.browse(query), indexing };
+    return {
+      ...this.browse(query),
+      indexing,
+      ...(!query.q &&
+        !query.after && { featured: featuredClips(this.sql, query.day) }),
+    };
   }
 
   shows(day) {
@@ -180,59 +172,7 @@ export class CommunityIndex extends DurableObject {
     this.sql.exec("UPDATE posts SET likes = ? WHERE id = ?", likes, id);
   }
 
-  browse({ kind, sort, q, after }) {
-    const clips = kind === "highlight";
-    const top = sort === "top";
-    const order = top
-      ? "likes DESC, created DESC, id DESC"
-      : "created DESC, id DESC";
-    const filters = [],
-      args = [];
-    if (clips)
-      filters.push(
-        "json_extract(card,'$.auto')=1 AND json_extract(picks,'$[0].round') IS NOT NULL",
-      );
-    if (after) {
-      filters.push(
-        top ? "(likes, created, id) < (?, ?, ?)" : "(created, id) < (?, ?)",
-      );
-      if (top) args.push(after.likes);
-      args.push(after.created, after.id);
-    }
-    if (q) {
-      filters.push(
-        clips
-          ? "(instr(keywords, ?) > 0 OR EXISTS (SELECT 1 FROM json_each(picks) WHERE instr(lower(json_extract(value,'$.category') || ' ' || json_extract(value,'$.title')),?) > 0))"
-          : "instr(keywords, ?) > 0",
-      );
-      if (clips) args.push(q);
-      args.push(q);
-    }
-    const where = filters.length ? "WHERE " + filters.join(" AND ") : "";
-    const source = clips ? "posts JOIN highlights USING(id)" : "posts";
-    const rows = this.sql
-      .exec(
-        `SELECT id, created, likes, card ${clips ? ",picks" : ""} FROM ${source} ${where} ORDER BY ${order} LIMIT ?`,
-        ...args,
-        pageSize + 1,
-      )
-      .toArray();
-    const more = rows.length > pageSize;
-    if (more) rows.pop();
-    const tail = rows.at(-1);
-    return {
-      items: rows.map(({ created, likes, card, picks }) => {
-        const item = JSON.parse(card);
-        if (item.auto && item.models)
-          item.models = item.models.map((family) => modelLabel({ family }));
-        return {
-          ...item,
-          created,
-          likes,
-          ...(clips && { kind: "highlight", clips: JSON.parse(picks) }),
-        };
-      }),
-      next: more ? [tail.likes, tail.created, tail.id].join("-") : null,
-    };
+  browse(query) {
+    return browsePosts(this.sql, query);
   }
 }

@@ -79,7 +79,7 @@ $("main").innerHTML = `
     <button class="outline" id="copy-mcp">${icon(Copy)} Copy MCP URL</button>
     <button class="outline" id="create-fixture">${icon(Flag)} Fixed teams</button>
     <button class="outline" id="effort-stats">${icon(History)} Effort results</button>
-    <a href="/multiplayer?highlights=1">${icon(Play)} Watch highlights</a>
+    <a href="/community?kind=highlight">${icon(Play)} Watch highlights</a>
     <a href="#agents">${icon(Medal)} Agent standings</a>
     <a href="/agents.md">Agent guide ${icon(ArrowUpRight)}</a>
    </div>
