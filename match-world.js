@@ -1,0 +1,192 @@
+import { same, has, offset, atFloor, floorOf, connectorAt } from "./board.js";
+import { inside } from "./board-size.js";
+import { cardinal } from "./units.js";
+import { upgrades, resistsPush } from "./catalog.js";
+import { cargoAt, dropCargo } from "./modes/ctf.js";
+import { boardBus, disconnect, line, park } from "./escort.js";
+
+export const occupied = (s) =>
+  [...s.seats, ...s.patrol, ...s.workers, ...s.doubles].filter((u) => u.pos);
+export const unitAt = (s, p) => occupied(s).find((u) => same(u.pos, p));
+export const surface = (s, p) =>
+  floorOf(p) && has(s.board.voids, p) ? atFloor(p, 0) : p;
+export const floorTile = (s, p) =>
+  inside(s.board, p) &&
+  !has(s.board.walls, p) &&
+  !has(s.board.voids, p) &&
+  !has(s.crates, p);
+export const open = (s, p) => floorTile(s, p) && !unitAt(s, p);
+export function sever(s, u) {
+  if (u.kind === "worker") disconnect(s, u);
+  if (u.team) park(s, line(s, u));
+}
+function excluded(s, p) {
+  const b = s.board;
+  return s.mode === "ctf"
+    ? has(
+        [
+          ...Object.values(b.flags),
+          ...Object.values(b.chutes),
+          ...Object.values(s.flags).map((f) => f.at),
+        ],
+        p,
+      )
+    : b.zones.some((zone) => has(zone.tiles, p));
+}
+export function landing(s, points, home = false) {
+  const queue = [...points],
+    seen = new Set(queue.map(String));
+  for (const at of queue) {
+    if (open(s, at) && (!home || !excluded(s, at))) return at;
+    for (const d of cardinal) {
+      const next = offset(at, d);
+      if (!seen.has(String(next)) && floorTile(s, next)) {
+        seen.add(String(next));
+        queue.push(next);
+      }
+    }
+  }
+}
+
+export function load(s, a, u) {
+  sever(s, u);
+  a.carry = { id: u.id, name: u.name, kind: u.kind, hp: u.hp };
+  if (u.tier) a.carry.tier = u.tier;
+  u.pos = null;
+  a.sprintLeft = 0;
+}
+export function unload(s, a, target) {
+  const u = [...s.workers, ...s.patrol].find((u) => u.id === a.carry.id);
+  a.carry = null;
+  u.pos = surface(s, target);
+  if (!same(target, u.pos)) damage(s, u, 1);
+  if (u.hp) contact(s, u);
+}
+
+export function damage(s, u, n) {
+  if (!u?.hp) return;
+  u.hp = Math.max(0, u.hp - n);
+  if (u.hp) return;
+  sever(s, u);
+  if (u.team) {
+    dropCargo(s, u);
+    u.movesLeft = u.actionsLeft = u.sprintLeft = u.shield = u.stun = 0;
+    if (u.carry) {
+      const p = landing(s, [u.pos]);
+      if (p) unload(s, u, p);
+    }
+  }
+  if (!u.team || s.mode !== "escort") u.pos = null;
+  s.lastEvent.disabled ??= [];
+  s.lastEvent.disabled.push(u.id);
+}
+export function hitAt(s, p, n) {
+  const i = s.crates.findIndex((v) => same(v, p));
+  if (i < 0) return damage(s, unitAt(s, p), n);
+  if ((s.crateHP[i] -= n) <= 0) {
+    s.crateHP.splice(i, 1);
+    s.crates.splice(i, 1);
+  }
+}
+export function burn(s, u) {
+  if (
+    !u?.pos ||
+    u.burned === s.round ||
+    !s.fires.some((f) => same(f.at, u.pos))
+  )
+    return;
+  u.burned = s.round;
+  damage(s, u, 1);
+  return true;
+}
+function supplies(s, a) {
+  const take = (key) => {
+    const i = s[key].findIndex((p) => same(a.pos, p));
+    if (i < 0) return false;
+    s[key].splice(i, 1);
+    return true;
+  };
+  if (take("boosts")) {
+    a.movesLeft += 2;
+    return "Overdrive +2 moves";
+  }
+  if (a.hp < a.maxHP && take("repairs")) {
+    a.hp = Math.min(a.hp + 2, a.maxHP);
+    return "Repaired";
+  }
+  if (a.ammo < a.maxAmmo && take("ammoPacks")) {
+    a.ammo = a.maxAmmo;
+    return "Ammo refilled";
+  }
+  if (a.boxes < 2 && take("pickups")) {
+    a.boxes++;
+    return "Box acquired";
+  }
+}
+// Every landing, including a throw or a swap, goes through the same contact
+// pipeline. A worker must survive the landing before a bus extraction.
+export function contact(s, u) {
+  const hot = burn(s, u);
+  if (!u.hp) return "Disabled";
+  if (u.kind === "worker") boardBus(s, u);
+  let reason;
+  if (u.team) {
+    if (u.carry?.kind === "worker" && has(s.board.bus, u.pos)) {
+      const passenger = s.workers.find((w) => w.id === u.carry.id);
+      passenger.pos = u.pos;
+      u.carry = null;
+      burn(s, passenger);
+      boardBus(s, passenger);
+      reason = "Bus stop";
+    }
+    reason = cargoAt(s, u) || reason;
+    reason = supplies(s, u) || reason;
+  }
+  return hot ? "Hot sauce" : reason;
+}
+
+// Reject a blocked domino push before moving the first piece. A player can
+// never dislodge Stampede. Picketers additionally obey their rank restriction.
+export function pushPlan(s, at, d, tier = 3) {
+  const moves = [];
+  for (let u = unitAt(s, at); u; u = unitAt(s, at)) {
+    if (!u.hp || u.shield || resistsPush(u.bot, tier)) return;
+    const p = offset(at, d),
+      to = surface(s, p);
+    if (!floorTile(s, to)) return;
+    moves.unshift({ u, to, fall: !same(p, to) });
+    if (!same(p, to)) return open(s, to) ? moves : undefined;
+    at = to;
+  }
+  return moves;
+}
+export function push(s, moves) {
+  for (const { u, to, fall } of moves) {
+    sever(s, u);
+    if (u.team) dropCargo(s, u);
+    u.pos = to;
+    if (fall && !upgrades[u.bot]) damage(s, u, 1);
+    if (u.hp) contact(s, u);
+  }
+}
+export function worldEffects(s) {
+  for (const echo of s.doubles) {
+    if (!echo.pos || echo.fresh === s.round) continue;
+    const d = echo.steps.shift();
+    const to =
+      d === "climb"
+        ? atFloor(echo.pos, 1 - floorOf(echo.pos))
+        : offset(echo.pos, d);
+    if (open(s, to) && (d !== "climb" || connectorAt(s.board, echo.pos)))
+      echo.pos = to;
+  }
+  for (const mark of s.marks) if (--mark.remaining === 0) hitAt(s, mark.at, 4);
+  s.marks = s.marks.filter((m) => m.remaining > 0);
+  for (const u of occupied(s)) burn(s, u);
+  for (const f of s.fires)
+    if (has(s.crates, f.at) && f.burned !== s.round) hitAt(s, f.at, 1);
+}
+export function expireEffects(s) {
+  s.doubles = s.doubles.filter((d) => d.pos && d.steps.length);
+  s.fires = s.fires.filter((f) => --f.remaining > 0);
+}

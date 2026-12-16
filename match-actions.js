@@ -1,0 +1,259 @@
+import { escortOptions, escortAction, adjacent, line, park } from "./escort.js";
+import { handoff, handoffTargets, cargoAt, other } from "./modes/ctf.js";
+import { has, same, distance, floorOf, offset, atFloor } from "./board.js";
+import { inside } from "./board-size.js";
+import { cardinal } from "./units.js";
+import { airRoutes } from "./air-paths.js";
+import { clearLine } from "./patrol.js";
+import { kitStats } from "./catalog.js";
+import {
+  hitAt,
+  damage,
+  occupied,
+  unitAt,
+  surface,
+  open,
+  floorTile,
+  contact,
+  sever,
+  pushPlan,
+  push,
+  load,
+  unload,
+} from "./match-world.js";
+
+const gearFlights = ["Jetpack", "Portal", "Grapple"];
+export function actionTargets(s, a) {
+  const t = { wait: [a.pos], swap: [a.pos] };
+  if (!a.actionsLeft) return t;
+  const add = (key, p) => (t[key] ??= []).push(p);
+  if (a.boxes) add("box", a.pos);
+  if (s.mode === "escort") escortOptions(s, a, add);
+  if (s.mode === "ctf") for (const p of handoffTargets(s, a)) add("handoff", p);
+  if (a.resetReady) add("special", a.pos);
+  if (a.bot === "Faxwell")
+    for (const p of flights(s, a, "Grapple")) add("grapple", p);
+  for (const d of cardinal) {
+    const p = offset(a.pos, d),
+      target = unitAt(s, p);
+    if (!target?.hp) continue;
+    if (target.kind === "picketer") add("ask", p);
+    if (
+      a.bot === "Stampede" &&
+      !a.cooldowns.trample &&
+      !(target.team && s.mode === "escort")
+    )
+      add("trample", p);
+    if (pushPlan(s, p, d)) add("shove", p);
+  }
+  const gear = a.gear,
+    kit = kitStats[gear];
+  if (a.cooldowns[gear] || (kit.ammo && !a.ammo)) return t;
+  if (kit.breakage)
+    for (const p of s.crates) if (adjacent(a.pos, p)) add("break", p);
+  if (gear === "Bubble") add("use", a.pos);
+  else if (gearFlights.includes(gear))
+    for (const p of flights(s, a, gear)) add("use", p);
+  else if (gear === "Forklift") forkliftTargets(s, a, add);
+  else throughSight(s, a, add);
+  return t;
+}
+function flights(s, a, gear) {
+  if (gear === "Portal")
+    return [
+      ...cardinal.map(([x, y]) => offset(a.pos, [x * 2, y * 2])),
+      atFloor(a.pos, 1 - floorOf(a.pos)),
+    ].filter((p) => open(s, p));
+  if (gear === "Jetpack" && !a.jetCharges) return [];
+  return airRoutes({ ...s.board, pos: a.pos }, gear)
+    .map((r) => r.to)
+    .filter(
+      (p) =>
+        open(s, p) ||
+        (a.bot === "Stampede" &&
+          gear === "Jetpack" &&
+          unitAt(s, p)?.hp &&
+          !(s.mode === "escort" && unitAt(s, p)?.team)),
+    );
+}
+function forkliftTargets(s, a, add) {
+  for (const d of cardinal) {
+    const next = offset(a.pos, d);
+    if (!a.carry) {
+      const target = unitAt(s, next);
+      if (target?.hp && ["picketer", "worker"].includes(target.kind))
+        add("use", next);
+      continue;
+    }
+    if (open(s, surface(s, next))) add("use", next);
+    let p = a.pos;
+    for (let k = 0; k < 3; k++) {
+      p = offset(p, d);
+      if (!inside(s.board, p) || has(s.board.walls, p) || has(s.crates, p))
+        break;
+      const at = surface(s, p);
+      if (floorTile(s, at) && pushPlan(s, at, d)) add("throw", p);
+      if (same(at, p) && unitAt(s, p)) break;
+    }
+  }
+}
+function throughSight(s, a, add) {
+  const gear = a.gear,
+    range = kitStats[gear].range;
+  const b = s.board,
+    obstacles = [...b.walls, ...b.voids, ...s.crates];
+  const visible = (p) =>
+    p && distance(p, a.pos) <= range && clearLine(a.pos, p, obstacles, b);
+  if (gear === "Magnet") {
+    const p = s.mode === "ctf" ? s.flags[other(a.team)].at : s.parcel;
+    if (visible(p)) add("use", p);
+    return;
+  }
+  if (gear === "Flamer") {
+    for (const d of cardinal) {
+      let p = a.pos;
+      for (let i = 0; i < range; i++) {
+        p = offset(p, d);
+        if (!inside(b, p) || has(b.walls, p) || has(b.voids, p)) break;
+        add("use", p);
+        if (has(s.crates, p)) break;
+      }
+    }
+    return;
+  }
+  if (gear === "Double" || gear === "Mortar") {
+    if (
+      gear === "Double" &&
+      (!a.trail.length || s.doubles.some((d) => d.owner === a.id && d.pos))
+    )
+      return;
+    for (let x = -range; x <= range; x++)
+      for (let y = -range; y <= range; y++) {
+        if ((!x && !y) || Math.abs(x) + Math.abs(y) > range) continue;
+        const p = offset(a.pos, [x, y]);
+        if (
+          gear === "Double"
+            ? open(s, p) && visible(p)
+            : inside(b, p) && !has(b.walls, p) && !has(b.voids, p)
+        )
+          add("use", p);
+      }
+    return;
+  }
+  for (const u of occupied(s)) {
+    if (!u.hp || u === a || !visible(u.pos)) continue;
+    if (gear === "Transpose") {
+      if (u.bot !== "Stampede") add("use", u.pos);
+    } else if (u.team !== a.team && u.kind !== "worker") add("use", u.pos);
+  }
+}
+export function interact(s, a, action, p, available) {
+  if (action === "wait") return "End turn.";
+  if (action === "swap") {
+    a.gear = a.gear === a.weapon ? a.utility : a.weapon;
+    return "Equipped " + a.gear + ".";
+  }
+  a.actionsLeft--;
+  const target = unitAt(s, p);
+  switch (action) {
+    case "help":
+    case "stay":
+    case "follow":
+    case "dispatch":
+    case "restart":
+      return escortAction(s, a, action, p);
+    case "handoff":
+      return handoff(s, a, p);
+    case "box":
+      a.boxes--;
+      a.cover = 3;
+      return "Undercover for three steps.";
+    case "ask":
+      target.stun = 2;
+      return target.name + " is confused.";
+    case "special":
+      a.hp = Math.min(a.maxHP, a.hp + 3);
+      a.shield = 2;
+      a.resetReady = false;
+      return "Factory reset.";
+    case "shove":
+    case "throw": {
+      const d = [Math.sign(p[0] - a.pos[0]), Math.sign(p[1] - a.pos[1])];
+      push(s, pushPlan(s, surface(s, p), d));
+      if (action === "throw") unload(s, a, p);
+      return action === "throw" ? "Air freight." : "Moved the line.";
+    }
+    case "grapple":
+    case "trample":
+      if (action === "trample") a.cooldowns.trample = 2;
+      jump(s, a, p);
+      return action + " to " + p + ".";
+  }
+  const gear = a.gear,
+    kit = kitStats[gear];
+  if (kit.ammo) a.ammo--;
+  if (kit.cooldown) a.cooldowns[gear] = kit.cooldown;
+  if (action === "break") {
+    hitAt(s, p, kit.breakage);
+    return has(s.crates, p) ? "Crate cracked." : "Shortcut opened.";
+  }
+  if (gearFlights.includes(gear)) {
+    if (gear === "Jetpack") a.jetCharges--;
+    jump(s, a, p);
+  } else if (gear === "Bubble") a.shield = 2;
+  else if (gear === "Magnet") return cargoAt(s, a, p) + ".";
+  else if (gear === "Forklift") {
+    if (a.carry) unload(s, a, p);
+    else load(s, a, target);
+  } else if (gear === "Transpose") {
+    sever(s, a);
+    sever(s, target);
+    [a.pos, target.pos] = [target.pos, a.pos];
+    contact(s, target);
+    contact(s, a);
+  } else if (gear === "Double") {
+    s.doubles.push({
+      id: "D" + a.id,
+      kind: "double",
+      name: a.name + " II",
+      owner: a.id,
+      pos: p,
+      hp: 1,
+      steps: [...a.trail],
+      fresh: s.round,
+    });
+    contact(s, s.doubles.at(-1));
+  } else if (gear === "Mortar") s.marks.push({ at: p, remaining: 2 });
+  else if (gear === "Flamer") {
+    const d = [Math.sign(p[0] - a.pos[0]), Math.sign(p[1] - a.pos[1])];
+    for (let at = a.pos; !same(at, p);) {
+      at = offset(at, d);
+      s.fires = s.fires.filter((f) => !same(f.at, at));
+      s.fires.push({ at, remaining: 3, burned: s.round });
+      const u = unitAt(s, at);
+      if (u) contact(s, u);
+      else hitAt(s, at, 1);
+    }
+  } else if (gear === "Arc") {
+    const circuit = new Set([target]);
+    for (const u of circuit)
+      for (const v of occupied(s))
+        if ((v.team || v.kind === "double") && adjacent(u.pos, v.pos))
+          circuit.add(v);
+    for (const v of circuit) damage(s, v, kit.damage);
+  } else {
+    const hits = ["Bass", "Chainsword"].includes(gear)
+      ? available.map((p) => unitAt(s, p))
+      : [target];
+    for (const u of hits) damage(s, u, kit.damage);
+    if (gear === "Slime" && target.hp) target.stun = 2;
+  }
+  return gear + " at " + p + ".";
+}
+function jump(s, a, p) {
+  park(s, line(s, a));
+  const u = unitAt(s, p);
+  if (u) damage(s, u, u.hp);
+  a.pos = p;
+  contact(s, a);
+}
