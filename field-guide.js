@@ -232,13 +232,13 @@ function diagrams(s, me, targets) {
 // Facts for the ground on this board only. Other boards say nothing extra.
 function groundRules({ rubble, belts, teamRamps }, me) {
   if (!rubble && !belts && !teamRamps) return;
-  const cost = drive(me.bot).rubble;
+  const { rubble: cost, belts: carried } = drive(me.bot);
   return {
     ...(rubble && {
       rubble: `Stepping onto rubble costs ${me.bot} ${cost} movement. It counts as one step of a path and never blocks sight. Walks and route costs include it.`,
     }),
     ...(belts && {
-      belts: `A courier standing on a belt when its turn starts is carried up to ${BELT_RIDE} tiles for free. Walls, crates and units stop it. A belt that ends at a ledge causes a normal fall. Walking on a belt costs 1.`,
+      belts: `A courier standing on a belt when its turn starts is carried up to ${BELT_RIDE} tiles for free. Walls, crates and units stop it. A belt that ends at a ledge causes a normal fall. Walking on a belt costs 1.${carried ? "" : ` Belts never carry ${me.bot}.`}`,
     }),
     ...(teamRamps && {
       teamRamps:

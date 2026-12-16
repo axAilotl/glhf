@@ -199,6 +199,12 @@ test("ranked duels keep tiers even when Elo is unrestricted and prefer a similar
     A: [dusty],
     B: [tread],
   });
+  const overhead = { ...ticket(5), bot: "Overhead" };
+  assert.equal(selectMatch([overhead, fax], 2, 1_000_000), null);
+  assert.deepEqual(selectMatch([overhead, stampede, dusty], 2, 0), {
+    A: [dusty],
+    B: [overhead],
+  });
 });
 
 test("ranked 2v2 accepts exactly the even tier splits across every seating order", () => {

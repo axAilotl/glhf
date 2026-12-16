@@ -1,4 +1,5 @@
 import { upperStages } from "./upper-stages.js";
+import { driveOf, drives } from "./drives.js";
 export const WIDTH = 15,
   HEIGHT = 11;
 export const ANCHORS = ["start", "packageAt", "dock"];
@@ -51,8 +52,8 @@ export const connectorAt = (board, point) =>
   CONNECTORS.find((key) => has(board[key] ?? [], atFloor(point, 0)));
 export function canRide(bot, kind) {
   if (kind === "elevators" || kind === "ramps") return true;
-  if (kind === "stairs") return !!bot && bot !== "Dusty";
-  return kind === "ladders" && ["Otto", "Reboot", "Picketer"].includes(bot);
+  if (bot === "Picketer") return ["stairs", "ladders"].includes(kind);
+  return !!drives[driveOf[bot]]?.climbs.includes(kind);
 }
 
 // Cross floors at a connector only. Without a chassis, look for a path

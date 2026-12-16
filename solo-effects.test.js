@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { utilities, weapons } from "./catalog.js";
+import { soloUtilities, weapons } from "./catalog.js";
 import { LAYERS } from "./board.js";
 import { seed } from "./patrol.js";
 import { startRun, makeEvent, playEvent } from "./run.js";
@@ -90,7 +90,7 @@ test("every solo weapon and utility gives its own effect", () => {
     Double: [3, 6],
     Magnet: [3, 7],
   };
-  for (const gear of [...weapons, ...utilities]) {
+  for (const gear of [...weapons, ...soloUtilities]) {
     const kit = weapons.includes(gear) ? { weapon: gear } : { utility: gear };
     const seen = run(
       [4, 5],

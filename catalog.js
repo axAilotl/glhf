@@ -1,35 +1,22 @@
+import { sizeOf, driveOf, drives } from "./drives.js";
 export { maps, stages, preset } from "./board.js";
 export const chassis = {
   Dusty: "Autonomous vacuum",
   Biscuit: "Quadruped courier",
   Otto: "Humanoid courier",
   Tread: "Tracked salvage bot",
+  Overhead: "Hovering middle manager",
   Stampede: "Armored express mail press",
   Faxwell: "Tracked fax machine on a mission",
   Reboot: "Self-repairing returns clerk",
 };
-// What a chassis moves on sets its price for rubble and whether belts carry it.
-export const drives = {
-  wheels: { rubble: 2, belts: true },
-  "two legs": { rubble: 2, belts: true },
-  "four legs": { rubble: 1, belts: true },
-  tracks: { rubble: 1, belts: true },
-  hover: { rubble: 1, belts: false },
-};
-export const driveOf = {
-  Dusty: "wheels",
-  Biscuit: "four legs",
-  Otto: "two legs",
-  Tread: "tracks",
-  Stampede: "tracks",
-  Faxwell: "tracks",
-  Reboot: "two legs",
-};
+export { sizeOf, driveOf, drives };
 const starting = {
   Dusty: [2, 4],
   Biscuit: [3, 4],
   Otto: [4, 3],
   Tread: [5, 2],
+  Overhead: [3, 3],
   Stampede: [9, 2],
   Faxwell: [6, 3],
   Reboot: [7, 3],
@@ -57,6 +44,10 @@ export const upgrades = {
 export const chassisTier = (bot) => (Object.hasOwn(upgrades, bot) ? 2 : 1);
 export const chassisByTier = (tier) =>
   Object.keys(chassis).filter((bot) => chassisTier(bot) === tier);
+
+// A drop to the ground floor costs everyone else 1 HP.
+export const landsSafely = (bot) =>
+  !!(upgrades[bot] || drives[driveOf[bot]]?.floats);
 
 export function shoveRule(bot) {
   if (upgrades[bot]?.anchored) return "Holds ground against all picketers.";
@@ -209,6 +200,14 @@ export const kitStats = {
     description: "Block shoves this round and next. Recharges for 3 rounds.",
     cooldown: 3,
   },
+  Hotfix: {
+    damage: 0,
+    heal: 3,
+    range: 2,
+    breakage: 0,
+    cooldown: 3,
+    description: "Restore 3 HP to a hurt teammate in clear sight.",
+  },
 };
 export function describeKit(d) {
   return (
@@ -225,3 +224,10 @@ export const bots = Object.keys(chassis),
 
 export const weapons = tools.filter((t) => kitStats[t].damage);
 export const utilities = tools.filter((t) => !kitStats[t].damage);
+
+// Solo has no teammate to repair, and its own physics never learned to float.
+const arenaOnly = ["Overhead", "Hotfix"];
+const inSolo = (name) => !arenaOnly.includes(name);
+export const soloBots = bots.filter(inSolo);
+export const soloUtilities = utilities.filter(inSolo);
+export const soloTools = tools.filter(inSolo);

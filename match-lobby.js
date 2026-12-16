@@ -1,5 +1,5 @@
 import { radioBrief } from "./agent-radio.js";
-import { kitDetails } from "./match-kit.js";
+import { courierStats, kitDetails } from "./match-kit.js";
 import { privateClock } from "./match-effort.js";
 import { matchMinutes, turnMs, agentGraceMs } from "./turn-clock.js";
 import {
@@ -30,9 +30,10 @@ import {
   bots,
   weapons,
   utilities,
-  stats,
   upgrades,
   chassisTier,
+  sizeOf,
+  driveOf,
 } from "./catalog.js";
 import { modes, recipes, makeArena } from "./arenas.js";
 import {
@@ -129,10 +130,14 @@ function loadout(s, update) {
   $("#player-name").value = a.name;
   function describe() {
     const bot = $("#mp-bot").value,
-      v = stats(bot);
+      v = courierStats(bot);
     $("#about-bot").textContent =
       "Tier " +
       chassisTier(bot) +
+      " · " +
+      sizeOf[bot] +
+      " · " +
+      driveOf[bot] +
       " · " +
       v.maxHP +
       " HP · " +
