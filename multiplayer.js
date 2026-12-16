@@ -204,17 +204,9 @@ function receive(data) {
         : Date.now() + (rest.deadline - rest.now);
   state.serverDeadline = rest.deadline;
   if (unchanged) state.deadline = prior.deadline;
-  if (frames.length) {
-    // A whole move_path can land between two polls. Limit the audible tail.
-    const batch = frames.slice(-6);
-    batch.forEach((f, i) =>
-      matchEffects(
-        i ? batch[i - 1] : (frames[frames.length - batch.length - 1] ?? prior),
-        f,
-        i * 0.099,
-      ),
-    );
-  } else if (prior?.runId === state.runId && state.seq > prior?.seq)
+  // The board plays each frame with its sound. A gap in the record leaves
+  // nothing to show, so only say what changed.
+  if (!frames.length && prior?.runId === state.runId && state.seq > prior?.seq)
     matchEffects(prior, state);
   if (prior?.runId !== state.runId) film = null;
   render(frames);

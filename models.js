@@ -11,6 +11,7 @@ import {
   rubber,
 } from "./primitives.js";
 import { expressBots } from "./express.js";
+import { paintTeam } from "./livery.js";
 import { gadgetModels } from "./gadget-models.js";
 import { attachJetpack, mobilityGear } from "./mobility-gear.js";
 export { group, box, cyl } from "./primitives.js";
@@ -36,6 +37,7 @@ function link(g, x, y, a, b) {
 }
 export function gear(parent, name) {
   const p = group(parent);
+  p.userData.gear = true;
   if (Object.hasOwn(gadgetModels, name)) {
     gadgetModels[name](p);
     return p;
@@ -261,7 +263,12 @@ function newChassis(root, bot, tool) {
   };
   return root;
 }
-export function robot(parent, bot, tool) {
+export function robot(parent, bot, tool, team) {
+  const model = assemble(parent, bot, tool);
+  if (team) paintTeam(model, bot, team);
+  return model;
+}
+function assemble(parent, bot, tool) {
   const root = group(parent),
     dog = bot === "Biscuit";
   if (tool === "Jetpack") {

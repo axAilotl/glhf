@@ -3,13 +3,21 @@ import { atFloor, connectorAt, floorOf, has, same } from "./board.js";
 import { box, group, cyl, robot } from "./models.js";
 import { floorDetail, prop } from "./environments.js";
 import { floorColor, themes } from "./themes.js";
-import { pickup, worker, picketer, carton, breakable } from "./pieces.js";
+import { teams } from "./livery.js";
+import { distress, distressLevel } from "./distress.js";
+import {
+  pickup,
+  worker,
+  picketer,
+  carton,
+  breakable,
+  healthBar,
+} from "./pieces.js";
 import { alarmTile, carriedPiece, hologram, sauce } from "./gadget-layers.js";
 import { bubbleShell, buildOf, slimeCoat } from "./gadget-models.js";
 import { slimed } from "./slime-coat.js";
 import { cliff, connector, clearance, directions } from "./decks.js";
 
-const teams = { A: 0x0082dc, B: 0xe84627 };
 const tileGroup = (g, p) => group(g, p[0], 0, p[1]);
 const stamp = (points) => new Set(points.map(String));
 const white = 0xfffbea,
@@ -238,33 +246,60 @@ export function patrolModel(parent, unit, s) {
     ...(slimed(s, unit) ? coated(body, person.children[0]) : {}),
   };
 }
+// Face the way it last walked. Nobody has walked yet at the opening.
+function headingOf({ pos, trail, team }) {
+  const last = trail?.at(-1);
+  const dx = last && pos ? pos[0] - last[0] : 0,
+    dy = last && pos ? pos[1] - last[1] : 0;
+  if (dx || dy) return Math.atan2(dx, dy);
+  return team === "A" ? Math.PI / 2 : -Math.PI / 2;
+}
+const condition = [0x2fd673, 0xffb52e, 0xff4530];
 export function courierModel(parent, a) {
-  const body = group(parent);
-  cyl(
-    body,
-    teams[a.team],
-    0,
-    0.085,
-    0,
-    0.51,
-    0.115,
-    "y",
-    { 1: 24, 2: 4, 3: 3 }[a.id[1]],
-  );
-  if (a.cover) carton(body, 0, 0.1, 0, 0.8);
-  const model = a.cover ? null : robot(body, a.bot, a.gear);
+  // Effects move the body. The rig inside it grows when the camera is far away.
+  const body = group(parent),
+    rig = group(body);
+  if (a.cover) carton(rig, 0, 0.1, 0, 0.8);
+  const model = a.cover ? null : robot(rig, a.bot, a.gear, a.team);
   if (model) {
     model.scale.setScalar(0.35);
-    model.position.y = 0.096;
-    model.rotation.y = a.team === "A" ? Math.PI / 2 : -Math.PI / 2;
+    model.position.y = 0.02;
+    // Turn first, so leaning and swaying follow the way it faces.
+    model.rotation.order = "YXZ";
+    model.rotation.y = headingOf(a);
   }
   const cargoSeat = a.carry
-    ? carriedPiece(body, { ...a.carry, unit: a.carry })
+    ? carriedPiece(rig, { ...a.carry, unit: a.carry })
     : null;
-  const held = a.parcel || a.flag ? group(body, -0.31, 0.79, 0) : null;
+  const held = a.parcel || a.flag ? group(rig, -0.31, 0.79, 0) : null;
   if (held) cargo(held, a.flag);
-  const bubble = a.shield ? bubbleShell(body) : null;
-  const slime = a.stun && a.hp ? coated(body, model ?? body) : {};
-  if (!a.hp) body.scale.y = 0.26;
-  return { body, model, cargo: cargoSeat, held, bubble, ...slime };
+  const bubble = a.shield ? bubbleShell(rig) : null;
+  const slime = a.stun && a.hp ? coated(rig, model ?? rig) : {};
+  // A wreck stays on the board only in Last Bus.
+  if (!a.hp && model) model.scale.y *= 0.26;
+  const level = distressLevel(a);
+  const fume = level ? distress(rig, level) : null;
+  // Bolts and fingers cost a draw each in the shadow and change nothing in it.
+  model?.traverse((node) => {
+    if (!node.isMesh) return;
+    node.geometry.boundingSphere ?? node.geometry.computeBoundingSphere();
+    node.castShadow = node.geometry.boundingSphere.radius > 0.34;
+  });
+  // Pips for a closer look. The viewport turns them to the camera.
+  const bar = a.hp
+    ? healthBar(rig, a.carry ? 1.78 : 1.22, a.hp, a.maxHP, condition[level])
+    : null;
+  // Keep the pips in front of any smoke.
+  for (const pip of bar?.children ?? []) pip.position.z += 0.7;
+  return {
+    body,
+    rig,
+    model,
+    cargo: cargoSeat,
+    held,
+    bubble,
+    fume,
+    bar,
+    ...slime,
+  };
 }

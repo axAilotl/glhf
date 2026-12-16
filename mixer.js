@@ -11,7 +11,8 @@ const channels = [
   ["voices", Radio, "Voices", 90],
 ];
 const levels = {};
-const silence = new Set();
+const silence = new Set(),
+  wakers = new Set();
 let noise,
   playing = false,
   ducked = false,
@@ -22,10 +23,18 @@ let noise,
   started = 0;
 const muted = () => localStorage.mute === "yes";
 export const audible = (channel) =>
-  !!audio && !muted() && !document.hidden && levels[channel] > 0;
+  audio?.state === "running" &&
+  !muted() &&
+  !document.hidden &&
+  levels[channel] > 0;
 export function onSilence(fn) {
   silence.add(fn);
   return () => silence.delete(fn);
+}
+// Called once the browser lets sound through, e.g. after the first tap.
+export function onAudible(fn) {
+  wakers.add(fn);
+  return () => wakers.delete(fn);
 }
 function sync() {
   const off = muted() || document.hidden;
@@ -41,6 +50,7 @@ function sync() {
     );
   }
   score();
+  hint();
 }
 export function duck(on) {
   if (ducked === on) return;
@@ -51,6 +61,24 @@ export function duck(on) {
       audio.currentTime,
       on ? 0.035 : 0.23,
     );
+}
+// Fetch and decode ahead of time, so Play or a live match starts in tune.
+function load() {
+  if (buffer || loading) return;
+  loading = fetch("/overtime.mp3")
+    .then((res) => {
+      if (!res.ok) throw Error("Music unavailable");
+      return res.arrayBuffer();
+    })
+    .then((data) => audio.decodeAudioData(data))
+    .then((decoded) => {
+      buffer = decoded;
+      loading = null;
+      score();
+    })
+    .catch(() => {
+      loading = null;
+    });
 }
 function score() {
   if (!playing || !audible("music")) {
@@ -63,20 +91,7 @@ function score() {
   }
   if (source || loading) return;
   if (!buffer) {
-    loading = fetch("/overtime.mp3")
-      .then((res) => {
-        if (!res.ok) throw Error("Music unavailable");
-        return res.arrayBuffer();
-      })
-      .then((data) => audio.decodeAudioData(data))
-      .then((track) => {
-        buffer = track;
-        loading = null;
-        score();
-      })
-      .catch(() => {
-        loading = null;
-      });
+    load();
     return;
   }
   source = audio.createBufferSource();
@@ -89,14 +104,30 @@ function score() {
 export function music(on) {
   if (on === playing) return;
   playing = on;
-  $("#sound").classList.toggle("needs-gesture", !!on && !audio && !muted());
   score();
+  hint();
 }
-function unlock() {
-  if (muted() || document.hidden || !window.AudioContext) return;
+function hint() {
+  $("#sound").classList.toggle(
+    "needs-gesture",
+    playing && audio?.state !== "running" && !muted(),
+  );
+}
+// Warm everything up as a match or recording opens. Following a link inside
+// the site usually counts as permission to play, so ask for it right away. A
+// cold link stays silent until the first tap, which then starts at once.
+export function prepareAudio() {
+  open();
+  if (audio) load();
+}
+function open() {
+  if (!window.AudioContext) return;
   if (!audio) {
     audio = new AudioContext();
-    $("#sound").classList.remove("needs-gesture");
+    audio.addEventListener("statechange", () => {
+      sync();
+      if (audio.state === "running") for (const wake of wakers) wake();
+    });
     for (const [key] of channels) {
       const g = audio.createGain();
       g.gain.value = 0;
@@ -108,7 +139,11 @@ function unlock() {
     for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
     sync();
   }
-  if (audio.state !== "running") audio.resume().catch(() => {});
+  if (audio.state !== "running" && !muted() && !document.hidden)
+    audio.resume().catch(() => {});
+}
+function unlock() {
+  if (!muted() && !document.hidden) prepareAudio();
 }
 export function sound(type, hz, end, duration, volume, delay = 0) {
   if (!audible("effects")) return;
