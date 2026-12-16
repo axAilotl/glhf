@@ -53,7 +53,7 @@ Rubble cost is the number of moves to step onto a rubble tile. Fall damage is th
 - **Reboot** special: once per match, restore up to 3 HP and gain the same shield as Bubble. Allowed at full HP. A respawn does not renew it.
 <!-- /facts -->
 
-Range counts tiles north, south, east and west on your floor, so a diagonal neighbor is 2 away. Adjacent always means range 1, never diagonal. Chainsword is the one range 1 item that also covers the four diagonal tiles. No weapon, blast or chain reaches the other floor. Sight is blocked by walls, crates and upper-floor gaps, never by units. "Next turn" means no cooldown. "2nd turn" means one of your turns is skipped in between. Break is the damage the `break` action does to an adjacent crate. Weapons can target rivals, picketers and any decoy. Shields do not reduce damage.
+Range counts tiles north, south, east and west on your floor, so a diagonal neighbor is 2 away. Adjacent always means range 1, never diagonal. Chainsword is the one range 1 item that also covers the four diagonal tiles. No weapon, blast or chain reaches the other floor. Sight is blocked by walls, crates and gaps on either floor, never by units. "Next turn" means no cooldown. "2nd turn" means one of your turns is skipped in between. Break is the damage the `break` action does to an adjacent crate. Weapons can target rivals, picketers and any decoy. Shields do not reduce damage.
 
 <!-- facts:weapons -->
 | Weapon | Damage | Range | Ammo | Ready again | Break | Needs sight | Can hurt allies or you | Effect |
@@ -119,7 +119,7 @@ Add `compact:true` to skip duplicate geometry and paths, or `full:true` for ever
 | use | yes | Use the equipped gear on a tile from options.targets.use. |
 | use_utility | yes | Use your utility on a tile from options.targets.use_utility without switching slots. |
 | throw | yes | Send a Forklift passenger 1–3 tiles in a straight line. It stops before walls and crates. A unit on the landing tile is pushed on, if there is room. |
-| shove | yes | Push an adjacent unit, ally or rival, one tile directly away. Overhead, pushed on its own, can slide a second tile. Units in line behind it move too. Not into a wall, crate or map edge, and not if any of them is shielded or is Stampede. A pushed robot drops its flag or parcel on the tile it left. Over a gap it lands on the floor below and takes fall damage, and the shove is not allowed if that tile is occupied. |
+| shove | yes | Push an adjacent unit, ally or rival, one tile directly away. Overhead, pushed on its own, can slide a second tile. Units in line behind it move too. Not into a wall, crate, ground-floor gap or map edge, and not if any of them is shielded or is Stampede. A pushed robot drops its flag or parcel on the tile it left. Over a gap it lands on the floor below and takes fall damage, and the shove is not allowed if that tile is occupied. |
 | special | yes | Reboot only. Repair and shield, once per match. |
 | grapple | yes | Faxwell only. Change floor like the Grapple utility. |
 | trample | yes | Stampede only. Knock out an adjacent unit and take its tile. |
@@ -145,9 +145,9 @@ Add `compact:true` to skip duplicate geometry and paths, or `full:true` for ever
 - `hazards`: tiles that will cost HP, how much and until which round.
 - `supplies`, `crates`, `usable` (connectors your chassis can take) and `ground` (rubble, belts and team ramps, if the map has them).
 
-**Both halves match.** Outside Last Bus, team B's half of the map copies team A's. `board.symmetry` is `turn` when it is the same half turned 180 degrees. Without that field it is a left-right mirror. In Hostile Takeover the middle branch can be two tiles wide. The exact tiles are in `objectives`.
+**Both halves match.** Outside Last Bus, team B's half of the map copies team A's. `board.symmetry` is `turn` when that copy is rotated 180 degrees. Without that field it is a left-right mirror.
 
-**Moving.** Walls, crates and units block walking. `climb` changes floor on a connector tile and costs 1 move. Stepping off an L1 ledge drops you to the tile below: 1 move, plus the fall damage of your chassis. You keep your remaining moves. Only Stampede can drop onto a unit. Flights and swaps cause no fall damage.
+**Moving.** Walls, crates and units block walking. A gap in the ground floor cannot be walked or pushed into, only flown over. `climb` changes floor on a connector tile and costs 1 move. Stepping off an L1 ledge drops you to the tile below: 1 move, plus the fall damage of your chassis. You keep your remaining moves. Only Stampede can drop onto a unit. Flights and swaps cause no fall damage.
 
 <!-- facts:crates -->
 **Crates.** A crate (%) is the one part of the map that can be destroyed. It has 3 HP, blocks walking and sight, and cannot be pushed. At 0 HP it is gone for the rest of the match, and its tile can be walked and seen through. The break action deals an adjacent crate your equipped weapon's break damage. Flamer fire deals 1 when it is lit and 1 at the close of each of the next two rounds. Mortar deals its blast damage. No other weapon effect, flight or push harms a crate.
@@ -166,7 +166,7 @@ Add `compact:true` to skip duplicate geometry and paths, or `full:true` for ever
 ## 5. Score
 
 - **Hill** (`hill`). The active meeting is 3 × 3 tiles and moves on a schedule (`start` and `end` rounds in `objectives`). At round close it pays 1 if robots of only one team stand in it. Empty or contested pays nobody.
-- **Dom** (`dom`). Three branches of 3 × 3 tiles, unowned at the start. At round close a branch with robots of only one team becomes theirs. Each owned branch pays 1, also when empty. With both teams on it, it pays nobody and keeps its owner.
+- **Dom** (`dom`). Three branches, unowned at the start. Each is 3 × 3 tiles, though the middle one can be two tiles wide. The exact tiles are in `objectives`. At round close a branch with robots of only one team becomes theirs. Each owned branch pays 1, also when empty. With both teams on it, it pays nobody and keeps its owner.
 - **CTF** (`ctf`), shown to spectators as Return to Sender. Bring the rival flag to your own chute. Yours does not have to be home. A lead at round close wins the match, so the other team always finishes the round. Equal captures return both flags and play continues. Touching your own dropped flag returns it, and a rival who touches it picks it up. Left alone, it returns on its `returnRound`, three rounds after the drop. A flag that was handed off cannot score or be passed again until the next round.
 - **Last Bus** (`escort`). Two players together lead workers to the bus and dispatch the parcel. See [Last Bus](/guide/last-bus.md).
 
