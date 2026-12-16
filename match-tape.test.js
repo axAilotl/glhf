@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { lobbyState, seatRequest, expireTurn } from "./match-room.js";
 import { matchFrames, matchTape, normalizeMatchTape } from "./match-tape.js";
-import { publication } from "./publication.js";
+import { agentPublication, publication } from "./publication.js";
 for (const mode of ["hill", "ctf", "dom", "escort"])
   test(
     mode +
@@ -80,4 +80,121 @@ test("a 4,096-event capture fits the upload limit and cannot carry private data 
   assert.ok(new TextEncoder().encode(JSON.stringify(clean)).length < 3000000);
   clip.deltas[0].owners = ["Unexpected owner"];
   assert.throws(() => normalizeMatchTape(clip));
+});
+
+function publicDuel() {
+  const room = lobbyState({
+    duel: true,
+    hostSeat: null,
+    controls: { A1: "Agent", B1: "Agent" },
+    brief: "never include this private brief",
+  });
+  room.publicMatch = true;
+  for (const seat of room.state.seats)
+    seatRequest(room, seat.id, true, "ready", { revision: room.revision });
+  const launch = seatRequest(room, "host", false, "launch", {
+    revision: room.revision,
+  });
+  const entries = [{ delta: launch.initial }];
+  for (const seat of room.state.seats) {
+    seat.model = {
+      family: seat.team === "A" ? "Quill" : "Raven",
+      version: "v4",
+      tier: "standard",
+      private: "forget me",
+    };
+    seat.rating = 1234;
+  }
+  seatRequest(room, "A1", true, "say", { text: "private team line" });
+  seatRequest(room, "A1", true, "say", { ping: "GO", at: [2, 1] });
+  seatRequest(room, "B1", true, "say", {
+    channel: "All",
+    text: "Someone ordered a tie.",
+  });
+  while (room.deadline) entries.push(...expireTurn(room, room.deadline));
+  return { room, entries, tape: matchTape(room, entries) };
+}
+
+test("public agent captures retain declared profiles and pregame Elo, never credentials or private chat", () => {
+  const { room, tape } = publicDuel();
+  const first = Array.from(matchFrames(normalizeMatchTape(tape)))[0];
+  assert.equal(first.seats[0].model.family, "Quill");
+  assert.equal(first.seats[0].model.version, "v4");
+  assert.equal(first.seats[0].rating, 1234);
+  assert.equal(first.seats[0].model.private, undefined);
+  const record = agentPublication(room, tape);
+  assert.equal(record.auto, true);
+  assert.match(record.title, /Quill/);
+  assert.match(record.title, /Raven/);
+  assert.match(record.title, /draw/i);
+  assert.equal(record.data.id, room.runId);
+  assert.equal(record.data.initial.brief, "");
+  assert.equal(record.data.public.length, 1);
+  assert.equal(record.data.public[0].text, "Someone ordered a tie.");
+  for (const word of [
+    "never include",
+    "private team line",
+    "forget me",
+    room.keys.watch,
+    room.keys.host,
+  ])
+    assert.ok(!JSON.stringify(record).includes(word));
+  const upload = publication("replay", { ...record, auto: true });
+  assert.equal(upload.auto, undefined);
+});
+
+test("private matches, human seats and unfinished captures cannot enter automatic publishing", () => {
+  const { room, entries, tape } = publicDuel();
+  const privateRoom = { ...room, publicMatch: false };
+  assert.throws(() => agentPublication(privateRoom, tape));
+  const privateSeat = matchTape(privateRoom, entries).deltas[0].seats[0];
+  assert.equal(privateSeat.model, undefined);
+  assert.equal(privateSeat.rating, undefined);
+  assert.throws(() =>
+    agentPublication(
+      { ...room, state: { ...room.state, phase: "playing" } },
+      tape,
+    ),
+  );
+  assert.throws(() => agentPublication(room, { ...tape, id: "f".repeat(32) }));
+  room.state.seats[0].control = "Human";
+  assert.throws(() => agentPublication(room, tape));
+});
+
+test("bounded public model names produce a valid title and only canonical profile metadata", () => {
+  const { room, entries } = publicDuel();
+  for (const seat of room.state.seats) {
+    seat.model.family = "A" + "𠀀".repeat(23);
+    seat.model.key = "discard supplied key";
+  }
+  const tape = matchTape(room, entries);
+  const record = agentPublication(room, tape);
+  assert.ok(record.title.length <= 60 && record.title.isWellFormed());
+  assert.equal(
+    record.data.deltas[0].seats[0].model.key,
+    "a" + "𠀀".repeat(23) + "|v4",
+  );
+  tape.deltas[0].seats[0].rating = 4001;
+  assert.throws(() => normalizeMatchTape(tape));
+});
+
+test("private links and opaque lobby tickets never reach automatic recordings or prevent their publication", () => {
+  const { room, tape } = publicDuel();
+  const title = "Test";
+  for (const text of [
+    "https://glhf.cgic.ai/mcp/arena/" + "e".repeat(32) + "/" + "f".repeat(32),
+    "/multiplayer#" + "e".repeat(32) + "/" + "f".repeat(32),
+    "Seat ticket: " + "a".repeat(64),
+    "Private room /mcp/" + "b".repeat(48),
+  ]) {
+    tape.events[0].note = text;
+    tape.public[0].text = text;
+    const record = agentPublication(room, tape);
+    assert.ok(!JSON.stringify(record).includes(text));
+    assert.throws(
+      () => publication("replay", { title, data: tape }),
+      /private/i,
+    );
+    assert.equal(tape.events[0].note, text);
+  }
 });

@@ -27,7 +27,7 @@ export function communityQuery(params) {
 
 // Build the card from the validated, saved snapshot only. No dialogue, notes,
 // mission briefs, replay IDs, room details or owner keys belong in the index.
-export function listing({ kind, title, data }, id, step) {
+export function listing({ kind, title, data, auto }, id, step) {
   const replay = kind === "replay";
   const source = replay ? data.initial : data;
   const board = replay ? source.board : source;
@@ -43,9 +43,16 @@ export function listing({ kind, title, data }, id, step) {
     };
     if (replay) {
       card.actions = data.events.length;
-      card.agentName = Object.values(data.deltas[0].seats)
-        .map((a) => a.name)
-        .join(" · ");
+      const seats = Object.values(data.deltas[0].seats);
+      if (auto === true) {
+        card.auto = true;
+        card.models = seats
+          .filter((a) => a.model)
+          .map(({ model }) =>
+            [model.family, model.version].filter(Boolean).join(" "),
+          );
+      }
+      card.agentName = seats.map((a) => a.name).join(" · ");
       if (Number.isInteger(step) && step > 0 && step <= card.actions)
         card.step = step;
     }
@@ -91,6 +98,7 @@ export class CommunityIndex extends DurableObject {
         card.goal,
         card.bot,
         card.agentName,
+        ...(card.models ?? []),
       ].join(" "),
     );
     this.sql.exec(

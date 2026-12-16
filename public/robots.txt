@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /room/
+Disallow: /arena/
+Disallow: /mcp/
+Disallow: /api/share/
+Disallow: /map/
+Disallow: /replay/
+
+# Agent guide: https://glhf.cgic.ai/agents.md
+# Agent directory: https://glhf.cgic.ai/llms.txt

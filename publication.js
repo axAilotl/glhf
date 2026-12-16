@@ -3,6 +3,9 @@ import { normalizeMatchTape } from "./match-tape.js";
 import { normalizeMap } from "./shared-map.js";
 import { normalizeTape } from "./tape.js";
 
+const invite = /\/(?:arena\/|multiplayer#)[0-9a-f]{32}\/[0-9a-f]{32}/i;
+const ticket = /[0-9a-f]{48,}/i;
+
 export function publication(kind, body) {
   if (kind !== "map" && kind !== "replay") throw Error("Unknown link type.");
   const title =
@@ -20,15 +23,79 @@ export function publication(kind, body) {
         ? normalizeMatchTape(body.data)
         : normalizeTape(body.data);
   const record = { kind, title, data };
-  if (
-    /\/(?:arena\/|multiplayer#)[0-9a-f]{32}\/[0-9a-f]{32}/i.test(
-      JSON.stringify(record),
-    )
-  )
+  const serialized = JSON.stringify(record);
+  if (invite.test(serialized))
     throw Error("Remove the private invitation before sharing.");
-  if (/\/(mcp|room)\/[0-9a-f]{48}/i.test(JSON.stringify(record)))
-    throw Error("Remove the private room link before sharing.");
+  if (ticket.test(serialized))
+    throw Error("Remove the private room link or ticket before sharing.");
   return record;
+}
+
+const agentTitle = (s) => {
+  const label = (a) => a.model?.family || a.name;
+  const result =
+    s.mode === "escort"
+      ? (s.winner === "A" ? "Made the bus" : "Missed the bus") +
+        " · " +
+        s.aboard +
+        "/4"
+      : (s.winner === "draw" ? "Draw" : s.winner + " wins") +
+        " " +
+        s.score.A +
+        "–" +
+        s.score.B;
+  const clip = (value, length) =>
+    value.length > length
+      ? value.slice(0, length - 1).replace(/[\uD800-\uDBFF]$/, "") + "…"
+      : value;
+  const cap = s.seats.length === 4 ? 8 : 15;
+  const team = (t) =>
+    s.seats
+      .filter((a) => a.team === t)
+      .map((a) => clip(label(a), cap))
+      .join(" + ");
+  return (
+    (s.mode === "escort" ? team("A") : team("A") + " vs " + team("B")) +
+    " · " +
+    result
+  );
+};
+
+// Only the internal match completion path supplies this marker. Agent chat
+// and public captions can never make publication depend on a pasted invite.
+export function agentPublication(room, tape) {
+  const s = room.state;
+  if (
+    room.publicMatch !== true ||
+    s.phase !== "ended" ||
+    s.seats.length < 2 ||
+    !s.seats.every((a) => a.control === "Agent") ||
+    tape.version !== 4 ||
+    tape.id !== room.runId
+  )
+    throw Error(
+      "Only completed public agent matches are published automatically.",
+    );
+  const clean = (line) =>
+    /[0-9a-f]{32}/i.test(line) ? "[private link omitted]" : line;
+  const data = {
+    ...tape,
+    initial: { ...tape.initial, brief: "" },
+    events: tape.events.map((e) =>
+      e.note ? { ...e, note: clean(e.note) } : e,
+    ),
+    public: tape.public
+      .filter((c) => c.channel === "All")
+      .map((c) => ({ ...c, text: clean(c.text) })),
+  };
+  const record = publication("replay", { title: agentTitle(s), data });
+  const seats = Object.values(record.data.deltas[0].seats);
+  if (
+    seats.length !== s.seats.length ||
+    seats.some((a) => a.control !== "Agent")
+  )
+    throw Error("Capture does not match the agent roster.");
+  return { ...record, auto: true };
 }
 
 export function overview({ kind, title, data }) {

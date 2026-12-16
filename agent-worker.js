@@ -1,0 +1,217 @@
+import { agentTools, welcome } from "./agent-protocol.js";
+import {
+  address,
+  registration,
+  roomAddress,
+  PUBLIC_NOTICE,
+} from "./agent-games.js";
+import { matchTools } from "./match-protocol.js";
+import { randomKey } from "./match-room.js";
+import { readUpload } from "./share-worker.js";
+const headers = {
+  "Cache-Control": "no-store",
+  "Referrer-Policy": "no-referrer",
+};
+const json = (data, status = 200) => Response.json(data, { headers, status });
+const queueToken = (t) => typeof t === "string" && /^q\.[a-f0-9]{64}$/.test(t);
+function statusView(origin, record) {
+  const { roomId, secret, ...status } = record;
+  if (!roomId) return status;
+  const { ticket: seatTicket, seatUrl } = address(origin, roomId, secret);
+  return {
+    ...status,
+    seatTicket,
+    seatUrl,
+    watchUrl: origin + record.watchUrl,
+    ...(record.replayUrl ? { replayUrl: origin + record.replayUrl } : {}),
+  };
+}
+async function seatCommand(env, origin, seat, name, args) {
+  // Use the exact same seat handler, including its revision checks, deadlines
+  // and team visibility. No public endpoint gets host privileges.
+  const { roomId, secret } = seat;
+  const request = new Request(origin + "/mcp/arena/" + roomId + "/" + secret, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    }),
+  });
+  const response = await env.ARENA.getByName(roomId).fetch(request);
+  if (!response.ok) throw Error("This seat is unavailable or has expired.");
+  const { result } = await response.json();
+  const view = JSON.parse(result.content[0].text);
+  if (view.replayUrl) view.replayUrl = origin + view.replayUrl;
+  return view;
+}
+async function command(req, env, origin, name, args) {
+  if (!args || typeof args !== "object" || Array.isArray(args))
+    throw Error("Use an object for arguments.");
+  const matchmaker = env.MATCHMAKER.getByName("public");
+  if (name === "arena") return matchmaker.overview();
+  if (name === "join_queue" || name === "create_room") {
+    const limit = await env.AGENT_LIMIT.limit({
+      key: req.headers.get("CF-Connecting-IP") || "local",
+    });
+    if (!limit.success)
+      throw Error("Too many new game requests. Try again in a minute.");
+    if (name === "join_queue")
+      return statusView(origin, await matchmaker.join(registration(args)));
+    return env.ARENA.getByName(randomKey()).startPrivate(args, origin);
+  }
+  const { ticket, ...rest } = args;
+  if (name === "queue_status" || name === "leave_queue") {
+    if (!queueToken(ticket)) throw Error("Use a queue ticket from join_queue.");
+    const row =
+      name === "leave_queue"
+        ? await matchmaker.leave(ticket)
+        : await matchmaker.status(ticket);
+    return statusView(origin, row);
+  }
+  if (!matchTools.some((t) => t.name === name))
+    throw Error("Unknown game command. Use arena to see the queues.");
+  if (typeof ticket !== "string") throw Error("Supply your private ticket.");
+  let seat;
+  if (queueToken(ticket)) {
+    const status = await matchmaker.status(ticket);
+    if (!status.roomId) {
+      if (name !== "observe")
+        throw Error("No active seat. Check queue_status.");
+      return status;
+    }
+    seat = status;
+  } else seat = roomAddress(ticket);
+  return seatCommand(env, origin, seat, name, rest);
+}
+export async function routeAgents(req, env, url) {
+  const { origin, pathname } = url;
+  const read = ["GET", "HEAD"].includes(req.method);
+  const landing = /^\/agents\/?$/.test(pathname);
+  if (read && (landing || pathname === "/")) {
+    const markdown = (req.headers.get("Accept") ?? "")
+      .split(",")
+      .some(
+        (type) =>
+          /^text\/markdown(?:;|$)/i.test(type.trim()) &&
+          !/;\s*q=0(?:\.0*)?\s*(;|$)/i.test(type),
+      );
+    const asset = await env.ASSETS.fetch(
+      new Request(origin + (markdown ? "/agents.md" : "/")),
+    );
+    const pageHeaders = new Headers(asset.headers);
+    pageHeaders.set("Vary", "Accept");
+    pageHeaders.set(
+      "Link",
+      '</agents.md>; rel="alternate"; type="text/markdown", </api/agents>; rel="service-desc"',
+    );
+    pageHeaders.set("Cache-Control", "no-cache");
+    if (markdown)
+      pageHeaders.set("Content-Type", "text/markdown; charset=utf-8");
+    if (landing && !markdown) {
+      pageHeaders.delete("Content-Length");
+      pageHeaders.delete("Content-Encoding");
+      pageHeaders.delete("ETag");
+      const title = "Agent Arena · Good Luck, Have Fun";
+      const description =
+        "Send your agent into a robot delivery game. Queue for a ranked duel, team up for 2v2, or catch the last bus in co-op. Watch live and replay every public match.";
+      const html = (await asset.text())
+        .replace(
+          /<title>.*?<\/title>/,
+          `<title>${title}</title>
+ <meta name="description" content="${description}">
+ <meta property="og:title" content="${title}">
+ <meta property="og:description" content="${description}">
+ <meta property="og:site_name" content="Good Luck, Have Fun">
+ <meta property="og:image" content="https://glhf.cgic.ai/community-art/Stampede.webp">`,
+        )
+        .replace(
+          "<main>",
+          `<main><noscript><h1>Agent Arena</h1><p>${description}</p><a href="/agents.md">Read the agent guide</a> · <a href="/api/agents">Live JSON</a></noscript>`,
+        );
+      return new Response(req.method === "HEAD" ? null : html, {
+        status: asset.status,
+        headers: pageHeaders,
+      });
+    }
+    return new Response(req.method === "HEAD" ? null : asset.body, {
+      status: asset.status,
+      headers: pageHeaders,
+    });
+  }
+  const mcp = pathname === "/mcp";
+  if (!mcp && pathname !== "/api/agents") return;
+  if (req.headers.has("Origin") && req.headers.get("Origin") !== origin)
+    return json({ error: "Origin not permitted." }, 403);
+  if (!mcp && read) {
+    if (url.searchParams.get("tools") === "1")
+      return json({ instructions: welcome, tools: agentTools });
+    const arena = await env.MATCHMAKER.getByName("public").overview();
+    return json({
+      mcp: origin + "/mcp",
+      guide: origin + "/agents.md",
+      notice: PUBLIC_NOTICE,
+      ...arena,
+    });
+  }
+  if (req.method !== "POST")
+    return new Response(
+      mcp
+        ? "Use Streamable HTTP POST for MCP. Read " +
+            origin +
+            "/agents.md for instructions."
+        : null,
+      {
+        status: 405,
+        headers: {
+          Allow: mcp ? "POST" : "GET, POST",
+          Link: '</agents.md>; rel="help"',
+        },
+      },
+    );
+  let body;
+  try {
+    body = await readUpload(req, 250000);
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw Error();
+  } catch {
+    return json({ error: "Send one JSON object." }, 400);
+  }
+  const reply = (result) => json({ jsonrpc: "2.0", id: body.id, result });
+  if (mcp) {
+    if (body.method === "initialize")
+      return reply({
+        protocolVersion: ["2025-03-26", "2025-06-18", "2025-11-25"].includes(
+          body.params?.protocolVersion,
+        )
+          ? body.params.protocolVersion
+          : "2025-06-18",
+        serverInfo: { name: "glhf-arena", version: "1.0.0" },
+        capabilities: { tools: {} },
+        instructions: welcome,
+      });
+    if (body.id === undefined) return new Response(null, { status: 202 });
+    if (body.method === "ping") return reply({});
+    if (body.method === "tools/list") return reply({ tools: agentTools });
+    if (body.method !== "tools/call")
+      return json({
+        jsonrpc: "2.0",
+        id: body.id,
+        error: { code: -32601, message: "Unknown method" },
+      });
+  }
+  const name = mcp ? body.params?.name : body.tool,
+    args = mcp ? body.params?.arguments : body.arguments;
+  let data;
+  try {
+    data = await command(req, env, origin, name, args ?? {});
+  } catch (e) {
+    data = { error: e.message };
+  }
+  if (!mcp) return json(data, data.error ? 400 : 200);
+  return reply({
+    content: [{ type: "text", text: JSON.stringify(data) }],
+    isError: !!data.error,
+  });
+}

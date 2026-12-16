@@ -8,7 +8,8 @@ import {
 } from "./match-room.js";
 import { matchTape } from "./match-tape.js";
 import { instructions, matchTools } from "./match-protocol.js";
-import { readUpload } from "./share-worker.js";
+import { publicLobby, privateLobby, privateDetails } from "./agent-games.js";
+import { readUpload, publishAgentReplay } from "./share-worker.js";
 
 const headers = {
   "Cache-Control": "no-store",
@@ -43,7 +44,42 @@ async function save(db, r, { initial, deltas } = {}) {
   if (initial) data[key(r, 0)] = { delta: initial };
   for (const f of deltas ?? []) data[key(r, f.event.seq)] = f;
   await db.put(data);
-  await db.setAlarm(Math.min(r.expiresAt, r.deadline ?? Infinity));
+  await schedule(db, r);
+}
+const needsPost = (r) =>
+  r.publicMatch === true && r.state.phase === "ended" && !r.replayUrl;
+function schedule(db, r) {
+  const retry = needsPost(r) ? (r.retryAt ?? Date.now() + 3000) : Infinity;
+  return db.setAlarm(Math.min(r.expiresAt, r.deadline ?? Infinity, retry));
+}
+async function recording(db, r) {
+  return matchTape(
+    r,
+    Array.from((await db.list({ prefix: prefix(r) })).values()),
+  );
+}
+// Store the terminal move and arm the retry before invoking either service.
+// The stable run ID and the matchmaker's completion transaction make both
+// operations safe to repeat even after a process restart.
+async function settle(db, r, env) {
+  if (!needsPost(r) || r.retryAt > Date.now()) return;
+  try {
+    const replayUrl = await publishAgentReplay(env, r, await recording(db, r));
+    const { winner, score } = r.state;
+    await env.MATCHMAKER.getByName("public").finish(r.matchId, {
+      winner,
+      score,
+      replayUrl,
+    });
+    r.replayUrl = replayUrl;
+    delete r.retryAt;
+    delete r.retries;
+  } catch (e) {
+    console.error("Public result will retry", e.name);
+    r.retries = (r.retries ?? 0) + 1;
+    r.retryAt = Date.now() + Math.min(300000, 1000 * 2 ** r.retries);
+  }
+  await save(db, r);
 }
 async function load(db, alarm = false) {
   const r = await db.get("room");
@@ -54,14 +90,42 @@ async function load(db, alarm = false) {
   }
   const deltas = expireTurn(r);
   if (deltas.length) await save(db, r, { deltas });
-  else if (alarm)
-    await db.setAlarm(Math.min(r.expiresAt, r.deadline ?? Infinity));
+  else if (alarm) await schedule(db, r);
   return r;
 }
 export class MatchRoom extends DurableObject {
+  startPublic(setup) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const db = this.ctx.storage;
+      const existing = await db.get("room");
+      if (existing) {
+        if (!existing.publicMatch) throw Error("Arena in use.");
+        return Date.parse(existing.created);
+      }
+      const { room, initial } = publicLobby(setup);
+      room.matchId = setup.id;
+      await save(db, room, { initial });
+      return Date.parse(room.created);
+    });
+  }
+  startPrivate(args, origin) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      if (await this.ctx.storage.get("room")) throw Error("Arena in use.");
+      let room;
+      try {
+        room = privateLobby(args);
+      } catch (e) {
+        return { error: e.message };
+      }
+      await save(this.ctx.storage, room);
+      return privateDetails(origin, this.ctx.id.name, room);
+    });
+  }
+
   alarm() {
     return this.ctx.blockConcurrencyWhile(async () => {
-      await load(this.ctx.storage, true);
+      const r = await load(this.ctx.storage, true);
+      if (r) await settle(this.ctx.storage, r, this.env);
     });
   }
   async fetch(req) {
@@ -94,6 +158,7 @@ export class MatchRoom extends DurableObject {
       let who = Object.keys(r.keys).find((k) => r.keys[k] === path?.[3]);
       if (!who || (mcp && who === "host"))
         return json({ error: "Unavailable invitation." }, 403);
+      await settle(db, r, this.env);
       const reply = (result) => json({ jsonrpc: "2.0", id: body.id, result });
       if (mcp) {
         if (body.method === "initialize")
@@ -127,14 +192,14 @@ export class MatchRoom extends DurableObject {
         if (!args || typeof args !== "object")
           throw Error("Provide an object.");
         if (name === "replay" && !mcp && r.state.phase === "ended") {
-          const entries = Array.from(
-            (await db.list({ prefix: prefix(r) })).values(),
-          );
-          return json(matchTape(r, entries));
+          return json(await recording(db, r));
         }
         if (name !== "observe") {
           result = seatRequest(r, who, mcp, name, args);
-          if (!result.preview) await save(db, r, result);
+          if (!result.preview) {
+            await save(db, r, result);
+            await settle(db, r, this.env);
+          }
         }
       } catch (e) {
         error = e.message;

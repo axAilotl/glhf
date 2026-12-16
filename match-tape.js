@@ -3,6 +3,7 @@ import { normalizeArena } from "./arenas.js";
 import { inside } from "./board-size.js";
 import { bots, weapons, utilities } from "./catalog.js";
 import { lineText } from "./match-view.js";
+import { profile } from "./ladder.js";
 
 // Geometry is immutable. Store just the fields that changed and individual
 // courier patches. No game engine, model or running timer during playback.
@@ -47,14 +48,36 @@ export function applyFrame(previous, delta, event) {
     );
   return next;
 }
+// A declaration is frozen on the first frame of a matchmade game. Rooms
+// created privately do not inherit these fields from their lobby metadata.
+function publicModel(seat) {
+  if (!seat.model) return {};
+  check(seat.control === "Agent");
+  const result = { model: profile(seat.model) };
+  if (seat.rating != null) {
+    check(num(seat.rating, 4000));
+    result.rating = seat.rating;
+  }
+  return result;
+}
 export function matchTape(room, entries) {
   const { state: s, runId: id, created, brief, opener } = room;
+  const deltas = entries.map((f) => f.delta);
+  if (room.publicMatch === true) {
+    const seats = Object.fromEntries(
+      Object.entries(deltas[0].seats).map(([key, seat]) => {
+        const current = s.seats.find((a) => a.id === seat.id);
+        return [key, { ...seat, ...publicModel(current) }];
+      }),
+    );
+    deltas[0] = { ...deltas[0], seats };
+  }
   return {
     version: 4,
     id,
     created,
     initial: { board: s.board, brief, opener, clock: 15000, rules: 1 },
-    deltas: entries.map((f) => f.delta),
+    deltas,
     events: entries.slice(1).map((f) => f.event),
     public: room.comms.filter((c) => c.channel === "All"),
   };
@@ -201,13 +224,15 @@ export function normalizeMatchTape(raw) {
       );
       return event;
     }),
-    deltas: raw.deltas.map((d) => {
+    deltas: raw.deltas.map((d, i) => {
       const delta = clean(fields, d);
       if (d.seats)
         delta.seats = Object.fromEntries(
           Object.entries(d.seats).map(([k, v]) => {
             check(/^[0-3]$/.test(k) && Number(k) < ids.length);
-            return [k, clean(seatFields, v)];
+            const seat = clean(seatFields, v);
+            if (!i) Object.assign(seat, publicModel(v));
+            return [k, seat];
           }),
         );
       return delta;

@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { publication, overview } from "./publication.js";
+import { publication, overview, agentPublication } from "./publication.js";
 import { communityQuery, listing } from "./community-index.js";
 
 const headers = {
@@ -10,6 +10,15 @@ const headers = {
 const json = (data, status = 200) => Response.json(data, { headers, status });
 const problem = (status, error) => json({ error }, status);
 const missing = () => problem(404, "This link is unavailable.");
+
+// Stable run IDs keep retries of a final turn on one publication and one
+// Community row. No seat capabilities or private room IDs enter either API.
+export async function publishAgentReplay(env, room, tape) {
+  const record = agentPublication(room, tape);
+  const path = "replay/" + record.data.id;
+  await env.SHARES.getByName(path).publishAgent(record);
+  return "/" + path;
+}
 
 // Shared snapshots have their own lifetime. A room closing never deletes a link.
 export class Publication extends DurableObject {
@@ -22,20 +31,41 @@ export class Publication extends DurableObject {
     return next;
   }
 
-  async publish(record, step) {
-    const owner = crypto.randomUUID();
+  async #write(record, step, metadata) {
     // Use small binary chunks so long replays don't depend on single-value sizes.
     const bytes = new TextEncoder().encode(JSON.stringify(record));
     const parts = {};
     for (let offset = 0; offset < bytes.length; offset += 100000)
       parts["part" + offset] = bytes.slice(offset, offset + 100000);
     await this.ctx.storage.put({
-      owner,
+      ...metadata,
       preview: overview(record),
       step,
       ...parts,
     });
+  }
+  async publish(record, step) {
+    const owner = crypto.randomUUID();
+    await this.#write(record, step, { owner });
     return owner;
+  }
+  publishAgent(record) {
+    return this.#mutate(async () => {
+      const kv = this.ctx.storage.kv;
+      if (!record.auto || record.kind !== "replay" || kv.get("owner"))
+        throw Error("Unexpected replay publication.");
+      if (kv.get("listed")) return;
+      // If an earlier attempt wrote the tape and lost the index reply,
+      // finish publishing that same snapshot. Re-insertion keeps its likes.
+      if (kv.get("auto")) record = JSON.parse(await this.read());
+      else await this.#write(record, 0, { auto: true });
+      const card = listing(record, record.data.id, 0);
+      await this.env.COMMUNITY.getByName("replay").publish(
+        card,
+        kv.get("hearts") ?? 0,
+      );
+      kv.put("listed", true);
+    });
   }
   preview() {
     return this.ctx.storage.get("preview");
@@ -51,7 +81,7 @@ export class Publication extends DurableObject {
   reaction(kind, id, token, wanted) {
     return this.#mutate(async () => {
       const kv = this.ctx.storage.kv;
-      if (!kv.get("owner")) return null;
+      if (!kv.get("owner") && !kv.get("auto")) return null;
       const key = "heart/" + token;
       let count = kv.get("hearts") ?? 0;
       let liked = !!token && !!kv.get(key);

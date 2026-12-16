@@ -1,3 +1,5 @@
+import { routeAgents } from "./agent-worker.js";
+export { Matchmaker } from "./matchmaker.js";
 import { routeArena } from "./arena-worker.js";
 export { MatchRoom } from "./arena-worker.js";
 import { agentName, namedBark } from "./agent-name.js";
@@ -175,6 +177,8 @@ function configure(s, name, args) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    const agents = await routeAgents(req, env, url);
+    if (agents) return agents;
     const arena = await routeArena(req, env, url);
     if (arena) return arena;
     const shared = await routeShare(req, env, url);

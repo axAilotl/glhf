@@ -5,10 +5,15 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "glhf.cgic.ai", "custom_domain": true }],
-  "assets": { "directory": "dist", "binding": "ASSETS" },
+  "assets": {
+    "directory": "dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/"],
+  },
   "ai": { "binding": "AI" },
   "durable_objects": {
     "bindings": [
+      { "name": "MATCHMAKER", "class_name": "Matchmaker" },
       { "name": "ARENA", "class_name": "MatchRoom" },
       { "name": "DIRECTOR", "class_name": "PicketDirector" },
       { "name": "ROOM", "class_name": "Room" },
@@ -22,8 +27,14 @@
     { "tag": "v3", "new_sqlite_classes": ["PicketDirector"] },
     { "tag": "v4", "new_sqlite_classes": ["CommunityIndex"] },
     { "tag": "v5", "new_sqlite_classes": ["MatchRoom"] },
+    { "tag": "v6", "new_sqlite_classes": ["Matchmaker"] },
   ],
   "ratelimits": [
+    {
+      "name": "AGENT_LIMIT",
+      "namespace_id": "18505",
+      "simple": { "limit": 30, "period": 60 },
+    },
     {
       "name": "DIRECTOR_LIMIT",
       "namespace_id": "18504",

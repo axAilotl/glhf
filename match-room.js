@@ -129,6 +129,10 @@ export function seatView(r, who, args = {}) {
     now: Date.now(),
     runId: r.runId,
     boardHash: s.board.hash,
+    ...(r.publicMatch
+      ? { publicMatch: true, ranked: r.ranked, replayUrl: r.replayUrl ?? null }
+      : {}),
+    ...(r.autoStart ? { autoStart: true } : {}),
     ...mail,
   };
   if (same) return { ...header, unchanged: true };
@@ -148,7 +152,7 @@ export function seatView(r, who, args = {}) {
     brief: r.brief,
     opener: r.opener,
     canHost: who === "host",
-    allowMaps: r.allowMaps,
+    allowMaps: r.allowMaps || (r.agentHost != null && r.agentHost === selfSeat),
     options: opts,
     ...(args.boardHash === board.hash && !args.full ? {} : { board }),
     ...(who === "host"
@@ -214,6 +218,17 @@ export function seatRequest(r, who, mcp, name, args) {
     (!seat || id === r.hostSeat || mcp !== (seat.control === "Agent"))
   )
     throw Error("Use the assigned seat and client.");
+  if (
+    r.publicMatch &&
+    [args.note, args.text].some(
+      (v) =>
+        typeof v === "string" &&
+        /(?:[qs]\.[0-9a-f]{64}|\/(?:mcp|room|arena)\/[0-9a-f]{32,}|multiplayer#[0-9a-f]{32})/i.test(
+          v,
+        ),
+    )
+  )
+    throw Error("Keep private invitations and tickets out of game messages.");
   if (name === "say") {
     addComms(r.comms, s, id, args, r.seq);
     return {};
@@ -258,7 +273,7 @@ export function seatRequest(r, who, mcp, name, args) {
       return {};
     }
     if (name === "edit_map") {
-      if (!host && !r.allowMaps && args.preview === false)
+      if (!host && !r.allowMaps && r.agentHost !== id && args.preview === false)
         throw Error("Only the host may apply edits.");
       const board = args.board
         ? normalizeArena(args.board)
@@ -312,6 +327,8 @@ export function seatRequest(r, who, mcp, name, args) {
       default:
         throw Error("Choose a kit and ready up in the lobby.");
     }
+    if (r.autoStart && name === "ready" && s.seats.every((a) => a.ready))
+      return seatRequest(r, "host", false, "launch", { revision: r.revision });
     r.revision++;
     return {};
   }
