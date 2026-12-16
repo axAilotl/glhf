@@ -5,10 +5,24 @@ import {
   PreopenDirectory,
   ConsoleStdout,
 } from "@bjorn3/browser_wasi_shim";
-export async function synth(module, text, voice = "kal") {
+// `pitch` is the average in Hz and `stretch` multiplies the length. Every
+// voice in the bank follows both, except rms, which keeps its own pitch.
+export async function synth(module, text, { voice = "kal", pitch, stretch }) {
   const out = new File([]);
+  const set = (name, value) =>
+    value ? ["--setf", name + "=" + value.toFixed(3)] : [];
   const wasi = new WASI(
-    ["flite", "-voice", voice, "-f", "line.txt", "-o", "voice.wav"],
+    [
+      "flite",
+      "-voice",
+      voice,
+      ...set("int_f0_target_mean", pitch),
+      ...set("duration_stretch", stretch),
+      "-f",
+      "line.txt",
+      "-o",
+      "voice.wav",
+    ],
     [],
     [
       new OpenFile(new File([])),

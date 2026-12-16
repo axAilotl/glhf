@@ -43,7 +43,12 @@ try {
   const page = await browser.newPage({
     viewport: { width: 1360, height: 870 },
   });
-  const errors = [];
+  const errors = [],
+    music = [];
+  page.on("request", (r) => {
+    const { pathname } = new URL(r.url());
+    if (/overtime|^\/music\//.test(pathname)) music.push(pathname);
+  });
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(16000);
   await page.addInitScript(() => {
@@ -108,6 +113,26 @@ try {
   console.log(
     "Music while idle, master and music controls, solo replay pause passed",
   );
+  // A tap in the lobby fetches the selected board's track ahead of Play.
+  // Picking another board drops that one and fetches its own.
+  assert.deepEqual(music.splice(0), ["/overtime.mp3"]);
+  const title = page.locator("#track-title");
+  assert.equal(await title.textContent(), "Unauthorized Overtime");
+  await page.goto(origin);
+  await page.waitForSelector("#map");
+  music.length = 0;
+  await page.evaluate(() => document.querySelector("#map").click());
+  await page.evaluate(() =>
+    document.querySelector('[data-map="Timberline"]').click(),
+  );
+  await page.click("#go");
+  await volume(0, true);
+  assert.deepEqual(music.splice(0), ["/overtime.mp3", "/music/forest.mp3"]);
+  assert.equal(await title.textContent(), "Leave It at the Trailhead");
+  const played = await page.evaluate(() => window.sounds.filter((s) => s.loop));
+  assert.equal(played.length, 1);
+  assert.ok(Math.abs(played[0].duration - 80.5) < 0.1);
+  console.log("One track per board, chosen by theme and credited, passed");
   // A capture made before the two-host track existed still gets a local call.
   const clip = recording();
   delete clip.booth;
