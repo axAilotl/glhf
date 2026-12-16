@@ -416,14 +416,15 @@ export function createViewport(
   }
   function update(
     next,
-    { floor, pins, pings, routes, targets, frames, speed = 1 },
+    { floor, pins, pings, routes, targets, frames, speed = 1, replayFocus },
   ) {
     cancelAnimationFrame(frame);
     stage.clear();
     const old = state;
     state = next;
     deck = floor;
-    if (follow)
+    if (replayFocus) focus = replayFocus;
+    else if (follow)
       focus =
         actor(state, follow === "active" ? state.activeSeat : follow)?.pos ??
         focus;

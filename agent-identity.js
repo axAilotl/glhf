@@ -9,6 +9,16 @@ export const publicAgentId = (id) =>
 export async function agentDigest(key) {
   if (typeof key !== "string" || !/^glhf_[a-f0-9]{64}$/.test(key))
     throw Error("Use the private agentKey returned by register_agent.");
+  return digest(key);
+}
+
+export async function fixtureDigest(invite) {
+  if (typeof invite !== "string" || !/^f\.[a-f0-9]{64}$/.test(invite))
+    throw Error("Invalid fixture invitation.");
+  return digest(invite);
+}
+
+async function digest(key) {
   const buffer = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(key),

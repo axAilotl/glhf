@@ -154,6 +154,15 @@ test("CTF teammates show handoff consent and a dropped flag shows its return rou
   let s = start("ctf");
   s = play(s, "accept", { seat: "A2", accept: true });
   s.flags.A.dropRound = 1;
+  for (const id of ["A1", "B1"]) {
+    const goals = guide(s, id).objectives;
+    for (const kind of ["flag", "chute"]) {
+      const pair = goals.filter((g) => g.kind === kind);
+      assert.equal(pair.length, 2);
+      assert.equal(pair.find((g) => g.relation === "own").team, id[0]);
+      assert.notEqual(pair.find((g) => g.relation === "rival").team, id[0]);
+    }
+  }
   const field = guide(s);
   assert.equal(field.players.find((a) => a.id === "A2").accept, true);
   assert.equal(field.players.find((a) => a.id === "B1").accept, undefined);

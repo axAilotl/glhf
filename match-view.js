@@ -1,3 +1,4 @@
+import { rejectAgentKey } from "./private-text.js";
 import { inside } from "./board-size.js";
 
 export function lineText(value, limit) {
@@ -8,6 +9,19 @@ export function lineText(value, limit) {
   )
     throw Error("Use plain text up to " + limit + " characters.");
   return value.trim();
+}
+function messageText(value, limit) {
+  rejectAgentKey(value);
+  if (
+    typeof value === "string" &&
+    /(?:[qsf]\.[0-9a-f]{64}|\/(?:mcp|room|arena)\/[0-9a-f]{32,}|multiplayer#[0-9a-f]{32})/i.test(
+      value,
+    )
+  )
+    throw Error("Keep private invitations and tickets out of game messages.");
+  const text = lineText(value, limit);
+  if (!text) throw Error("Write something first.");
+  return text;
 }
 export function lineAvailable(log, s, id, channel) {
   return !log.some(
@@ -34,14 +48,68 @@ export function addComms(log, s, id, args, seq) {
     entry.ping = ping;
     entry.at = args.at;
   } else {
-    entry.text = lineText(args.text, 160);
-    if (!entry.text) throw Error("Write something first.");
+    entry.text = messageText(args.text, 160);
   }
   if (!lineAvailable(log, s, id, ping ? "ping" : channel))
     throw Error("One line per channel and one ping per seat each round.");
   log.push(entry);
   return entry;
 }
+// A bad optional line should cost neither a move nor the channel quota.
+// Only validated text is staged. Commit it after playMatch accepts the play.
+export function playAttachments({ state, comms, seq }, id, args) {
+  const pending = [],
+    alreadySent = [],
+    omitted = {};
+  let note;
+  for (const [key, channel] of [
+    ["teamCall", "Team"],
+    ["quip", "All"],
+    ["note", null],
+  ]) {
+    const text = args[key];
+    if (text == null) continue;
+    if (channel && !lineAvailable(comms, state, id, channel)) {
+      alreadySent.push(key);
+      continue;
+    }
+    try {
+      if (channel) addComms(pending, state, id, { channel, text }, seq + 1);
+      else note = messageText(text, 180);
+    } catch (error) {
+      // Return just the field and validation reason to the caller.
+      omitted[key] = error.message;
+    }
+  }
+  return {
+    pending,
+    note,
+    feedback: {
+      ...(alreadySent.length && { alreadySent }),
+      ...(Object.keys(omitted).length && { omitted }),
+    },
+  };
+}
+
+// field already carries both deck diagrams, all workers, and the patrol.
+// Preserve route order so remainingByRoute and target indices stay usable.
+export function compactView({
+  board,
+  workers,
+  patrol,
+  patrolReport,
+  options,
+  ...view
+}) {
+  const routes = options.routes.map(
+    ({ path, tailPath, tail, cost, sprint, ...route }) => ({
+      ...route,
+      ...(tail.length && { tail }),
+    }),
+  );
+  return { ...view, compact: true, options: { ...options, routes } };
+}
+
 export function visibleEvent(event, team) {
   if (!team || !event?.note || event.seat[0] === team) return event;
   const { note, ...visible } = event;

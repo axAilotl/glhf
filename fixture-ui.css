@@ -1,0 +1,211 @@
+dialog.fixture {
+  width: min(730px, 96vw);
+  max-height: 92dvh;
+  padding: clamp(16px, 3vw, 28px);
+  line-height: 1.35;
+  overscroll-behavior: contain;
+}
+.fixture [hidden] {
+  display: none;
+}
+.fixture .fx-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+.fixture h2 {
+  margin: 0 38px 10px 0;
+  font-size: 36px;
+}
+.fixture h3 {
+  font: var(--display);
+  font-size: 23px;
+  overflow-wrap: anywhere;
+}
+.fixture p {
+  color: #505149;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.fixture label {
+  font-size: 14px;
+  font-weight: 700;
+}
+.fixture input:not([type="checkbox"]),
+.fixture select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #c4c4bc;
+  border-radius: 6px;
+  padding: 0 9px;
+  height: 39px;
+  font:
+    600 16px Barlow,
+    sans-serif;
+  color: var(--ink);
+  background-color: white;
+}
+.fixture input::placeholder {
+  color: #686962;
+}
+.fixture select:disabled {
+  background-color: #edeee8;
+}
+.fixture .fx-config {
+  display: grid;
+  grid-template-columns: 1.4fr 0.85fr 1fr 1fr;
+  margin: 15px 0;
+  gap: 8px;
+}
+.fx-config label {
+  min-width: 0;
+}
+.fx-config :is(input, select) {
+  margin-top: 4px;
+}
+.fx-row,
+.fx-row label,
+.fx-name,
+.fx-invite,
+.fx-ready,
+.fx-watch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.fixture .fx-row {
+  border-top: 2px solid;
+  justify-content: space-between;
+  padding: 10px 0 6px;
+}
+.fixture .fx-row select {
+  width: auto;
+}
+.fixture .fx-clock {
+  margin-top: 6px;
+  color: #9f340f;
+}
+.fixture section section,
+.fixture form section {
+  margin-top: 15px;
+}
+.fixture .fx-name {
+  padding-bottom: 2px;
+}
+.fixture .fx-name input:not([type="checkbox"]) {
+  border: none;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  border-radius: 0;
+  font-weight: 700;
+  padding-left: 0;
+  height: 32px;
+}
+.fixture .fx-name input::placeholder {
+  color: var(--ink);
+}
+.fx-badge {
+  font: var(--display);
+  font-size: 17px;
+  text-align: center;
+  border-radius: 4px;
+  min-width: 29px;
+  line-height: 1.55;
+}
+.fx-A {
+  background: #d6e9f8;
+  color: #15567f;
+}
+.fx-B {
+  background: #ffe0ce;
+  color: #a5300c;
+}
+.fx-seat {
+  display: grid;
+  grid-template-columns: 29px 1fr 1fr 117px 1.2fr;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  margin: 7px 0 0;
+  padding: 0;
+  min-width: 0;
+}
+.fixture details {
+  margin: 14px 0;
+}
+.fixture summary {
+  cursor: pointer;
+}
+.fixture details p,
+.fixture textarea {
+  margin: 8px 0;
+}
+.fx-consent {
+  display: flex;
+  gap: 9px;
+  align-items: start;
+  margin-bottom: 15px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.fx-consent input {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.fixture [role="alert"]:not(:empty) {
+  color: #a5300c;
+  margin: 10px 0;
+}
+.fixture [type="submit"],
+.fx-new,
+.fx-watch {
+  width: 100%;
+  justify-content: center;
+}
+.fixture .fx-help {
+  margin: 12px 0;
+}
+.fx-invite {
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.fx-invite > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fixture .fx-ready {
+  color: #137457;
+  gap: 4px;
+}
+.fixture .fx-watch,
+.fixture .fx-new {
+  margin-top: 12px;
+}
+@media (max-width: 620px) {
+  .fixture .fx-config {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fx-seat {
+    grid-template-columns: 29px 1fr 1fr;
+    gap: 5px;
+    margin-top: 12px;
+  }
+  .fx-seat select {
+    grid-column: 2;
+  }
+  .fixture .fx-row label {
+    gap: 5px;
+    text-align: right;
+  }
+  .fixture .fx-invite button {
+    font-size: 14px;
+    gap: 5px;
+  }
+  .fixture .fx-invite button svg {
+    display: none;
+  }
+}

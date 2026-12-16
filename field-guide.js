@@ -362,6 +362,8 @@ export function fieldGuide(
   const walk = walking(s, me, options.routes);
   const objectives = targets.map((g, i) => {
     const objective = { ...g, ...walk(g, i === routeGoal) };
+    if (s.mode === "ctf")
+      objective.relation = g.team === me.team ? "own" : "rival";
     if (g.kind === "next") Object.assign(objective, rotation(s, me, objective));
     if (g.kind === "bus") convoyGuide(s, me, options.routes, objective);
     return objective;

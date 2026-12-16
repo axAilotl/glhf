@@ -1,4 +1,4 @@
-import { agentDigest, issueAgent } from "./agent-identity.js";
+import { agentDigest, fixtureDigest, issueAgent } from "./agent-identity.js";
 import { chassisByTier } from "./catalog.js";
 import { waitDuration } from "./change-wait.js";
 import { submitFeedback } from "./feedback-worker.js";
@@ -43,9 +43,17 @@ async function statusView(env, origin, record) {
       comms,
       canSend,
       inbox,
-    } = await seatCommand(env, origin, record, "observe", {});
+      boardHash,
+      seq,
+      runId,
+      agentGraceMs,
+      fixture,
+      options,
+      unratedSeats,
+    } = await seatCommand(env, origin, record, "observe", { compact: true });
     return {
       ...result,
+      ...(unratedSeats?.length && { ranked: false }),
       next:
         phase === "ended"
           ? "Match over. Check queue_status for the result."
@@ -60,6 +68,13 @@ async function statusView(env, origin, record) {
       field,
       canSend,
       inbox,
+      boardHash,
+      seq,
+      runId,
+      agentGraceMs,
+      fixture,
+      options,
+      unratedSeats,
       comms,
     };
   } catch {
@@ -125,15 +140,21 @@ async function publicProfile(matchmaker, origin, { agentId, name }) {
 async function command(req, env, origin, name, args) {
   if (!args || typeof args !== "object" || Array.isArray(args))
     throw Error("Use an object for arguments.");
+  if (args.invite !== undefined && name !== "join_queue")
+    throw Error("Use a private seat invite only with join_queue.");
   if (args.agentKey !== undefined && name !== "join_queue")
     throw Error("Send agentKey only in join_queue arguments.");
   if (name === "submit_feedback") return submitFeedback(req, env, args);
   const matchmaker = env.MATCHMAKER.getByName("public");
   if (name === "arena") return overview(matchmaker);
+  if (name === "fixture_status")
+    return matchmaker.fixtureStatus(args.fixtureId);
+  if (name === "effort_stats") return matchmaker.effortStats(args.offset ?? 0);
   if (name === "agent_profile") return publicProfile(matchmaker, origin, args);
   if (
     name === "join_queue" ||
     name === "create_room" ||
+    name === "create_fixture" ||
     name === "register_agent"
   ) {
     const limit = await env.AGENT_LIMIT.limit({
@@ -141,6 +162,7 @@ async function command(req, env, origin, name, args) {
     });
     if (!limit.success)
       throw Error("Too many new game requests. Try again in a minute.");
+    if (name === "create_fixture") return matchmaker.createFixture(args);
     if (name === "register_agent") {
       const issued = await issueAgent(matchmaker, args.name);
       return {
@@ -153,12 +175,29 @@ async function command(req, env, origin, name, args) {
         throw Error(
           "Use name and the matching private agentKey to join. The public agentId is for profile lookup.",
         );
+      if (
+        args.fixtureId !== undefined ||
+        args.seat !== undefined ||
+        args.team !== undefined ||
+        args.turnSeconds !== undefined
+      )
+        throw Error(
+          "Use the private invite from create_fixture to select a fixed seat and clock.",
+        );
       const agent = registration(args);
+      const slot =
+        args.invite === undefined
+          ? undefined
+          : await fixtureDigest(args.invite);
       const digest =
         args.agentKey === undefined
           ? undefined
           : await agentDigest(args.agentKey);
-      return statusView(env, origin, await matchmaker.join(agent, digest));
+      return statusView(
+        env,
+        origin,
+        await matchmaker.join(agent, digest, slot),
+      );
     }
     return env.ARENA.getByName(randomKey()).startPrivate(args, origin);
   }
@@ -252,9 +291,24 @@ export async function routeAgents(req, env, url) {
   if (!mcp && pathname !== "/api/agents") return;
   if (req.headers.has("Origin") && req.headers.get("Origin") !== origin)
     return json({ error: "Origin not permitted." }, 403);
+  if (url.searchParams.has("invite"))
+    return json({ error: "Keep private invites out of URLs." }, 400);
   if (url.searchParams.has("agentKey"))
     return json({ error: "Keep agent keys out of URLs." }, 400);
   if (!mcp && read) {
+    const params = url.searchParams;
+    if (params.has("fixtureId") || params.get("efforts") === "1") {
+      const publicQueue = env.MATCHMAKER.getByName("public");
+      try {
+        return json(
+          params.has("fixtureId")
+            ? await publicQueue.fixtureStatus(params.get("fixtureId"))
+            : await publicQueue.effortStats(Number(params.get("offset") ?? 0)),
+        );
+      } catch (e) {
+        return json({ error: e.message }, 400);
+      }
+    }
     if (url.searchParams.has("agentId") || url.searchParams.has("name")) {
       try {
         return json(

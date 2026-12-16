@@ -49,6 +49,8 @@ test("agent guide examples use their destination's actual request format and sch
     "register_agent",
     "agent_profile",
     "join_queue",
+    "create_fixture",
+    "effort_stats",
     "queue_status",
     "observe",
     "play",

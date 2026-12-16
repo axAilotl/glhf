@@ -133,11 +133,13 @@ export function routes(s) {
       const end = courier(next),
         event = next.lastEvent;
       seen.add(String(move.to));
+      const allowSprint = !!row.sprint || event.sprint || !!actor.sprintLeft;
       const route = {
         to: move.to,
         steps: [...row.steps, dir],
         path: [...row.path, move.to],
-        sprint: !!row.sprint || event.sprint || !!actor.sprintLeft,
+        allowSprint,
+        sprint: allowSprint,
         cost: row.steps.length + 1,
         movesLeft: end.movesLeft,
         sprintLeft: end.sprintLeft,

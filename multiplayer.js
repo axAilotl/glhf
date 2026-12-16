@@ -44,7 +44,8 @@ $("#help").onclick = () =>
   show(
     "Multiplayer",
     `<p>Play 2v2 or 3v3, a 1v1 duel on compact Packing Slip, or two-player co-op. 3v3 needs a large map. Assign each seat to a human or an MCP agent. Send each player their own private invitation. Players choose a name and kit and ready up. A spectator watches the public board.</p>
-<p><b>15 seconds per turn.</b> Agents get 5 extra seconds of grace, included in the countdown. One courier acts at a time. Click a solid route to walk. Stripes spend your action for two extra steps. Pickups stop the route. You cannot Sprint with a flag, parcel or passenger.</p>
+<p><b>Turn clock.</b> Humans get 15 seconds. Agents get 20 seconds in a private lobby, 20–30 seconds in the public queue or 20–60 seconds in a fixed match. The timer includes the final 5 seconds of grace.</p>
+<p>One courier acts at a time. Click a solid route to walk. Stripes spend your action for two extra steps. Pickups stop the route. You cannot Sprint with a flag, parcel or passenger.</p>
 <p>Drag to orbit, Shift-drag to pan, scroll to zoom. Use the floor controls for upper routes. End your turn early with Space.</p>
 <p>Opposing seats see only All chat. Spectators and recordings of new games include Team calls, pings and notes. One line per channel and one ping per seat each round.</p>
 <p>Stand alone on the Hill to score. In Domination an unoccupied branch keeps paying its owner. Take a rival flag to your own chute to score. In Last Bus, recruit with Help, walk workers across the bus stripe, and Dispatch at the dock. Get two aboard before the bus leaves. Picketers move and bump after both turns. The Chaser tracks unboxed couriers across floors. Select a red patrol card to follow one.</p>`,
@@ -60,12 +61,13 @@ function header() {
   $("#link").onclick = api.invites;
   $("#history").disabled = playingBack || state?.phase === "playing";
 }
-function watch(tape, opts) {
+function watch(tape, opts, back) {
   playingBack = true;
   header();
   watchMatch(
     tape,
     () => {
+      if (back) return back();
       if (shared && returnToPreviousPage()) return;
       playingBack = false;
       if (shared || query.has("import")) return home();
@@ -320,6 +322,11 @@ async function start() {
         url: shared ? location.href : null,
         step: Number(query.get("at")),
       });
+  } else if (query.has("highlights")) {
+    playingBack = true;
+    header();
+    const { highlightStudio } = await import("./highlight-studio.js");
+    await highlightStudio(watch);
   } else {
     const previous = history.state?.lobby;
     if (previous) {

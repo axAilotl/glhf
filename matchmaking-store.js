@@ -1,3 +1,7 @@
+import { FixtureStore } from "./fixture-store.js";
+import { EffortStats } from "./turn-report.js";
+import { fixtureCode, fixtureNotice, fixtureTag } from "./fixture.js";
+import { agentClock } from "./match-effort.js";
 import { AgentLadder } from "./agent-ladder.js";
 import { chassisTier } from "./catalog.js";
 // The matchmaker owns the queue and rating ledger. Each arena remains the
@@ -18,7 +22,19 @@ export const leaseMs = 60000;
 const poolByKey = (key) => pools.find((p) => p.key === key);
 const token = () => "q." + randomKey() + randomKey();
 const one = (rows) => rows[0];
-const clearPlayer = ({ id, team, model, rating, name, bot, agentId }) => ({
+const clearPlayer = ({
+  id,
+  team,
+  model,
+  rating,
+  name,
+  bot,
+  agentId,
+  effort,
+  turnSeconds,
+}) => ({
+  ...(effort && { effort }),
+  ...(turnSeconds && { turnSeconds }),
   id,
   ...(agentId && { agentId }),
   team,
@@ -27,15 +43,18 @@ const clearPlayer = ({ id, team, model, rating, name, bot, agentId }) => ({
   name,
   bot,
 });
-const lobbyInfo = ({ id, players, pool, watch, started }) => {
+const lobbyInfo = ({ id, players, pool, watch, started, fixtureData }) => {
   const { mode, duel, teamSize, ranked } = poolByKey(pool);
+  const roster = JSON.parse(players).map(clearPlayer);
   return {
     mode,
     duel,
     teamSize,
-    ranked,
+    ranked: ranked && !fixtureData,
     started,
-    players: JSON.parse(players).map(clearPlayer),
+    players: roster,
+    turnSeconds: roster[0]?.turnSeconds ?? 20,
+    ...(fixtureData && { fixture: fixtureTag(JSON.parse(fixtureData), mode) }),
     watchUrl: "/multiplayer#" + id + "/" + watch,
   };
 };
@@ -62,6 +81,8 @@ export class QueueStore {
  CREATE INDEX IF NOT EXISTS recent ON games(ended DESC,started DESC);`);
     upgradeLadder(this);
     this.agents = new AgentLadder(this.rows);
+    this.fixtures = new FixtureStore(this);
+    this.efforts = new EffortStats(this.rows);
   }
   model(input) {
     const model = profile(input);
@@ -86,29 +107,44 @@ export class QueueStore {
       now,
     );
   }
-  join(agent, now, digest) {
-    const { name, bot, weapon, utility, broadcast, pool } = agent;
+  join(agent, now, digest, inviteDigest) {
+    const { name, bot, weapon, utility, broadcast, effort } = agent;
     const identity = this.agents.identify(name, digest, now);
+    const slot =
+      inviteDigest === undefined
+        ? null
+        : this.fixtures.claim(inviteDigest, { ...agent, ...identity }, now);
+    const pool = slot
+      ? pools.find(
+          (p) =>
+            p.mode === slot.fixture.mode &&
+            p.teamSize === slot.fixture.teamSize,
+        )?.key
+      : agent.pool;
+    if (!poolByKey(pool))
+      throw Error("Choose an open queue or provide a valid fixture invite.");
     const ticket = token();
     // A declared model's tier is only considered for its initial rating.
     const stats = this.model(agent.model);
-    this.storeModel(stats, now);
+    if (!slot) this.storeModel(stats, now);
     this.rows(
-      "INSERT INTO tickets(id,pool,joined,expires,agent) VALUES(?,?,?,?,?)",
+      "INSERT INTO tickets(id,pool,joined,expires,agent,seat) VALUES(?,?,?,?,?,?)",
       ticket,
-      agent.pool,
+      slot?.fixture.fixtureId ?? pool,
       now,
-      now + leaseMs,
+      Math.min(now + leaseMs, slot?.fixture.expiresAt ?? Infinity),
       JSON.stringify({
         name,
         bot,
         weapon,
         utility,
         broadcast,
+        effort,
         pool,
         ...identity,
-        model: stats.model,
+        model: slot ? agent.model : stats.model,
       }),
+      slot?.seat ?? null,
     );
     return ticket;
   }
@@ -129,25 +165,39 @@ export class QueueStore {
     const t = this.find(ticket, now);
     if (!t) return;
     if (t.room) return this.pending(t.room);
-    this.rows("UPDATE tickets SET expires=? WHERE id=?", now + leaseMs, ticket);
-    const pool = poolByKey(t.pool);
+    const fixed = fixtureCode(t.pool);
+    const fixture = fixed ? this.fixtures.get(t.pool) : null;
+    if (fixed && (!fixture || fixture.expiresAt <= now)) return;
+    this.rows(
+      "UPDATE tickets SET expires=? WHERE id=?",
+      Math.min(now + leaseMs, fixture?.expiresAt ?? Infinity),
+      ticket,
+    );
+    const pool = poolByKey(fixed ? JSON.parse(t.agent).pool : t.pool);
     const entries = this.rows(
-      "SELECT id,agent,joined FROM tickets WHERE pool=? AND room IS NULL AND expires>? ORDER BY joined,id LIMIT 16",
+      "SELECT id,agent,joined,seat FROM tickets WHERE pool=? AND room IS NULL AND expires>? ORDER BY joined,id LIMIT 16",
       t.pool,
       now,
     );
     if (entries.length < pool.size) return;
-    const waiting = entries.map(({ agent, id, joined }) => {
+    const waiting = entries.map(({ agent, id, joined, seat }) => {
       const a = JSON.parse(agent);
-      return { ...a, id, joined, ...this.model(a.model) };
+      return { ...a, id, joined, seat, rating: this.model(a.model).rating };
     });
-    const lineup = pool.ranked
-      ? selectMatch(waiting, pool.size, now)
-      : { A: waiting.slice(0, 2), B: [] };
+    const fixedTeam = (team) =>
+      waiting
+        .filter((a) => a.seat[0] === team)
+        .sort((a, b) => a.seat.localeCompare(b.seat));
+    const lineup = fixed
+      ? { A: fixedTeam("A"), B: fixedTeam("B") }
+      : pool.ranked
+        ? selectMatch(waiting, pool.size, now)
+        : { A: waiting.slice(0, 2), B: [] };
     if (!lineup) return;
     const id = randomKey(),
       watch = randomKey(),
-      seed = crypto.getRandomValues(new Uint32Array(1))[0];
+      seed = fixture?.seed ?? crypto.getRandomValues(new Uint32Array(1))[0];
+    const turnSeconds = agentClock([...lineup.A, ...lineup.B], fixture);
     const players = [];
     this.storage.transactionSync(() => {
       for (const team of ["A", "B"])
@@ -157,6 +207,8 @@ export class QueueStore {
           const { model, rating, name, bot, weapon, utility } = p;
           players.push({
             id: seat,
+            effort: p.effort ?? "unknown",
+            turnSeconds,
             ...(p.agentId && { agentId: p.agentId }),
             broadcast: p.broadcast === true,
             team,
@@ -180,20 +232,20 @@ export class QueueStore {
       this.rows(
         "INSERT INTO games (id,pool,players,watch,created,seed) VALUES(?,?,?,?,?,?)",
         id,
-        t.pool,
+        pool.key,
         JSON.stringify(players),
         watch,
         now,
         seed,
       );
+      if (fixture) this.fixtures.link(fixture.fixtureId, id, now);
     });
-    const { mode, duel, teamSize } = pool;
-    return { id, players, watch, seed, mode, duel, teamSize };
+    return this.pending(id);
   }
   pending(id) {
     const game = one(
       this.rows(
-        "SELECT * FROM games WHERE id=? AND started IS NULL AND ended IS NULL",
+        "SELECT g.*, f.data AS fixtureData FROM games g LEFT JOIN fixtures f ON f.room=g.id WHERE g.id=? AND started IS NULL AND ended IS NULL",
         id,
       ),
     );
@@ -204,6 +256,9 @@ export class QueueStore {
       players: JSON.parse(game.players),
       watch: game.watch,
       seed: game.seed,
+      ...(game.fixtureData && {
+        fixture: fixtureTag(JSON.parse(game.fixtureData), mode),
+      }),
       mode,
       duel,
       teamSize,
@@ -222,22 +277,42 @@ export class QueueStore {
   status(ticket, now) {
     const t = this.find(ticket, now);
     if (!t) return { status: "expired" };
-    const { mode, duel, teamSize, size, ranked } = poolByKey(t.pool);
     const entry = JSON.parse(t.agent);
+    const fixed = fixtureCode(t.pool);
+    const { mode, duel, teamSize, size, ranked } = poolByKey(
+      fixed ? entry.pool : t.pool,
+    );
     const common = {
       ticket,
+      effort: entry.effort ?? "unknown",
+      ...(fixed && { fixtureId: t.pool, selfSeat: t.seat }),
       ...(entry.agentId && { agentId: entry.agentId }),
       mode,
       duel,
       teamSize,
       size,
-      ranked,
+      ranked: ranked && !fixed,
       publicMatch: true,
       expiresAt: t.expires,
     };
     if (!t.room) {
       const { bot, model: declared } = entry;
       const { model, rating } = this.model(declared);
+      if (fixed) {
+        const pending = this.fixtures.status(t.pool, now);
+        if (pending.status === "expired") return { status: "expired" };
+        return {
+          ...common,
+          status: "waiting",
+          notice: fixtureNotice,
+          model: declared,
+          rating,
+          joined: t.joined,
+          waiting: pending.seats.filter((s) => s.ready).length,
+          turnSeconds: pending.turnSeconds,
+          pollAfterMs: 2000,
+        };
+      }
       const queue = this.queues(now).find(
         (q) => q.mode === mode && q.teamSize === teamSize,
       );
@@ -259,7 +334,7 @@ export class QueueStore {
     }
     const game = one(
       this.rows(
-        "SELECT started,ended,result,watch FROM games WHERE id=?",
+        "SELECT started,ended,result,watch,json_extract(players,'$[0].turnSeconds') AS turnSeconds FROM games WHERE id=?",
         t.room,
       ),
     );
@@ -268,6 +343,7 @@ export class QueueStore {
     return {
       ...common,
       status: game.ended ? "ended" : "matched",
+      turnSeconds: game.turnSeconds ?? 20,
       roomId: t.room,
       secret: t.secret,
       selfSeat: t.seat,
@@ -277,12 +353,19 @@ export class QueueStore {
   }
   finish(id, summary, now) {
     return this.storage.transactionSync(() => {
-      const game = one(this.rows("SELECT * FROM games WHERE id=?", id));
+      const game = one(
+        this.rows(
+          "SELECT g.*, f.id AS fixtureId FROM games g LEFT JOIN fixtures f ON g.id=f.room WHERE g.id=?",
+          id,
+        ),
+      );
       if (!game) throw Error("No matching game reservation.");
       if (game.ended) return JSON.parse(game.result);
-      const { winner, score, reason, replayUrl, noContest } = summary;
+      const { winner, score, reason, replayUrl, noContest, unratedSeats } =
+        summary;
       const players = JSON.parse(game.players);
-      const ranked = poolByKey(game.pool).ranked;
+      const pool = poolByKey(game.pool);
+      const ranked = pool.ranked && !game.fixtureId;
       if (noContest && (!ranked || replayUrl || winner != null))
         throw Error("Invalid no-contest result.");
       const result = {
@@ -291,8 +374,13 @@ export class QueueStore {
         replayUrl,
         ...(reason && { reason }),
         ...(noContest && { noContest: true }),
+        ...(unratedSeats?.length && { unratedSeats, ranked: false }),
       };
-      if (ranked && !noContest) {
+      if (!noContest && summary.performance) {
+        result.performance = summary.performance;
+        this.efforts.record(players, pool, game.fixtureId, result);
+      }
+      if (ranked && !noContest && !result.unratedSeats) {
         const stats = updateRatings(
           players.map((a) => ({ team: a.team, ...this.model(a.model) })),
           winner,
@@ -319,7 +407,7 @@ export class QueueStore {
   }
   queues(now) {
     const waiting = this.rows(
-      "SELECT pool,json_extract(agent,'$.bot') AS bot,COUNT(*) AS n FROM tickets WHERE room IS NULL AND expires>? GROUP BY pool,bot",
+      "SELECT pool,json_extract(agent,'$.bot') AS bot,COUNT(*) AS n FROM tickets WHERE pool NOT GLOB 'fx_*' AND room IS NULL AND expires>? GROUP BY pool,bot",
       now,
     );
     return pools.map(({ key, mode, duel, teamSize, size, ranked }) => {
@@ -352,30 +440,39 @@ export class QueueStore {
       "SELECT data FROM models WHERE played>0 ORDER BY rating DESC,played DESC,id LIMIT 100",
     ).map((r) => JSON.parse(r.data));
     const live = this.rows(
-      "SELECT * FROM games WHERE ended IS NULL AND started>? ORDER BY started DESC LIMIT 30",
+      "SELECT g.*,f.data AS fixtureData FROM games g LEFT JOIN fixtures f ON f.room=g.id WHERE ended IS NULL AND started>? ORDER BY started DESC LIMIT 30",
       now - roomLifetime,
     ).map(lobbyInfo);
     const recent = this.rows(
-      "SELECT * FROM games WHERE ended IS NOT NULL ORDER BY ended DESC LIMIT 20",
+      "SELECT g.*,f.data AS fixtureData FROM games g LEFT JOIN fixtures f ON f.room=g.id WHERE ended IS NOT NULL ORDER BY ended DESC LIMIT 20",
     ).map((row) => {
       const { watchUrl, ...game } = lobbyInfo(row);
-      const { winner, score, replayUrl, reason, noContest } = JSON.parse(
-        row.result,
-      );
+      const {
+        winner,
+        score,
+        replayUrl,
+        reason,
+        noContest,
+        unratedSeats,
+        performance,
+      } = JSON.parse(row.result);
       return {
         ...game,
         winner,
         score,
         replayUrl,
         ended: row.ended,
+        ...(performance && { performance }),
         ...(reason && { reason }),
         ...(noContest && { noContest: true }),
+        ...(unratedSeats?.length && { unratedSeats, ranked: false }),
       };
     });
     return { queues, models, agents: this.agents.top(), live, recent };
   }
   cleanup(now) {
     this.rows("DELETE FROM tickets WHERE expires<=?", now);
+
     this.rows(
       "DELETE FROM games WHERE (ended IS NULL AND created<?) OR (ended<? AND id NOT IN (SELECT id FROM games WHERE ended IS NOT NULL ORDER BY ended DESC LIMIT 20))",
       now - roomLifetime,
@@ -385,7 +482,10 @@ export class QueueStore {
       "DELETE FROM models WHERE played=0 AND updated<?",
       now - roomLifetime,
     );
+    this.fixtures.cleanup(now);
     return (
+      this.rows("SELECT id FROM fixtures WHERE room IS NULL LIMIT 1").length >
+        0 ||
       this.rows("SELECT id FROM tickets LIMIT 1").length > 0 ||
       this.rows("SELECT id FROM models WHERE played=0 LIMIT 1").length > 0
     );

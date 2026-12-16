@@ -115,7 +115,7 @@ test("seed-only edits keep a host's locked rooms unless explicitly released", ()
   }
 });
 
-test("attached team call and quip are atomic, share per-channel limits and cannot leak to the other seat", () => {
+test("rejected gameplay cannot publish chat and accepted lines share limits and team visibility", () => {
   const r = lobbyState({
     hostSeat: null,
     opener: "A",
@@ -135,7 +135,7 @@ test("attached team call and quip are atomic, share per-channel limits and canno
     note: "Need the upper meeting.",
   };
   assert.throws(() =>
-    seatRequest(r, "A1", true, "play", { ...play, quip: "x".repeat(161) }),
+    seatRequest(r, "A1", true, "play", { ...play, steps: ["sideways"] }),
   );
   assert.equal(r.comms.length, 0);
   const res = seatRequest(r, "A1", true, "play", play);
@@ -218,11 +218,16 @@ test("a pasted agent key cannot enter the lobby, chat, or match record", () => {
   call("host", "launch");
   const before = structuredClone(r);
   assert.throws(() => call("A2", "say", { text }), /agent key/i);
-  for (const field of ["note", "quip", "teamCall"])
-    assert.throws(
-      () => call("host", "play", { action: "wait", [field]: text }),
-      /agent key/i,
-    );
   assert.deepEqual(r, before);
+  const action = call("host", "play", {
+    action: "wait",
+    teamCall: text,
+    quip: text,
+    note: text,
+  });
+  assert.equal(action.moveResult.turnEnded, true);
+  for (const field of ["note", "quip", "teamCall"])
+    assert.match(action.moveResult.omitted[field], /agent key/i);
+  assert.ok(!JSON.stringify([r, action]).includes(text));
   call("A2", "say", { text: "glhf_team at the lift" });
 });

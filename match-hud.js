@@ -1,3 +1,4 @@
+import "./highlight-controls.css";
 import { returnRound } from "./modes/ctf.js";
 import { turnsLeft, domination } from "./objective-status.js";
 import { turnBudget } from "./turn-clock.js";
@@ -128,7 +129,9 @@ export function objectives(s) {
 export function titleBar(s, replay) {
   const ended = s.phase === "ended";
   const status = replay
-    ? "Replay"
+    ? replay.clip
+      ? "Highlight"
+      : "Replay"
     : ended
       ? "Result"
       : !s.selfSeat
@@ -153,7 +156,25 @@ export function titleBar(s, replay) {
     s.mode === "escort"
       ? `<div class="match-receipts"><strong>Dispatch ${s.dispatched ? "R" + safe(s.dispatched) : "· waiting"}</strong><strong>Aboard · ${safe(s.aboard)}/4</strong>${remaining ? `<strong>Turns · A1 ${remaining.A1} · A2 ${remaining.A2}</strong>` : ""}</div>`
       : `<div class="match-score"><b class="side-A">A ${s.score.A}</b><b class="side-B">${s.score.B} B</b></div>`;
-  return `<div class="match-title"><div><small>${safe(s.board.title || s.board.layout)} / ${status}${s.publicMatch ? (s.ranked ? " · Ranked" : " · Public") : ""}</small><h2>${ended ? safe(result) : modes[s.mode]}</h2></div>${score}</div>
+  const event = replay && replay.index !== replay.start ? s.lastEvent : null;
+  const action = event
+    ? " · " +
+      safe(event.seat) +
+      " " +
+      safe(event.timeout ? "timeout" : event.action)
+    : "";
+  const label = s.unratedSeats?.length
+    ? "Unrated · idle opening " + s.unratedSeats.join(", ")
+    : s.fixture
+      ? "Exhibition · A " +
+        s.fixture.teamA +
+        (s.fixture.teamB ? " vs B " + s.fixture.teamB : "")
+      : s.publicMatch
+        ? s.ranked
+          ? "Ranked"
+          : "Public"
+        : "";
+  return `<div class="match-title"><div><small>${safe(s.board.title || s.board.layout)} / ${status}${action}${label ? " · " + safe(label) : ""}</small><h2>${ended ? safe(result) : modes[s.mode]}</h2></div>${score}</div>
   <div class="match-ticker">
     <span>R ${s.round}/${s.roundCap}</span>
     <span>Turn ${s.turnIndex}/${s.roundCap * s.seats.length}</span>
@@ -223,7 +244,7 @@ export function roster(s, follow) {
           const human = a.control === "Human";
           return `<button ${!a.pos && follow !== a.id ? "disabled" : ""} data-follow="${a.id}" aria-pressed="${follow === a.id}" title="Follow ${a.id} · ${human ? "Human" : "Agent"} · ${tileName(a.pos)}" class="member ${s.activeSeat === a.id ? "active" : ""}">
      ${badge(a.id)}
-     <span><b>${safe(a.name)}${s.selfSeat === a.id ? " · You" : ""}</b>${a.model ? `<span class="arena-model">${safe(modelLabel(a.model))}${a.rating != null ? " · " + safe(a.rating) + " Elo" : ""}</span>` : ""}<span>${a.bot} T${chassisTier(a.bot)} · ${safe(health)}${a.stun ? " · Rooted " + safe(a.stun) : ""}${a.accept ? " · Accepting" : ""}${a.pos ? " · L" + floorOf(a.pos) : ""}</span>${cargo ? "<span>↳ " + safe(cargo) + "</span>" : ""}</span>
+     <span><b>${safe(a.name)}${s.selfSeat === a.id ? " · You" : ""}</b>${a.model ? `<span class="arena-model">${safe(modelLabel(a.model))}${a.effort ? " · " + safe(a.effort) + " effort" : ""}${a.rating != null ? " · " + safe(a.rating) + " Elo" : ""}</span>` : ""}<span>${a.bot} T${chassisTier(a.bot)} · ${safe(health)}${a.stun ? " · Rooted " + safe(a.stun) : ""}${a.accept ? " · Accepting" : ""}${a.pos ? " · L" + floorOf(a.pos) : ""}</span>${cargo ? "<span>↳ " + safe(cargo) + "</span>" : ""}</span>
      ${icon(follow === a.id ? Radio : human ? Gamepad2 : Bot)}
     </button>`;
         }),
@@ -290,15 +311,37 @@ export function endControls({ exit, share, download, watch, rematch, replay }) {
       "",
     )}${watch || replay || rematch ? '<a class="textbtn" href="/feedback" target="_blank" rel="noreferrer">Feedback</a>' : ""}</div>`;
 }
-function playback({ index, total, playing, speed, moments }) {
-  return `<div class="match-playback"><div class="row">
+function playback({
+  index,
+  total,
+  playing,
+  speed,
+  moments,
+  start = 0,
+  clip,
+  position,
+  count,
+}) {
+  const cuts = clip
+    ? `<div class="mp-highlight">
+    <div class="row"><small>Clip ${position + 1}/${count} · ${safe(clip.category)} · R${clip.round}</small><button class="clip-out" data-match-tool="exit">Exit</button></div>
+    <strong>${safe(clip.title)}</strong>
+    <div class="row">
+      ${position ? `<button data-match-tool="previousClip">Previous</button>` : ""}
+      <button data-match-tool="full">Full replay</button>
+      ${count > 1 ? `<button data-match-tool="nextClip">${position + 1 < count ? "Next clip" : "Restart reel"}</button>` : ""}
+    </div></div>`
+    : count
+      ? `<button data-match-tool="highlights">${icon(Play)} Watch highlights</button>`
+      : "";
+  return `<div class="match-playback">${cuts}<div class="row">
     <button data-step="-1" aria-label="Previous frame">${icon(StepBack)}</button>
     <button id="mp-toggle">${icon(playing ? Pause : Play)}${playing ? "Pause" : "Play"}</button>
     <button data-step="1" aria-label="Next frame">${icon(StepForward)}</button>
     <button id="mp-rate">${icon(FastForward)}${speed}×</button>
     <small id="mp-progress">${index}/${total}</small>
     </div>
-    <input id="mp-seek" aria-label="Seek replay" type="range" min="0" max="${total}" value="${index}"/>
+    <input id="mp-seek" aria-label="Seek replay" type="range" min="${start}" max="${total}" value="${index}"/>
     <div class="match-moments">${moments.map((m) => `<button data-seek="${m.index}" aria-current="${m.index === index}"><small>#${m.index}</small>${safe(m.label)}</button>`).join("")}</div>
     </div>`;
 }

@@ -1,0 +1,59 @@
+dialog.effort-panel {
+  width: min(1180px, 96vw);
+  max-height: 92dvh;
+  padding: clamp(16px, 2vw, 28px);
+  overscroll-behavior: contain;
+}
+.effort-panel form {
+  float: right;
+}
+.effort-panel h2 {
+  font-size: 36px;
+}
+.effort-panel p {
+  font-size: 15px;
+  line-height: 1.4;
+  margin: 12px 0;
+  color: #505149;
+}
+.effort-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.effort-filters select {
+  font: inherit;
+  font-weight: 600;
+  max-width: 100%;
+  padding: 8px;
+  border: 1px solid #c4c4bc;
+  border-radius: 6px;
+  background: white;
+}
+.effort-scroll {
+  overflow: auto;
+  max-height: 48dvh;
+}
+.effort-panel table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.effort-panel :is(td, th) {
+  text-align: right;
+  padding: 9px 7px;
+  border-bottom: 1px solid #dddcd6;
+}
+.effort-panel :is(th, td):nth-child(-n + 5) {
+  text-align: left;
+}
+.effort-panel th {
+  position: sticky;
+  top: 0;
+  background: #eeede7;
+}
+.effort-panel td:first-child {
+  font-weight: 700;
+}

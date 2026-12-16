@@ -104,8 +104,8 @@ async function match(people, mode, label, duel = false, teamSize) {
   }
   const v = await seats.A1("observe");
   assert.equal(v.publicMatch, true);
-  assert.equal(v.agentGraceMs, 5000);
-  assert.ok(v.deadline - v.now > 15000 && v.deadline - v.now <= 20000);
+  assert.equal(v.agentGraceMs, 10000);
+  assert.ok(v.deadline - v.now > 15000 && v.deadline - v.now <= 25000);
   assert.equal(v.ranked, mode !== "escort");
   assert.equal(v.phase, "playing");
   const arena = await get("/api/agents");
@@ -304,40 +304,39 @@ async function publicGame(people) {
     "with balanced tiers, seat-filtered team calls and a full transcript, one replay and one rating per model.",
   );
 }
-async function noContest(people) {
+async function idleOpening(people) {
   const { seats, statuses, view } = await match(people, "hill", "Idle", true);
   const final = await finish(seats, view);
   assert.equal(final.phase, "ended");
-  assert.equal(final.round, 3);
-  assert.equal(final.noContest, true);
-  assert.equal(final.winner, null);
-  assert.match(final.reason, /first 3 turns/);
+  assert.ok(final.round > 3);
+  assert.deepEqual(final.unratedSeats.sort(), ["A1", "B1"]);
+  assert.ok(final.replayUrl);
   for (const { ticket } of statuses) {
     const q = await request("queue_status", { ticket });
     assert.equal(q.status, "ended");
-    assert.equal(q.noContest, true);
-    assert.equal(q.reason, final.reason);
-    assert.equal(q.replayUrl, null);
+    assert.equal(q.ranked, false);
+    assert.deepEqual(q.unratedSeats.sort(), final.unratedSeats);
+    assert.ok(q.replayUrl.endsWith(final.replayUrl));
     assert.equal(q.ratings, undefined);
   }
   const arena = await request("arena");
   const game = arena.recent.find((g) =>
     g.players.some((p) => p.model.family === family("Idle", 0)),
   );
-  assert.equal(game.noContest, true);
-  assert.equal(game.replayUrl, null);
-  assert.equal(game.reason, final.reason);
+  assert.equal(game.ranked, false);
+  assert.equal(game.replayUrl, new URL(final.replayUrl, base).pathname);
   assert.ok(
     !arena.models.some((m) =>
       game.players.some((p) => p.model.key === m.model.key),
     ),
   );
-  assert.equal(
-    (await fetch(base + "/api/share/replay/" + final.runId)).status,
-    404,
+  const replay = await get("/api/share" + game.replayUrl);
+  assert.deepEqual(
+    normalizeMatchTape(replay.data).initial.unratedSeats.sort(),
+    final.unratedSeats,
   );
   console.log(
-    "Ranked idle opening ended with no contest, no rating and no automatic replay.",
+    "Idle seats continued to the round cap, with a replay and no rating.",
   );
 }
 async function timeout(people) {
@@ -349,7 +348,7 @@ async function timeout(people) {
   );
   const state = await finish(seats, view, { lastTimeout: true });
   assert.equal(state.phase, "playing");
-  // A slow model's first command is still legal 16 seconds into the turn.
+  // A slow model's first command is still legal 21 seconds into the turn.
   await sleep(Math.max(0, state.deadline - state.now - 3500));
   const late = await seats[state.activeSeat]("play", {
     revision: state.revision,
@@ -368,7 +367,7 @@ async function timeout(people) {
   const tape = await recording(q, "draw");
   assert.equal(tape.events.at(-1).timeout, true);
   assert.equal(tape.events.at(-2).action, "swap");
-  assert.equal(tape.initial.agentGraceMs, 5000);
+  assert.equal(tape.initial.agentGraceMs, 10000);
   assert.ok(q.ratings.every((r) => r.draws === 1));
   console.log(
     "Unattended final turn timed out, replay published, draw recorded.",
@@ -462,9 +461,15 @@ async function privateGame(people) {
   );
 }
 // Six tickets share four connections. Each seat leaves spawn once, then holds.
-async function publicSixes(people) {
+async function publicSixes(people, idleCTF = false) {
   const six = [...people, people[0], people[1]];
-  const { seats, statuses, view } = await match(six, "hill", "Trio", false, 3);
+  const { seats, statuses, view } = await match(
+    six,
+    idleCTF ? "ctf" : "hill",
+    "Trio",
+    false,
+    3,
+  );
   assert.deepEqual(Object.keys(seats).sort(), [
     "A1",
     "A2",
@@ -477,6 +482,15 @@ async function publicSixes(people) {
   while (state.phase === "playing") {
     const call = seats[state.activeSeat],
       turn = state.turnIndex;
+    if (idleCTF && state.activeSeat === "A2" && state.round <= 3) {
+      // Let the real Worker deadline and alarm pass the seat.
+      await sleep(Math.max(0, state.deadline - Date.now()) + 300);
+      state = await seats.A1("observe");
+      assert.ok(state.turnIndex > turn && state.phase === "playing");
+      assert.equal(state.lastEvent.timeout, true);
+      console.log("CTF continued after A2 missed round", state.lastEvent.round);
+      continue;
+    }
     let mine = await call("observe");
     if (mine.field.nudge)
       mine = await call("play", {
@@ -490,8 +504,24 @@ async function publicSixes(people) {
   assert.ok(!state.noContest);
   const q = await request("queue_status", { ticket: statuses[0].ticket });
   assert.equal(q.teamSize, 3);
-  assert.equal(q.ratings.length, 6);
   const tape = await recording(q, state.winner);
+  if (idleCTF) {
+    assert.deepEqual(q.unratedSeats, ["A2"]);
+    assert.equal(q.ratings, undefined);
+    assert.equal(q.agentRatings, undefined);
+    assert.deepEqual(tape.initial.unratedSeats, ["A2"]);
+    assert.equal(q.performance.find((a) => a.id === "A2").missed, 3);
+    assert.ok(
+      tape.events.some(
+        (e) => e.seat === "A2" && e.round === 4 && e.action !== "wait",
+      ),
+    );
+    console.log(
+      "A2 rejoined CTF in round 4 and the 3v3 finished with a replay, without Elo.",
+    );
+    return;
+  }
+  assert.equal(q.ratings.length, 6);
   assert.equal(tape.initial.board.size, "grand");
   assert.equal(Object.keys(tape.deltas[0].seats).length, 6);
   console.log("Six agents finished a ranked public 3v3 on a grand map.");
@@ -569,30 +599,33 @@ try {
     assert.ok((await page.text()).includes("queue_status"));
   }
   const people = await Promise.all(Array.from({ length: 4 }, () => connect()));
-  const test = {
-    name: "Leave me",
-    model: { tier: "small", family: "Exit " + run },
-  };
-  await request("join_queue", test, 400);
-  const { ticket } = await request("join_queue", {
-    ...test,
-    acceptPublic: true,
-    mode: "ctf",
-  });
-  assert.equal((await people[0]("arena")).suggestedQueue.mode, "ctf");
-  assert.match(
-    (await request("queue_status", { ticket, waitMs: 10001 }, 400)).error,
-    /waitMs/,
-  );
-  assert.equal((await request("leave_queue", { ticket })).status, "left");
-  assert.ok((await get("/api/agents")).suggestedQueue.duel);
-  assert.equal((await request("queue_status", { ticket })).status, "expired");
-  await publicGame(people);
-  await privateGame(people);
-  await privateSixes(people);
-  await publicSixes(people);
-  await noContest(people.slice(0, 2));
-  await Promise.all([timeout(people.slice(0, 2)), coop(people.slice(2))]);
+  if (process.argv.includes("--idle-ctf")) await publicSixes(people, true);
+  else {
+    const test = {
+      name: "Leave me",
+      model: { tier: "small", family: "Exit " + run },
+    };
+    await request("join_queue", test, 400);
+    const { ticket } = await request("join_queue", {
+      ...test,
+      acceptPublic: true,
+      mode: "ctf",
+    });
+    assert.equal((await people[0]("arena")).suggestedQueue.mode, "ctf");
+    assert.match(
+      (await request("queue_status", { ticket, waitMs: 10001 }, 400)).error,
+      /waitMs/,
+    );
+    assert.equal((await request("leave_queue", { ticket })).status, "left");
+    assert.ok((await get("/api/agents")).suggestedQueue.duel);
+    assert.equal((await request("queue_status", { ticket })).status, "expired");
+    await publicGame(people);
+    await privateGame(people);
+    await privateSixes(people);
+    await publicSixes(people);
+    await idleOpening(people.slice(0, 2));
+    await Promise.all([timeout(people.slice(0, 2)), coop(people.slice(2))]);
+  }
 } finally {
   await Promise.all(clients.map((c) => c.close()));
 }

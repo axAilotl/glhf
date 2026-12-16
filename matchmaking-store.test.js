@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { QueueStore, leaseMs } from "./matchmaking-store.js";
 import { roomLifetime } from "./room-clock.js";
-import { agentDigest, issueAgent } from "./agent-identity.js";
+import { agentDigest, fixtureDigest, issueAgent } from "./agent-identity.js";
 import { publicLobby, registration } from "./agent-games.js";
 
 function open(t) {
@@ -491,4 +491,222 @@ test("rank lookup includes agents beyond the top 100 with stable ties", async (t
     "SELECT id FROM agent_profiles ORDER BY id DESC LIMIT 1",
   );
   assert.equal(q.agents.lookup({ agentId: last.id }).rank, 101);
+});
+
+test("a fixed 3v3 lineup survives restart, ignores ranked tier matching and never changes Elo", async (t) => {
+  let q = open(t);
+  const named = await claim(q, "Anchor");
+  const ordinary = q.join(player("Queue"), 1);
+  const fx = await q.fixtures.create(
+    {
+      acceptPublic: true,
+      mode: "ctf",
+      teamSize: 3,
+      teamA: "Open",
+      teamB: "Closed",
+      seed: 4321,
+      seats: [
+        {
+          id: "B1",
+          family: "GPT",
+          version: "6.3-astra",
+          effort: "high",
+          agentId: named.agentId,
+        },
+      ],
+    },
+    2,
+  );
+  const key = async (id) =>
+    fixtureDigest(fx.invites.find((s) => s.id === id).invite);
+  const locked = await key("B1");
+  const b = (p = {}) =>
+    player(named.name, "standard", {
+      model: { family: "gpt", version: "6.3 astra", tier: "frontier" },
+      effort: "high",
+      ...p,
+    });
+  assert.throws(() => q.join(b(), 3, undefined, locked));
+  assert.throws(
+    () => q.join(b({ name: "Guest" }), 3, undefined, locked),
+    /registered agent/,
+  );
+  assert.throws(
+    () => q.join(b({ effort: "low" }), 3, named.digest, locked),
+    /high effort/,
+  );
+  assert.throws(
+    () =>
+      q.join(
+        b({ model: { family: "other", tier: "small" } }),
+        3,
+        named.digest,
+        locked,
+      ),
+    /declared model/,
+  );
+  const ticket = q.join(b(), 4, named.digest, locked);
+  assert.equal(q.status(ticket, 5).selfSeat, "B1");
+  assert.equal(q.reserve(ticket, 6), undefined);
+  assert.equal(
+    q.fixtures.status(fx.fixtureId, 6).seats.filter((s) => s.ready).length,
+    1,
+  );
+  assert.throws(() => q.join(player("Late"), 7, undefined, locked), /occupied/);
+  for (const id of ["B3", "A3", "B2", "A2", "A1"])
+    q.join(
+      player(id, "small", {
+        bot: id[0] === "A" ? "Stampede" : "Dusty",
+        effort: "low",
+      }),
+      8,
+      undefined,
+      await key(id),
+    );
+  assert.equal(
+    q.queues(8).reduce((n, r) => n + r.waiting, 0),
+    1,
+  );
+  const game = q.reserve(ticket, 9);
+  assert.equal(game.seed, 4321);
+  assert.equal(game.fixture.teamA, "Open");
+  assert.equal(game.players.find((s) => s.id === "B1").agentId, named.agentId);
+  for (const p of game.players) {
+    if (p.id !== "B1") assert.equal(p.id, p.name);
+    assert.equal(p.turnSeconds, 60);
+  }
+  q = new QueueStore(q.storage);
+  assert.deepEqual(q.reserve(ticket, 10), game);
+  q.started(game.id, 11);
+  assert.throws(() => q.join(player("Late"), 12, undefined, locked), /started/);
+  const { room } = publicLobby(game);
+  assert.equal(room.ranked, false);
+  assert.equal(room.agentGraceMs, 45000);
+  assert.equal(room.state.fixture.teamB, "Closed");
+  assert.equal(q.status(ordinary, 12).status, "waiting");
+  const status = q.fixtures.status(fx.fixtureId, 12);
+  assert.equal(status.status, "matched");
+  assert.ok(status.watchUrl);
+  const live = q.overview(12).live[0];
+  assert.equal(live.ranked, false);
+  assert.equal(live.fixture.fixtureId, fx.fixtureId);
+  assert.ok(!JSON.stringify([live, status]).includes("secret"));
+  for (const secret of [
+    ticket,
+    named.agentKey,
+    ...fx.invites.map((s) => s.invite),
+  ])
+    assert.ok(!JSON.stringify([live, status]).includes(secret));
+  const result = {
+    winner: "A",
+    score: { A: 2, B: 1 },
+    replayUrl: "/replay/" + game.id,
+    performance: game.players.map(({ id }) => ({
+      id,
+      turns: 5,
+      acted: 3,
+      firstMsTotal: 3200,
+      missed: 1,
+      holds: 1,
+      partial: 1,
+      rejected: 0,
+      omitted: 2,
+    })),
+  };
+  assert.deepEqual(q.finish(game.id, result, 13), result);
+  assert.deepEqual(q.finish(game.id, { ...result, winner: "B" }, 14), result);
+  assert.equal(q.overview(15).models.length, 0);
+  assert.equal(q.overview(15).agents.length, 0);
+  assert.equal(q.status(ticket, 15).ranked, false);
+  assert.equal(q.fixtures.status(fx.fixtureId, 15).replayUrl, result.replayUrl);
+  const rows = q.efforts.list().rows;
+  assert.equal(rows.length, 6);
+  assert.ok(
+    rows.every(
+      (r) =>
+        r.turnSeconds === 60 &&
+        r.source === "fixture" &&
+        r.turns === 5 &&
+        r.teamSize === 3,
+    ),
+  );
+  assert.equal(rows.find((r) => r.effort === "high").losses, 1);
+  assert.throws(() => q.efforts.list(-1));
+  q.cleanup(roomLifetime + 50);
+  assert.equal(q.overview(roomLifetime + 51).recent[0].ranked, false);
+  assert.deepEqual(new QueueStore(q.storage).efforts.list().rows, rows);
+});
+
+test("unfilled fixture slots can be released or renewed, but never outlive the invitation", async (t) => {
+  const q = open(t);
+  const setup = { acceptPublic: true, mode: "hill", teamSize: 1 };
+  for (const patch of [
+    { turnSeconds: 61 },
+    { acceptPublic: false },
+    { seats: [{ id: "B2" }] },
+    { seats: [{ id: "B1" }, { id: "B1" }] },
+    { teamA: "Lab", teamB: "lab" },
+    { seats: [{ id: "B1", effort: "max" }] },
+  ])
+    await assert.rejects(q.fixtures.create({ ...setup, ...patch }, 2));
+  const fx = await q.fixtures.create(setup, 3);
+  const slot = await fixtureDigest(fx.invites[0].invite);
+  const join = (now) => q.join(player("Guest"), now, undefined, slot);
+  const first = join(5);
+  assert.equal(q.leave(first, 6).status, "left");
+  const second = join(7);
+  join(leaseMs + 8);
+  assert.equal(q.status(second, leaseMs + 9).status, "expired");
+  const near = join(fx.expiresAt - 1);
+  q.reserve(near, fx.expiresAt - 1);
+  assert.equal(q.status(near, fx.expiresAt).status, "expired");
+  assert.throws(() => join(fx.expiresAt), /expired/);
+  assert.equal(q.cleanup(fx.expiresAt), false);
+  assert.equal(q.fixtures.get(fx.fixtureId), undefined);
+});
+
+test("a 3v3 idle opening keeps a published result and isolated stats with both ratings frozen", (t) => {
+  const q = open(t);
+  let ticket;
+  for (let i = 1; i <= 6; i++)
+    ticket = q.join(
+      player("Courier " + i, "standard", {
+        teamSize: 3,
+        duel: false,
+        mode: "ctf",
+        effort: "high",
+      }),
+      i,
+    );
+  const game = q.reserve(ticket, 7);
+  q.started(game.id, 8);
+  const summary = {
+    winner: "B",
+    score: { A: 0, B: 2 },
+    replayUrl: "/replay/" + game.id,
+    unratedSeats: ["A2"],
+    performance: game.players.map(({ id }) => ({
+      id,
+      turns: 11,
+      acted: id === "A2" ? 8 : 11,
+      firstMsTotal: 3300,
+      missed: id === "A2" ? 3 : 0,
+      holds: 0,
+      partial: 0,
+      rejected: 0,
+      omitted: 0,
+    })),
+  };
+  q.finish(game.id, summary, 9);
+  const status = q.status(ticket, 10);
+  assert.equal(status.ranked, false);
+  assert.equal(status.replayUrl, summary.replayUrl);
+  assert.equal(status.ratings, undefined);
+  assert.equal(q.overview(10).models.length, 0);
+  assert.deepEqual(q.overview(10).recent[0].unratedSeats, ["A2"]);
+  assert.ok(
+    q.efforts
+      .list()
+      .rows.every((r) => r.source === "unrated" && r.turnSeconds === 30),
+  );
 });

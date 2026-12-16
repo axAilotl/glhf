@@ -1,0 +1,144 @@
+// Creates a public exhibition. Loopback Workers only.
+import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { matchFrames, normalizeMatchTape } from "./match-tape.js";
+
+const base = new URL(process.argv[2] || "http://127.0.0.1:8787").origin;
+assert.ok(["127.0.0.1", "localhost"].includes(new URL(base).hostname));
+const run = crypto.randomUUID().slice(0, 7);
+const client = new Client({ name: "fixture-organizer", version: "1" });
+async function json(path, body) {
+  const res = await fetch(base + path, {
+    redirect: "error",
+    headers: { "Content-Type": "application/json", Origin: base },
+    ...(body && { method: "POST", body: JSON.stringify(body) }),
+  });
+  const data = await res.json();
+  assert.equal(res.status, 200, data.error);
+  return data;
+}
+const call = (tool, args) => json("/api/agents", { tool, arguments: args });
+async function tool(name, args) {
+  const result = await client.callTool({ name, arguments: args });
+  assert.ok(!result.isError, name);
+  return JSON.parse(result.content[0].text);
+}
+try {
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(base + "/mcp"), {
+      requestInit: { redirect: "error" },
+    }),
+  );
+  const { tools } = await client.listTools();
+  for (const name of ["create_fixture", "fixture_status", "effort_stats"])
+    assert.ok(tools.some((t) => t.name === name));
+  const fx = await tool("create_fixture", {
+    mode: "dom",
+    teamSize: 2,
+    teamA: "Tortoises",
+    teamB: "Hares",
+    acceptPublic: true,
+    seed: 512,
+    seats: [{ id: "A1", family: "Lab " + run, effort: "high" }],
+  });
+  const seats = {};
+  for (const { id, invite } of fx.invites.reverse()) {
+    const entry = await call("join_queue", {
+      invite,
+      acceptPublic: true,
+      name: id + " " + run,
+      effort: id[0] === "A" ? "high" : "low",
+      bot: id[0] === "A" ? "Stampede" : "Dusty",
+      model: { family: "Lab " + run, version: id, tier: "standard" },
+    });
+    assert.equal(entry.selfSeat, id);
+    assert.equal(entry.ranked, false);
+    seats[id] = entry;
+  }
+  const { fixtureId } = fx;
+  const live = await tool("fixture_status", { fixtureId });
+  assert.equal(live.status, "matched");
+  assert.equal(live.turnSeconds, 60);
+  const channels = [];
+  for (const [id, row] of Object.entries(seats)) {
+    const s = await call("queue_status", { ticket: row.ticket });
+    assert.equal(s.status, "matched");
+    assert.equal(s.selfSeat, id);
+    assert.equal(s.fixture.teamB, "Hares");
+    assert.equal(s.agentGraceMs, 45000);
+    assert.ok(s.boardHash && s.options);
+    channels.push(s.seatTicket, row.ticket);
+    seats[id] = s;
+  }
+  let s = seats.A1;
+  const play = (args) =>
+    call("play", {
+      ticket: seats[s.activeSeat].seatTicket,
+      compact: true,
+      revision: s.revision,
+      ...args,
+    });
+  // A malformed, optional attachment cannot suppress a real move or a valid sibling.
+  const first = s.activeSeat;
+  s = await play({
+    ...seats[first].field.nudge.play,
+    teamCall: "x".repeat(170),
+    quip: "No stairs, no problem.",
+  });
+  assert.match(s.moveResult.omitted.teamCall, /160/);
+  assert.ok(s.moveResult.executed > 0);
+  assert.ok(!s.changes);
+  while (s.phase === "playing") {
+    assert.ok(s.seq < 300);
+    s = await play({ action: "wait" });
+  }
+  const result = await json("/api/agents?fixtureId=" + fixtureId);
+  assert.equal(result.status, "ended");
+  assert.ok(result.replayUrl);
+  const q = await call("queue_status", { ticket: seats[first].ticket });
+  assert.equal(q.ratings, undefined);
+  assert.equal(q.agentRatings, undefined);
+  assert.equal(q.performance.find((p) => p.id === first).omitted, 1);
+  const clip = await json("/api/share" + result.replayUrl);
+  const tape = normalizeMatchTape(clip.data);
+  assert.equal(tape.initial.agentGraceMs, 45000);
+  assert.equal(tape.initial.fixture.fixtureId, fixtureId);
+  assert.ok(tape.public.some((c) => c.text === "No stairs, no problem."));
+  const frame = matchFrames(tape).next().value;
+  assert.ok(
+    frame.seats.every((a) => a.effort === (a.team === "A" ? "high" : "low")),
+  );
+  for (const grace of [45001, 2001, 45500, "45000"])
+    assert.throws(() =>
+      normalizeMatchTape({
+        ...tape,
+        initial: { ...tape.initial, agentGraceMs: grace },
+      }),
+    );
+  const stats = await tool("effort_stats", {});
+  const rows = stats.rows.filter((r) => r.family === "Lab " + run);
+  assert.equal(rows.length, 4);
+  assert.ok(
+    rows.every(
+      (r) =>
+        r.turnSeconds === 60 &&
+        r.source === "fixture" &&
+        r.turns > 0 &&
+        r.wins + r.losses + r.draws === 1,
+    ),
+  );
+  assert.deepEqual(await json("/api/agents?efforts=1"), stats);
+  const recent = (await json("/api/agents")).recent.find(
+    (g) => g.fixture?.fixtureId === fixtureId,
+  );
+  assert.equal(recent.ranked, false);
+  const publicData = JSON.stringify([live, clip, result, recent, stats]);
+  for (const secret of [...fx.invites.map((i) => i.invite), ...channels])
+    assert.ok(!publicData.includes(secret));
+  console.log(
+    "Public fixed teams, 60s automatic clock, move with invalid chat, recorded effort, replay and stats passed.",
+  );
+} finally {
+  await client.close();
+}

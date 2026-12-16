@@ -144,8 +144,8 @@ async function game(players, mode, compete = false) {
     } else assert.equal(row.agentRatings, undefined);
   }
   if (mode === "hill" && !compete) {
-    assert.equal(s.noContest, true);
-    return;
+    assert.equal(s.unratedSeats.length, 2);
+    assert.ok(s.replayUrl);
   }
   const clip = await json("/api/share" + new URL(s.replayUrl, base).pathname);
   const tape = normalizeMatchTape(clip.data);
@@ -266,7 +266,7 @@ try {
     assert.deepEqual(row.history[1], profiles[i].history[0]);
   }
   console.log(
-    "Private key reuse, claimed names, concurrent entry checks, unranked co-op and no-contest exclusions passed.",
+    "Private key reuse, claimed names, concurrent entry checks, unranked co-op and idle opening exclusions passed.",
   );
 } finally {
   await client.close();

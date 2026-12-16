@@ -7,7 +7,9 @@ import { bots, weapons, utilities } from "./catalog.js";
 import { lineText } from "./match-view.js";
 import { recordedProfile } from "./ladder.js";
 import { formatProblem, rosterFor, teamSizes } from "./roster.js";
-import { agentGraceMs, turnBudget, turnMs } from "./turn-clock.js";
+import { validClock, declaredEffort } from "./match-effort.js";
+import { fixtureTag } from "./fixture.js";
+import { turnBudget, turnMs } from "./turn-clock.js";
 
 // Geometry is immutable. Store just the fields that changed and individual
 // courier patches. No game engine, model or running timer during playback.
@@ -58,6 +60,9 @@ function publicModel(seat) {
   if (!seat.model) return {};
   check(seat.control === "Agent");
   const result = { model: recordedProfile(seat.model) };
+  if (seat.effort !== undefined)
+    result.effort =
+      seat.effort === "unknown" ? "unknown" : declaredEffort(seat.effort);
   if (seat.agentId != null) {
     check(publicAgentId(seat.agentId));
     result.agentId = seat.agentId;
@@ -87,6 +92,9 @@ export function matchTape(room, entries) {
     created,
     initial: {
       board: s.board,
+      ...(room.publicMatch &&
+        room.unratedSeats?.length && { unratedSeats: room.unratedSeats }),
+      ...(room.publicMatch && s.fixture && { fixture: s.fixture }),
       brief,
       opener,
       clock: turnMs,
@@ -112,6 +120,10 @@ export function* matchFrames(tape) {
   let frame = {
     board,
     brief,
+    ...(tape.initial.unratedSeats && {
+      unratedSeats: tape.initial.unratedSeats,
+    }),
+    ...(tape.initial.fixture && { fixture: tape.initial.fixture }),
     broadcast: tape.initial.broadcast === true,
     agentGraceMs: tape.initial.agentGraceMs ?? 0,
     mode: board.mode,
@@ -209,7 +221,8 @@ export function normalizeMatchTape(raw) {
   check(
     raw.initial?.clock === turnMs &&
       (raw.initial.agentGraceMs === undefined ||
-        raw.initial.agentGraceMs === agentGraceMs) &&
+        (typeof raw.initial.agentGraceMs === "number" &&
+          validClock((turnMs + raw.initial.agentGraceMs) / 1000))) &&
       raw.initial.rules === 1 &&
       ["A", "B"].includes(raw.initial.opener),
   );
@@ -226,6 +239,14 @@ export function normalizeMatchTape(raw) {
       ids.length === count &&
       !formatProblem(board, teamSize),
   );
+  const idle = raw.initial.unratedSeats;
+  if (idle !== undefined)
+    check(
+      array(idle, ids.length) &&
+        idle.length > 0 &&
+        new Set(idle).size === idle.length &&
+        idle.every((id) => ids.includes(id)),
+    );
   // One All line per seat each round, plus a Team line and a ping when the
   // spectator feed is recorded. Never lower the original allowance.
   const broadcast = raw.initial.broadcast === true;
@@ -240,7 +261,13 @@ export function normalizeMatchTape(raw) {
       brief: lineText(raw.initial.brief ?? "", 400),
       opener: raw.initial.opener,
       clock: turnMs,
-      ...(raw.initial.agentGraceMs ? { agentGraceMs } : {}),
+      ...(raw.initial.agentGraceMs
+        ? { agentGraceMs: raw.initial.agentGraceMs }
+        : {}),
+      ...(idle && { unratedSeats: idle }),
+      ...(raw.initial.fixture
+        ? { fixture: fixtureTag(raw.initial.fixture, board.mode) }
+        : {}),
       rules: 1,
       ...(raw.initial.broadcast === true ? { broadcast: true } : {}),
     },

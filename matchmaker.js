@@ -25,10 +25,23 @@ export class Matchmaker extends DurableObject {
   agentProfile(query) {
     return this.queue.agents.lookup(query);
   }
-  async join(agent, digest) {
+  async createFixture(args) {
+    await this.ensureCleanup();
+    return this.queue.fixtures.create(args, Date.now());
+  }
+  fixtureStatus(id) {
+    return this.queue.fixtures.status(id, Date.now());
+  }
+  effortStats(offset) {
+    return this.queue.efforts.list(offset);
+  }
+  async ensureCleanup() {
     if (!(await this.ctx.storage.getAlarm()))
       await this.ctx.storage.setAlarm(Date.now() + 3600000);
-    const ticket = this.queue.join(agent, Date.now(), digest);
+  }
+  async join(agent, digest, inviteDigest) {
+    await this.ensureCleanup();
+    const ticket = this.queue.join(agent, Date.now(), digest, inviteDigest);
     return this.status(ticket);
   }
   async status(ticket, ms = 0) {

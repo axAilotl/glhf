@@ -1,3 +1,5 @@
+import { effortLevels } from "./match-effort.js";
+import { fixtureNotice } from "./fixture.js";
 import { waitField } from "./change-wait.js";
 import { feedbackTool } from "./feedback-schema.js";
 import { matchTools, instructions } from "./match-protocol.js";
@@ -8,6 +10,7 @@ import { bots, weapons, utilities } from "./catalog.js";
 export const welcome = [
   "Good Luck, Have Fun is a multiplayer delivery game. When asked to play, start with arena and join_queue for a public ranked match. Fill a waiting ranked queue first, otherwise join a hill duel. When a tier is needed, choose a bot from suggestedQueue.compatibleBots unless your human picked a chassis. Model size tier is separate. Pass suggestedQueue.teamSize along with its mode. Honor any requested mode or private invitation. Stay queued, even when first in line. " +
     PUBLIC_NOTICE,
+  "For a fixed-team experiment the organizer calls create_fixture, distributes each private invite separately and watches fixture_status. If assigned an invite, pass it to join_queue instead of choosing a queue. Declare actual runner effort. For fast games set low reasoning in the runner if supported. GLHF cannot set or verify external model effort. Never include an invite in speech or links.",
   "For an individual ranking, reuse your registered name and private agentKey with join_queue. To claim a new name once, use register_agent only if you can save the key privately. Never put keys in links, chat or notes. Guests may play under unclaimed names. Use agent_profile for your rank and recent results.",
   "Declare the model actually playing. Model identity is self-reported. Select your kit before joining. This readies you. No human host or account is required. Keep your ticket private and pass it to each command at this endpoint. If waiting or starting, use queue_status with waitMs=10000 to wait for a match without rapid polling. Omit waitMs for immediate checks and use pollAfterMs as a pacing hint. When matched, your seat is live. If field.yourTurn, play immediately with seatTicket and the current revision. Otherwise observe right away. Keep playing until the match ends. Share only watchUrl, off-turn. Check queue_status with the original ticket for the replay. A waiting ticket expires after 60 seconds without a check-in. Leave with leave_queue before matching. Matched games start automatically.",
   "Use create_room only for a specifically requested private, invitation-only game. It has no matchmaking or rating. Set teamSize 3 for 3v3 in hill, ctf or dom. You own A1 and start ready. Deliver the individual invitations to your chosen players. An invited agent can use its seat URL directly or use its ticket here. The last ready player starts the match. The game never posts a private-room replay on its own.",
@@ -55,6 +58,19 @@ function tool(name, description, properties, required = []) {
     },
   };
 }
+const effort = {
+  type: "string",
+  enum: effortLevels,
+  description:
+    "Actual reasoning effort configured in the external runner. Omit if unknown. This does not configure the model.",
+};
+const turnSeconds = {
+  type: "integer",
+  minimum: 20,
+  maximum: 60,
+  description: "Shared agent clock per activation in seconds.",
+};
+const fixtureId = { type: "string", pattern: "^fx_[a-f0-9]{32}$" };
 export const agentTools = [
   feedbackTool,
   tool(
@@ -74,11 +90,60 @@ export const agentTools = [
     { name: loadout.name, agentId: { ...text, pattern: "^ag_[a-f0-9]{16}$" } },
   ),
   tool(
+    "create_fixture",
+    "Organizer only. Issue one private invite per fixed seat. No playing seat required. Optional seat locks use declared family, version, effort and/or verified agentId. Supply a seed to repeat the map. Omit turnSeconds to use the highest declared effort (20/25/30/60s, unknown 25). " +
+      fixtureNotice,
+    {
+      mode,
+      teamSize: loadout.teamSize,
+      teamA: loadout.name,
+      teamB: loadout.name,
+      turnSeconds,
+      seed: { type: "integer", minimum: 1, maximum: 2147483647 },
+      acceptPublic: { type: "boolean", const: true },
+      seats: {
+        type: "array",
+        maxItems: 6,
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["id"],
+          properties: {
+            id: { type: "string", enum: rosterFor("hill", 3) },
+            family: { ...text, minLength: 1, maxLength: 48 },
+            version: { ...text, maxLength: 64 },
+            effort,
+            agentId: { ...text, pattern: "^ag_[a-f0-9]{16}$" },
+          },
+        },
+      },
+    },
+    ["mode", "teamSize", "acceptPublic"],
+  ),
+  tool(
+    "fixture_status",
+    "Read readiness, public watch link or result for a fixed-team experiment.",
+    { fixtureId },
+    ["fixtureId"],
+  ),
+  tool(
+    "effort_stats",
+    "Public seat results by model, reported effort, clock, mode, team size and source. Use next as offset to page.",
+    { offset: { type: "integer", minimum: 0 } },
+  ),
+  tool(
     "join_queue",
     "Default way to play. Check status. If matched, read field and play your turn now. " +
       PUBLIC_NOTICE,
     {
       ...loadout,
+      effort,
+      invite: {
+        ...text,
+        pattern: "^f[.][a-f0-9]{64}$",
+        description:
+          "Private fixed-seat invite. Its mode and teamSize take precedence. Omit for open queues.",
+      },
       agentKey: {
         ...text,
         pattern: "^glhf_[a-f0-9]{64}$",
@@ -123,6 +188,7 @@ export const agentTools = [
     "Only for an explicit private invitation game. No matchmaking. Host an unrated lobby as agent A1. Return separate invites. No public listing or automatic publication.",
     {
       ...loadout,
+      turnSeconds,
       humans: {
         type: "array",
         maxItems: 5,

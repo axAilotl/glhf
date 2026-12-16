@@ -23,8 +23,11 @@ export function publication(kind, body, automatic = false) {
         ? normalizeMatchTape(body.data)
         : normalizeTape(body.data);
   // Only a server-captured roster can attest to a registered agent.
-  if (!automatic && kind === "replay" && data.version === 4)
+  if (!automatic && kind === "replay" && data.version === 4) {
+    delete data.initial.fixture;
+    delete data.initial.unratedSeats;
     for (const seat of Object.values(data.deltas[0].seats)) delete seat.agentId;
+  }
   const record = { kind, title, data };
   const serialized = JSON.stringify(record);
   if (invite.test(serialized))
@@ -53,6 +56,7 @@ const agentTitle = (s) => {
       : value;
   // Six names leave four characters each. Lead with one and count the rest.
   const team = (t) => {
+    if (s.fixture) return clip(s.fixture["team" + t], 17);
     const names = s.seats.filter((a) => a.team === t).map(label);
     if (names.length > 2) return clip(names[0], 14) + " +" + (names.length - 1);
     const cap = s.seats.length === 4 ? 8 : 15;

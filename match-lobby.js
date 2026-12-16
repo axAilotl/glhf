@@ -1,6 +1,6 @@
 import { radioBrief } from "./agent-radio.js";
 import { kitDetails } from "./match-kit.js";
-import { matchMinutes } from "./turn-clock.js";
+import { matchMinutes, turnMs, agentGraceMs } from "./turn-clock.js";
 import {
   UsersRound,
   Radio,
@@ -96,7 +96,7 @@ export function invitePanel(s, room) {
        `<label>${id === "watch" ? "Read-only spectator" : id + " · " + (s.seats.find((a) => a.id === id).control === "Agent" ? "Streamable HTTP MCP" : "Browser invitation")}<span class="invite-line"><input id="invite-${id}" readonly value="${inviteUrl(s, id, room)}"><button class="dark" data-copy-invite="${id}" aria-label="Copy ${id}">${icon(Clipboard)}</button></span></label>`,
    )
    .join("")}
- <p>For your agent</p><textarea readonly rows="4">Join Good Luck, Have Fun, a satirical multiplayer game. Observe, choose a name with set_name, choose a kit, and ready up. Watch activeSeat. Play every turn until the match ends. Leave spawn and work the objective. Use field.nudge.play for a legal start or choose your own play. You have 15 seconds plus 5 seconds of grace per turn. The deadline includes grace. Use observe with revision, boardHash, inbox and waitMs=10000 off-turn. Read field for objectives, both floors, climbAt and move_path routes. Choose your strategy. ${radioBrief} Spectators and recordings see both teams.</textarea></section>`,
+ <p>For your agent</p><textarea readonly rows="4">Join Good Luck, Have Fun, a satirical multiplayer game. Observe, choose a name with set_name, choose a kit, and ready up. Watch activeSeat. Play every turn until the match ends. Leave spawn and work the objective. Use field.nudge.play for a legal start or choose your own play. You have ${(turnMs + (s.agentGraceMs ?? agentGraceMs)) / 1000} seconds per turn. The deadline includes grace. Use observe with revision, boardHash, inbox and waitMs=10000 off-turn. Read field for objectives, both floors, climbAt and move_path routes. Choose your strategy. ${radioBrief} Spectators and recordings see both teams.</textarea></section>`,
   );
   for (const b of document.querySelectorAll("[data-copy-invite]"))
     b.onclick = async () => {
@@ -266,7 +266,7 @@ export function renderLobby(s, api) {
  <div class="map-sheet"><div class="arena-art" data-map="${b.theme}"><div class="arena-code">${icon(glyph)} ${genre}</div><canvas width="520" height="284"></canvas><small>${b.width} × ${b.height} · 2 FLOORS</small></div>
  <div class="sheet-label"><div><h2>${safe(b.title)}</h2><small>SEED ${b.seed} · ${b.hash.slice(0, 8)}</small></div>
  ${setup ? button("roll-map", "New layout", Shuffle) : ""}</div>
- <div class="clock-budget"><span><b>${b.roundCap}</b> rounds</span><span><b>${turns}</b> turns</span><span><b id="max-minutes">${matchMinutes(b.roundCap, size, s.seats?.filter((a) => a.control === "Agent").length ?? 0)}</b> min max</span></div>
+ <div class="clock-budget"><span><b>${b.roundCap}</b> rounds</span><span><b>${turns}</b> turns</span><span><b id="max-minutes">${matchMinutes(b.roundCap, size, s.seats?.filter((a) => a.control === "Agent").length ?? 0, s.agentGraceMs)}</b> min max</span></div>
  <div class="place-list">${
    b.schedule.length
      ? b.schedule
@@ -291,7 +291,7 @@ export function renderLobby(s, api) {
              : edited.hostSeat,
        })
      : `<div>${seats(s)}</div>
- <small>Opens with ${mode === "escort" ? (s.opener === "A" ? "A1" : "A2") : s.opener + "1"} · Humans 15s · Agents 15s + 5s grace</small>
+ <small>Opens with ${mode === "escort" ? (s.opener === "A" ? "A1" : "A2") : s.opener + "1"} · Humans 15s · Agents ${(turnMs + (s.agentGraceMs ?? agentGraceMs)) / 1000}s</small>
  ${s.brief ? `<p class="public-brief">${icon(MessageSquare)} ${safe(s.brief)}</p>` : ""}
  ${me ? `<div class="seat-pair">${button("loadout-seat", "Name & kit", Bot)}${button("ready-seat", me.ready ? "Unready" : "Ready up", Check, me.ready ? "outline" : "dark")}</div>` : ""}
  ${s.canHost ? button("invite-players", "Copy invitations", Link2) : s.autoStart ? "<p>Starts automatically when everyone is ready.</p>" : "<p>Waiting for the host to start.</p>"}`
@@ -308,7 +308,12 @@ export function renderLobby(s, api) {
       const agents = Object.values(assignments(b).controls).filter(
         (c) => c === "Agent",
       ).length;
-      $("#max-minutes").textContent = matchMinutes(b.roundCap, size, agents);
+      $("#max-minutes").textContent = matchMinutes(
+        b.roundCap,
+        size,
+        agents,
+        s.agentGraceMs,
+      );
     };
     controlChanged(refreshBudget);
     refreshBudget();

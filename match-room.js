@@ -12,6 +12,8 @@ import { fieldGuide } from "./field-guide.js";
 import { recordSpawnTurn } from "./spawn-nudge.js";
 import { partnerIssue, recordEscortTurn } from "./escort-issues.js";
 import {
+  compactView,
+  playAttachments,
   visibleEvent,
   lineAvailable,
   addComms,
@@ -149,10 +151,12 @@ export function seatView(r, who, args = {}) {
   const agent =
     s.phase === "playing" &&
     s.seats.find((a) => a.id === selfSeat && a.control === "Agent");
+  const compact = agent && args.compact === true && !args.full;
   const header = {
     broadcast: !!r.broadcast,
     ...(!selfSeat && r.booth && { booth: r.booth }),
     ...(r.noContest ? { noContest: true } : {}),
+    ...(r.unratedSeats?.length && { unratedSeats: r.unratedSeats }),
     ...(agent
       ? {
           canSend: {
@@ -165,19 +169,37 @@ export function seatView(r, who, args = {}) {
     revision: r.revision,
     seq: r.seq,
     deadline: r.deadline,
-    agentGraceMs: s.phase === "lobby" ? agentGraceMs : (r.agentGraceMs ?? 0),
+    agentGraceMs:
+      s.phase === "lobby"
+        ? (r.configuredAgentGraceMs ?? agentGraceMs)
+        : (r.agentGraceMs ?? 0),
     now: Date.now(),
     runId: r.runId,
     boardHash: s.board.hash,
     ...(r.publicMatch
-      ? { publicMatch: true, ranked: r.ranked, replayUrl: r.replayUrl ?? null }
+      ? {
+          publicMatch: true,
+          ranked: r.ranked && !r.unratedSeats?.length,
+          replayUrl: r.replayUrl ?? null,
+        }
       : {}),
     ...(r.autoStart ? { autoStart: true } : {}),
     ...mail,
   };
   // A repeated on-turn observe must still tell agents to act, even after chat.
   if (same && !(agent && s.activeSeat === selfSeat))
-    return { ...header, unchanged: true };
+    return {
+      ...header,
+      unchanged: true,
+      ...(compact && {
+        compact: true,
+        selfSeat,
+        phase: s.phase,
+        activeSeat: s.activeSeat,
+        turnIndex: s.turnIndex,
+        round: s.round,
+      }),
+    };
   const { board, ...view } = s;
   const opts =
     s.phase === "playing" && selfSeat
@@ -188,7 +210,7 @@ export function seatView(r, who, args = {}) {
   const issue = partnerIssue(r, selfSeat);
   const field = agent && fieldGuide(s, agent, opts, r, args.routeGoal);
   if (field && issue) field.partnerIssue = issue;
-  return {
+  const result = {
     ...(field && { revision: r.revision, field }),
     ...(issue && { partnerIssue: issue }),
     ...header,
@@ -214,6 +236,7 @@ export function seatView(r, who, args = {}) {
         }
       : {}),
   };
+  return compact ? compactView(result) : result;
 }
 function record(r, frames, { timeout = false, note, now = Date.now() } = {}) {
   const deltas = [];
@@ -238,7 +261,7 @@ function record(r, frames, { timeout = false, note, now = Date.now() } = {}) {
     }
     recordSpawnTurn(r, event);
     recordEscortTurn(r, event);
-    adjudicateOpening(r, event, s);
+    adjudicateOpening(r, event);
     if (note && !i) event.note = note;
     s.lastEvent = event;
     deltas.push({ event, delta: frameDelta(r.state, s) });
@@ -272,19 +295,6 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
     (!seat || id === r.hostSeat || mcp !== (seat.control === "Agent"))
   )
     throw Error("Use the assigned seat and client.");
-  const messages = [args.note, args.text, args.quip, args.teamCall];
-  rejectAgentKey(...messages);
-  if (
-    (r.publicMatch || r.broadcast) &&
-    messages.some(
-      (v) =>
-        typeof v === "string" &&
-        /(?:[qs]\.[0-9a-f]{64}|\/(?:mcp|room|arena)\/[0-9a-f]{32,}|multiplayer#[0-9a-f]{32})/i.test(
-          v,
-        ),
-    )
-  )
-    throw Error("Keep private invitations and tickets out of game messages.");
   if (name === "say") {
     addComms(r.comms, s, id, args, r.seq);
     return {};
@@ -377,7 +387,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
       r.runId = randomKey();
       r.booth = [];
       r.created = new Date().toISOString();
-      r.agentGraceMs = agentGraceMs;
+      r.agentGraceMs = r.configuredAgentGraceMs ?? agentGraceMs;
       r.deadline = Date.now() + turnBudget(r.state, r.agentGraceMs);
       r.revision++;
       r.seq = 0;
@@ -432,7 +442,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
     (args.steps != null || args.allowSprint != null)
   )
     throw Error("Use move_path for a route.");
-  const note = args.note == null ? "" : lineText(args.note, 180);
+  const { pending, note, feedback } = playAttachments(r, id, args);
   const command = {
     seat: id,
     action: args.action,
@@ -441,18 +451,6 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
     target: args.target,
     accept: args.accept,
   };
-  // Stage both messages before mutating the room. A route speaks once, on
-  // its first accepted tile, even when the final step starts a new round.
-  const skipped = [],
-    pending = [];
-  for (const [name, channel] of [
-    ["teamCall", "Team"],
-    ["quip", "All"],
-  ]) {
-    if (args[name] == null) continue;
-    if (!lineAvailable(r.comms, s, id, channel)) skipped.push(name);
-    else addComms(pending, s, id, { channel, text: args[name] }, r.seq + 1);
-  }
   // Validate the full play first, including the final tile, inside the
   // room lock. Only a turn that actually reaches patrol can request AI.
   const submitted = Date.now();
@@ -481,11 +479,23 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
       deltas.push(...expireTurn(r));
       stop = "timeout";
     }
-    const a = last.seats.find((x) => x.id === id);
+    const a = r.state.seats.find((x) => x.id === id);
+    // Completion describes only this command. A courier may still have an
+    // action left or get the next turn when its co-op partner is disabled.
+    const ended = r.state.phase !== "playing";
+    const turnEnded = ended || r.state.turnIndex !== s.turnIndex;
+    const next = ended
+      ? "ended"
+      : r.state.activeSeat === id
+        ? "play"
+        : "observe";
     return {
       deltas,
       moveResult: {
-        ...(skipped.length ? { alreadySent: skipped } : {}),
+        ...feedback,
+        turnEnded,
+        next,
+        msLeft: next === "play" ? Math.max(0, r.deadline - Date.now()) : 0,
         executed: accepted.length,
         stop,
         pos: a.pos,

@@ -9,8 +9,6 @@ export function turnBudget(state, graceMs = state.agentGraceMs ?? 0) {
   return turnMs + (seat?.control === "Agent" ? graceMs : 0);
 }
 
-export function matchMinutes(rounds, seats, agents) {
-  return Math.ceil(
-    (rounds * (seats * turnMs + agents * agentGraceMs)) / 60_000,
-  );
+export function matchMinutes(rounds, seats, agents, graceMs = agentGraceMs) {
+  return Math.ceil((rounds * (seats * turnMs + agents * graceMs)) / 60_000);
 }

@@ -4,14 +4,13 @@ import { publicLobby, registration } from "./agent-games.js";
 import { expireTurn, seatRequest, seatView } from "./match-room.js";
 import { rosterFor } from "./roster.js";
 
-function start(mode = "hill", seed = 1) {
-  const duel = mode === "hill";
-  const players = rosterFor(mode, duel ? 1 : 2).map((id, i) => ({
+function start(mode = "hill", seed = 1, teamSize = mode === "hill" ? 1 : 2) {
+  const players = rosterFor(mode, teamSize).map((id, i) => ({
     ...registration({
       name: id,
       model: { family: "Bell" + i, tier: "standard" },
       mode,
-      duel,
+      teamSize,
       acceptPublic: true,
     }),
     id,
@@ -19,14 +18,45 @@ function start(mode = "hill", seed = 1) {
     rating: 1200,
     secret: String(i).repeat(32),
   }));
-  return publicLobby({ mode, duel, seed, players, watch: "f".repeat(32) }).room;
+  return publicLobby({ mode, teamSize, seed, players, watch: "f".repeat(32) })
+    .room;
 }
 const play = (r, action, args = {}, seat = r.state.activeSeat) =>
   seatRequest(r, seat, true, "play", { revision: r.revision, action, ...args });
 const tick = (r) => expireTurn(r, r.deadline);
 const wait = (r) => play(r, "wait");
+const bubble = (r) =>
+  play(r, "use_utility", {
+    target: r.state.seats.find((a) => a.id === r.state.activeSeat).pos,
+  });
 
-test("the idle Domination opening from 8d4cbae3 ends on B1's third timeout", () => {
+test("3v3 continues through one absent seat and the seat can rejoin on its next turn", () => {
+  const r = start("dom", 1, 3);
+  while (r.state.round < 4 && r.deadline) {
+    const id = r.state.activeSeat;
+    if (id === "B3") tick(r);
+    else {
+      if (r.state.round === 1) bubble(r);
+      if (r.state.activeSeat === id) wait(r);
+    }
+  }
+  assert.equal(r.state.phase, "playing");
+  assert.equal(r.state.round, 4);
+  assert.deepEqual(r.unratedSeats, ["B3"]);
+  assert.equal(r.openingIdle, undefined);
+  assert.equal(r.noContest, undefined);
+  assert.ok(r.deadline);
+  while (r.deadline && r.state.activeSeat !== "B3") tick(r);
+  const first = seatView(r, "B3", { compact: true });
+  assert.deepEqual(first.unratedSeats, ["B3"]);
+  assert.equal(first.field.yourTurn, true);
+  assert.equal(bubble(r).moveResult.executed, 1);
+  while (r.deadline) tick(r);
+  assert.ok(r.state.winner);
+  assert.deepEqual(seatView(r, "watch").unratedSeats, ["B3"]);
+});
+
+test("the 8d4cbae3 Domination opening records each idle seat without interrupting A1", () => {
   const r = start("dom", 2386618736);
   while (r.state.round < 3) {
     const id = r.state.activeSeat;
@@ -37,33 +67,52 @@ test("the idle Domination opening from 8d4cbae3 ends on B1's third timeout", () 
     } else tick(r);
   }
   assert.equal(r.state.activeSeat, "B1");
+  assert.equal(r.unratedSeats, undefined);
+  const [missed] = tick(r);
+  assert.equal(missed.event.timeout, true);
   assert.equal(r.state.phase, "playing");
-  const [terminal] = tick(r);
-  assert.equal(terminal.delta.phase, "ended");
-  assert.equal(terminal.event.timeout, true);
-  assert.equal(r.deadline, null);
-  assert.equal(r.state.winner, null);
-  assert.equal(r.state.activeSeat, null);
-  assert.deepEqual(r.state.nextSeats, []);
-  assert.match(r.state.reason, /B1.*first 3 turns/);
-  assert.equal(seatView(r, "watch").noContest, true);
-  assert.equal(seatView(r, "A1").noContest, true);
-  assert.throws(() => wait(r));
+  assert.ok(r.deadline);
+  const watch = seatView(r, "watch");
+  assert.deepEqual(watch.unratedSeats, ["B1"]);
+  const { revision, boardHash } = watch;
+  const repeated = seatView(r, "watch", { revision, boardHash });
+  assert.equal(repeated.unchanged, true);
+  assert.deepEqual(repeated.unratedSeats, ["B1"]);
+  assert.deepEqual(seatView(r, "A1").unratedSeats, ["B1"]);
+  while (r.deadline) tick(r);
+  assert.deepEqual([...r.unratedSeats].sort(), ["A2", "B1", "B2"]);
+  assert.equal(r.openingIdle, undefined);
+  assert.ok(r.state.winner);
 });
 
-test("the final idle seat ends play on its own activation before the next round starts", () => {
+test("even six silent seats play to the normal result with identical clock, events and scoring", () => {
+  const r = start("hill", 3, 3);
+  const control = structuredClone(r);
+  delete control.openingIdle;
+  while (control.deadline) {
+    assert.equal(r.deadline, control.deadline);
+    assert.deepEqual(tick(r), tick(control));
+    assert.deepEqual(r.state, control.state);
+  }
+  assert.equal(r.deadline, null);
+  assert.equal(r.noContest, undefined);
+  assert.equal(r.state.round, r.state.roundCap);
+  assert.equal(r.state.winner, "draw");
+  assert.deepEqual([...r.unratedSeats].sort(), rosterFor("hill", 3).sort());
+  assert.equal(r.openingIdle, undefined);
+});
+
+test("a third pass at spawn completes the round normally", () => {
   const r = start();
-  play(r, "use_utility", {
-    target: r.state.seats.find((a) => a.id === r.state.activeSeat).pos,
-  });
+  bubble(r);
   for (let i = 0; i < 5; i++) wait(r);
-  const { turnIndex, round, score } = r.state;
+  const { turnIndex, round, activeSeat } = r.state;
   const { deltas } = wait(r);
-  assert.equal(r.noContest, true);
-  assert.equal(r.state.round, round);
-  assert.equal(r.state.turnIndex, turnIndex);
-  assert.deepEqual(r.state.score, score);
+  assert.deepEqual(r.unratedSeats, [activeSeat]);
+  assert.equal(r.state.round, round + 1);
+  assert.equal(r.state.turnIndex, turnIndex + 1);
   assert.equal(deltas[0].event.turnIndex, turnIndex);
+  assert.equal(deltas[0].event.idleAtSpawn, 3);
 });
 
 test("free swaps and off-turn CTF handoff consent don't replace opening play", () => {
@@ -75,11 +124,12 @@ test("free swaps and off-turn CTF handoff consent don't replace opening play", (
   assert.equal(r.state.round, 3);
   assert.equal(r.state.phase, "playing");
   wait(r);
-  assert.equal(r.noContest, true);
-  assert.match(r.state.reason, /A1/);
+  assert.deepEqual(r.unratedSeats, ["A1"]);
+  tick(r);
+  assert.deepEqual(r.unratedSeats, ["A1", "B1"]);
 });
 
-test("a gameplay action, partial move or forced loss of control rules out a no contest", () => {
+test("a gameplay action, partial move or forced loss of control rules out the idle flag", () => {
   for (const intervention of ["movement", "utility", "respawn", "stun"]) {
     const r = start();
     for (let i = 0; i < 2; i++) wait(r);
@@ -90,14 +140,13 @@ test("a gameplay action, partial move or forced loss of control rules out a no c
         play(r, "move_path", {
           steps: [seatView(r, id).field.nudge.play.steps[0]],
         });
-      if (intervention === "utility")
-        play(r, "use_utility", { target: player.pos });
+      if (intervention === "utility") bubble(r);
       if (intervention === "respawn") player.actionsLeft = 0;
       if (intervention === "stun") player.stun = 1;
       tick(r);
     }
     while (r.deadline) tick(r);
-    assert.equal(r.noContest, undefined, intervention);
+    assert.equal(r.unratedSeats, undefined, intervention);
     assert.equal(r.state.winner, "draw", intervention);
   }
 });
@@ -108,7 +157,7 @@ test("co-op and games already in progress at deployment retain their existing ru
     if (mode === "hill") delete r.openingIdle;
     else assert.equal(r.openingIdle, undefined);
     while (r.deadline) tick(r);
-    assert.equal(r.noContest, undefined);
+    assert.equal(r.unratedSeats, undefined);
     assert.ok(r.state.winner);
   }
 });

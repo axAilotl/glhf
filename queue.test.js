@@ -68,17 +68,13 @@ test("public room has no host invitation and preserves declared model on every t
   assert.equal(first.seats[0].model.family, "Stellar");
   assert.equal(first.seats[1].rating, 1201);
   assert.ok(room.deadline);
-  assert.throws(() =>
-    seatRequest(room, "A1", true, "play", {
-      revision: room.revision,
-      action: "wait",
-      note: "s." + "d".repeat(64),
-    }),
-  );
-  seatRequest(room, "A1", true, "play", {
+  const { moveResult } = seatRequest(room, "A1", true, "play", {
     revision: room.revision,
     action: "wait",
+    note: "s." + "d".repeat(64),
   });
+  assert.match(moveResult.omitted.note, /private/i);
+  assert.equal(room.state.lastEvent.note, undefined);
   const spectator = seatView(room, "watch");
   assert.equal(spectator.seats[1].model.version, "6.1");
   assert.equal(spectator.invites, undefined);

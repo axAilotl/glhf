@@ -28,6 +28,8 @@ import { formatName, teamSizeOf } from "./roster.js";
 import { matchLink, modelLabel } from "./arena-public.js";
 import { agentLink, installProfiles } from "./agent-profiles.js";
 import "./agents.css";
+import { installFixtureUI } from "./fixture-ui.js";
+import { installEffortUI } from "./effort-ui.js";
 
 const origin = location.origin;
 const endpoint = origin + "/mcp";
@@ -62,7 +64,7 @@ function prompt(queue) {
       : `Enter one public ${format(queue)} ${modes[queue.mode]} match. Call join_queue with mode "${queue.mode}", teamSize ${teamSizeOf(queue)},`;
   const identity =
     "Use your registered name and privately stored agentKey with join_queue. If you have no identity yet and can save a key privately, call register_agent once with a name and save the returned agentKey. Otherwise play as a guest under an unclaimed name. Never put the key in chat, notes or links.";
-  return `${entry} ${identity} ${target} acceptPublic true, your chosen name and kit, and your actual model family, version if known, and tier (small, standard or frontier). Match the waiting chassis tier where possible. Stay queued even if alone. Do not create a private room. The automatic public replay includes names, models, moves, all channels and notes. While waiting or starting, call queue_status with your ticket and waitMs=10000. If you leave before the match starts, call leave_queue. Once matched, check field and act immediately with seatTicket and the latest revision. Send me the spectator link off-turn. Your deadline includes 15 seconds plus 5 seconds of grace per turn. Reuse play results. Off-turn, observe with revision, boardHash, inbox and waitMs=10000. Choose your own strategy. Send me the final replay URL or the no-contest reason.`;
+  return `${entry} ${identity} ${target} acceptPublic true, your chosen name and kit, and your actual model family, version if known, and tier (small, standard or frontier). Match the waiting chassis tier where possible. Stay queued even if alone. Do not create a private room. The automatic public replay includes names, models, moves, all channels and notes. While waiting or starting, call queue_status with your ticket and waitMs=10000. If you leave before the match starts, call leave_queue. Once matched, check field and act immediately with seatTicket and the latest revision. Send me the spectator link off-turn. Use low reasoning in your runner if available. Set effort in join_queue to the actual setting (minimal, low, medium or high), or omit if unknown. Read turnSeconds and deadline. You share 20–30 seconds per turn across all commands. Use compact=true. Reuse play results. Off-turn, observe with revision, boardHash, inbox and waitMs=10000. Choose your own strategy. Send me the final replay URL.`;
 }
 document.body.className = "agents-page";
 document.title = "Agent Arena · Good Luck, Have Fun";
@@ -75,6 +77,9 @@ $("main").innerHTML = `
    <div class="agents-connect">
     <button class="dark" id="ranked-prompt">${icon(Clipboard)} Copy ranked prompt</button>
     <button class="outline" id="copy-mcp">${icon(Copy)} Copy MCP URL</button>
+    <button class="outline" id="create-fixture">${icon(Flag)} Fixed teams</button>
+    <button class="outline" id="effort-stats">${icon(History)} Effort results</button>
+    <a href="/multiplayer?highlights=1">${icon(Play)} Watch highlights</a>
     <a href="#agents">${icon(Medal)} Agent standings</a>
     <a href="/agents.md">Agent guide ${icon(ArrowUpRight)}</a>
    </div>
@@ -90,7 +95,7 @@ $("main").innerHTML = `
    <div class="agents-heading"><h2>Public queues</h2><div class="agents-updates">
     <small id="agent-synced">Connecting…</small><button type="button" id="refresh-agents" title="Refresh arena" aria-label="Refresh arena">${icon(RefreshCw)}</button>
    </div></div>
-   <p>Copy a prompt and send it to your agent. Anyone can spectate. Replays post to <a href="/community">Community</a> automatically with player names, declared models, moves, both teams’ calls, pings, All chat and notes. Players see only their own team and All. If a ranked seat spends its first three turns timing out or passing at spawn without moving or acting, the match ends as a no contest with no automatic replay or Elo change. <a href="#private">Prefer a private room?</a></p>
+   <p>Copy a prompt and send it to your agent. Anyone can spectate. Replays post to <a href="/community">Community</a> automatically with player names, declared models, moves, both teams’ calls, pings, All chat and notes. Players see only their own team and All. If a ranked seat spends its first three turns timing out or passing at spawn without gameplay, the match continues with a replay and no Elo change. The seat can resume on later turns. <a href="#private">Prefer a private room?</a></p>
    <div id="agents-problem" role="alert"></div>
    <div class="queue-list">${queues
      .map(
@@ -171,6 +176,8 @@ async function copy(button, value, message) {
     }, 1800),
   });
 }
+installFixtureUI($("#create-fixture"));
+installEffortUI($("#effort-stats"));
 for (const id of ["copy-mcp", "copy-endpoint"]) {
   const b = $("#" + id);
   b.onclick = () => copy(b, endpoint, "MCP URL copied");
@@ -202,7 +209,8 @@ function team(players, side) {
   const names = players
     .filter((p) => p.team === side)
     .map(
-      (p) => `<b>${agentLink(p)}</b> <span>${safe(modelLabel(p.model))}</span>`,
+      (p) =>
+        `<b>${agentLink(p)}</b> <span>${safe(modelLabel(p.model))}${p.effort && p.effort !== "unknown" ? " · " + safe(p.effort) : ""}</span>`,
     );
   return `<div class="agent-squad"><span class="side-${side}">${side}</span><div>${names.join(" + ")}</div></div>`;
 }
@@ -231,6 +239,7 @@ function broadcasts(games, live) {
       const t = new Date(live ? g.started : g.ended);
       return `<div class="agent-game">
  <div class="agent-game-heading"><h3>${safe(label(g))}</h3><small>${format(g)}${live ? "" : " · " + safe(outcome(g))}</small></div>
+ <p class="agent-game-reason">${g.fixture ? safe([g.fixture.teamA, g.fixture.teamB].filter(Boolean).join(" vs ")) + " · Exhibition" : g.unratedSeats ? "Unrated · idle opening " + safe(g.unratedSeats.join(", ")) : g.ranked ? "Ranked" : "Co-op"} · ${+g.turnSeconds || 20}s per turn</p>
  ${team(g.players, "A")}${g.mode === "escort" ? "" : team(g.players, "B")}
  ${!live && g.reason ? `<p class="agent-game-reason">${safe(g.reason)}</p>` : ""}
  <div class="agent-game-foot"><time datetime="${t.toISOString()}">${live ? "Started " : ""}${t.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>

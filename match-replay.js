@@ -1,3 +1,4 @@
+import { highlights } from "./highlight-picks.js";
 import { replayLog } from "./match-log.js";
 import { spokenLine } from "./match-radio.js";
 import { music } from "./mixer.js";
@@ -125,19 +126,56 @@ function frameMs({ lastEvent: e }) {
   );
 }
 
-export function watchMatch(tape, exit, { url, step = 0 } = {}) {
+export function watchMatch(
+  tape,
+  exit,
+  { url, step = 0, reel, position = 0, speed = 1 } = {},
+) {
+  const clip = reel?.[position].clip;
+  const clips = reel ?? highlights(tape).map((clip) => ({ tape, url, clip }));
+  // Render the lead-in frame silently, then animate the first captured move.
+  const start = clip ? Math.max(0, clip.start - 1) : 0;
+  function playClip(index) {
+    clearTimeout(timer);
+    const record = clips[index];
+    watchMatch(record.tape, exit, {
+      url: record.url,
+      reel: clips,
+      position: index,
+      speed: replay.speed,
+    });
+  }
+  function full(step) {
+    clearTimeout(timer);
+    watchMatch(tape, exit, { url, step, speed: replay.speed });
+  }
   const frames = coatFrames(matchFrames(tape), coatMatch);
+  // Keep transcript counts, captions and audio on the same segment.
+  // Older recordings have no booth track. Don't write one into a clip.
+  const inClip = (row) => row.seq >= clip.start && row.seq <= clip.end;
+  const track = clip
+    ? {
+        events: tape.events.filter(inClip),
+        public: tape.public.filter(inClip),
+        booth: (tape.booth ?? []).filter(inClip),
+      }
+    : tape;
   let timer;
   const replay = {
     index: 0,
-    total: frames.length - 1,
-    speed: 1,
+    start,
+    clip,
+    count: clips.length,
+    position,
+    total: clip?.end ?? frames.length - 1,
+    speed,
     radioMs: 0,
     boothMs: 0,
-    playing: false,
-    moments: moments(frames),
-    ...replayLog(tape, frames),
+    playing: !!clip,
+    moments: clip ? [] : moments(frames),
+    ...replayLog(track, frames),
     seek(i, id) {
+      if (clip && (i < start || i > this.total)) return full(i);
       this.playing = false;
       this.focusSeat = id;
       draw(i);
@@ -146,12 +184,12 @@ export function watchMatch(tape, exit, { url, step = 0 } = {}) {
     // One step forward shows the play itself. Steps back and seeks don't.
     step(by) {
       this.playing = false;
-      const next = Math.max(0, Math.min(this.total, this.index + by));
+      const next = Math.max(start, Math.min(this.total, this.index + by));
       draw(next, next === this.index + 1);
     },
     toggle() {
       this.playing = !this.playing;
-      draw(this.index === this.total ? 0 : this.index);
+      draw(this.playing && this.index === this.total ? start : this.index);
     },
     rate(speed) {
       this.speed = speed;
@@ -161,6 +199,10 @@ export function watchMatch(tape, exit, { url, step = 0 } = {}) {
   const voiceFrames = new Set(replay.log.filter(spokenLine).map((c) => c.seq));
   const controls = {
     replay,
+    highlights: () => playClip(0),
+    previousClip: () => playClip(position - 1),
+    nextClip: () => playClip((position + 1) % clips.length),
+    full: () => full(replay.index),
     download: () => saveMatch(tape),
     share: () => {
       replay.seek(replay.index);
@@ -176,14 +218,16 @@ export function watchMatch(tape, exit, { url, step = 0 } = {}) {
   function draw(i, advance = false) {
     clearTimeout(timer);
     replay.index = Math.max(
-      0,
+      start,
       Math.min(replay.total, Number.isInteger(i) ? i : 0),
     );
     const frame = frames[replay.index];
     if (advance) matchEffects(frames[replay.index - 1], frame);
     replay.finished =
       advance && replay.playing && replay.index === replay.total;
-    if (replay.index === replay.total) replay.playing = false;
+    const cut =
+      replay.index === replay.total && clip && position + 1 < clips.length;
+    if (replay.index === replay.total && !cut) replay.playing = false;
     replay.animated = advance || replay.playing;
     music(replay.playing);
     renderMatch(frame, controls);
@@ -196,10 +240,14 @@ export function watchMatch(tape, exit, { url, step = 0 } = {}) {
       hold = Math.max(1200, hold - frameMs(frames[j]));
     }
     timer = setTimeout(
-      () => draw(replay.index + 1, true),
-      Math.max(frameMs(frame), replay.radioMs + hold) / replay.speed,
+      () => (cut ? playClip(position + 1) : draw(replay.index + 1, true)),
+      Math.max(
+        clip && replay.index === start ? 650 : frameMs(frame),
+        replay.radioMs + hold,
+        cut ? 1900 : 0,
+      ) / replay.speed,
     );
   }
   closeMatch();
-  draw(step);
+  draw(clip ? start : step);
 }

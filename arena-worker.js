@@ -1,3 +1,4 @@
+import { countPlayIssue, turnReport } from "./turn-report.js";
 import { ChangeWaiters, waitDuration } from "./change-wait.js";
 import { feedbackReply } from "./feedback-worker.js";
 import { feedbackTool } from "./feedback-schema.js";
@@ -76,15 +77,16 @@ async function recording(db, r) {
 async function settle(db, r, env) {
   if (!needsSettlement(r) || r.retryAt > Date.now()) return;
   try {
-    const replayUrl = r.noContest
-      ? null
-      : await publishAgentReplay(env, r, await recording(db, r));
+    const tape = r.noContest ? null : await recording(db, r);
+    const replayUrl = tape ? await publishAgentReplay(env, r, tape) : null;
     const { winner, score, reason } = r.state;
     await env.MATCHMAKER.getByName("public").finish(r.matchId, {
       winner,
       score,
       reason,
       noContest: !!r.noContest,
+      unratedSeats: r.unratedSeats,
+      ...(tape && { performance: turnReport(r, tape) }),
       replayUrl,
     });
     r.settled = true;
@@ -230,6 +232,7 @@ export class MatchRoom extends DurableObject {
           );
           if (!result.preview) {
             if (name === "play") {
+              if (result.moveResult?.omitted) countPlayIssue(r, who, "omitted");
               await this.#desk.play(
                 r,
                 before,
@@ -257,7 +260,11 @@ export class MatchRoom extends DurableObject {
         r = await db.get("room");
         // Persist only the first failed interaction this activation, without
         // adding a frame, changing the deadline or waking other clients.
-        if (rememberRejection(r, e)) await db.put("room", r);
+        const counted =
+          name === "play" &&
+          r.state.phase === "playing" &&
+          countPlayIssue(r, who, "rejected");
+        if (rememberRejection(r, e) || counted) await db.put("room", r);
       }
       const cursor = args && typeof args === "object" ? args : {};
       const view = seatView(r, who, {
@@ -275,7 +282,23 @@ export class MatchRoom extends DurableObject {
         r.state.activeSeat !== who
       )
         return { pending: this.#waiters.wait(who[0], waitMs) };
-      if (result.moveResult) view.moveResult = result.moveResult;
+      if (
+        waitMs &&
+        r.state.activeSeat !== who &&
+        r.state.phase === "playing" &&
+        (cursor.full ||
+          cursor.routeGoal != null ||
+          cursor.revision == null ||
+          !cursor.boardHash ||
+          cursor.inbox == null)
+      )
+        view.waitHint =
+          "To wait, omit full and routeGoal. Send the current revision, boardHash and inbox together.";
+      if (result.moveResult) {
+        view.moveResult = result.moveResult;
+        if (view.moveResult.next === "play")
+          view.moveResult.msLeft = Math.max(0, view.deadline - view.now);
+      }
       if (result.mapPreview) view.mapPreview = result.mapPreview;
       const since = cursor.since;
       if (
@@ -291,7 +314,11 @@ export class MatchRoom extends DurableObject {
             await db.list({ prefix: prefix(r), startAfter: key(r, since) })
           ).values(),
         );
-      } else if (result.deltas) view.changes = result.deltas;
+      } else if (
+        result.deltas &&
+        !(mcp && cursor.compact === true && !cursor.full)
+      )
+        view.changes = result.deltas;
       if (view.changes) {
         const team = (
           who === "host" ? r.hostSeat : who === "watch" ? null : who

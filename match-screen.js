@@ -1,4 +1,5 @@
-import { turnBudget, turnMs } from "./turn-clock.js";
+import { playPoint, cameraSweep } from "./highlight-camera.js";
+import { turnBudget, turnMs, agentGraceMs } from "./turn-clock.js";
 import {
   RotateCcw,
   RotateCw,
@@ -53,7 +54,7 @@ function clock(s) {
     0,
     Math.ceil(Math.min(budget, s.deadline - Date.now()) / 1000),
   );
-  const grace = secs > 0 && secs * 1000 <= budget - turnMs;
+  const grace = secs > 0 && budget > turnMs && secs * 1000 <= agentGraceMs;
   el.classList.toggle("urgent", secs <= 5);
   el.querySelector("span").textContent =
     (grace ? "Grace " : "") + String(secs).padStart(2, "0") + "s";
@@ -109,6 +110,8 @@ function createScreen(initial) {
     sprint,
     selected,
     follow,
+    point,
+    cancelSweep,
     press,
     manualDeck = false;
   let floor = floorOf(
@@ -156,6 +159,7 @@ function createScreen(initial) {
   }
   function center(at, id) {
     if (!at) return;
+    if (id || api.replay) manualDeck = !id;
     floor = floorOf(at);
     viewport.lookAt(at, id);
     paint();
@@ -352,6 +356,7 @@ function createScreen(initial) {
       };
     viewport.update(state, {
       floor,
+      replayFocus: follow === "active" ? point : null,
       pins,
       pings,
       routes: routes(),
@@ -368,6 +373,8 @@ function createScreen(initial) {
     if (d.matchTool) return api[d.matchTool]();
     if (d.camera != null) {
       if (d.camera === "4") {
+        manualDeck = false;
+        if (point) floor = floorOf(point);
         viewport.lookAt(null);
         paint();
         return;
@@ -415,8 +422,7 @@ function createScreen(initial) {
         viewport.lookAt(null);
         return paint();
       }
-      const active = seat(state, state.activeSeat);
-      if (active?.pos) center(active.pos, "active");
+      center(point ?? seat(state, state.activeSeat)?.pos, "active");
     }
   }
   function keydown(e) {
@@ -515,6 +521,14 @@ function createScreen(initial) {
     )
       ping = null;
     const changedFrame = state?.seq !== next.seq;
+    const { replay } = callbacks;
+    point =
+      replay && playPoint(next, replay.clip && replay.index === replay.start);
+    if (!state && replay?.clip && point) {
+      viewport.lookAt(point, "active");
+      cancelSweep = cameraSweep(viewport.rotate);
+    }
+    if (!replay?.playing) cancelSweep?.();
     state = next;
     api = callbacks;
     me = seat(state, state.selfSeat);
@@ -529,11 +543,11 @@ function createScreen(initial) {
       !follow &&
       changedFrame &&
       !me &&
-      state.lastEvent?.action === "climb" &&
-      state.lastEvent.to
+      (point || (state.lastEvent?.action === "climb" && state.lastEvent.to))
     )
-      floor = floorOf(state.lastEvent.to);
-    if (follow) {
+      floor = floorOf(point ?? state.lastEvent.to);
+    if (follow === "active" && point) floor = floorOf(point);
+    else if (follow) {
       const tracked = actor(
         state,
         follow === "active" ? state.activeSeat : follow,
@@ -543,10 +557,16 @@ function createScreen(initial) {
     }
     paint(callbacks.frames ?? (callbacks.replay?.animated ? [next] : []));
   }
+  const stopSweep = () => cancelSweep?.();
+  main.addEventListener("pointerdown", stopSweep);
+  main.addEventListener("wheel", stopSweep, { passive: true });
   main.addEventListener("click", click);
   main.addEventListener("input", seek);
   document.addEventListener("keydown", keydown);
   function destroy() {
+    stopSweep();
+    main.removeEventListener("pointerdown", stopSweep);
+    main.removeEventListener("wheel", stopSweep);
     main.removeEventListener("click", click);
     main.removeEventListener("input", seek);
     document.removeEventListener("keydown", keydown);

@@ -50,12 +50,16 @@ test("one Clef decision at the shared patrol boundary, with player dialogue kept
   );
   await play({ action: "swap" }, choose);
   await assert.rejects(play({ action: "help", target: [0, 0] }, choose));
-  await assert.rejects(play({ action: "wait", quip: "" }, choose));
   await assert.rejects(play({ revision: 0 }, choose));
   assert.equal(requests.length, 0);
   const normal = playMatch(room.state, { action: "wait" }).at(-1);
   const seq = room.seq;
-  await play({ teamCall: "Secret reply", note: "Secret caption" }, choose);
+  const { moveResult } = await play(
+    { teamCall: "Secret reply", note: "Secret caption", quip: "" },
+    choose,
+  );
+  assert.ok(moveResult.omitted.quip);
+  assert.equal(moveResult.turnEnded, true);
   assert.equal(requests.length, 1);
   const [input] = requests;
   assert.equal(input.model, "clef-flash");
