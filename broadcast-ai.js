@@ -1,5 +1,4 @@
 import { inkling, spokenLine, maxTokens } from "./director.js";
-import { hostNames } from "./broadcast.js";
 import { chassis } from "./catalog.js";
 import { modes } from "./foundry/recipes.js";
 
@@ -12,7 +11,6 @@ export function cueCard(s, beat, previous) {
   return {
     event: beat.anchor,
     show: modes[s.mode],
-    round: beat.round,
     robots: Object.fromEntries(
       s.seats.map(({ id, bot }) => [id, bot + " (" + chassis[bot] + ")"]),
     ),
@@ -20,46 +18,40 @@ export function cueCard(s, beat, previous) {
   };
 }
 
-const format =
-  "Only the spoken words, 6 to 13 words, one line. No speaker labels, stage directions, quotes, markup or emoji. Keep robot codes like A1 and Zone1 exact. No invented plays, motives, or statistics.";
+// A short cue for the anchor. Give the color host the roster and the
+// precise setup Hal just delivered, including a local setup on failure.
 function script(role, card, call) {
   const anchor = role === "anchor";
+  const { event, show, robots, previous } = card;
+  const last = previous ? `Pip just said “${previous.Pip}”\n` : "";
   const persona = anchor
-    ? "You are Hal Hertz, veteran robot sports anchor. Treat a ridiculous office delivery tournament like the most prestigious final on earth. Call the current event accurately in crisp present tense. Leave your partner Pip an opening. If appropriate, deadpan a response to the previous joke. Keep the result and any named robot codes."
-    : "You are Pip Sparks, a tiny robot with the swagger of an extreme sports commentator. Fire one dry, surprising punchline back at Hal. Twist a specific word or image in his call. You take office sports personally. Address Hal directly. No generic praise, recycled catchphrases or recap.";
-  const { event, show, robots, previous, round } = card;
+    ? "You are Hal Hertz, a veteran robot sports anchor. Give one crisp, serious play-by-play call for this absurd office sport. Keep the given facts and player codes. Only the spoken line, about ten words."
+    : "You are Pip Sparks, a tiny robot and extreme sports commentator. Shoot back one dry joke about a specific detail in Hal’s call. No recap or invented scores. Only the punchline, about ten words.";
+  const setup = anchor
+    ? `${show}. ${last}Call this play: ${event}`
+    : `${show}. Robot cast: ${JSON.stringify(robots)}.\n${last}Hal just said “${call}”\nReply to Hal.`;
   return {
     messages: [
-      { role: "system", content: persona + " " + format },
-      {
-        role: "user",
-        content: JSON.stringify({
-          show,
-          robots,
-          round,
-          previous,
-          currentEvent: event,
-          ...(call && { [hostNames.anchor]: call }),
-        }),
-      },
+      { role: "system", content: persona },
+      { role: "user", content: setup },
     ],
     max_completion_tokens: anchor ? maxTokens : colorTokens,
     reasoning_effort: "none",
-    ...(anchor && {
-      chat_template_kwargs: { enable_thinking: false, clear_thinking: true },
-    }),
-    temperature: anchor ? 0.55 : 0.95,
+    temperature: anchor ? 0.8 : 0.95,
   };
 }
 
 function take(result, card, anchor) {
-  const line = spokenLine(result);
+  const line = spokenLine(result)
+    ?.replace(
+      /^(?:Hal(?: Hertz)?|Pip(?: Sparks)?|announcer|commentator|anchor|color)\s*:\s*/i,
+      "",
+    )
+    .trim();
   if (
     !line ||
     line.split(/\s+/).length > 22 ||
-    /[\p{Cc}\p{Cf}*#]|^(?:hal|pip|announcer|commentator|anchor|color)\b[^:]{0,14}:/iu.test(
-      line,
-    ) ||
+    /[\p{Cc}\p{Cf}*#]/u.test(line) ||
     Object.values(card.previous ?? {}).includes(line)
   )
     return;
@@ -81,7 +73,17 @@ export async function announce(card, run) {
         anchor ? inkling : deepseek,
         script(role, card, call),
       );
-      return take(result, card, anchor);
+      const text = take(result, card, anchor);
+      if (!text && result)
+        console.warn(
+          "Booth skipped line",
+          role,
+          result.choices?.[0]?.finish_reason ?? "no finish status",
+          result.usage?.completion_tokens ?? 0,
+          (result.choices?.[0]?.message?.content ?? result.response)?.length ??
+            0,
+        );
+      return text;
     } catch {
       return undefined;
     }

@@ -86,7 +86,7 @@ test("only usable lines air, falling back independently and preserving the setup
   const beat = highlight(r.state, null, []);
   const card = cueCard(r.state, beat);
   for (const bad of [
-    "Pip: fake role",
+    "Pip: ",
     "B2 scores 99.",
     "a\u202Ehidden",
     "<b>tags</b>",
