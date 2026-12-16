@@ -15,7 +15,7 @@ export const isFeature = (clip) =>
   !!clip && (clip.score >= 86 || clip.category === "Boarding");
 
 const gameplay = (event) =>
-  !event.timeout && !["wait", "swap", "accept"].includes(event.action);
+  !event.timeout && !["wait", "swap", "accept", "ride"].includes(event.action);
 const lineKey = (c) =>
   c.text
     .toLowerCase()
@@ -261,7 +261,7 @@ export function highlights(tape, limit = 4) {
   let before;
   for (const s of matchFrames(tape)) {
     const e = s.lastEvent;
-    if (e && !e.timeout && !e.idleAtSpawn) {
+    if (e && !e.timeout && !e.idleAtSpawn && e.action !== "ride") {
       losses = losses.filter((loss) => e.seq - loss.seq <= 8);
       const recent = s.comms.filter(
         (c) =>

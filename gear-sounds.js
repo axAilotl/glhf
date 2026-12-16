@@ -183,6 +183,18 @@ export const recipes = {
     play("triangle", 510, 65, 0.3, 0.12);
     thump(play, hit, 0.3);
   },
+  // A belt motor taking the weight, then rollers.
+  ride(play) {
+    play("sawtooth", 62, 96, 0.42, 0.07);
+    for (let i = 0; i < 4; i++)
+      play("noise", 1500, 700, 0.05, 0.09, 0.04 + i * 0.1);
+  },
+  // Loose bricks shifting underfoot.
+  rubble(play) {
+    for (let i = 0; i < 3; i++)
+      play("noise", 1250 - i * 230, 260, 0.09, 0.2, i * 0.07);
+    play("triangle", 210, 90, 0.1, 0.12, 0.05);
+  },
   // A long drip and a few bubbles letting go.
   dissolve(play) {
     play("sine", 320, 85, 0.3, 0.1);

@@ -49,7 +49,7 @@ export function matchEffects(before, after, t = 0) {
     sound("triangle", 590, 110, 0.21, 0.18, t + d + 0.048);
   };
   if (e.from) {
-    footstep(a?.bot, t);
+    if (e.action !== "ride") footstep(a?.bot, t);
     if (e.sprint) sound("noise", 1300, 4800, 0.23, 0.13, t);
     if (e.action === "climb")
       chord(e.to?.[2] ? [440, 660, 880] : [880, 660, 440]);

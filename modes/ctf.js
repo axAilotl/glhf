@@ -127,7 +127,7 @@ export function handoff(s, a, target) {
 // straight line respects walls, broken crates, decks and chassis permissions.
 function remainingWalk(s, carrier) {
   const board = { ...s.board, crates: s.crates };
-  const graph = arenaGraph(board, carrier.bot);
+  const graph = arenaGraph(board, carrier.bot, [], carrier.team);
   const { dist } = flood(graph, [tileIndex(board, carrier.pos)]);
   const steps = dist[tileIndex(board, board.chutes[carrier.team])];
   return steps < 0 ? Infinity : steps;

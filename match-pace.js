@@ -7,6 +7,7 @@ import { matchGear } from "./match-effects.js";
 
 export const walkMs = 320;
 const dashMs = 230,
+  rideMs = 480,
   climbMs = 720;
 const units = (s) => [...s.seats, ...s.patrol, ...s.workers, ...s.doubles];
 const spot = (s, id) => units(s).find((u) => u.id === id)?.pos;
@@ -39,7 +40,16 @@ export function matchStep(before, after) {
     const from = spot(before, u.id);
     return from && u.pos && floorOf(from) !== floorOf(u.pos);
   });
-  const walk = turn ? dashMs * 2 : climbed ? climbMs : moved ? walkMs : 0;
+  const ride = after.lastEvent?.action === "ride" && !climbed;
+  const walk = turn
+    ? dashMs * 2
+    : climbed
+      ? climbMs
+      : ride
+        ? rideMs
+        : moved
+          ? walkMs
+          : 0;
   return {
     before,
     after,
@@ -64,7 +74,10 @@ export function legsOf(step, id) {
       { a, b: step.corner.at, from: 0, to: dashMs },
       { a: step.corner.at, b, from: dashMs, to: dashMs * 2 },
     ];
-  return [{ a, b, from: 0, to: step.walk }];
+  const e = step.after.lastEvent;
+  // A belt carries its rider without a stride or a turn of the head.
+  const slide = e?.action === "ride" && e.seat === id;
+  return [{ a, b, from: 0, to: step.walk, ...(slide && { slide }) }];
 }
 export const onFoot = ({ a, b }) =>
   !!a && !!b && floorOf(a) === floorOf(b) && distance(a, b) === 1;

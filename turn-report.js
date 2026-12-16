@@ -36,7 +36,8 @@ export function turnReport(room, tape) {
     if (!e.timeout && actionSources.includes(e.actionSource))
       s.actionSources[e.actionSource]++;
     if (e.note) s.messageSources[messageSource(e.messageSource)]++;
-    if (e.action === "accept") continue;
+    // Handoff consent and belt rides are not plays of this activation.
+    if (e.action === "accept" || e.action === "ride") continue;
     if (e.turnIndex !== turn) {
       turn = e.turnIndex;
       acted = false;

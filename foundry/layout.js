@@ -87,6 +87,13 @@ function keepRooms(b, base, locked, versus, pair) {
     b[k] = [...b[k].filter((p) => !keep(p)), ...base[k].filter(keep)];
   for (const k of ["boosts", "ammoAt", "boxesAt", "repairs", "dronesAt"])
     b[k] = structuredClone(base[k]);
+  // Rubble and belts belong to their room. Team ramps stay put like any other
+  // connector, so the rooms around them refit to the same landings.
+  const rubble = base.rubble?.filter(locked);
+  const belts = base.belts?.filter((belt) => locked(belt.at));
+  if (rubble?.length) b.rubble = structuredClone(rubble);
+  if (belts?.length) b.belts = structuredClone(belts);
+  if (base.teamRamps) b.teamRamps = structuredClone(base.teamRamps);
 }
 
 export function layOut(b, base, attempt, decor) {
@@ -96,7 +103,10 @@ export function layOut(b, base, attempt, decor) {
       b.seed ^ recipes[b.recipe].salt ^ Math.imul(attempt + 1, 0x5a9d31),
     ),
     pick = (list) => list[Math.floor(rng() * list.length)];
-  const links = CONNECTORS.flatMap((k) => b[k]);
+  const links = [
+    ...CONNECTORS.flatMap((k) => b[k]),
+    ...Object.values(base?.teamRamps ?? {}).flat(),
+  ];
   const x = b.width / 2,
     y = Math.floor(b.height / 2);
   const versus = b.mode !== "escort";

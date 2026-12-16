@@ -8,6 +8,23 @@ export const chassis = {
   Faxwell: "Tracked fax machine on a mission",
   Reboot: "Self-repairing returns clerk",
 };
+// What a chassis moves on sets its price for rubble and whether belts carry it.
+export const drives = {
+  wheels: { rubble: 2, belts: true },
+  "two legs": { rubble: 2, belts: true },
+  "four legs": { rubble: 1, belts: true },
+  tracks: { rubble: 1, belts: true },
+  hover: { rubble: 1, belts: false },
+};
+export const driveOf = {
+  Dusty: "wheels",
+  Biscuit: "four legs",
+  Otto: "two legs",
+  Tread: "tracks",
+  Stampede: "tracks",
+  Faxwell: "tracks",
+  Reboot: "two legs",
+};
 const starting = {
   Dusty: [2, 4],
   Biscuit: [3, 4],

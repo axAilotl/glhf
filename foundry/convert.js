@@ -13,6 +13,7 @@ import {
   tileIndex,
   tilePoint,
 } from "../board-size.js";
+import { GROUND, groundTiles } from "../ground.js";
 import { normalizeArena } from "../arenas.js";
 import { captureTurns, clockFor, kindOf, roundsFor } from "../route-budget.js";
 import { chassis, stats } from "../catalog.js";
@@ -27,7 +28,8 @@ const finalists = { hill: 24, dom: 24, ctf: 24, escort: 60 };
 
 // Swap the game on a finished board. Walls, crates, gaps, connectors and props
 // stay exactly where they are. Only the objectives, pads and crew are placed
-// again, and a supply moves only when nothing fits around it. The result is
+// again, and a supply moves only when nothing fits around it. Last Bus has no
+// rubble, belts or team ramps, so those become plain floor. The result is
 // deterministic and has passed the same proof as any generated map.
 export function convertMode(board, mode) {
   if (!Object.hasOwn(modes, mode)) throw Error("Choose a game mode.");
@@ -68,6 +70,7 @@ export function convertMode(board, mode) {
 function strip(board, mode) {
   const b = structuredClone(board);
   for (const k of ["roundCap", "price", "schedule", "hash"]) delete b[k];
+  if (mode === "escort") for (const k of GROUND) delete b[k];
   const old = new Set([
     ...recipes[b.recipe].rooms,
     ...recipes.bus.rooms,
@@ -102,8 +105,16 @@ function survey(b, moveSupplies) {
   const { names, old } = b;
   delete b.names;
   delete b.old;
-  const graphs = Object.fromEntries(kinds.map((k) => [k, arenaGraph(b, k)]));
-  const loop = largestLoop(graphs.Dusty.edges);
+  // Team ramps give each side its own routes, and both must reach every site.
+  const graphsFor = (team) => kinds.map((k) => arenaGraph(b, k, [], team));
+  const A = graphsFor("A");
+  const graphs = { A, B: b.teamRamps ? graphsFor("B") : A };
+  const { edges } = graphs.A[kinds.indexOf("Dusty")];
+  let loop = largestLoop(edges);
+  if (b.teamRamps) {
+    const other = largestLoop(graphs.B[kinds.indexOf("Dusty")].edges);
+    loop = new Set([...loop].filter((i) => other.has(i)));
+  }
   const links = CONNECTORS.flatMap((k) =>
     b[k].flatMap((p) => [p, atFloor(p, 1)]),
   );
@@ -111,6 +122,7 @@ function survey(b, moveSupplies) {
     [
       ...links,
       ...b.dronesAt,
+      ...groundTiles(b),
       ...(moveSupplies ? [] : supplies.flatMap((k) => b[k])),
     ].map(String),
   );
@@ -118,31 +130,32 @@ function survey(b, moveSupplies) {
     inside(b, p) && loop.has(tileIndex(b, p)) && !solid.has(String(p));
   const tiles = [...loop].map((i) => tilePoint(b, i)).filter(free);
   const fields = new Map();
-  // Walking distance from a set of tiles, for each group of couriers.
+  // Walking distance from a set of tiles, for each team and group of couriers.
   const from = (points) => {
     const key = points.join("/");
-    if (!fields.has(key))
-      fields.set(
-        key,
-        kinds.map(
-          (k) =>
-            flood(
-              graphs[k],
-              points.map((p) => tileIndex(b, p)),
-            ).dist,
-        ),
-      );
+    if (!fields.has(key)) {
+      const ids = points.map((p) => tileIndex(b, p));
+      const walk = (team) => team.map((graph) => flood(graph, ids).dist);
+      const A = walk(graphs.A);
+      fields.set(key, { A, B: graphs.B === graphs.A ? A : walk(graphs.B) });
+    }
     return fields.get(key);
   };
-  const steps = (field, points) =>
-    kinds.map((_, k) => {
+  // Without a team, count the longer way round of the two.
+  const steps = (field, points, team) => {
+    if (!team && field.A !== field.B) {
+      const other = steps(field, points, "B");
+      return steps(field, points, "A").map((d, k) => Math.max(d, other[k]));
+    }
+    return kinds.map((_, k) => {
       let best = Infinity;
       for (const p of points) {
-        const d = field[k][tileIndex(b, p)];
+        const d = field[team ?? "A"][k][tileIndex(b, p)];
         if (d >= 0 && d < best) best = d;
       }
       return best;
     });
+  };
   return {
     b,
     names,
@@ -151,7 +164,7 @@ function survey(b, moveSupplies) {
     tiles,
     from,
     steps,
-    edges: graphs.Dusty.edges,
+    edges,
     mirror: (p) => atFloor([b.width - 1 - p[0], p[1]], floorOf(p)),
   };
 }
@@ -323,8 +336,8 @@ function hill(site) {
       ranked(options).slice(0, 600),
       ({ stops }, a, c) =>
         even(
-          site.steps(site.from(footprint(stops[0])), [a]),
-          site.steps(site.from(footprint(stops[0])), [c]),
+          site.steps(site.from(footprint(stops[0])), [a], "A"),
+          site.steps(site.from(footprint(stops[0])), [c], "B"),
         ),
       ({ stops, legs }, home) => {
         const open = Math.max(
@@ -403,10 +416,10 @@ function dom(site) {
     ({ stops: [a, b, c] }, p, q) => {
       const hub = site.from(footprint(b));
       return (
-        even(site.steps(hub, [p]), site.steps(hub, [q])) &&
+        even(site.steps(hub, [p], "A"), site.steps(hub, [q], "B")) &&
         even(
-          site.steps(site.from(footprint(a)), [p]),
-          site.steps(site.from(footprint(c)), [q]),
+          site.steps(site.from(footprint(a)), [p], "A"),
+          site.steps(site.from(footprint(c)), [q], "B"),
         )
       );
     },
@@ -452,7 +465,7 @@ function ctf(site) {
     const approaches = bases.flatMap(({ home, spots }) => {
       if (taken(spots, flag)) return [];
       const [a, c] = [0, 1].map((side) =>
-        spots[side].map((p) => site.steps(fields[1 - side], [p])),
+        spots[side].map((p) => site.steps(fields[1 - side], [p], "AB"[side])),
       );
       if (![...a, ...c].every(reach) || !a.every((d, i) => even(d, c[i])))
         return [];
@@ -464,8 +477,8 @@ function ctf(site) {
     for (const chute of chutes) {
       // Carry the rival parcel from flag[1] to A's chute, flag[0] to B's.
       const back = [
-        site.steps(fields[1], [chute[0]]),
-        site.steps(fields[0], [chute[1]]),
+        site.steps(fields[1], [chute[0]], "A"),
+        site.steps(fields[0], [chute[1]], "B"),
       ];
       if (!back.every(reach) || !even(...back)) continue;
       for (const { home, spots, out } of approaches) {
@@ -623,6 +636,7 @@ function resettle(site, b) {
       ...(b.mode === "escort" ? [b.packageAt, b.dock] : []),
       ...LAYERS.filter((k) => !supplies.includes(k)).flatMap((k) => b[k]),
       ...CONNECTORS.flatMap((k) => b[k].map((p) => atFloor(p, 1))),
+      ...groundTiles(b),
     ].map(String),
   );
   const fixed = new Set(supplies.flatMap((k) => b[k]).map(String));

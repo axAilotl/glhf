@@ -1,5 +1,6 @@
 import { same, has, offset, atFloor, floorOf, connectorAt } from "./board.js";
 import { inside } from "./board-size.js";
+import { rampTeam } from "./ground.js";
 import { cardinal } from "./units.js";
 import { upgrades, resistsPush } from "./catalog.js";
 import { cargoAt, dropCargo } from "./modes/ctf.js";
@@ -192,6 +193,10 @@ function land(s, { at: center, splash }) {
   }
 }
 export function worldEffects(s) {
+  const climbs = (echo) => {
+    const team = rampTeam(s.board, echo.pos);
+    return team ? team === echo.owner[0] : connectorAt(s.board, echo.pos);
+  };
   for (const echo of s.doubles) {
     if (!echo.pos || echo.fresh === s.round) continue;
     const d = echo.steps.shift();
@@ -199,8 +204,7 @@ export function worldEffects(s) {
       d === "climb"
         ? atFloor(echo.pos, 1 - floorOf(echo.pos))
         : offset(echo.pos, d);
-    if (open(s, to) && (d !== "climb" || connectorAt(s.board, echo.pos)))
-      echo.pos = to;
+    if (open(s, to) && (d !== "climb" || climbs(echo))) echo.pos = to;
   }
   for (const mark of s.marks) if (--mark.remaining === 0) land(s, mark);
   s.marks = s.marks.filter((m) => m.remaining > 0);

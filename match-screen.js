@@ -13,6 +13,7 @@ import {
 } from "lucide";
 import { $, icon, safe, modal } from "./ui.js";
 import { floorOf, same, connectorAt, has } from "./board.js";
+import { beltAt, isRubble, rampTeam } from "./ground.js";
 import { inside } from "./board-size.js";
 import { linkLabels } from "./decks.js";
 import { areaText, blastNotes, blastTiles, shell } from "./blast.js";
@@ -173,6 +174,8 @@ function createScreen(initial) {
       same(p, a.pos),
     );
     const link = connectorAt(b, p),
+      owner = rampTeam(b, p),
+      belt = beltAt(b, p),
       crate = state.crates.findIndex((q) => same(p, q));
     const marker = pins.find(
       (pin) => same(pin.at, p) || has(pin.tiles ?? [], p),
@@ -186,7 +189,8 @@ function createScreen(initial) {
           unit.hp +
           " HP"
         : "",
-      link ? linkLabels[link] : "",
+      link ? linkLabels[link] : owner ? "Team " + owner + " ramp" : "",
+      belt ? "Belt " + belt : isRubble(b, p) ? "Rubble" : "",
       crate >= 0 ? "Crate · " + state.crateHP[crate] + " HP" : "",
       has(state.pickups, p)
         ? "Box"

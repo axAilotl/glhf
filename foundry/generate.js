@@ -113,9 +113,12 @@ export function generate(options, attempt = 0) {
 }
 
 export function canonicalize(b) {
+  const byTile = (a, c) => tileIndex(b, a) - tileIndex(b, c);
   for (const k of LAYERS)
-    if (!["workers", "spawns"].includes(k))
-      b[k].sort((a, c) => tileIndex(b, a) - tileIndex(b, c));
+    if (!["workers", "spawns"].includes(k)) b[k].sort(byTile);
+  b.rubble?.sort(byTile);
+  b.belts?.sort((a, c) => byTile(a.at, c.at));
+  for (const ramps of Object.values(b.teamRamps ?? {})) ramps.sort(byTile);
   // Snapshot keys are rebuilt in a fixed order by normalizeArena.
   let lo = 2166136261,
     hi = 0x9747b28c;

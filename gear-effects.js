@@ -1431,6 +1431,27 @@ export const choreography = {
       pivot.scale.setScalar(clamp((1 - t) * 6) || 0.001);
     };
   },
+  // Scuffs run along the belt ahead of whoever it is carrying.
+  ride(kit, e) {
+    if (!kit.shown(e.to)) return;
+    return stream(
+      kit,
+      kit.point(e.from, 0.12),
+      kit.point(e.to, 0.12),
+      [0xfff5d2, 0x8fa3b5],
+      { n: 6, size: 0.12, height: 0 },
+    );
+  },
+  rubble(kit, e) {
+    if (!kit.shown(e.at)) return;
+    return burst(kit, kit.point(e.at, 0.15), {
+      colors: [0xa79d8f, 0x7d7468, 0xd6cbb9],
+      n: 9,
+      speed: 0.5,
+      height: 0.25,
+      size: 0.14,
+    });
+  },
   dissolve(kit, e) {
     if (!kit.shown(e.at)) return;
     const at = kit.point(e.at);
