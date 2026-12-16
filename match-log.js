@@ -17,7 +17,11 @@ export function decision(e) {
     round: e.round,
     seq: e.seq,
     channel: e.timeout ? "Timeout" : e.note ? "Note" : "Wait",
-    text: e.timeout ? "Clock expired" : (e.note ?? "Ended turn"),
+    text: e.idleAtSpawn
+      ? [e.message, e.note].filter(Boolean).join(" · ")
+      : e.timeout
+        ? "Clock expired"
+        : (e.note ?? "Ended turn"),
     action: e.action,
   };
 }
@@ -31,7 +35,7 @@ export function replayLog(tape) {
     turn.push(e);
     const entry = decision(e);
     if (entry) {
-      if (entry.channel === "Wait")
+      if (entry.channel === "Wait" && !e.idleAtSpawn)
         entry.text =
           turn.length === 1
             ? "Passed without acting"

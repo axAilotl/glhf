@@ -266,13 +266,14 @@ export class MatchRoom extends DurableObject {
             event: visibleEvent(f.event, team),
           }));
       }
-      if (error) view.error = error;
+      // Put rejected-command feedback before the large board and route lists.
+      const payload = error ? { error, ...view } : view;
       return mcp
         ? reply({
-            content: [{ type: "text", text: JSON.stringify(view) }],
+            content: [{ type: "text", text: JSON.stringify(payload) }],
             isError: !!error,
           })
-        : json(view, error ? 409 : 200);
+        : json(payload, error ? 409 : 200);
     };
     // Register under the lock so no move can slip between reading and
     // subscribing. Release it before waiting so players and alarms can act.

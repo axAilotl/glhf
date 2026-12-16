@@ -17,7 +17,7 @@ const seatFields =
     " ",
   );
 const eventFields =
-  "seat action message from to target sprint stop respawn announcement disabled seq round turnIndex remaining revision timeout note".split(
+  "seat action message from to target sprint stop respawn announcement disabled seq round turnIndex remaining revision timeout idleAtSpawn note".split(
     " ",
   );
 function select(keys, value, previous) {
@@ -239,6 +239,12 @@ export function normalizeMatchTape(raw) {
       );
       for (const k of ["from", "to", "target"])
         check(event[k] == null || point(event[k]));
+      if (event.idleAtSpawn != null)
+        check(
+          event.action === "wait" &&
+            num(event.idleAtSpawn, event.round) &&
+            event.idleAtSpawn > 0,
+        );
       if (event.note != null) event.note = lineText(event.note, 180);
       check(
         typeof event.sprint === "boolean" &&

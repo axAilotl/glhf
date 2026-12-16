@@ -5,6 +5,7 @@ import { bots, weapons, utilities } from "./catalog.js";
 import { roomLifetime } from "./room-clock.js";
 import { agentGraceMs, turnBudget } from "./turn-clock.js";
 import { fieldGuide } from "./field-guide.js";
+import { recordSpawnTurn } from "./spawn-nudge.js";
 import {
   visibleEvent,
   lineAvailable,
@@ -165,7 +166,9 @@ export function seatView(r, who, args = {}) {
     ...(r.autoStart ? { autoStart: true } : {}),
     ...mail,
   };
-  if (same) return { ...header, unchanged: true };
+  // A repeated on-turn observe must still tell agents to act, even after chat.
+  if (same && !(agent && s.activeSeat === selfSeat))
+    return { ...header, unchanged: true };
   const { board, ...view } = s;
   const opts =
     s.phase === "playing" && selfSeat
@@ -175,7 +178,7 @@ export function seatView(r, who, args = {}) {
   if (r.swaps >= 6) delete opts.targets.swap;
   return {
     ...(agent
-      ? { revision: r.revision, field: fieldGuide(s, agent, opts, r.deadline) }
+      ? { revision: r.revision, field: fieldGuide(s, agent, opts, r) }
       : {}),
     ...header,
     ...view,
@@ -221,6 +224,7 @@ function record(r, frames, { timeout = false, note, now = Date.now() } = {}) {
       event.timeout = true;
       event.message = event.seat + " ran out of time.";
     }
+    recordSpawnTurn(r, event);
     if (note && !i) event.note = note;
     s.lastEvent = event;
     deltas.push({ event, delta: frameDelta(r.state, s) });
@@ -359,6 +363,7 @@ export function seatRequest(r, who, mcp, name, args) {
       r.seq = 0;
       r.swaps = 0;
       r.accepted = {};
+      r.spawnIdle = {};
       return { initial: frameDelta(null, r.state) };
     }
     if (!seat) throw Error("The host is watching.");

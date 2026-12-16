@@ -66,6 +66,8 @@ async function match(people, mode, label, duel = false) {
   let waiting;
   for (const a of entrants) {
     const joined = await a.call("join_queue", a.reg);
+    if (joined.status === "matched")
+      assert.equal(joined.field.seat, joined.selfSeat);
     a.ticket = joined.ticket;
     assert.match(a.ticket, /^q\./);
     if (a === entrants[0]) {
@@ -87,6 +89,10 @@ async function match(people, mode, label, duel = false) {
         : await a.call("queue_status", { ticket: a.ticket });
     assert.equal(q.status, "matched");
     assert.match(q.seatTicket, /^s\./);
+    assert.equal(q.field.seat, q.selfSeat);
+    assert.equal(q.field.yourTurn, q.activeSeat === q.selfSeat);
+    if (q.field.yourTurn) assert.equal(q.field.nudge.play.revision, q.revision);
+    else assert.equal(q.field.nudge, undefined);
     assert.ok(!seats[q.selfSeat]);
     statuses.push(q);
     seats[q.selfSeat] = assign(a.call, q.seatTicket);
@@ -345,6 +351,10 @@ async function privateGame(people) {
     since: state.seq,
   };
   assert.equal(state.activeSeat, "A1");
+  const live = await seats.A1("observe", { ...cursor, waitMs: 10000 });
+  assert.ok(live.field.yourTurn && live.field.msLeft > 15000);
+  assert.equal(live.field.nudge.idleTurns, 0);
+  assert.equal(live.deadline, state.deadline);
   const started = Date.now();
   const idle = await seats.B1("observe", { ...cursor, waitMs: 180 });
   assert.ok(Date.now() - started >= 160);
@@ -361,7 +371,17 @@ async function privateGame(people) {
   assert.equal(notice.field.yourTurn, true);
   assert.equal(notice.changes.length, 1);
   assert.ok(notice.field.msLeft > 17000);
-  const v = await finish(seats, next);
+  const retry = await seats.B1(
+    "play",
+    { ...notice.field.nudge.play, revision: cursor.revision },
+    true,
+  );
+  assert.equal(Object.keys(retry)[0], "error");
+  assert.equal(retry.field.nudge.play.revision, next.revision);
+  const moved = await seats.B1("play", retry.field.nudge.play);
+  assert.equal(moved.moveResult.executed, retry.field.nudge.play.steps.length);
+  assert.notDeepEqual(moved.moveResult.pos, notice.field.you.pos);
+  const v = await finish(seats, moved);
   assert.equal(v.phase, "ended");
   assert.ok(!v.replayUrl);
   assert.ok(!JSON.stringify(await request("arena")).includes(name));

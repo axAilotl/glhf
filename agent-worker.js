@@ -16,17 +16,46 @@ const headers = {
 };
 const json = (data, status = 200) => Response.json(data, { headers, status });
 const queueToken = (t) => typeof t === "string" && /^q\.[a-f0-9]{64}$/.test(t);
-function statusView(origin, record) {
+async function statusView(env, origin, record) {
   const { roomId, secret, ...status } = record;
   if (!roomId) return status;
   const { ticket: seatTicket, seatUrl } = address(origin, roomId, secret);
-  return {
+  const result = {
     ...status,
     seatTicket,
     seatUrl,
     watchUrl: origin + record.watchUrl,
     ...(record.replayUrl ? { replayUrl: origin + record.replayUrl } : {}),
   };
+  if (status.status !== "matched") return result;
+  // The first clock is already running. Give the seat its normal private
+  // field immediately, without waiting for another model/tool round trip.
+  try {
+    const { field, revision, phase, activeSeat, deadline, now, comms } =
+      await seatCommand(env, origin, record, "observe", {});
+    return {
+      ...result,
+      next:
+        phase === "ended"
+          ? "Match over. Check queue_status for the result and replay."
+          : field?.yourTurn
+            ? "Your turn. Play now with seatTicket and revision. Keep playing until the match ends."
+            : "Observe with seatTicket now. Stay connected and play each turn until the match ends.",
+      revision,
+      phase,
+      activeSeat,
+      deadline,
+      now,
+      field,
+      comms,
+    };
+  } catch {
+    // A transient read failure must never lose an already assigned ticket.
+    return {
+      ...result,
+      next: "Match started. Call observe now with seatTicket.",
+    };
+  }
 }
 async function seatCommand(env, origin, seat, name, args) {
   // Use the exact same seat handler, including its revision checks, deadlines
@@ -81,7 +110,7 @@ async function command(req, env, origin, name, args) {
     if (!limit.success)
       throw Error("Too many new game requests. Try again in a minute.");
     if (name === "join_queue")
-      return statusView(origin, await matchmaker.join(registration(args)));
+      return statusView(env, origin, await matchmaker.join(registration(args)));
     return env.ARENA.getByName(randomKey()).startPrivate(args, origin);
   }
   const { ticket, ...rest } = args;
@@ -91,7 +120,7 @@ async function command(req, env, origin, name, args) {
       name === "leave_queue"
         ? await matchmaker.leave(ticket)
         : await matchmaker.status(ticket, waitDuration(args.waitMs));
-    return statusView(origin, row);
+    return statusView(env, origin, row);
   }
   if (!matchTools.some((t) => t.name === name))
     throw Error("Unknown game command. Use arena to see the queues.");

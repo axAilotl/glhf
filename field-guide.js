@@ -12,6 +12,7 @@ import { arenaGraph, flood, tileIndex, tilePoint } from "./board-size.js";
 import { occupied } from "./match-world.js";
 import { presence } from "./modes/zones.js";
 import { kitStats } from "./catalog.js";
+import { spawnNudge } from "./spawn-nudge.js";
 
 const rules = {
   hill: "Finish each round as the only team in the active meeting. A contest scores zero. Watch the rotation.",
@@ -46,25 +47,45 @@ function goals(s) {
       const { at, carrier } = s.flags[team];
       const pos = at ?? s.seats.find((a) => a.id === carrier)?.pos;
       return [
-        ...(pos ? [{ name: team + " flag", tiles: [pos], carrier }] : []),
-        { name: team + " chute", tiles: [b.chutes[team]] },
+        ...(pos
+          ? [
+              {
+                kind: "flag",
+                team,
+                name: team + " flag",
+                tiles: [pos],
+                carrier,
+              },
+            ]
+          : []),
+        { kind: "chute", team, name: team + " chute", tiles: [b.chutes[team]] },
       ];
     });
   return [
-    ...(s.parcel ? [{ name: "Parcel", tiles: [s.parcel] }] : []),
+    ...(s.parcel
+      ? [{ kind: "parcel", name: "Parcel", tiles: [s.parcel] }]
+      : []),
     ...(!s.dispatched
       ? [
           {
+            kind: "dispatch",
             name: "Dispatch",
             tiles: [s.dock],
             carrier: s.seats.find((a) => a.parcel)?.id,
           },
         ]
       : []),
-    { name: "Bus", tiles: b.bus, aboard: s.aboard, leavesAfter: s.departure },
+    {
+      kind: "bus",
+      name: "Bus",
+      tiles: b.bus,
+      aboard: s.aboard,
+      leavesAfter: s.departure,
+    },
     ...s.workers
       .filter((w) => w.hp && w.pos && !w.aboard && !w.leader)
       .map((w) => ({
+        kind: "worker",
         name: w.name,
         tiles: [w.pos],
         ...(w.group && w.group !== w.id
@@ -186,10 +207,19 @@ function walking(s, me, routes) {
   };
 }
 
-export function fieldGuide(s, me, options, deadline) {
+export function fieldGuide(s, me, options, { deadline, revision, spawnIdle }) {
   const active = s.activeSeat === me.id;
   const targets = goals(s);
   const walk = walking(s, me, options.routes);
+  const objectives = targets.map((g) => ({ ...g, ...walk(g) }));
+  const nudge = spawnNudge(
+    s,
+    me,
+    objectives,
+    options,
+    revision,
+    spawnIdle?.[me.id],
+  );
   return {
     seat: me.id,
     yourTurn: active,
@@ -198,6 +228,7 @@ export function fieldGuide(s, me, options, deadline) {
     cap: s.roundCap,
     score: s.score,
     ...(active ? { msLeft: Math.max(0, deadline - Date.now()) } : {}),
+    ...(nudge ? { nudge } : {}),
     goal: rules[s.mode],
     you: {
       bot: me.bot,
@@ -211,9 +242,9 @@ export function fieldGuide(s, me, options, deadline) {
     players: s.seats
       .filter((a) => a !== me)
       .map(({ id, name, pos, hp }) => ({ id, name, pos, hp })),
-    objectives: targets.map((g) => ({ ...g, ...walk(g) })),
+    objectives,
     play: active
-      ? "Use the latest revision. For a route send action move_path, steps and allowSprint. Check options.targets for actions. Wait ends ALL remaining moves."
+      ? "Act now. Choose a play toward the objective with the latest revision. A route needs action move_path, steps and allowSprint. Wait ends the turn. Hold only for a tactical reason."
       : "Read comms and coordinate by say. Use observe with revision, boardHash, inbox and waitMs=10000 until active. Do not play wait off-turn.",
     comms:
       "Call your role with teamCall, react to rivals with quip, explain a key choice or hold in note. Spectators and replays see all three.",
