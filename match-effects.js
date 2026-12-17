@@ -171,6 +171,14 @@ export function matchGear(before, after) {
         : {}),
     });
   }
+  // A ledge stomp hits at ground level even when the fall disables the
+  // attacker. In that case only the event retains the landing tile.
+  const stomped =
+    e.stop === "fall" && a.bot === "Stampede" && unitAt(before, e.to);
+  if (stomped) {
+    primary = add("fall", { id: a.id, from, to: e.to, hits: claim([stomped]) });
+    claim([a]);
+  }
   const hit = primary ? landsAt(primary.kind) : 0;
   const late = hit + (primary ? 110 : 40);
 
@@ -235,6 +243,7 @@ export function matchGear(before, after) {
     if (!floorOf(u.pos) || out(u.id) || !next?.pos || floorOf(next.pos))
       continue;
     const walked = u.id === a.id && e.stop === "fall";
+    if (walked && stomped) continue;
     if (
       !walked &&
       (flown || !(pushed || (lost.has(u.id) && after.patrolReport)))

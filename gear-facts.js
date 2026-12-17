@@ -15,7 +15,12 @@ import {
   weapons,
 } from "./catalog.js";
 import { drive } from "./ground.js";
-import { courierStats, kitStats } from "./match-kit.js";
+import {
+  courierStats,
+  kitStats,
+  stompDamage,
+  trampleCooldown,
+} from "./match-kit.js";
 import { matchPathSteps } from "./movement-budget.js";
 import { targetArea } from "./blast.js";
 
@@ -123,7 +128,7 @@ export const gearFacts = {
     sight: false,
     floor: "either",
     effect:
-      "Three flights per match. Ammo packs and respawns do not refill them. Fly 1–3 steps, with turns, over crates, gaps and units but not through walls. Changing floor takes one step, at a tile where the upper floor has a gap. The landing must be open. No fall damage.",
+      "Three flights per match. Ammo packs and respawns do not refill them. Fly 1–3 steps, with turns, over crates, gaps and units but not through walls. Changing floor takes one step, at a tile where the upper floor has a gap. Only Stampede can land on a unit. Its stomp works during Trample cooldown. No fall damage.",
   },
   Grapple: {
     target: ["tile"],
@@ -147,7 +152,7 @@ export const gearFacts = {
     sight: false,
     floor: "same",
     effect:
-      "Shield yourself until the start of your turn after next. A shield stops pushes and picketer bumps. It does not stop damage, slime, Transpose or trample.",
+      "Shield yourself until the start of your turn after next. A shield stops ordinary shoves and picketer bumps. Damage, slime, Transpose and stomp knockback still apply.",
   },
 };
 
@@ -160,8 +165,7 @@ export const specials = {
   Biscuit: null,
   Otto: null,
   Tread: null,
-  Stampede:
-    "trample: move onto an adjacent unit and knock it out, whatever its HP or shield. Ready on the 2nd turn after. Stampede can also drop or land a Jetpack flight on an occupied tile, which knocks out that unit. All three can hit allies, except a partner in Last Bus. Cannot be swapped by Transpose.",
+  Stampede: `Trample an adjacent unit, drop onto it from a ledge or land on it with Jetpack. Only adjacent Trample has a ${trampleCooldown - 1}-turn cooldown. Ledge and Jetpack stomps still work during it. Jetpack costs a charge. A ledge stomp costs Stampede 1 HP after impact. Stomps disable small robots, picketers, workers and decoys. Medium chassis lose 75% of maximum HP and large ones lose 50%, rounded down. Survivors drop their flag or parcel and move one tile forward or sideways on the same floor, even through shields or anchoring. A survivor needs an open tile. Allies can be hit except a Last Bus partner. Immune to Transpose.`,
   Faxwell:
     "grapple: the same move as the Grapple utility, ready every turn. It does not use the utility.",
   Reboot:
@@ -188,7 +192,8 @@ export const actionFacts = {
     "Push an adjacent unit, ally or rival, one tile directly away. Overhead, pushed on its own, can slide a second tile. Units in line behind it move too. Not into a wall, crate, ground-floor gap or map edge, and not if any of them is shielded or is Stampede. A pushed robot drops its flag or parcel on the tile it left. Over a gap it lands on the floor below and takes fall damage, and the shove is not allowed if that tile is occupied",
   special: "Reboot only. Repair and shield, once per match",
   grapple: "Faxwell only. Change floor like the Grapple utility",
-  trample: "Stampede only. Knock out an adjacent unit and take its tile",
+  trample:
+    "Stampede only. Stomp an adjacent unit for size-based damage, push a survivor one tile and take its tile",
   jump: "Overhead only. Fly 1–3 steps along a Jetpack path, also to the other floor",
   break:
     "Hit an adjacent crate for your equipped weapon's break damage. Spends its ammo and cooldown like a shot",
@@ -239,6 +244,7 @@ function botRow(bot) {
     chassisTier(bot),
     sizeOf[bot],
     maxHP,
+    stompDamage(bot),
     maxMoves,
     driveOf[bot],
     rubble,
@@ -266,13 +272,14 @@ export const guideTables = {
         "Tier",
         "Size",
         "HP",
+        "Stomp damage taken",
         "Walk",
         "Drive",
         "Rubble cost",
         "Belts carry it",
         "Connectors",
         "Fall damage",
-        "Pushed by",
+        "Ordinary shove by",
       ],
       bots.map(botRow),
     ),
@@ -337,10 +344,10 @@ export function botDetails(bot) {
   const { maxHP, maxMoves } = courierStats(bot);
   const { rubble, belts } = drive(bot);
   return (
-    `Tier ${chassisTier(bot)}, ${maxHP} HP, walk ${maxMoves}, ${driveOf[bot]}. ` +
+    `Tier ${chassisTier(bot)}, ${maxHP} HP, walk ${maxMoves}, ${driveOf[bot]}, ${sizeOf[bot]} chassis. ` +
     `Uses ${connectorsFor(bot).join(", ")}. Rubble costs ${rubble}.` +
     (belts ? "" : " Belts do not carry it.") +
-    ` Falls cost ${fallLoss(bot)} HP. Pushed by ${pushedBy(bot)}.` +
+    ` Takes ${stompDamage(bot)} stomp damage. Empty drops cost ${fallLoss(bot)} HP. Ordinary shove by ${pushedBy(bot)}.` +
     (specials[bot] ? " " + specials[bot] : "")
   );
 }

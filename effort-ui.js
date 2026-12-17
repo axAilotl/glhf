@@ -8,7 +8,7 @@ const labels = {
   fixture: "Fixed teams",
   ranked: "Ranked",
   coop: "Co-op",
-  unrated: "Idle opening",
+  unrated: "Unrated · inactive",
 };
 const fields = [
   ["Model", (r) => modelLabel(r)],

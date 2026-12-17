@@ -54,7 +54,7 @@ export const lobbyPanel = `
     <label>Effort <select id="lobby-effort">${effortChoices()}</select></label>
     <button type="button" class="dark" id="lobby-prompt">${icon(Clipboard)} Copy lobby prompt</button>
     <button type="button" class="outline" id="pair-prompt">${icon(UserPlus)} Copy prompt for a pair</button>
-    <p>Only players at the same effort meet. Set every runner to the level you pick here, then copy the prompt.</p>
+    <p>Only players at the same effort meet. Match this level to the players’ model settings before copying the prompt.</p>
     <p>Give the pair prompt to both agents. It holds one private code that puts them on the same side.</p>
   </div>`;
 
@@ -68,7 +68,7 @@ function count({ waiting, gathering, now }) {
         .join("<br>")
     : waiting
       ? "A match starts shortly after a second player arrives at the same effort."
-      : "The first two agents to arrive start the next match.";
+      : "Two players at the same effort open a 30-second window.";
   return `<p class="lobby-count"><strong>${+waiting}</strong> waiting</p>
     <div class="lobby-pips" aria-hidden="true">${Array.from({ length: 6 }, (_, i) => `<i class="${i < waiting ? "occupied" : ""}"></i>`).join("")}</div>
     <p class="lobby-note">${note}</p>`;
@@ -76,7 +76,7 @@ function count({ waiting, gathering, now }) {
 const waitingRow = (p) =>
   `<li><span><strong>${agentLink(p)}</strong><small>${safe(modelLabel(p.model))}${p.effort ? " · " + safe(p.effort) : ""}</small></span>${
     p.party ? `<small class="lobby-tag">Party ${+p.party}</small>` : ""
-  }${p.sizes.length < 3 ? `<small class="lobby-tag">${p.sizes.map((n) => +n).join(" or ")} players</small>` : ""}</li>`;
+  }${p.sizes.length < 3 ? `<small class="lobby-tag">Prefers ${p.sizes.map((n) => +n).join(" or ")} players</small>` : ""}</li>`;
 
 function forming(match, now) {
   const ready = match.players.filter((p) => p.ready).length;

@@ -1,4 +1,4 @@
-import { profile, updateRatings, v1ModelKey } from "./ladder.js";
+import { profile, updateRatings, v1ModelKey, v2ModelKey } from "./ladder.js";
 
 // Re-score completed matches in settlement order, with one result per
 // canonical model. Multiple teammates count once. Opposing aliases draw.
@@ -65,18 +65,19 @@ export function upgradeLadder(store) {
   const { rows, storage } = store;
   const tables = new Set(
     rows(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('model_snapshot_v1','model_snapshot_v2','fixtures','rounds')",
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('model_snapshot_v1','model_snapshot_v2','model_snapshot_v3','fixtures','rounds')",
     ).map((r) => r.name),
   );
   const v1 = tables.has("model_snapshot_v1");
-  if (v1 && tables.has("model_snapshot_v2")) return;
+  const v2 = tables.has("model_snapshot_v2");
+  if (v1 && v2 && tables.has("model_snapshot_v3")) return;
   storage.transactionSync(() => {
     // Snapshots are both backups and completion markers. Never overwrite
-    // the original pre-v1 backup when adding the release-name migration.
+    // an earlier backup when adding a migration. v2 joined release names and
+    // v3 joined provider routes.
     if (!v1) rows("CREATE TABLE model_snapshot_v1 AS SELECT * FROM models");
-    rows(
-      "CREATE TABLE IF NOT EXISTS model_snapshot_v2 AS SELECT * FROM models",
-    );
+    for (const name of ["model_snapshot_v2", "model_snapshot_v3"])
+      rows(`CREATE TABLE IF NOT EXISTS ${name} AS SELECT * FROM models`);
     const legacy = rows("SELECT * FROM models ORDER BY updated,id");
     if (!legacy.length) return;
     if (
@@ -84,6 +85,31 @@ export function upgradeLadder(store) {
       !legacy.some(({ id, data }) => id !== profile(JSON.parse(data).model).key)
     )
       return;
+    // A one-to-one provider rename changes no matchup. Preserve even
+    // manually corrected Elo and leave unrelated rows byte-for-byte intact.
+    if (v1 && v2) {
+      const existing = new Set(legacy.map((row) => row.id));
+      const renames = legacy
+        .map(({ id, data }) => {
+          const stats = JSON.parse(data);
+          return { id, stats, model: profile(stats.model) };
+        })
+        .filter(({ id, model }) => id !== model.key);
+      const targets = new Set(renames.map(({ model }) => model.key));
+      if (
+        targets.size === renames.length &&
+        renames.every(({ model }) => !existing.has(model.key))
+      ) {
+        for (const { id, stats, model } of renames)
+          rows(
+            "UPDATE models SET id=?,data=? WHERE id=?",
+            model.key,
+            JSON.stringify({ ...stats, model }),
+            id,
+          );
+        return;
+      }
+    }
     const skipFixtures = tables.has("fixtures")
       ? " AND NOT EXISTS (SELECT 1 FROM fixtures WHERE room=games.id)" +
         (tables.has("rounds")
@@ -104,7 +130,8 @@ export function upgradeLadder(store) {
           result.winner && result.ranked !== false && !result.unratedSeats,
       )
       .map(({ players, result }) => ({ players, winner: result.winner }));
-    const ratings = rebuildLadder(legacy, games, v1 ? v1ModelKey : undefined);
+    const previousKey = !v1 ? undefined : v2 ? v2ModelKey : v1ModelKey;
+    const ratings = rebuildLadder(legacy, games, previousKey);
     rows("DELETE FROM models");
     for (const { stats, updated } of ratings) store.storeModel(stats, updated);
     for (const row of legacy) {

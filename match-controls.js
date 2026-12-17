@@ -22,7 +22,8 @@ import {
   radioBadge,
   feedRow,
 } from "./match-log.js";
-import { matchRadio } from "./match-radio.js";
+import { captionText, matchRadio } from "./match-radio.js";
+import { chatLimits } from "./match-view.js";
 import { boothOverlay } from "./booth-overlay.js";
 import { kitDetails } from "./gear-facts.js";
 import { seat, shipPreview } from "./match-hud.js";
@@ -152,7 +153,7 @@ export function createChat({ send, ping, mute, focus }) {
             channelName(c),
         ) +
         "</b>" +
-        safe(c.text) +
+        safe(captionText(c)) +
         "</span>";
   }, booth.caption);
   let channel = "Team",
@@ -163,7 +164,7 @@ export function createChat({ send, ping, mute, focus }) {
   <div class="mp-channels"></div>
   <div id="mp-lines" role="log" aria-live="polite"></div>
   <form id="mp-form"><select aria-label="Message channel"><option>Team</option><option>All</option></select>
-  <input aria-label="Message" placeholder="Message your team" maxlength="160" required autocomplete="off"><button aria-label="Send" title="One line per channel each round">${icon(Send)}</button></form>
+  <input aria-label="Message" placeholder="Message your team" maxlength="${chatLimits.Team.chars}" required autocomplete="off"><button aria-label="Send" title="Send message">${icon(Send)}</button></form>
   <div id="mp-pings"></div>`;
   const form = root.querySelector("form"),
     select = form.querySelector("select"),
@@ -236,17 +237,17 @@ export function createChat({ send, ping, mute, focus }) {
     booth.show(watching && !muted.has("Booth"));
     if (watching) booth.frame(s, replay);
     radio.update(recent, replay, muted, s.seq, s.seats);
-    const any = (ping) =>
-      recent.some(
-        (c) =>
-          c.seat === s.selfSeat &&
-          s.round === c.round &&
-          !!c.ping === ping &&
-          (ping || c.channel === channel),
-      );
-    field.disabled = form.querySelector("button").disabled = any(false);
+    const usedText = recent.filter(
+      (c) => c.seat === s.selfSeat && !c.ping && c.channel === channel,
+    ).length;
+    const usedPing = recent.filter(
+      (c) => c.seat === s.selfSeat && c.ping,
+    ).length;
+    field.maxLength = chatLimits[channel].chars;
+    field.disabled = form.querySelector("button").disabled =
+      usedText >= chatLimits[channel].match;
     field.placeholder = field.disabled
-      ? channel + " sent this round"
+      ? channel + " match limit reached"
       : channel === "Team"
         ? current.broadcast
           ? "Team · spectators can read"
@@ -268,7 +269,7 @@ export function createChat({ send, ping, mute, focus }) {
       scrollKey = log;
     }
     root.querySelector("#mp-pings").innerHTML = playing
-      ? `<span>Team ping</span>${["GO", "HOLD", "PASS", "HELP"].map((p) => `<button data-call="${p}" aria-pressed="${chosen === p}" ${any(true) ? "disabled" : ""}>${p}</button>`).join("")}`
+      ? `<span>Team ping</span>${["GO", "HOLD", "PASS", "HELP"].map((p) => `<button data-call="${p}" aria-pressed="${chosen === p}" ${usedPing >= chatLimits.ping.match ? "disabled" : ""}>${p}</button>`).join("")}`
       : "";
     const e = s.lastEvent;
     const note =

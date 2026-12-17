@@ -10,6 +10,7 @@ import {
 import { prepareVoices, voiceData } from "./voice-data.js";
 import { courierVoice, hostVoices } from "./voices.js";
 import { loudness } from "./lip-sync.js";
+import { captionText, speechText } from "./match-view.js";
 
 // Each host speaks from their own corner. Player and picket voices keep their
 // own positions in the mix.
@@ -17,8 +18,9 @@ const pans = { anchor: -0.4, color: 0.4 };
 export const spokenLine = (c) =>
   c.text && ["Team", "All", "Picket", "Booth"].includes(c.channel);
 const booth = (line) => line.channel === "Booth";
+export { captionText, speechText };
 function duration(line) {
-  const n = line.text.length;
+  const n = speechText(line).length;
   return booth(line)
     ? line.host === "anchor"
       ? 1350 + n * 55
@@ -32,6 +34,7 @@ export function matchRadio(caption, onBooth) {
   prepareAudio();
   prepareVoices();
   let active,
+    interrupted,
     queue = [],
     seen,
     still = [],
@@ -74,15 +77,31 @@ export function matchRadio(caption, onBooth) {
     onBooth(talking === "anchor" ? pair.slice(0, 1) : pair, talking, level);
     if (hold && pair.length) fade = setTimeout(() => onBooth([], null), hold);
   }
-  function stop() {
-    releaseBooth();
-    queue = [];
+  function silenceVoice() {
     const prior = active;
     active = null;
     prior?.source?.stop();
     duck(false);
     caption(null);
     show();
+  }
+  function stop() {
+    releaseBooth();
+    queue = [];
+    interrupted = null;
+    silenceVoice();
+  }
+  // The live booth can arrive mid-sentence. Keep the decoded player line
+  // and its position in buffer seconds so it can finish after the exchange.
+  function yieldToBooth() {
+    const { line, source, start, offset } = active;
+    if (source) {
+      const at =
+        offset + (audio.currentTime - start) * source.playbackRate.value;
+      if (at < source.buffer.duration)
+        interrupted = { line, buffer: source.buffer, offset: at };
+    } else interrupted = { line, offset: 0 };
+    silenceVoice();
   }
   const unsubscribe = onSilence(() => {
     const call = active && booth(active.line) ? active.line : still.find(booth);
@@ -103,10 +122,14 @@ export function matchRadio(caption, onBooth) {
   });
   async function next() {
     if (resolveBooth && !pendingBooth()) releaseBooth();
-    if (active || !queue.length) return;
+    if (active || (!queue.length && !interrupted)) return;
     if (!audible("voices")) return stop();
     // A seek can resume the exact same line before decoding finishes.
-    const job = (active = { line: queue.shift() });
+    const resume = interrupted && (!queue.length || !booth(queue[0]));
+    const job = (active = resume
+      ? interrupted
+      : { line: queue.shift(), offset: 0 });
+    if (resume) interrupted = null;
     const { line } = job;
     const host = booth(line);
     const voice = voiceOf(line);
@@ -128,13 +151,16 @@ export function matchRadio(caption, onBooth) {
       // A faster replay shortens a courier's line without raising its pitch.
       const pace = Math.min(1.2, Math.max(1, speed));
       const { stretch } = voice;
-      const data = await voiceData(
-        line.text,
-        stretch ? { ...voice, stretch: stretch / pace } : voice,
-      );
-      if (active !== job) return;
-      const buffer = await audio.decodeAudioData(data);
-      if (active !== job) return;
+      let buffer = job.buffer;
+      if (!buffer) {
+        const data = await voiceData(
+          speechText(line),
+          stretch ? { ...voice, stretch: stretch / pace } : voice,
+        );
+        if (active !== job) return;
+        buffer = await audio.decodeAudioData(data);
+        if (active !== job) return;
+      }
       const source = (job.source = audio.createBufferSource());
       source.buffer = buffer;
       source.playbackRate.value = voice.rate * (stretch ? 1 : pace);
@@ -154,7 +180,8 @@ export function matchRadio(caption, onBooth) {
         show(line.seq, line.host, 0, level);
       } else caption(line);
       duck(true);
-      source.start();
+      job.start = audio.currentTime;
+      source.start(job.start, job.offset);
     } catch {
       finish();
     }
@@ -190,6 +217,7 @@ export function matchRadio(caption, onBooth) {
         if (booth(c)) replay.boothMs += duration(c);
         else replay.radioMs += duration(c);
       }
+      replay.radioMs = Math.min(12000, replay.radioMs);
       if (paused || resume) stop();
       if (resume || lastIndex !== seq) fresh.push(...still);
     } else if (!seen) fresh.push(...latestCall());
@@ -205,18 +233,24 @@ export function matchRadio(caption, onBooth) {
       return;
     }
     const waiting = queue.filter(allowed);
-    if (active && !allowed(active.line)) stop();
+    if (interrupted && !allowed(interrupted.line)) interrupted = null;
+    if (active && !allowed(active.line)) silenceVoice();
     if (!active) caption(null);
-    // Player speech takes priority. During fast-forward keep only the newest
-    // queued exchange, never a string of calls for plays already long past.
     const pending = waiting.concat(fresh);
-    const latest = pending.findLast(booth);
-    // Everyone can open with one line per channel on the same frame.
-    queue = pending
+    // Keep the latest player lines audible when several arrive on one frame.
+    const players = pending
       .filter((c) => !booth(c))
       .slice(-Math.max(8, seats.length * 2));
-    if (latest)
-      queue.push(...pending.filter((c) => booth(c) && c.seq === latest.seq));
+    const hosts = pending.filter(booth);
+    if (replay) {
+      // Keep replay timing and skip stale calls during fast-forward.
+      const latest = hosts.at(-1);
+      queue = players.concat(hosts.filter((c) => c.seq === latest.seq));
+    } else {
+      // Never drop Pip's reply when the next live exchange arrives.
+      if (hosts.length && active && !booth(active.line)) yieldToBooth();
+      queue = hosts.concat(players);
+    }
     next();
   }
   return {

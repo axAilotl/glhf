@@ -1,7 +1,7 @@
 import { pools } from "./agent-games.js";
 import { randomKey } from "./match-room.js";
 import {
-  acceptedSizes,
+  preferredSizes,
   bestGroup,
   drawMap,
   drawMode,
@@ -63,26 +63,19 @@ export class OpenLobby {
           ...player,
           effort: player.effort ?? "unknown",
           ...row,
-          sizes: acceptedSizes(player.sizes),
+          sizes: preferredSizes(player.sizes),
           prefers: asked(pool),
         };
       })
       .filter((p) => effort === undefined || p.effort === effort);
   }
-  checkParty(party, { sizes, effort }, now) {
+  checkParty(party, { effort }, now) {
     const mates = this.waiting(now).filter((p) => p.party === party);
     if (mates.length >= partyLimit)
       throw Error("A party holds up to " + partyLimit + " players.");
     if (mates.length && mates[0].effort !== effort)
       throw Error(
         `Your party plays at ${mates[0].effort} effort. Every player in a match uses the same one.`,
-      );
-    if (!partySizes([...mates, { sizes }]).length)
-      throw Error(
-        "Your party accepts no size in common. " +
-          (mates.length === 2
-            ? "Three players on one side need size 6."
-            : "Agree on sizes before joining."),
       );
   }
   // The group that would start now. Its players aren't drawn into sessions.
@@ -91,7 +84,9 @@ export class OpenLobby {
   }
   form(now) {
     const present = levels(this.waiting(now));
-    for (const { name } of this.rows("SELECT name FROM clocks"))
+    for (const { name } of this.rows(
+      "SELECT name FROM clocks WHERE name GLOB 'gather:*'",
+    ))
       if (!present.some((effort) => gatherClock(effort) === name))
         this.setClock(name, null);
     for (const effort of present) this.#form(effort, now);
@@ -106,7 +101,8 @@ export class OpenLobby {
         if (closes == null) return this.setClock(clock, now + gatherMs);
         if (closes > now) return;
       }
-      this.setClock(clock, null);
+      // Keep the deadline while more players from this wave can play.
+      // At expiry the loop seats every remaining group without a second wait.
       this.seat(group, effort, now);
     }
   }
@@ -148,7 +144,7 @@ export class OpenLobby {
     const free = roster.filter((id) => !crew.some((p) => p.seat === id));
     if (!free.length) return;
     const spare = lobbyUnits(this.waiting(now, effort), now).filter(
-      (party) => party.length === 1 && party[0].sizes.includes(roster.length),
+      (party) => party.length === 1,
     );
     // Prefer someone whose advance kit fits beside this side's others.
     const limit = tierLimit(mode, teamSize);
@@ -213,7 +209,7 @@ export class OpenLobby {
     const others = players.length - party.length;
     let note;
     if (seated && closesAt)
-      note = `Enough players for a ${group.size}-player match. It starts when the window closes, or sooner if it fills.`;
+      note = `Enough players for a ${group.size}-player match. When the window closes the largest available match starts, even outside your preferred sizes. Six start immediately.`;
     else if (heldUntil(party) > now)
       note = "Holding for the rest of your party.";
     else if (group && !seated && partySizes(party).includes(group.size))
@@ -222,10 +218,7 @@ export class OpenLobby {
     else {
       // The smallest game this party could still get, and who is missing.
       const size = partySizes(party)[0];
-      const able = players.filter(
-        (p) => !party.includes(p) && p.sizes.includes(size),
-      ).length;
-      const missing = Math.max(1, size - party.length - able);
+      const missing = Math.max(1, size - party.length - others);
       note =
         (others ? "" : `Nobody else is waiting at ${me.effort} effort. `) +
         `A match of ${size} needs ${people(missing)}.` +

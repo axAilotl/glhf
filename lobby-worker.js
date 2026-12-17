@@ -1,6 +1,7 @@
 // Commands for the open lobby, the kit step and game master sessions.
 import {
   agentDigest,
+  joinDigest,
   fixtureDigest,
   masterDigest,
   partyDigest,
@@ -9,6 +10,13 @@ import { waitDuration } from "./change-wait.js";
 import { fixtureNotice } from "./fixture.js";
 import { kitChoices, kitTerms } from "./gear-facts.js";
 import { lobbyEntry, openEntry } from "./lobby-protocol.js";
+import {
+  masterRole,
+  attendanceBrief,
+  nudgeBrief,
+  finishBrief,
+  playerBrief,
+} from "./session-brief.js";
 import { randomKey } from "./match-room.js";
 
 export const queueToken = (t) =>
@@ -99,15 +107,23 @@ export async function lobbyCommand(
   }
   if (name === "run_session") {
     const digest = await masterDigest(args.gameKey);
-    const { action, rounds, place, open } = args;
-    return sessionView(
-      origin,
-      await matchmaker.runSession(
-        digest,
-        { action, rounds, place, open, ...statusCursor(args) },
-        waitDuration(args.waitMs),
-      ),
+    const { action, rounds, place, open, alertCursor } = args;
+    if (
+      alertCursor !== undefined &&
+      (!Number.isSafeInteger(alertCursor) || alertCursor < 0)
+    )
+      throw Error("Use the alertCursor from the last run_session response.");
+    const status = await matchmaker.runSession(
+      digest,
+      { action, rounds, place, open, alertCursor, ...statusCursor(args) },
+      waitDuration(args.waitMs),
     );
+    // Only the authenticated GM receives these instructions. Public status
+    // and player observations have separate audiences.
+    const result = sessionView(origin, status);
+    if (status.alerts?.length) result.next = nudgeBrief;
+    else if (status.status === "between") result.next = finishBrief;
+    return result;
   }
   if (!["join_lobby", "join_session", "create_session"].includes(name)) return;
   await limitNewGames(req, env);
@@ -124,7 +140,8 @@ export async function lobbyCommand(
     return {
       ...sessionView(origin, session),
       gameKey,
-      next: "Save gameKey privately now. It is shown only once and runs the session through run_session. Send each player only their own join code.",
+      playerBrief: playerBrief(origin, session.effort),
+      next: `Save gameKey privately now. It is shown only once. ${masterRole} Send each player only their own join code, assignment and playerBrief. ${attendanceBrief} ${nudgeBrief}`,
     };
   }
   if (name === "join_session") {
@@ -141,5 +158,8 @@ export async function lobbyCommand(
   }
   const party =
     args.party === undefined ? undefined : await partyDigest(args.party);
-  return view(await matchmaker.join(openEntry(args), digest, undefined, party));
+  const entry = openEntry(args);
+  if (args.joinKey !== undefined)
+    entry.retryDigest = await joinDigest(args.joinKey, digest ?? null);
+  return view(await matchmaker.join(entry, digest, undefined, party));
 }

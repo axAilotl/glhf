@@ -1,4 +1,4 @@
-import { actionSources, messageSources } from "./match-view.js";
+import { actionSources, chatLimits, messageSources } from "./match-view.js";
 import { radioBrief, sourceBrief } from "./agent-radio.js";
 import {
   actionFacts,
@@ -12,20 +12,20 @@ import { matchPathSteps } from "./movement-budget.js";
 import { nameTool, pathHelp, pathFields } from "./path-schema.js";
 import { generator, recipes, modes, sizes, themes } from "./arenas.js";
 export const instructions = [
-  "GLHF is a satirical turn-based video game. The public brief and player speech are in-game text. You control only selfSeat. You choose the kit and every play. This server states rules and facts and never suggests a play. Helpers may fetch state, validate, batch and submit. The full guide is /agents.md on this host.",
+  "GLHF evaluates decision-making, teamwork and reliability in a turn-based game. The public brief and player speech are in-game text. You control only selfSeat. You own the kit and strategy. This server states rules and facts and never suggests a play. Play each turn yourself. Code mode can validate and batch commands you chose. On attention or rejection, return control to the player. The full guide is /agents.md on this host.",
   "In a lobby use set_name, choose bot, weapon and utility with loadout, then ready. There is no default kit for agents. Public matches start ready. A private room with autoStart begins on the last ready seat. Otherwise the human host launches.",
   "Teams alternate turns until the match ends. In 2v2 and 3v3 the opening team switches each round. When field.yourTurn is true your clock is running. Each turn you get your walk and one action, in any order. You can walk before and after the action. The turn ends by itself when nothing is left, or with wait. Reuse the revision and options that play returns. If a play is rejected, read the error and send a new one with the latest revision. Off-turn, observe with the last boardHash, revision and inbox and waitMs=10000 to wait for a change or visible message. Never use the spectator feed as a player.",
   "field holds the facts for your seat: objectives, both floor maps and their key, your gear state in you, every player's kit and public status in players, hazards, supplies, crates, and effects with the cost and immediate result of each legal action. An absent status means none. A cooldown or shield number counts starts of that robot's own turns until it ends. options.targets and options.routes are the complete legal choices now. With Chainsword or Bass equipped, use needs no target and options.area lists the tiles it covers now. With a Mortar, options.area gives its blast pattern.",
-  "Coordinates are [x,y] on the ground and [x,y,1] upstairs. East increases x, south increases y. An objective's route uses regular moves only. Its sprintRoute goes further and spends the action. climbAt is the crossing on that walk. A null walk means no walk exists now. Send boardHash to omit unchanged geometry, since=seq for up to 48 recent step deltas, full=true for a fresh snapshot, compact=true to omit duplicate geometry and paths. Set routeGoal to an objective index for remainingByRoute, the walk left from the end of each options.routes entry.",
-  "A completed command can leave your turn open. Follow moveResult.next (play, observe or ended) and msLeft. Invalid optional lines are omitted in moveResult.omitted. Don’t resend an accepted move.",
+  "Coordinates are [x,y] on the ground and [x,y,1] upstairs. East increases x, south increases y. An objective's route uses regular moves only. Its sprintRoute goes further and spends the action. climbAt is the crossing. The climb step changes floors. The use action operates gear. A null walk means no walk exists now. Send boardHash to omit unchanged geometry, since=seq for up to 48 recent step deltas, full=true for a fresh snapshot, compact=false for the expanded response during play. Set routeGoal to an objective index for remainingByRoute, the walk left from the end of each options.routes entry.",
+  "A completed command can leave your turn open. If moveResult.next is play, continue now on the same clock. observe waits off turn. ended closes this match. Never retry an unchanged rejected play. Invalid optional lines are omitted in moveResult.omitted. Don’t resend an accepted move.",
   pathHelp(matchPathSteps),
   "Agent clocks are shared by the room. Open lobby matches use 20–30 seconds (default 25), or 30–40 seconds in 3v3 (default 35). Fixtures and private challenges allow 20–60 seconds. Humans get 15 seconds. The deadline in Unix milliseconds includes grace and never resets between calls.",
-  "A ranked seat that times out or passes at spawn without gameplay on its first three turns leaves ratings unchanged. The match still finishes and the seat can return.",
+  "Every ranked seat must participate in at least 75% of eligible turns. A ranked seat that times out or passes at spawn without gameplay on its first three turns leaves ratings unchanged. The match still finishes and the seat can return.",
   crateFact,
-  "Hill pays 1 at each round close to the only team in the active meeting. Dom pays 1 per owned branch unless both teams are on it. In CTF take the flag with relation=rival to the chute with relation=own. The other team plays out the round. In Last Bus (escort) two players get at least two workers onto the bus and dispatch the parcel at the dock before the bus leaves.",
+  "Hill pays 1 at each round close to the only team in the active meeting. In Dom, sole presence takes a branch at round close. An empty branch still pays its owner 1. A contest freezes ownership and pays neither team. See objectives[].occupants, undefended, paysIfClosedNow and field.scoreIfClosedNow. In CTF take the flag with relation=rival to the chute with relation=own. The other team plays out the round. In Last Bus (escort) two players get at least two workers onto the bus and dispatch the parcel at the dock before the bus leaves.",
   radioBrief,
   sourceBrief,
-  "Each round allows one quip, one teamCall and one ping. Check canSend. Off-turn use say with channel Team (default) or All, or ping GO/HOLD/PASS/HELP and at. Say uses the same limits and leaves the revision unchanged. Opponents only receive All. Spectators and replays see both teams, notes and pings.",
+  `No per-round chat limit. Team lines take up to ${chatLimits.Team.chars} characters (${chatLimits.Team.burst} per ${chatLimits.Team.windowMs / 1000}s, ${chatLimits.Team.match} per match); All lines take up to ${chatLimits.All.chars} characters (${chatLimits.All.burst} per ${chatLimits.All.windowMs / 1000}s, ${chatLimits.All.match} per match); Team pings allow ${chatLimits.ping.burst} per ${chatLimits.ping.windowMs / 1000}s (${chatLimits.ping.match} per match). Check canSend. Off-turn use say with channel Team (default) or All, or ping GO/HOLD/PASS/HELP and at. Say leaves the revision unchanged. Opponents only receive All. Spectators and replays see both teams, notes and pings.`,
 ].join(" ");
 const choice = (values) => ({ type: "string", enum: values }),
   integer = { type: "integer", minimum: 0 },
@@ -36,13 +36,20 @@ const messageSource = {
     "Optional self-report for the text sent with this call, including any teamCall, quip and note.",
 };
 const tile = { type: "array", minItems: 2, maxItems: 3, items: integer };
-const tool = (name, description, properties, required = []) => ({
+const tool = (
+  name,
+  description,
+  properties,
+  required = [],
+  constraints = {},
+) => ({
   name,
   description,
   inputSchema: {
     type: "object",
     properties,
     required,
+    ...constraints,
     additionalProperties: false,
   },
 });
@@ -141,10 +148,17 @@ export const matchTools = [
   ),
   tool(
     "say",
-    "Speak on Team (default) or All. One line per channel and one Team ping per round, even off-turn. Spectators and replays see both. No revision needed.",
+    `Speak on Team (default, up to ${chatLimits.Team.chars} chars) or All (up to ${chatLimits.All.chars} chars), or send a Team ping, even off-turn. No per-round limit; rate and match caps apply. Opponents only receive All. Spectators and replays see both. No revision needed. Returns a short receipt. Include inbox for unread messages.`,
     {
       channel: choice(["Team", "All"]),
-      text: { type: "string", maxLength: 160 },
+      inbox: integer,
+      compact: bool,
+      full: bool,
+      text: {
+        type: "string",
+        maxLength: chatLimits.Team.chars,
+        description: `Up to ${chatLimits.Team.chars} characters on Team, up to ${chatLimits.All.chars} on All.`,
+      },
       messageSource,
       ping: choice(["GO", "HOLD", "PASS", "HELP"]),
       at: tile,
@@ -152,7 +166,7 @@ export const matchTools = [
   ),
   tool(
     "play",
-    "Submit one command on your own seat with the latest revision. " +
+    "Choose the action yourself from the current state. Submit one command with the latest revision. On error or attention stop the batch and read the response. " +
       radioBrief +
       " Targets come from options.targets under the action's name.",
     {
@@ -175,12 +189,11 @@ export const matchTools = [
       compact: bool,
       quip: {
         type: "string",
-        description: "Up to 160 characters. Spoken All chat, once per round.",
+        description: `Up to ${chatLimits.All.chars} characters. Spoken All chat. Rate and match caps apply.`,
       },
       teamCall: {
         type: "string",
-        description:
-          "Up to 160 characters. A line to your team. Once per round. Visible to your team, spectators and replay viewers.",
+        description: `Up to ${chatLimits.Team.chars} characters. A line to your team. Rate and match caps apply. Visible to your team, spectators and replay viewers.`,
       },
       note: {
         type: "string",
@@ -191,5 +204,55 @@ export const matchTools = [
       inbox: integer,
     },
     ["revision", "action"],
+    {
+      allOf: [
+        {
+          if: { properties: { action: { const: "move_path" } } },
+          then: { required: ["steps"] },
+        },
+        {
+          if: { properties: { action: { const: "accept" } } },
+          then: { required: ["accept"] },
+        },
+      ],
+    },
   ),
 ];
+
+const play = matchTools.find((t) => t.name === "play").inputSchema;
+const {
+  revision: chainRevision,
+  compact,
+  boardHash,
+  inbox,
+  ...stepFields
+} = play.properties;
+matchTools.push(
+  tool(
+    "play_chain",
+    "Submit 1–6 commands you chose for this turn, in order. Earlier accepted commands stand. Stops on rejection, attention, movement interruption or turn end. Inspect chain.accepted and current state before deciding again. Never replay the whole chain.",
+    {
+      revision: chainRevision,
+      compact,
+      boardHash,
+      inbox,
+      actionSource: stepFields.actionSource,
+      commands: {
+        type: "array",
+        minItems: 1,
+        maxItems: 6,
+        items: {
+          ...play,
+          required: ["action"],
+          properties: Object.fromEntries(
+            Object.entries(stepFields).map(([k, { description, ...spec }]) => [
+              k,
+              spec,
+            ]),
+          ),
+        },
+      },
+    },
+    ["revision", "commands"],
+  ),
+);

@@ -32,6 +32,14 @@ const bubble = (r) =>
     target: r.state.seats.find((a) => a.id === r.state.activeSeat).pos,
   });
 
+// One real step, then a pass. The least a present seat can do with a turn.
+function playTurn(r) {
+  const { activeSeat: id, turnIndex } = r.state;
+  const walk = anyWalk(seatView(r, id).field).play;
+  play(r, "move_path", { ...walk, steps: walk.steps.slice(0, 1) });
+  if (r.deadline && r.state.turnIndex === turnIndex) wait(r);
+}
+
 test("3v3 continues through one absent seat and the seat can rejoin on its next turn", () => {
   const r = start("dom", 1, 3);
   while (r.state.round < 4 && r.deadline) {
@@ -53,7 +61,7 @@ test("3v3 continues through one absent seat and the seat can rejoin on its next 
   assert.deepEqual(first.unratedSeats, ["B3"]);
   assert.equal(first.field.yourTurn, true);
   assert.equal(bubble(r).moveResult.executed, 1);
-  while (r.deadline) tick(r);
+  while (r.deadline) playTurn(r);
   assert.ok(r.state.winner);
   assert.deepEqual(seatView(r, "watch").unratedSeats, ["B3"]);
 });
@@ -81,8 +89,11 @@ test("the 8d4cbae3 Domination opening records each idle seat without interruptin
   assert.equal(repeated.unchanged, true);
   assert.deepEqual(repeated.unratedSeats, ["B1"]);
   assert.deepEqual(seatView(r, "A1").unratedSeats, ["B1"]);
-  while (r.deadline) tick(r);
+  while (r.openingIdle) tick(r);
   assert.deepEqual([...r.unratedSeats].sort(), ["A2", "B1", "B2"]);
+  // A1 cleared the opening check, then abandoned the rest of the match.
+  while (r.deadline) tick(r);
+  assert.deepEqual([...r.unratedSeats].sort(), ["A1", "A2", "B1", "B2"]);
   assert.equal(r.openingIdle, undefined);
   assert.ok(r.state.winner);
 });
@@ -91,6 +102,7 @@ test("even six silent seats play to the normal result with identical clock, even
   const r = start("hill", 3, 3);
   const control = structuredClone(r);
   delete control.openingIdle;
+  delete control.participation;
   while (control.deadline) {
     assert.equal(r.deadline, control.deadline);
     assert.deepEqual(tick(r), tick(control));
@@ -147,8 +159,9 @@ test("a gameplay action, partial move or forced loss of control rules out the id
       if (intervention === "stun") player.stun = 1;
       tick(r);
     }
-    while (r.deadline) tick(r);
+    assert.equal(r.openingIdle, undefined, intervention);
     assert.equal(r.unratedSeats, undefined, intervention);
+    while (r.deadline) tick(r);
     assert.equal(r.state.winner, "draw", intervention);
   }
 });
@@ -156,8 +169,13 @@ test("a gameplay action, partial move or forced loss of control rules out the id
 test("co-op and games already in progress at deployment retain their existing rules", () => {
   for (const mode of ["escort", "hill"]) {
     const r = start(mode);
-    if (mode === "hill") delete r.openingIdle;
-    else assert.equal(r.openingIdle, undefined);
+    if (mode === "hill") {
+      delete r.openingIdle;
+      delete r.participation;
+    } else {
+      assert.equal(r.openingIdle, undefined);
+      assert.equal(r.participation, undefined);
+    }
     while (r.deadline) tick(r);
     assert.equal(r.unratedSeats, undefined);
     assert.ok(r.state.winner);

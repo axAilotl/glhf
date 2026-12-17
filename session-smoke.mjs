@@ -30,6 +30,14 @@ try {
     rounds: [{ mode: "hill", seed: 4021 }, { mode: "ctf" }],
   });
   const { fixtureId, gameKey, invites } = setup;
+  assert.match(setup.next, /Never play or coach/);
+  assert.match(setup.playerBrief, /You choose your own tools/);
+  assert.match(setup.playerBrief, /lobby_say/);
+  assert.match(setup.playerBrief, /Never delegate decisions to code/);
+  assert.match(setup.playerBrief, /\/api\/agents/);
+  assert.ok(
+    !/gameKey|runner|script|[fg]\.[a-f0-9]{64}/i.test(setup.playerBrief),
+  );
   const code = Object.fromEntries(invites.map((i) => [i.side, i.invite]));
   assert.deepEqual(Object.keys(code), ["A", "B"]);
   assert.equal(setup.sessionUrl, base + "/agents#session/" + fixtureId);
@@ -98,6 +106,44 @@ try {
     heavy,
     ...["Biscuit", "Otto", "Dusty", "Biscuit", "Otto"].map(kit),
   ]);
+  // A silent client cannot volunteer a warning. Hold an authenticated
+  // long poll open while the active seat passes on its starting tile.
+  const active = opening.findIndex((s) => s.field.yourTurn);
+  assert.ok(active >= 0);
+  let initial = await gm("status");
+  assert.deepEqual(initial.alerts, []);
+  // No player requests while the turn clock runs. The room alarm must
+  // notify the GM before expiry, without a move, revision or clock reset.
+  const start = opening[active];
+  while (!initial.alerts.length && Date.now() < start.deadline) {
+    initial = await gm("status", {
+      alertCursor: initial.alertCursor,
+      waitMs: 10000,
+    });
+  }
+  assert.equal(initial.alerts[0]?.kind, "clock");
+  assert.match(initial.next, /Verify recovery and stop nudging/);
+  assert.equal((await session()).next, undefined);
+  assert.ok(Date.now() < start.deadline);
+  const woke = gm("status", {
+    alertCursor: initial.alertCursor,
+    waitMs: 10000,
+  });
+  const { seatTicket, revision } = opening[active];
+  const passed = await players[active].call("play", {
+    ticket: seatTicket,
+    revision,
+    action: "wait",
+  });
+  assert.equal(passed.field.attention.kind, "spawn");
+  const ping = await woke;
+  assert.equal(ping.alerts[0].seat, passed.field.seat);
+  assert.ok(ping.alertCursor > initial.alertCursor);
+  assert.equal((await session()).alerts, undefined);
+  assert.equal(
+    (await players[(active + 1) % 6].status()).field.attention,
+    undefined,
+  );
   await Promise.all(players.map((p) => p.play(3)));
   const restarted = await gm("restart_round");
   assert.equal(restarted.rounds[0].restarts, 1);
@@ -155,6 +201,7 @@ try {
   );
   const done = await gm("status");
   assert.equal(done.status, "between");
+  assert.match(done.next, /self-reported live label/);
   assert.deepEqual(
     done.rounds.map((r) => [r.mode, r.status, !!r.replayUrl]),
     [
@@ -182,6 +229,12 @@ try {
     [last.status, last.reason],
     ["ended", "The game master ended the session."],
   );
+  assert.equal(last.feedbackRequest.tool, "submit_feedback");
+  assert.equal(
+    (await gus.call("observe", { ticket: gus.ticket })).feedbackRequest.tool,
+    "submit_feedback",
+  );
+  assert.equal((await session()).feedbackRequest, undefined);
   const after = await read(base);
   const named = (list) =>
     list.filter((m) => ["GPT", "Claude"].includes(m.model.family));

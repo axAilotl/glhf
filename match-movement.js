@@ -1,3 +1,4 @@
+import { stomp, stompPlan } from "./match-stomp.js";
 import { offset, atFloor, floorOf, same } from "./board.js";
 import { landsSafely } from "./catalog.js";
 import {
@@ -47,19 +48,14 @@ function destination(s, a, step) {
   }
   if (!floorTile(s, to)) return;
   const occupant = unitAt(s, to);
-  if (
-    occupant &&
-    occupant.id !== a.id &&
-    !(
-      fall &&
-      a.bot === "Stampede" &&
-      occupant.hp &&
-      !(s.mode === "escort" && occupant.team)
-    )
-  )
-    return;
+  let impact;
+  if (occupant && occupant.id !== a.id) {
+    if (!fall) return;
+    impact = stompPlan(s, a, occupant);
+    if (!impact) return;
+  }
   // A drop lands on rubble without wading into it, so it costs one step.
-  return { to, fall, cost: fall ? 1 : stepCost(b, to, a.bot) };
+  return { to, fall, impact, cost: fall ? 1 : stepCost(b, to, a.bot) };
 }
 // True price of a path up to the first step that cannot be walked.
 export function pathCost(s, a, steps) {
@@ -73,8 +69,14 @@ export function pathCost(s, a, steps) {
   }
   return cost;
 }
-function arrive(s, a, fall) {
-  if (fall && !landsSafely(a.bot)) damage(s, a, 1);
+// A ledge stomp resolves before the attacker takes the landing hit, even
+// when it costs its last HP. An empty Stampede landing stays safe.
+const landingLoss = (a, impact) => (impact || !landsSafely(a.bot) ? 1 : 0);
+function arrive(s, a, fall, impact) {
+  if (fall && landingLoss(a, impact)) {
+    damage(s, a, 1);
+    if (impact) s.lastEvent.message += " Stampede took 1 fall damage.";
+  }
   const effect = a.hp ? contact(s, a) : "Disabled";
   if (effect) s.lastEvent.message += " " + effect + ".";
   return effect;
@@ -103,8 +105,7 @@ export function walkMatch(s, step, allowSprint) {
   };
   if (fall) {
     park(s, line(s, a));
-    const landed = unitAt(s, to);
-    if (landed) damage(s, landed, landed.hp);
+    if (landing.impact) s.lastEvent.message += stomp(s, landing.impact);
   }
   a.pos = to;
   if (step === "climb") observeClimb(s, a, from);
@@ -113,7 +114,7 @@ export function walkMatch(s, step, allowSprint) {
     step === "climb" ? step : cardinal[directions.indexOf(step)],
   ];
   if (a.cover) a.cover--;
-  const effect = arrive(s, a, fall);
+  const effect = arrive(s, a, fall, landing.impact);
   const tailHit = followStep(s, convoy, burn);
   s.lastEvent.stop = fall
     ? "fall"
@@ -211,8 +212,12 @@ export function routes(s) {
       if (row.tailPath || line(row.state, actor).length)
         route.tailPath = [...(row.tailPath ?? []), route.tail];
       if (move.fall) {
-        route.fallDamage = landsSafely(actor.bot) ? 0 : 1;
+        route.fallDamage = landingLoss(actor, move.impact);
         route.wouldDisable = !end.hp;
+        if (move.impact) {
+          const { victim, loss, to } = move.impact;
+          route.stomp = { id: victim.id, damage: loss, knockback: to ?? null };
+        }
         if (s.mode === "escort")
           route.split = line(row.state, actor).map((w) => w.name);
       }

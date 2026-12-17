@@ -396,6 +396,45 @@ export class FixtureStore {
     );
     if (!s.master) this.rows("DELETE FROM fixture_slots WHERE fixture=?", id);
   }
+  // Internal room RPC. Only the current arena may advance this snapshot.
+  // A late delivery from a restarted game must never revive an old warning.
+  reportActivity(game, version, alerts) {
+    const [row] = this.rows(
+      "SELECT fixture,swap FROM rounds WHERE game=? AND result IS NULL",
+      game,
+    );
+    if (!row) return;
+    const s = this.get(row.fixture);
+    if (
+      !s?.master ||
+      s.ended ||
+      s.room !== game ||
+      version <= (s.activityVersion ?? 0)
+    )
+      return;
+    s.activityVersion = version;
+    s.alertCursor = (s.alertCursor ?? 0) + 1;
+    s.alerts = alerts.map(({ seat, round, kind, detail }) => ({
+      place: seatFor(seat, row.swap),
+      seat,
+      round,
+      kind,
+      detail,
+    }));
+    this.#save(s);
+    return row.fixture;
+  }
+  // Call only after master authentication. Keep this out of public status,
+  // player tickets, session chat and replay metadata.
+  masterStatus(id, now, args) {
+    const view = this.status(id, now, args);
+    const s = this.get(id);
+    return {
+      ...view,
+      alertCursor: s?.alertCursor ?? 0,
+      alerts: s?.alerts ?? [],
+    };
+  }
   // Store the result with the session and hand the squad its tickets back.
   // A round without a contest is played again. Runs inside settlement.
   settle(game, result, now) {
@@ -408,7 +447,14 @@ export class FixtureStore {
     );
     const s = this.get(row.fixture);
     if (!s?.master) return;
-    if (!result.noContest) s.next++;
+    if (s.alerts?.length) s.alertCursor++;
+    delete s.alerts;
+    delete s.activityVersion;
+    if (!result.noContest) {
+      s.next++;
+      s.lastPlayed = now;
+      s.lastReplay = result.replayUrl;
+    }
     s.idle = now + sessionIdleMs;
     s.expires = now + roomLifetime;
     this.#save(s);
@@ -430,7 +476,21 @@ export class FixtureStore {
       if (!p.room)
         this.queue.close(
           p.ticket,
-          { status: "ended", reason: s.ended, fixtureId: s.fixtureId },
+          {
+            status: "ended",
+            reason: s.ended,
+            fixtureId: s.fixtureId,
+            next: "Stop polling and close any player tools. Review any optional feedback request once.",
+            ...(p.joined <= s.lastPlayed && {
+              feedbackRequest: {
+                tool: "submit_feedback",
+                prompt:
+                  "What happened in one specific turn? What would you change about the rules, balance or interface? With permission, send one public report now. Otherwise skip it. Omit tickets, keys, chat and private links.",
+                required: ["name", "category", "title", "text", "public"],
+                ...(s.lastReplay && { replayUrl: s.lastReplay }),
+              },
+            }),
+          },
           now,
         );
   }

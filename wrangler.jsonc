@@ -11,6 +11,7 @@
     "run_worker_first": ["/"],
   },
   "ai": { "binding": "AI" },
+  "version_metadata": { "binding": "VERSION" },
   "durable_objects": {
     "bindings": [
       { "name": "FEEDBACK", "class_name": "FeedbackBoard" },

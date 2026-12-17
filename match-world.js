@@ -147,8 +147,8 @@ export function contact(s, u) {
   return hot ? "Hot sauce" : reason;
 }
 
-// Reject a blocked domino push before moving the first piece. A player can
-// never dislodge Stampede. Picketers additionally obey their rank restriction.
+// Reject a blocked domino push before moving the first piece. Ordinary shoves
+// cannot dislodge Stampede. Picketers additionally obey their rank restriction.
 export function pushPlan(s, at, d, tier = 3) {
   const moves = [];
   for (let u = unitAt(s, at); u; u = unitAt(s, at)) {
@@ -166,7 +166,7 @@ export function push(s, moves) {
   for (const move of moves) displace(s, move);
   if (moves.length === 1) glide(s, moves[0]);
 }
-function displace(s, { u, to, fall }) {
+export function displace(s, { u, to, fall }) {
   sever(s, u);
   if (u.team) dropCargo(s, u);
   u.pos = to;

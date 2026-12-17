@@ -151,10 +151,13 @@ test("rejected gameplay cannot publish chat and accepted lines share limits and 
   );
   assert.equal(seatView(r, "A2").comms.length, 2);
   assert.equal(seatView(r, "watch").comms.length, 2);
-  assert.throws(() => seatRequest(r, "A1", true, "say", { text: "again" }));
+  assert.throws(
+    () => seatRequest(r, "A1", true, "say", { text: "Cover the lift" }),
+    /Duplicate Team/,
+  );
   assert.deepEqual(seatView(r, "A1").canSend, {
-    quip: false,
-    teamCall: false,
+    quip: true,
+    teamCall: true,
     ping: true,
   });
   const pass = seatRequest(r, "A1", true, "play", {

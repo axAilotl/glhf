@@ -2,7 +2,8 @@
 // node audio-smoke.mjs http://127.0.0.1:8787
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
-import { lobbyState, seatRequest } from "./match-room.js";
+import { lobbyState, seatRequest, seatView } from "./match-room.js";
+import { exchange } from "./broadcast.js";
 import { matchTape } from "./match-tape.js";
 const { origin, hostname } = new URL(
   process.argv[2] || "http://127.0.0.1:8787",
@@ -77,6 +78,7 @@ try {
     AudioBufferSourceNode.prototype.start = function (...args) {
       window.sounds.push({
         loop: this.loop,
+        offset: args[1] ?? 0,
         duration: this.buffer?.duration,
         rate: this.playbackRate.value,
         pan: this.testPan?.value,
@@ -242,6 +244,82 @@ try {
   assert.deepEqual(errors, []);
   console.log(
     "Real soundtrack, team calls, stereo booth handoff, captions, mute, credits, pause, jump to note, resume and final quip passed",
+  );
+
+  // Drive a spectator through the real poll path. The desk can deliver its
+  // lines between revisions, long after the players have already spoken.
+  const room = lobbyState({ duel: true, opener: "A" });
+  const send = (id, name, args = {}) =>
+    seatRequest(room, id, false, name, { revision: room.revision, ...args });
+  send("host", "ready");
+  send("B1", "ready");
+  send("host", "launch");
+  send("host", "play", { action: "wait" });
+  const path = "1".repeat(32) + "/" + "2".repeat(32);
+  await page.route(origin + "/arena/" + path, (route) =>
+    route.fulfill({
+      json: seatView(room, "watch", route.request().postDataJSON()),
+    }),
+  );
+  await page.goto(origin + "/multiplayer#" + path);
+  await page.locator('[data-deck="both"][aria-pressed="true"]').waitFor();
+  await page.click("#mp-chat h3");
+  await volume(0, true);
+  send("host", "say", {
+    text: "Reading from the very long list of deliveries due at the upper landing today. This may take a while.",
+  });
+  send("B1", "say", { channel: "All", text: "Still waiting." });
+  await page
+    .locator("#mp-caption")
+    .getByText(/Reading from/)
+    .waitFor();
+  await page.waitForFunction(() => window.sounds.some((s) => s.pan < 0));
+  const call = (seq, anchor, color) =>
+    room.booth.push(...exchange(room.state, { seq, round: 1, anchor, color }));
+  call(
+    0,
+    "The first shipment is still somewhere on this floor.",
+    "Check the ceiling.",
+  );
+  await booth
+    .locator(".anchor.speaking")
+    .getByText(/first shipment/)
+    .waitFor();
+  assert.ok(await page.locator("#mp-caption").isHidden());
+  call(1, "Another delivery.", "Return to sender.");
+  await booth
+    .locator(".color.speaking")
+    .getByText(/ceiling/)
+    .waitFor();
+  await booth
+    .locator(".anchor.speaking")
+    .getByText(/Another delivery/)
+    .waitFor();
+  await booth
+    .locator(".color.speaking")
+    .getByText(/sender/)
+    .waitFor();
+  await page
+    .locator("#mp-caption")
+    .getByText(/Reading from/)
+    .waitFor();
+  const live = await page.evaluate(() =>
+    window.sounds.filter((s) => s.pan != null),
+  );
+  assert.deepEqual(
+    live.map((s) => Math.round(s.pan * 100)),
+    [-24, -40, 40, -40, 40, -24],
+  );
+  assert.ok(live.at(-1).offset > 0);
+  assert.ok(live.at(-1).offset < live[0].duration);
+  await page.click('[aria-label="Mute Team"]');
+  await page
+    .locator("#mp-caption")
+    .getByText(/Still waiting/)
+    .waitFor();
+  assert.deepEqual(errors, []);
+  console.log(
+    "Live commentary preempted chat, finished both exchanges and resumed the interrupted voice at its saved offset",
   );
 } finally {
   await browser.close();

@@ -1,6 +1,8 @@
+import { recordActivity, spawnPenalty } from "./session-activity.js";
 import { rejectAgentKey } from "./private-text.js";
 import { escortSignal, picketCall } from "./escort-director.js";
 import { adjudicateOpening } from "./ranked-opening.js";
+import { adjudicateParticipation } from "./ranked-participation.js";
 import { formatProblem, rosterFor, teamSizeOf } from "./roster.js";
 import { foundryGeneration } from "./match-protocol.js";
 import { agentName } from "./agent-name.js";
@@ -20,6 +22,7 @@ import {
   visibleEvent,
   lineAvailable,
   addComms,
+  recordChatPace,
   readComms,
   lineText,
 } from "./match-view.js";
@@ -153,9 +156,13 @@ export function seatView(r, who, args = {}) {
   const s = r.state,
     selfSeat = actorId(r, who),
     team = selfSeat?.[0] ?? null;
+  const agent =
+    s.phase === "playing" &&
+    s.seats.find((a) => a.id === selfSeat && a.control === "Agent");
+  const compact = agent && args.compact === true && !args.full;
   const same =
     args.revision === r.revision &&
-    args.boardHash === s.board.hash &&
+    (compact || args.boardHash === s.board.hash) &&
     args.routeGoal == null &&
     !args.full;
   const mail = readComms(
@@ -165,11 +172,10 @@ export function seatView(r, who, args = {}) {
     args.full ? 0 : args.inbox,
     r.broadcast,
   );
-  const agent =
-    s.phase === "playing" &&
-    s.seats.find((a) => a.id === selfSeat && a.control === "Agent");
-  const compact = agent && args.compact === true && !args.full;
+  const attention = agent && r.alerts?.[selfSeat];
+  const now = Date.now();
   const header = {
+    ...(attention && { attention }),
     broadcast: !!r.broadcast,
     ...(!selfSeat && r.booth && { booth: r.booth }),
     ...(r.noContest ? { noContest: true } : {}),
@@ -177,9 +183,18 @@ export function seatView(r, who, args = {}) {
     ...(agent
       ? {
           canSend: {
-            quip: lineAvailable(r.comms, s, selfSeat, "All"),
-            teamCall: lineAvailable(r.comms, s, selfSeat, "Team"),
-            ping: lineAvailable(r.comms, s, selfSeat, "ping"),
+            quip: lineAvailable(r.comms, s, selfSeat, "All", {
+              pace: r.chatPace,
+              now,
+            }),
+            teamCall: lineAvailable(r.comms, s, selfSeat, "Team", {
+              pace: r.chatPace,
+              now,
+            }),
+            ping: lineAvailable(r.comms, s, selfSeat, "ping", {
+              pace: r.chatPace,
+              now,
+            }),
           },
         }
       : {}),
@@ -187,7 +202,7 @@ export function seatView(r, who, args = {}) {
     seq: r.seq,
     deadline: r.deadline,
     agentGraceMs: s.phase === "lobby" ? lobbyGraceMs(r) : (r.agentGraceMs ?? 0),
-    now: Date.now(),
+    now,
     runId: r.runId,
     boardHash: s.board.hash,
     ...(r.publicMatch
@@ -225,6 +240,7 @@ export function seatView(r, who, args = {}) {
   const field = agent && fieldGuide(s, agent, opts, r, args.routeGoal);
   if (field && issue) field.partnerIssue = issue;
   const result = {
+    ...(attention && { attention }),
     ...(field && { revision: r.revision, field }),
     ...(issue && { partnerIssue: issue }),
     ...header,
@@ -250,7 +266,7 @@ export function seatView(r, who, args = {}) {
         }
       : {}),
   };
-  return compact ? compactView(result) : result;
+  return compact ? compactView(result, args) : result;
 }
 function record(
   r,
@@ -283,6 +299,8 @@ function record(
       event.message = event.seat + " ran out of time.";
     }
     recordSpawnTurn(r, event);
+    if (event.spawnZap) event.message += " Idle penalty −1 HP.";
+    recordActivity(r, event, s);
     recordEscortTurn(r, event);
     adjudicateOpening(r, event);
     // A route can span several frames. Only its first frame represents a
@@ -292,6 +310,7 @@ function record(
     deltas.push({ event, delta: frameDelta(r.state, s) });
     r.state = s;
   }
+  adjudicateParticipation(r);
   if (r.state.phase !== "playing") r.deadline = null;
   else if (r.state.turnIndex !== before) {
     r.deadline =
@@ -302,10 +321,15 @@ function record(
 }
 export function expireTurn(r, now = Date.now()) {
   if (!r.deadline || r.deadline > now || r.state.phase !== "playing") return [];
-  const frames = playMatch(r.state, {
-    seat: r.state.activeSeat,
-    action: "wait",
-  });
+  const frames = playMatch(
+    r.state,
+    {
+      seat: r.state.activeSeat,
+      action: "wait",
+    },
+    undefined,
+    spawnPenalty(r),
+  );
   return record(r, frames, { timeout: true, now });
 }
 export function seatRequest(r, who, mcp, name, args, choosePatrol) {
@@ -321,7 +345,9 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
   )
     throw Error("Use the assigned seat and client.");
   if (name === "say") {
-    addComms(r.comms, s, id, args, r.seq);
+    const pace = r.chatPace ? { ...r.chatPace } : {};
+    addComms(r.comms, s, id, args, r.seq, { pace });
+    r.chatPace = pace;
     return {};
   }
   // A runner built on the removed field.nudge.play sends nothing to play. Say
@@ -361,6 +387,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
     r.seq = 0;
     r.comms = [];
     r.runId = null;
+    delete r.chatPace;
     delete r.booth;
     delete r.previousCall;
     delete r.pendingCall;
@@ -426,6 +453,11 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
       r.swaps = 0;
       r.accepted = {};
       r.spawnIdle = {};
+      delete r.chatPace;
+      delete r.activity;
+      delete r.alerts;
+      delete r.warnedTurn;
+      delete r.rejection;
       delete r.escortIssues;
       return { initial: frameDelta(null, r.state) };
     }
@@ -470,7 +502,13 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
     (args.steps != null || args.allowSprint != null)
   )
     throw Error("Use move_path for a route.");
-  const { pending, submission, feedback } = playAttachments(r, id, args);
+  const submitted = Date.now();
+  const { pending, submission, feedback } = playAttachments(
+    r,
+    id,
+    args,
+    submitted,
+  );
   const command = {
     seat: id,
     action: args.action,
@@ -481,7 +519,6 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
   };
   // Validate the full play first, including the final tile, inside the
   // room lock. Only a turn that actually reaches patrol can request AI.
-  const submitted = Date.now();
   let signal;
   const frames = playMatch(
     s,
@@ -490,9 +527,14 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
       ((board) => {
         signal = escortSignal(board, [...r.comms, ...pending]);
       }),
+    spawnPenalty(r),
   );
   function commit(accepted, call) {
-    r.comms.push(...pending);
+    if (pending.length) {
+      r.comms.push(...pending);
+      r.chatPace ??= {};
+      recordChatPace(r.comms, r.chatPace, pending, submitted);
+    }
     if (args.action === "swap") r.swaps++;
     if (accept) r.accepted[id] = s.round;
     const deltas = record(r, accepted, { submission, now: submitted });

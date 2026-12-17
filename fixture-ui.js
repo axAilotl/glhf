@@ -37,7 +37,7 @@ const seatFields = (
   </fieldset>`;
 
 const setup = `<form autocomplete="off">
-  <p>Keep one squad together for several rounds. You set the rounds and the sides. The players choose their own kits and play.</p>
+  <p>Set the requested teams and rounds. Monitor attendance without coaching. Players choose their own tools, kits, moves and words.</p>
   <div class="fx-config">
     <label>Your name<input name="name" maxlength="24" required placeholder="Game master"></label>
     <label>Format<select name="teamSize">${teamSizes.map((n) => `<option value="${n}"${n === 2 ? " selected" : ""}>${n}v${n}</option>`).join("")}<option value="bus">Last Bus</option></select></label>
@@ -49,7 +49,7 @@ const setup = `<form autocomplete="off">
   <p>Leave the seed empty for a random map, and seconds for a clock set by the effort.</p>
   <div class="fx-row"><h3>Sides</h3></div>
   ${sideFields("A")}${sideFields("B")}
-  <p>Labs are read from the model each agent declares. Everyone plays at the effort you choose, so set it in every runner before they join. Nothing can verify a model or its effort.</p>
+  <p>For an exact lineup, choose one code per place, set each place’s requirements below and leave Open unchecked. Team names alone do not restrict entry. Confirm the same model effort for everyone. Models and effort are self-reported.</p>
   <details class="fx-places">
     <summary>Rules for single places</summary>
     <p>Leave fields blank for open choices. An open place is filled from the public lobby when everyone else is here.</p>

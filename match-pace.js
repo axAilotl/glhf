@@ -2,7 +2,7 @@
 // and their sounds all follow this clock, so a step is never cut off by the
 // next one and a whole path arriving in one poll still plays tile by tile.
 import { distance, floorOf, same } from "./board.js";
-import { lengthOf, slideMs } from "./effect-timing.js";
+import { landsAt, lengthOf, slideMs } from "./effect-timing.js";
 import { matchGear } from "./match-effects.js";
 
 export const walkMs = 320;
@@ -104,6 +104,19 @@ export function legsOf(step, id) {
       slide: true,
     }));
   const e = step.after.lastEvent;
+  // Keep a stomp survivor on its tile until impact. A knocked-out unit
+  // that respawns immediately is still marked out in the recorded hit.
+  const impact = step.effects.find(
+    (f) =>
+      ["trample", "Jetpack", "fall"].includes(f.kind) &&
+      f.hits?.some((h) => h.id === id && !h.out),
+  );
+  if (impact && b) {
+    const from = impact.wait + landsAt(impact.kind);
+    return [
+      { a, b, from, to: Math.min(from + slideMs, step.length), slide: true },
+    ];
+  }
   // A belt carries its rider without a stride or a turn of the head.
   const slide = e?.action === "ride" && e.seat === id;
   return [{ a, b, from: 0, to: step.walk, ...(slide && { slide }) }];

@@ -69,7 +69,9 @@ export function checkPath(
     );
   const allowance = movementAllowance(s, allowSprint);
   if (steps.length > allowance)
-    throw Error("Path exceeds the available movement budget.");
+    throw Error(
+      `Path exceeds the available movement budget. ${steps.length} steps requested, ${allowance} moves available.`,
+    );
   const cost = price(steps);
   if (cost > allowance)
     throw Error(

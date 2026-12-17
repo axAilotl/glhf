@@ -50,16 +50,25 @@ export class Matchmaker extends DurableObject {
     await this.sync();
     return session;
   }
-  // The game master's only door. Every answer is the public session view.
+  reportActivity(game, version, alerts) {
+    const id = this.queue.fixtures.reportActivity(game, version, alerts);
+    if (id) this.waiters.wake(id);
+  }
+  // The authenticated game master also sees current attendance alerts.
   async runSession(master, args, ms = 0) {
     const { fixtures } = this.queue;
     const s = fixtures.command(master, args, Date.now());
     if (args.action === "restart_round") await this.restart(s.fixtureId);
     await this.sync();
-    const view = () => fixtures.status(s.fixtureId, Date.now(), args);
+    const view = () => fixtures.masterStatus(s.fixtureId, Date.now(), args);
     const row = view();
     const unread = args.inbox !== undefined && row.inbox > args.inbox;
-    if (!ms || args.action !== "status" || unread || s.ended) return row;
+    const changed =
+      args.alertCursor == null
+        ? row.alerts.length
+        : args.alertCursor !== row.alertCursor;
+    if (!ms || args.action !== "status" || unread || changed || s.ended)
+      return row;
     await this.waiters.wait(s.fixtureId, ms);
     await this.sync();
     return view();
@@ -145,8 +154,7 @@ export class Matchmaker extends DurableObject {
     if (!ms || !row.pollAfterMs) return row;
     // Unread talk or an unmade choice is worth an answer now.
     const unread = cursor.inbox == null ? false : row.inbox > cursor.inbox;
-    const undecided =
-      row.status === "kit" && !row.ready && cursor.inbox == null;
+    const undecided = row.status === "kit" && !row.ready;
     if (unread || undecided) return row;
     await this.waiters.wait(
       ticket,

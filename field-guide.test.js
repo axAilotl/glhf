@@ -94,7 +94,23 @@ test("the Domination projection counts payouts, freezes contests and never mutat
   const middle = s.board.zones[1].tiles;
   s.seats[0].pos = middle[0];
   const before = structuredClone(s);
-  assert.deepEqual(guide(s).domination, {
+  const observed = guide(s);
+  assert.deepEqual(observed.scoreIfClosedNow, { A: 29, B: 18 });
+  assert.deepEqual(
+    observed.objectives.map((g) => [
+      g.owner,
+      g.occupants,
+      g.undefended,
+      g.ownerIfClosedNow,
+      g.paysIfClosedNow,
+    ]),
+    [
+      ["A", [], true, "A", "A"],
+      ["B", ["A1"], true, "A", "A"],
+      ["B", [], true, "B", "B"],
+    ],
+  );
+  assert.deepEqual(observed.domination, {
     pointsLeft: 12,
     afterRound: 9,
     clinchIfHeld: "A",
@@ -106,6 +122,12 @@ test("the Domination projection counts payouts, freezes contests and never mutat
   assert.equal(domination(s).clinchIfHeld, null);
   const closed = play(play(play(play(s, "wait"), "wait"), "wait"), "wait");
   assert.deepEqual(closed.score, { A: 27, B: 18 });
+  assert.deepEqual(guide(s).scoreIfClosedNow, closed.score);
+  const contested = guide(s).objectives[1];
+  assert.deepEqual(contested.occupants, ["A1", "B1"]);
+  assert.equal(contested.ownerIfClosedNow, "B");
+  assert.equal(contested.paysIfClosedNow, null);
+  assert.equal(contested.undefended, false);
   assert.equal(closed.phase, "playing");
 });
 
@@ -299,4 +321,18 @@ test("a whole match with mixed kits reads cleanly and reading changes nothing", 
       else s = play(s, "wait");
     }
   }
+});
+
+test("carried flag shows the same route length to either observer", () => {
+  const s = start("ctf");
+  const a = s.seats[0];
+  a.flag = "B";
+  s.flags.B.carrier = a.id;
+  s.flags.B.at = null;
+  const read = (id) =>
+    guide(s, id).objectives.find((g) => g.carrier === a.id).carrierWalkToChute;
+  assert.ok(read("A1") > 0);
+  assert.equal(read("B1"), read("A1"));
+  a.pos = s.board.chutes.A;
+  assert.equal(read("B1"), 0);
 });

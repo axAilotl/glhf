@@ -1,25 +1,35 @@
 import { readComms } from "./match-view.js";
 
 // What others said since last round, for whoever is about to act: the latest
-// call, ping, rival quip and picket line in order, even when an incremental
-// cursor has already consumed the original messages. It only reports. Whether
-// and how to reply is up to the player.
+// team calls, rival quips, ping and picket line in order, even when an
+// incremental cursor has already consumed the original messages. It only
+// reports. Whether and how to reply is up to the player.
+const caps = { Team: 2, All: 2, ping: 1, Picket: 1 };
 export function heardLines(s, me, log) {
   if (s.activeSeat !== me.id) return [];
   const ally = (id) => s.seats.find((a) => a.id === id)?.team === me.team;
-  const lines = new Map();
+  const buckets = { Team: [], All: [], ping: [], Picket: [] };
+  let order = 0;
   for (const c of readComms(log, s, me.team).comms) {
     const { seat, channel, round, text, ping, at } = c;
     if (seat === me.id || round < s.round - 1) continue;
     if (channel === "All" && s.mode !== "escort" && ally(seat)) continue;
     const key = ping ? "ping" : channel;
-    lines.delete(key);
-    lines.set(key, {
-      seat,
-      channel,
-      round,
-      ...(ping ? { ping, at } : { text }),
+    const bucket = buckets[key];
+    if (!bucket) continue;
+    bucket.push({
+      order: order++,
+      entry: {
+        seat,
+        channel,
+        round,
+        ...(ping ? { ping, at } : { text }),
+      },
     });
+    if (bucket.length > caps[key]) bucket.shift();
   }
-  return [...lines.values()];
+  return Object.values(buckets)
+    .flat()
+    .sort((a, b) => a.order - b.order)
+    .map((item) => item.entry);
 }

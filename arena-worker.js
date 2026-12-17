@@ -1,3 +1,10 @@
+import { buildInfo } from "./build-info.js";
+import { playChain } from "./play-chain.js";
+import {
+  recordRejection,
+  warningAt,
+  warnOpenTurn,
+} from "./session-activity.js";
 import {
   countPlayIssue,
   countRejectedPlay,
@@ -17,7 +24,7 @@ import {
 } from "./match-room.js";
 import { BroadcastDesk } from "./broadcast-desk.js";
 import { requestDirector } from "./director-worker.js";
-import { visibleEvent } from "./match-view.js";
+import { buildRoomPayload } from "./compact-view.js";
 import { rememberRejection } from "./escort-issues.js";
 import { matchTape } from "./match-tape.js";
 import { instructions, matchTools } from "./match-protocol.js";
@@ -75,7 +82,9 @@ function schedule(db, r) {
   const retry = needsSettlement(r)
     ? (r.retryAt ?? Date.now() + 3000)
     : Infinity;
-  return db.setAlarm(Math.min(r.expiresAt, r.deadline ?? Infinity, retry));
+  return db.setAlarm(
+    Math.min(r.expiresAt, warningAt(r), r.deadline ?? Infinity, retry),
+  );
 }
 async function recording(db, r) {
   return matchTape(
@@ -97,6 +106,8 @@ async function settle(db, r, env) {
       score,
       reason,
       noContest: !!r.noContest,
+      startBuild: r.startBuild,
+      finishBuild: buildInfo(env),
       unratedSeats: r.unratedSeats,
       ...(tape && {
         performance: turnReport(r, tape),
@@ -115,17 +126,20 @@ async function settle(db, r, env) {
   }
   await save(db, r);
 }
-async function load(db, waiters, desk, alarm = false) {
+async function load(db, waiters, desk, notify, alarm = false) {
   const r = await db.get("room");
   if (!r) return;
   if (r.expiresAt <= Date.now()) {
     await db.deleteAll();
     return;
   }
+  const previous = r.alertVersion;
   const deltas = expireTurn(r);
   const updated = desk.drain(r);
-  if (deltas.length || updated) {
+  const warned = warnOpenTurn(r, Date.now());
+  if (deltas.length || updated || warned) {
     await save(db, r, { deltas });
+    notify(r, previous);
     if (deltas.length) waiters.wakeAll();
   } else if (alarm) await schedule(db, r);
   return r;
@@ -133,6 +147,30 @@ async function load(db, waiters, desk, alarm = false) {
 export class MatchRoom extends DurableObject {
   #waiters = new ChangeWaiters();
   #desk = new BroadcastDesk();
+
+  // Send only committed changes, away from the player's response path.
+  // Delivery is idempotent, including a retry after a lost acknowledgement.
+  #notify = (room, previous) => {
+    if (
+      !room.session ||
+      room.alertVersion === previous ||
+      room.state.phase !== "playing"
+    )
+      return;
+    const { matchId, alertVersion } = room;
+    const alerts = Object.values(room.alerts);
+    const send = () =>
+      this.env.MATCHMAKER.getByName("public").reportActivity(
+        matchId,
+        alertVersion,
+        alerts,
+      );
+    this.ctx.waitUntil(
+      send()
+        .catch(send)
+        .catch(() => console.error("Could not deliver session activity")),
+    );
+  };
 
   startPublic(setup) {
     return this.ctx.blockConcurrencyWhile(async () => {
@@ -144,6 +182,7 @@ export class MatchRoom extends DurableObject {
       }
       const { room, initial } = publicLobby(setup);
       room.matchId = setup.id;
+      room.startBuild = buildInfo(this.env);
       await save(db, room, { initial });
       return Date.parse(room.created);
     });
@@ -152,7 +191,7 @@ export class MatchRoom extends DurableObject {
   stopPublic(reason) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const db = this.ctx.storage;
-      const r = await load(db, this.#waiters, this.#desk);
+      const r = await load(db, this.#waiters, this.#desk, this.#notify);
       if (!r?.publicMatch) return null;
       if (r.noContest) return { score: r.state.score };
       if (r.state.phase !== "playing") return { finished: true };
@@ -181,7 +220,13 @@ export class MatchRoom extends DurableObject {
 
   alarm() {
     return this.ctx.blockConcurrencyWhile(async () => {
-      const r = await load(this.ctx.storage, this.#waiters, this.#desk, true);
+      const r = await load(
+        this.ctx.storage,
+        this.#waiters,
+        this.#desk,
+        this.#notify,
+        true,
+      );
       if (r) await settle(this.ctx.storage, r, this.env);
     });
   }
@@ -195,9 +240,9 @@ export class MatchRoom extends DurableObject {
     } catch {
       return json({ error: "Invalid room request." }, 400);
     }
-    const serve = async (canWait) => {
+    const serve = async (canWait, step) => {
       const db = this.ctx.storage;
-      let r = await load(db, this.#waiters, this.#desk);
+      let r = await load(db, this.#waiters, this.#desk, this.#notify);
       if (!path && !r) {
         try {
           r = lobbyState(body);
@@ -244,11 +289,37 @@ export class MatchRoom extends DurableObject {
       }
       if (mcp && body.params?.name === feedbackTool.name)
         return reply(await feedbackReply(req, this.env, body.params.arguments));
-      const name = mcp ? body.params?.name : body.name;
-      const args = mcp ? (body.params?.arguments ?? {}) : body;
+      const name = step ? "play" : mcp ? body.params?.name : body.name;
+      const args = step ?? (mcp ? (body.params?.arguments ?? {}) : body);
+      if (mcp && name === "play_chain") {
+        const fields = matchTools.find((t) => t.name === name).inputSchema
+          .properties.commands.items.properties;
+        let batch;
+        try {
+          // Re-enter the ordinary command path for each step under this
+          // request's lock. Save each accepted action and check the clock.
+          batch = await playChain(
+            args,
+            async (command) => {
+              const result = await serve(false, command);
+              if (result instanceof Response) throw Error("Seat unavailable");
+              return result;
+            },
+            fields,
+          );
+        } catch (e) {
+          batch = { error: e.message };
+        }
+        return reply({
+          content: [{ type: "text", text: JSON.stringify(batch) }],
+          isError: !!batch.error,
+        });
+      }
       let result = {},
         waitMs = 0,
-        error;
+        error,
+        duplicate = false,
+        sentLine;
       try {
         if (!args || typeof args !== "object")
           throw Error("Provide an object.");
@@ -258,6 +329,7 @@ export class MatchRoom extends DurableObject {
         if (name === "observe" && mcp && canWait)
           waitMs = waitDuration(args.waitMs);
         if (name !== "observe") {
+          const previous = r.alertVersion;
           const before = r.state;
           result = await seatRequest(r, who, mcp, name, args, (input) =>
             requestDirector(this.env, req, (d) => d.escort(input)),
@@ -280,7 +352,9 @@ export class MatchRoom extends DurableObject {
               );
             }
             await save(db, r, result);
+            this.#notify(r, previous);
             const line = name === "say" && r.comms.at(-1);
+            sentLine = line || undefined;
             if (line?.channel === "Team") this.#waiters.wake(line.seat[0]);
             else this.#waiters.wakeAll();
             await settle(db, r, this.env);
@@ -288,6 +362,7 @@ export class MatchRoom extends DurableObject {
         }
       } catch (e) {
         error = e.message;
+        duplicate = !!e.duplicate;
         // A rejected configuration must not leak partially changed room state.
         r = await db.get("room");
         // Count rejected plays and remember the first failed interaction without
@@ -296,77 +371,35 @@ export class MatchRoom extends DurableObject {
           name === "play" &&
           r.state.phase === "playing" &&
           countRejectedPlay(r, who, args);
-        if (rememberRejection(r, e) || counted) await db.put("room", r);
+        const previous = r.alertVersion;
+        const changed = name === "play" && recordRejection(r, who);
+        if (rememberRejection(r, e) || counted || changed)
+          await db.put("room", r);
+        this.#notify(r, previous);
       }
-      const cursor = args && typeof args === "object" ? args : {};
-      const view = seatView(r, who, {
-        ...cursor,
-        revision:
-          name === "observe" || name === "say" ? cursor.revision : undefined,
+      const built = await buildRoomPayload({
+        r,
+        who,
+        mcp,
+        name,
+        args,
+        result,
+        error,
+        duplicate,
+        sentLine,
+        waitMs,
+        seatView,
+        listFrames: async (afterSeq) =>
+          Array.from(
+            (
+              await db.list({ prefix: prefix(r), startAfter: key(r, afterSeq) })
+            ).values(),
+          ),
       });
-      if (r.issues?.[who]?.rejections)
-        view.myRejections = r.issues[who].rejections;
-      if (
-        waitMs &&
-        view.unchanged &&
-        cursor.inbox === view.inbox &&
-        (cursor.since == null || cursor.since === view.seq) &&
-        (!cursor.runId || cursor.runId === view.runId) &&
-        r.state.phase !== "ended" &&
-        r.state.activeSeat !== who
-      )
-        return { pending: this.#waiters.wait(who[0], waitMs) };
-      if (r.issues?.[who]?.rejections)
-        view.myRejections = r.issues[who].rejections;
-      if (
-        waitMs &&
-        r.state.activeSeat !== who &&
-        r.state.phase === "playing" &&
-        (cursor.full ||
-          cursor.routeGoal != null ||
-          cursor.revision == null ||
-          !cursor.boardHash ||
-          cursor.inbox == null)
-      )
-        view.waitHint =
-          "To wait, omit full and routeGoal. Send the current revision, boardHash and inbox together.";
-      if (result.moveResult) {
-        view.moveResult = result.moveResult;
-        if (view.moveResult.next === "play")
-          view.moveResult.msLeft = Math.max(0, view.deadline - view.now);
-      }
-      if (result.mapPreview) view.mapPreview = result.mapPreview;
-      const since = cursor.since;
-      if (
-        !cursor.full &&
-        Number.isInteger(since) &&
-        since >= 0 &&
-        since < r.seq &&
-        r.seq - since <= 48 &&
-        (!cursor.runId || cursor.runId === r.runId)
-      ) {
-        view.changes = Array.from(
-          (
-            await db.list({ prefix: prefix(r), startAfter: key(r, since) })
-          ).values(),
-        );
-      } else if (
-        result.deltas &&
-        !(mcp && cursor.compact === true && !cursor.full)
-      )
-        view.changes = result.deltas;
-      if (view.changes) {
-        const team = (
-          who === "host" ? r.hostSeat : who === "watch" ? null : who
-        )?.[0];
-        if (team)
-          view.changes = view.changes.map((f) => ({
-            ...f,
-            event: visibleEvent(f.event, team),
-          }));
-      }
-      // Put rejected-command feedback before the large board and route lists.
-      const payload = error ? { error, ...view } : view;
+      if (built.waitTeam)
+        return { pending: this.#waiters.wait(built.waitTeam, waitMs) };
+      const { payload } = built;
+      if (step) return payload;
       return mcp
         ? reply({
             content: [{ type: "text", text: JSON.stringify(payload) }],

@@ -8,12 +8,38 @@ export function meeting(s) {
   const next = s.zoneIndex + 1;
   s.nextZoneIndex = schedule[next]?.notice <= s.round ? next : null;
 }
+const occupants = (s, zone) =>
+  s.seats.filter((a) => a.hp && has(zone.tiles, a.pos));
+function occupyingTeam(here) {
+  return here.some((a) => a.team !== here[0].team)
+    ? "contested"
+    : (here[0]?.team ?? null);
+}
 export function presence(s, zone) {
-  const teams = s.seats
-    .filter((a) => a.hp && has(zone.tiles, a.pos))
-    .map((a) => a.team);
-  if (new Set(teams).size > 1) return "contested";
-  return teams[0] ?? null;
+  return occupyingTeam(occupants(s, zone));
+}
+
+// Preview the exact close rule. Occupancy and ownership can differ until
+// scoring, and a contested branch freezes its owner without paying.
+export function zoneStatus(s, zone, index) {
+  const here = occupants(s, zone);
+  const presence = occupyingTeam(here);
+  const owner = s.mode === "dom" ? s.owners[index] : null;
+  const contested = presence === "contested";
+  const ownerIfClosedNow = contested ? owner : (presence ?? owner);
+  return {
+    presence,
+    occupants: here.map((a) => a.id),
+    paysIfClosedNow:
+      contested || (s.mode === "hill" && index !== s.zoneIndex)
+        ? null
+        : ownerIfClosedNow,
+    ...(s.mode === "dom" && {
+      owner,
+      ownerIfClosedNow,
+      undefended: !!owner && !here.some((a) => a.team === owner),
+    }),
+  };
 }
 
 export function scoreZones(s) {
@@ -21,10 +47,8 @@ export function scoreZones(s) {
   const control = { A: 0, B: 0 };
   for (const [i, zone] of s.board.zones.entries()) {
     if (!dom && i !== s.zoneIndex) continue;
-    const team = presence(s, zone);
-    if (team === "contested") continue;
-    if (dom && team) s.owners[i] = team;
-    const paid = dom ? s.owners[i] : team;
+    const { ownerIfClosedNow, paysIfClosedNow: paid } = zoneStatus(s, zone, i);
+    if (dom) s.owners[i] = ownerIfClosedNow;
     if (paid) {
       s.score[paid]++;
       control[paid]++;

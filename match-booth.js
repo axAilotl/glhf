@@ -11,7 +11,13 @@ export function boothLine(s, before) {
     !before ||
     e.timeout ||
     e.note ||
-    s.comms?.some((c) => c.text && c.round === e.round && c.seq <= e.seq)
+    s.comms?.some(
+      (c) =>
+        c.text &&
+        c.channel === "Picket" &&
+        c.round === e.round &&
+        c.seq <= e.seq,
+    )
   )
     return;
   const actor = s.seats.find((a) => a.id === e.seat);

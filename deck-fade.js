@@ -7,10 +7,13 @@ import * as T from "three";
 import { ease } from "./effect-primitives.js";
 import { openClearance as gap } from "./decks.js";
 
-const ghost = 0.25;
-// How far the floor stays solid around a unit, in tiles.
-const near = 1.9,
-  nearFocus = 3.3;
+// Keep the distant deck visible without thickening anything cut away
+// for the camera. The solid square reaches the far edges of all eight
+// neighbours. Its rounded fade extends another half-width beyond it.
+const deckGhost = 0.375,
+  ghost = 0.25;
+const near = 1.5,
+  nearFocus = 1.75;
 const unitMax = 16,
   focusMax = 4;
 // Nothing on the ground reaches this high, and no rock face hangs this low.
@@ -41,11 +44,12 @@ float fadeSeen(vec3 p) {
   float seen = 1.0;
   ${
     terrain
-      ? `seen = mix(1.0, ${glsl(ghost)}, smoothstep(${glsl(eaves[0])}, ${glsl(eaves[1])}, p.y));
+      ? `seen = mix(1.0, ${glsl(deckGhost)}, smoothstep(${glsl(eaves[0])}, ${glsl(eaves[1])}, p.y));
   if (seen < 1.0) for (int i = 0; i < ${unitMax}; i++) {
     if (i >= fadeUnitCount) break;
     vec4 u = fadeUnits[i];
-    seen = max(seen, 1.0 - smoothstep(u.w * 0.5, u.w, distance(p.xz, u.xz)));
+    vec2 outside = max(abs(p.xz - u.xz) - u.w, vec2(0.0));
+    seen = max(seen, mix(1.0, ${glsl(deckGhost)}, smoothstep(0.0, u.w, length(outside))));
   }`
       : ""
   }
@@ -66,8 +70,8 @@ float fadeSeen(vec3 p) {
   return seen;
 }
 `;
-// Whole samples only, with the rounding spread over neighbouring pixels. A
-// ghost is then one even step and only its soft edge carries any grain.
+// Whole samples only. Spread rounding over neighbouring pixels to keep
+// fractional coverage stable as the camera moves.
 const apply = `
   float seen = fadeSeen(vFade);
   #ifdef ALPHA_TO_COVERAGE
@@ -222,15 +226,17 @@ export function createFade(samples) {
   function seenAt(p, terrain = true) {
     let seen = 1;
     if (terrain) {
-      seen = 1 + (ghost - 1) * smooth(...eaves, p.y);
+      seen = 1 + (deckGhost - 1) * smooth(...eaves, p.y);
       for (const u of uniforms.fadeUnits.value.slice(
         0,
         uniforms.fadeUnitCount.value,
-      ))
-        seen = Math.max(
-          seen,
-          1 - smooth(u.w * 0.5, u.w, Math.hypot(p.x - u.x, p.z - u.z)),
+      )) {
+        const outside = Math.hypot(
+          Math.max(0, Math.abs(p.x - u.x) - u.w),
+          Math.max(0, Math.abs(p.z - u.z) - u.w),
         );
+        seen = Math.max(seen, 1 + (deckGhost - 1) * smooth(0, u.w, outside));
+      }
     }
     for (const f of uniforms.fadeFocus.value.slice(
       0,

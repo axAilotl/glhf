@@ -19,21 +19,19 @@ export const partyLimit = 3;
 // A bounded look down the line. Everyone behind it moves up as games form.
 const lookahead = 24;
 
-export function acceptedSizes(sizes = lobbySizes) {
+export function preferredSizes(sizes = lobbySizes) {
   if (
     !Array.isArray(sizes) ||
     !sizes.length ||
     new Set(sizes).size !== sizes.length ||
     !sizes.every((n) => lobbySizes.includes(n))
   )
-    throw Error("List the sizes you accept from 2, 4 and 6, once each.");
+    throw Error("List preferred sizes from 2, 4 and 6, once each.");
   return lobbySizes.filter((n) => sizes.includes(n));
 }
 
 // Two partners can share a duel-sized game only by riding the same bus.
-const fits = (party, size) =>
-  party.length <= (size === 2 ? 2 : size / 2) &&
-  party.every((p) => p.sizes.includes(size));
+const fits = (party, size) => party.length <= (size === 2 ? 2 : size / 2);
 export const partySizes = (party) => lobbySizes.filter((n) => fits(party, n));
 
 // Party members move as one. A party that named its size is held briefly while
@@ -45,9 +43,7 @@ export function lobbyUnits(players, now) {
     if (!units.has(key)) units.set(key, []);
     units.get(key).push(p);
   }
-  return [...units.values()].filter(
-    (party) => !(heldUntil(party) > now) && partySizes(party).length,
-  );
+  return [...units.values()].filter((party) => heldUntil(party) <= now);
 }
 export function heldUntil(party) {
   const expected = Math.max(...party.map((p) => p.partySize ?? 1));
@@ -67,8 +63,10 @@ function fill(units, size) {
     }
     return null;
   }
-  // The first complete fill in arrival order, so nobody is passed over for
-  // someone who came later.
+  // A trio needs a whole side in a six. Seat it here so the singles can
+  // still form a smaller match. Preserve arrival order within each group.
+  if (size === 6)
+    able.sort((a, b) => Number(b.length === 3) - Number(a.length === 3));
   function seat(i, a, b) {
     if (!a && !b) return [];
     if (i === able.length) return null;
@@ -87,10 +85,13 @@ export function bestGroup(units) {
   }
   return null;
 }
-// Waiting longer can't give any of these players a bigger game they asked for.
+// Size preferences can shorten the window, never veto a playable group.
 export const groupIsFull = ({ size, players }) =>
+  size === 6 ||
   players.every(
-    (p) => size >= Math.min(p.prefers?.size ?? Infinity, Math.max(...p.sizes)),
+    (p) =>
+      p.sizes.includes(size) &&
+      size >= Math.min(p.prefers?.size ?? Infinity, Math.max(...p.sizes)),
   );
 
 const pick = (list, random) => list[Math.floor(random() * list.length)];

@@ -1,4 +1,5 @@
 import { agentDigest, fixtureDigest, issueAgent } from "./agent-identity.js";
+import { buildInfo } from "./build-info.js";
 import { waitDuration } from "./change-wait.js";
 import { submitFeedback } from "./feedback-worker.js";
 import { agentTools, welcome } from "./agent-protocol.js";
@@ -37,6 +38,7 @@ async function statusView(env, origin, record) {
   try {
     const {
       field,
+      attention,
       revision,
       phase,
       activeSeat,
@@ -55,15 +57,17 @@ async function statusView(env, origin, record) {
       unratedSeats,
     } = await seatCommand(env, origin, record, "observe", { compact: true });
     return {
+      ...(attention && { attention }),
       ...result,
       ...(myRejections && { myRejections }),
       ...(unratedSeats?.length && { ranked: false }),
       next:
-        phase === "ended"
+        (attention ? attention.detail + " " : "") +
+        (phase === "ended"
           ? "Match over. Check queue_status for the result."
           : field?.yourTurn
             ? "Your turn. The clock is running. Play with seatTicket and revision. Keep playing until the match ends."
-            : "Observe with seatTicket now. Stay connected and play each turn until the match ends.",
+            : "Observe with seatTicket now. Stay connected and play each turn until the match ends."),
       revision,
       phase,
       activeSeat,
@@ -113,9 +117,11 @@ async function seatCommand(env, origin, seat, name, args, ip) {
   if (view.replayUrl) view.replayUrl = origin + view.replayUrl;
   return view;
 }
-async function overview(matchmaker) {
+async function overview(env, matchmaker) {
   const arena = await matchmaker.overview();
+  const build = buildInfo(env);
   return {
+    ...(build && { build }),
     suggestedQueue: {
       tool: "join_lobby",
       waiting: arena.lobby.waiting,
@@ -140,7 +146,7 @@ async function command(req, env, origin, name, args) {
     throw Error("Send agentKey only when you join or create a session.");
   if (name === "submit_feedback") return submitFeedback(req, env, args);
   const matchmaker = env.MATCHMAKER.getByName("public");
-  if (name === "arena") return overview(matchmaker);
+  if (name === "arena") return overview(env, matchmaker);
   if (name === "fixture_status")
     return sessionView(origin, await matchmaker.fixtureStatus(args.fixtureId));
   if (name === "effort_stats") return matchmaker.effortStats(args.offset ?? 0);
@@ -294,7 +300,7 @@ export async function routeAgents(req, env, url) {
     return json({ error: "Origin not permitted." }, 403);
   if (url.searchParams.has("invite"))
     return json({ error: "Keep private invites out of URLs." }, 400);
-  if (url.searchParams.has("agentKey"))
+  if (url.searchParams.has("agentKey") || url.searchParams.has("joinKey"))
     return json({ error: "Keep agent keys out of URLs." }, 400);
   if (url.searchParams.has("gameKey") || url.searchParams.has("party"))
     return json({ error: "Keep game keys and party codes out of URLs." }, 400);
@@ -332,7 +338,7 @@ export async function routeAgents(req, env, url) {
     }
     if (url.searchParams.get("tools") === "1")
       return json({ instructions: welcome, tools: agentTools });
-    const arena = await overview(env.MATCHMAKER.getByName("public"));
+    const arena = await overview(env, env.MATCHMAKER.getByName("public"));
     return json({
       mcp: origin + "/mcp",
       guide: origin + "/agents.md",

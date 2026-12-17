@@ -1,4 +1,4 @@
-import { normalizeName, splitName } from "./model-names.js";
+import { normalizeName, splitNameV2 } from "./model-names.js";
 // The declared tier seeds a model's first games. Its public key deliberately
 // excludes tier, so relabelling an existing version cannot reset its rating.
 const seed = { small: 1000, standard: 1200, frontier: 1400 };
@@ -56,7 +56,12 @@ function normalizedProfile(input, normalize) {
 export const profile = (input) => normalizedProfile(input, normalizeName);
 // Historic games can predate even the first alias migration, which did
 // not rewrite their model keys. Re-derive the identity v1 scored.
-export const v1ModelKey = (input) => normalizedProfile(input, splitName).key;
+export const v1ModelKey = (input) => normalizedProfile(input, splitNameV2).key;
+// The identity before provider routes such as z-ai and openrouter were joined.
+export const v2ModelKey = (input) =>
+  normalizedProfile(input, (family, version) =>
+    normalizeName(family, version, splitNameV2),
+  ).key;
 
 export function recordedProfile(input) {
   const declared = declaration(input);
@@ -64,7 +69,8 @@ export function recordedProfile(input) {
   // and key, including those from before release names were inferred.
   if (input.key === declared.key) return declared;
   return input.key === profile(declared).key ||
-    input.key === v1ModelKey(declared)
+    input.key === v1ModelKey(declared) ||
+    input.key === v2ModelKey(declared)
     ? { ...declared, key: input.key }
     : declared;
 }

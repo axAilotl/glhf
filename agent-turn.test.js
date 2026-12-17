@@ -29,7 +29,7 @@ test("overlong or malformed attachments never cancel a legal play or consume unu
   const result = play({
     action: "move_path",
     steps: route.steps,
-    teamCall: "x".repeat(183),
+    teamCall: "x".repeat(501),
     quip: "OK",
     note: "bad\ncaption",
   });
@@ -41,7 +41,7 @@ test("overlong or malformed attachments never cancel a legal play or consume unu
   assert.equal(m.next, "play");
   assert.ok(m.msLeft > 0 && m.msLeft <= r.deadline - before.now);
   assert.equal(r.deadline, before.deadline);
-  assert.match(m.omitted.teamCall, /160/);
+  assert.match(m.omitted.teamCall, /500/);
   assert.match(m.omitted.note, /180/);
   assert.equal(m.omitted.quip, undefined);
   assert.deepEqual(
@@ -50,21 +50,29 @@ test("overlong or malformed attachments never cancel a legal play or consume unu
   );
   assert.equal(r.state.lastEvent.note, undefined);
   assert.equal(seatView(r, "A1").canSend.teamCall, true);
-  assert.equal(seatView(r, "A1").canSend.quip, false);
+  assert.equal(seatView(r, "A1").canSend.quip, true);
   assert.throws(
-    () => seatRequest(r, "A1", true, "say", { text: "x".repeat(161) }),
+    () =>
+      seatRequest(r, "A1", true, "say", {
+        channel: "All",
+        text: "x".repeat(161),
+      }),
     /160/,
+  );
+  assert.throws(
+    () => seatRequest(r, "A1", true, "say", { text: "x".repeat(501) }),
+    /500/,
   );
   const end = play({
     action: "wait",
-    teamCall: "a".repeat(160),
+    teamCall: "a".repeat(500),
     note: "b".repeat(180),
   });
   assert.equal(end.moveResult.turnEnded, true);
   assert.equal(end.moveResult.next, "observe");
   assert.equal(end.moveResult.msLeft, 0);
   assert.equal(end.moveResult.omitted, undefined);
-  assert.equal(r.comms[1].text.length, 160);
+  assert.equal(r.comms[1].text.length, 500);
   assert.equal(r.state.lastEvent.note.length, 180);
 });
 
@@ -112,15 +120,27 @@ test("compact observations retain usable sprint routes, both floors, seat metada
   assert.ok(!JSON.stringify(compact).includes("Opposing plan"));
   assert.deepEqual(compact.field.objectives, full.field.objectives);
   assert.deepEqual(compact.options.targets, full.options.targets);
-  assert.deepEqual(compact.seats, full.seats);
+  assert.deepEqual(
+    compact.seats,
+    full.seats.map(
+      ({ id, team, name, control, model, effort, rating, agentId }) => ({
+        id,
+        team,
+        name,
+        control,
+        ...(model && { model }),
+        ...(effort && { effort }),
+        ...(rating != null && { rating }),
+        ...(agentId && { agentId }),
+      }),
+    ),
+  );
   assert.deepEqual(compact.fixture, full.fixture);
   assert.deepEqual(
     compact.options.routes.map((x) => x.steps),
     full.options.routes.map((x) => x.steps),
   );
-  assert.ok(
-    JSON.stringify(compact).length < JSON.stringify(full).length * 0.75,
-  );
+  assert.ok(JSON.stringify(compact).length < JSON.stringify(full).length * 0.5);
   assert.ok(seatView(r, "A1", { compact: true, full: true }).board);
   assert.ok(seatView(r, "watch", { compact: true }).board);
   for (const route of full.options.routes)

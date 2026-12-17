@@ -12,7 +12,7 @@ import { line, workersFor, escortEnd } from "./escort.js";
 import { bank, newFlags, ctfClose } from "./modes/ctf.js";
 import { meeting, scoreZones } from "./modes/zones.js";
 import { assignChaser, picketers, patrolRound } from "./match-patrol.js";
-import { landing, worldEffects, expireEffects } from "./match-world.js";
+import { damage, landing, worldEffects, expireEffects } from "./match-world.js";
 import {
   copyMatch,
   courier,
@@ -273,7 +273,7 @@ export function matchOptions(s, id = s.activeSeat) {
 
 // One immutable event per accepted tile or interaction. A command can never
 // continue into a new activation, even when disabled teammates are skipped.
-export function playMatch(state, cmd, onPatrol) {
+export function playMatch(state, cmd, onPatrol, zap = false) {
   if (state.phase !== "playing") throw Error("The match is over.");
   const { action, seat = state.activeSeat, target, allowSprint = false } = cmd;
   const a = courier(state, seat);
@@ -364,5 +364,9 @@ export function playMatch(state, cmd, onPatrol) {
   }
   s.lastEvent = { seat, action, sprint: false, target: at, message: "" };
   s.lastEvent.message = a.name + " · " + interact(s, actor, action, at);
+  if (action === "wait" && zap) {
+    damage(s, actor, 1);
+    s.lastEvent.spawnZap = 1;
+  }
   return [s, ...advanceTurn(s, onPatrol)];
 }

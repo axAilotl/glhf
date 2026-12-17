@@ -156,7 +156,7 @@ export function titleBar(s, replay) {
       safe(event.timeout ? "timeout" : event.action)
     : "";
   const label = s.unratedSeats?.length
-    ? "Unrated · idle opening " + s.unratedSeats.join(", ")
+    ? "Unrated · inactive " + s.unratedSeats.join(", ")
     : s.fixture
       ? "Exhibition · A " +
         s.fixture.teamA +

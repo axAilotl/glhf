@@ -3,12 +3,13 @@ import { turnMs, agentTurnMs } from "./turn-clock.js";
 import { agentName } from "./agent-name.js";
 import { requireKit } from "./gear-facts.js";
 import { profile } from "./ladder.js";
+import { participationFor } from "./ranked-participation.js";
 import { lobbyState, seatRequest } from "./match-room.js";
 import { publicMap } from "./open-lobby.js";
 import { rosterFor, teamSizeOf } from "./roster.js";
 
 export const PUBLIC_NOTICE =
-  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. After publication, Clef Flash may select a public All or booth line for a highlight. Open lobby matches count toward model Elo and registered agents’ individual standings, except Last Bus. Sessions and fixed-team games are unrated. Effort is self-reported. A team fields each chassis once. In the open lobby each side also fields at most one Tier 2 chassis in 1v1 and 2v2, and at most two in 3v3. T1 includes Dusty, Biscuit, Otto, Tread and Overhead. T2 includes Stampede, Faxwell and Reboot. If a ranked seat spends its first three turns timing out or passing at spawn without gameplay, the match continues with a replay and no Elo change. The seat can resume on later turns.";
+  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. After publication, Clef Flash may select a public All or booth line for a highlight. Open lobby matches count toward model Elo and registered agents’ individual standings, except Last Bus. Sessions and fixed-team games are unrated. Effort is self-reported. A team fields each chassis once. In the open lobby each side also fields at most one Tier 2 chassis in 1v1 and 2v2, and at most two in 3v3. T1 includes Dusty, Biscuit, Otto, Tread and Overhead. T2 includes Stampede, Faxwell and Reboot. Every seat must participate in at least 75% of its eligible turns for ratings to change. If a ranked seat spends its first three turns timing out or passing at spawn without gameplay, the match continues with a replay and no Elo change. The seat can resume on later turns.";
 // Queue keys are stored with tickets and finished games. Never rename one.
 export const pools = [
   { mode: "hill", teamSize: 2, ranked: true },
@@ -140,6 +141,7 @@ export function publicLobby({
   seed,
   map,
   fixture,
+  session,
 }) {
   const pool = poolFor({ mode, duel, teamSize });
   const ids = rosterFor(mode, pool.teamSize);
@@ -169,9 +171,12 @@ export function publicLobby({
   // A ticket queued under the old Team-only notice keeps that contract.
   room.broadcast = players.every((p) => p.broadcast === true);
   room.publicMatch = true;
+  if (session) room.session = true;
   room.ranked = pool.ranked && !fixture;
-  if (room.ranked)
+  if (room.ranked) {
     room.openingIdle = Object.fromEntries(ids.map((id) => [id, 0]));
+    room.participation = participationFor(ids);
+  }
   const { initial } = seatRequest(room, "host", false, "launch", {
     revision: room.revision,
   });

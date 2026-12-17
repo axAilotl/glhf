@@ -106,12 +106,12 @@ try {
   s = await play({
     action: "move_path",
     ...anyWalk(seats[first].field).play,
-    teamCall: "x".repeat(170),
+    teamCall: "x".repeat(501),
     quip: "No stairs, no problem.",
     actionSource: "fallback",
     messageSource: "original",
   });
-  assert.match(s.moveResult.omitted.teamCall, /160/);
+  assert.match(s.moveResult.omitted.teamCall, /500/);
   assert.ok(s.moveResult.executed > 0);
   assert.ok(!s.changes);
   while (s.phase === "playing") {

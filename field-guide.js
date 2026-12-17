@@ -3,15 +3,16 @@
 // Nothing here picks a target or a play. The server's current options remain
 // authoritative after every accepted step.
 import { CONNECTORS, atFloor, canRide, floorOf, has, same } from "./board.js";
+import { sizeOf } from "./drives.js";
 import { drive, linkAt, BELT_RIDE } from "./ground.js";
 import { arenaGraph, flood, tileIndex, tilePoint } from "./board-size.js";
 import { occupied } from "./match-world.js";
-import { presence } from "./modes/zones.js";
+import { zoneStatus } from "./modes/zones.js";
 import { actionEffects } from "./action-effects.js";
 import { crateHP } from "./gear-facts.js";
 import { incoming } from "./blast.js";
 import { line } from "./escort.js";
-import { returnRound } from "./modes/ctf.js";
+import { remainingWalk, returnRound } from "./modes/ctf.js";
 import {
   dispatchWarning,
   domination,
@@ -21,9 +22,9 @@ import {
 import { heardLines } from "./heard-lines.js";
 
 const rules = {
-  hill: "At round close, the only team standing in the active meeting scores 1. An empty or contested meeting scores 0.",
-  dom: "At round close, a branch with one team on it becomes theirs. Each owned branch pays 1, also when empty. A branch with both teams on it pays nobody and keeps its owner.",
-  ctf: "The rival flag on your own chute scores 1. A lead at round close wins. Equal captures in a round return both flags and play goes on.",
+  hill: "At round close, the only team standing in the active meeting scores 1. An empty or contested meeting scores 0. Tied at the cap, sole final control wins.",
+  dom: "At round close, a branch with one team on it becomes theirs. Each owned branch pays 1, also when empty. A branch with both teams on it pays nobody and keeps its owner. Tied at the cap, more paying branches wins.",
+  ctf: "The rival flag on your own chute scores 1. A lead at round close wins. Equal captures in a round return both flags and play goes on. At the cap, a sole carrier wins, then the shorter carrier walk to its own chute. Equal progress draws.",
 };
 
 function escortGoal(s, objectives) {
@@ -93,21 +94,23 @@ function goals(s) {
         {
           name: z.name,
           tiles: z.tiles,
-          presence: presence(s, z),
+          ...zoneStatus(s, z, i),
           ...(hill
             ? {
                 kind: i === s.zoneIndex ? "active" : "next",
                 start: b.schedule[i].start,
                 end: b.schedule[i].end,
               }
-            : { kind: "branch", owner: s.owners[i] }),
+            : { kind: "branch" }),
         },
       ];
     });
   if (s.mode === "ctf")
     return ["A", "B"].flatMap((team) => {
       const { at, carrier } = s.flags[team];
-      const pos = at ?? s.seats.find((a) => a.id === carrier)?.pos;
+      const holder = carrier && s.seats.find((a) => a.id === carrier);
+      const pos = at ?? holder?.pos;
+      const remaining = holder && remainingWalk(s, holder);
       return [
         ...(pos
           ? [
@@ -117,6 +120,11 @@ function goals(s) {
                 name: team + " flag",
                 tiles: [pos],
                 carrier,
+                ...(holder && {
+                  carrierWalkToChute: Number.isFinite(remaining)
+                    ? remaining
+                    : null,
+                }),
                 returnRound: returnRound(s.flags[team]),
               },
             ]
@@ -436,13 +444,18 @@ function status(a, round) {
     ...(a.boxes && { boxes: a.boxes }),
   };
 }
-const kit = ({ bot, weapon, utility }) => ({ bot, weapon, utility });
+const kit = ({ bot, weapon, utility }) => ({
+  bot,
+  size: sizeOf[bot],
+  weapon,
+  utility,
+});
 
 export function fieldGuide(
   s,
   me,
   options,
-  { deadline, revision, spawnIdle, comms = [] },
+  { deadline, revision, spawnIdle, alerts, comms = [] },
   routeGoal,
 ) {
   const active = s.activeSeat === me.id;
@@ -456,6 +469,9 @@ export function fieldGuide(
     if (g.kind === "bus") convoyGuide(s, me, options.routes, objective);
     return objective;
   });
+  const scoreIfClosedNow = { ...s.score };
+  for (const g of objectives)
+    if (g.paysIfClosedNow) scoreIfClosedNow[g.paysIfClosedNow]++;
   const idle = spawnIdle?.[me.id];
   const damage = hazards(s);
   const damaged = s.crates.flatMap((at, i) =>
@@ -466,6 +482,7 @@ export function fieldGuide(
   return {
     seat: me.id,
     yourTurn: active,
+    ...(alerts?.[me.id] && { attention: alerts[me.id] }),
     active: s.activeSeat,
     next: s.nextSeats,
     round: s.round,
@@ -479,7 +496,12 @@ export function fieldGuide(
     ...(s.mode === "escort"
       ? escortBrief(s, objectives)
       : { goal: rules[s.mode] }),
+    ...(["hill", "dom"].includes(s.mode) && { scoreIfClosedNow }),
     ...(s.mode === "dom" && { domination: domination(s) }),
+    ...(objectives.some((g) => g.climbAt) && {
+      floorRule:
+        "climbAt marks a crossing. Use the climb step to change floors. The use action operates gear.",
+    }),
     you: {
       ...kit(me),
       pos: me.pos,

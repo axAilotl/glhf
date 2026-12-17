@@ -36,6 +36,9 @@ import { kitStats } from "./match-kit.js";
 import { courier } from "./match-movement.js";
 import { matchTools } from "./match-protocol.js";
 import { pushPlan } from "./match-world.js";
+import { actionEffects } from "./action-effects.js";
+import { legsOf, matchStep } from "./match-pace.js";
+import { landsAt } from "./effect-timing.js";
 
 const gear = [...weapons, ...utilities];
 const me = [10, 8];
@@ -452,7 +455,7 @@ test("each chassis walks, rides, climbs, falls and gets pushed as stated", () =>
       belts = stated["Belts carry it"],
       links = stated.Connectors,
       fall = stated["Fall damage"],
-      pushed = stated["Pushed by"];
+      pushed = stated["Ordinary shove by"];
     assert.equal(+tier, chassisTier(bot));
     assert.equal(drive, driveOf[bot]);
     const a = courier(stage({ bot }));
@@ -511,24 +514,193 @@ test("each chassis walks, rides, climbs, falls and gets pushed as stated", () =>
   }
 });
 
-test("Stampede disables whatever it lands on", () => {
-  const big = { bot: "Stampede", utility: "Jetpack" };
-  for (const id of ["B1", "A2"]) {
-    let s = stage(big, { place: { [id]: { pos: east(1), shield: 2 } } });
-    s = play(s, "trample", { target: east(1) });
-    assert.equal(hp(s, id), 0);
-    assert.deepEqual(courier(s).pos, east(1));
-    s = back(s);
-    assert.equal(courier(s).cooldowns.trample, 1);
-    assert.equal(courier(back(s)).cooldowns.trample, undefined);
-    s = stage(big, { place: { [id]: east(2) } });
-    assert.equal(hp(play(s, "use_utility", { target: east(2) }), id), 0);
-    s = stage(big, { map: { voids: [east(1, 1)] }, place: { [id]: east(1) } });
-    courier(s).pos = east(0, 1);
-    assert.equal(hp(play(s, "east"), id), 0);
+const big = { bot: "Stampede", utility: "Jetpack" };
+const stompHP = {
+  Dusty: 0,
+  Biscuit: 0,
+  Overhead: 0,
+  Otto: 1,
+  Faxwell: 2,
+  Reboot: 2,
+  Tread: 3,
+  Stampede: 5,
+};
+test("all three stomp paths use chassis size, including allies, shields and anchored targets", () => {
+  assert.deepEqual(Object.keys(stompHP).sort(), [...bots].sort());
+  for (const [bot, left] of Object.entries(stompHP)) {
+    for (const action of ["trample", "use", "use_utility", "east"]) {
+      const drop = action === "east";
+      const at = east(1);
+      const id = action === "use" ? "A2" : "B1";
+      let s = stage(big, {
+        others: { [id]: { bot } },
+        place: { [id]: { pos: at, shield: 2 } },
+        map: drop ? { voids: [east(1, 1)] } : {},
+      });
+      if (drop) courier(s).pos = east(0, 1);
+      if (action === "use") s = play(s, "swap");
+      const initial = structuredClone(s);
+      const opts = matchOptions(s);
+      const damage = hp(s, id) - left;
+      const row = guideTables
+        .chassis()
+        .split("\n")
+        .find((line) => line.startsWith("| " + bot + " |"));
+      assert.equal(Number(row.split("|")[5]), damage);
+      if (drop) {
+        const route = opts.routes.find((r) => same(r.to, at));
+        assert.equal(route.fallDamage, 1);
+        assert.deepEqual(route.stomp, {
+          id,
+          damage,
+          knockback: left ? east(2) : null,
+        });
+      } else {
+        const view = actionEffects(s, courier(s), opts.targets)[action];
+        const effect = view.results.find((r) => same(r.at, at));
+        assert.equal(effect.hp[id], -damage);
+        assert.equal(
+          view.spends.cooldown,
+          action === "trample" ? 2 : undefined,
+        );
+        if (left) assert.deepEqual(effect.moved[id], east(2));
+        else assert.deepEqual(effect.out, [id]);
+      }
+      const after = play(s, action, drop ? {} : { target: at });
+      assert.deepEqual(s, initial);
+      assert.equal(hp(after, id), left, bot + " " + action);
+      assert.deepEqual(courier(after, id).pos, left ? east(2) : null);
+      assert.deepEqual(courier(after, "A1").pos, at);
+      assert.equal(hp(after, "A1"), drop ? 8 : 9);
+      assert.equal(
+        courier(after, "A1").jetCharges,
+        action.startsWith("use") ? 2 : 3,
+      );
+      assert.equal(
+        courier(after, "A1").cooldowns.trample,
+        action === "trample" ? 2 : undefined,
+      );
+      if (left) {
+        const step = matchStep(s, after);
+        const [leg] = legsOf(step, id);
+        assert.equal(leg.slide, true);
+        assert.equal(
+          leg.from,
+          landsAt(drop ? "fall" : action === "trample" ? "trample" : "Jetpack"),
+        );
+        assert.ok(leg.to <= step.length);
+      }
+    }
   }
+});
+
+test("only adjacent Trample recharges, with ledge and Jetpack combos still legal", () => {
+  const s = stage(big, {
+    map: { voids: [east(2, 1)] },
+    place: { B1: east(1, 1), B2: east(2), A2: east(4) },
+    others: {
+      B1: { bot: "Dusty" },
+      B2: { bot: "Stampede" },
+      A2: { bot: "Biscuit" },
+    },
+  });
+  courier(s).pos = east(0, 1);
+  const first = play(s, "trample", { target: east(1, 1) });
+  assert.equal(hp(first, "B1"), 0);
+  assert.equal(courier(first).actionsLeft, 0);
+  const drop = play(first, "move_path", { steps: ["east"] });
+  assert.equal(hp(drop, "B2"), 5);
+  assert.equal(hp(drop, "A1"), 8);
+  assert.equal(courier(drop).cooldowns.trample, 2);
+  assert.deepEqual(courier(drop, "B2").pos, east(3));
+  const next = back(drop);
+  assert.equal(courier(next).cooldowns.trample, 1);
+  assert.equal(matchOptions(next).targets.trample, undefined);
+  assert.throws(
+    () => play(next, "trample", { target: east(3) }),
+    /available action/,
+  );
+  const fly = play(next, "use_utility", { target: east(4) });
+  assert.equal(hp(fly, "A2"), 0);
+  assert.equal(courier(fly).cooldowns.trample, 1);
+  assert.equal(hp(fly, "A1"), 8);
+  const ready = back(fly);
+  assert.equal(courier(ready).cooldowns.trample, undefined);
+  assert.ok(has(matchOptions(ready).targets.trample, east(3)));
+});
+
+test("a last-HP ledge stomp resolves first, and an empty drop is still safe", () => {
+  for (const bot of ["Biscuit", "Stampede"]) {
+    const s = stage(big, {
+      map: { voids: [east(1, 1)] },
+      place: { A1: { pos: east(0, 1), hp: 1 }, B1: east(1) },
+      others: { B1: { bot } },
+    });
+    const route = matchOptions(s).routes.find((r) => same(r.to, east(1)));
+    assert.equal(route.wouldDisable, true);
+    const result = play(s, "east");
+    const step = matchStep(s, result);
+    const falls = step.effects.filter((e) => e.kind === "fall");
+    assert.equal(falls.length, 1);
+    assert.deepEqual(falls[0].hits, [
+      { id: "B1", at: east(1), out: bot === "Biscuit" },
+    ]);
+    if (bot === "Biscuit") {
+      // B1 acts next and respawns immediately after the double knockout.
+      assert.deepEqual(result.lastEvent.disabled, ["B1", "A1"]);
+      assert.equal(result.lastEvent.respawn, "B1");
+      assert.equal(hp(result, "B1"), 3);
+    } else {
+      assert.deepEqual(result.lastEvent.disabled, ["A1"]);
+      assert.equal(hp(result, "B1"), 5);
+      assert.deepEqual(courier(result, "B1").pos, east(2));
+    }
+    assert.equal(hp(result, "A1"), 0);
+    assert.match(result.lastEvent.message, /1 fall damage/);
+    courier(s, "B1").pos = east(3);
+    assert.equal(hp(play(s, "east"), "A1"), 1);
+  }
+});
+
+test("a blocked survivor goes sideways or prevents landing, while a wounded one can be finished", () => {
+  const s = stage(big, {
+    place: { B1: east(1) },
+    others: { B1: { bot: "Stampede" } },
+    map: { walls: [east(2)], crates: [[11, 7]] },
+  });
+  const hit = play(s, "trample", { target: east(1) });
+  assert.deepEqual(courier(hit, "B1").pos, [11, 9]);
+  s.board.walls.push([11, 9]);
+  assert.equal(matchOptions(s).targets.trample, undefined);
+  assert.ok(!has(matchOptions(s).targets.use_utility, east(1)));
+  assert.throws(
+    () => play(s, "use_utility", { target: east(1) }),
+    /available action/,
+  );
+  assert.equal(courier(s).jetCharges, 3);
+  courier(s, "B1").hp = 4;
+  assert.equal(hp(play(s, "trample", { target: east(1) }), "B1"), 0);
+});
+
+test("Jetpack knockback follows the last horizontal step, dropping cargo before arrival", () => {
+  const s = stage(big, {
+    mode: "ctf",
+    place: { B1: { pos: [11, 7], flag: "A" } },
+    others: { B1: { bot: "Stampede" } },
+  });
+  Object.assign(s.flags.A, { at: null, carrier: "B1" });
+  const after = play(s, "use_utility", { target: [11, 7] });
+  assert.deepEqual(courier(after, "B1").pos, [12, 7]);
+  assert.equal(courier(after, "B1").flag, null);
+  assert.deepEqual(after.flags.A.at, after.board.flags.A);
+  assert.equal(hp(after, "B1"), 5);
+  assert.equal(courier(after).cooldowns.trample, undefined);
+});
+
+test("Last Bus partners are protected and ordinary shoves and Transpose keep their rules", () => {
   const coop = stage(big, { mode: "escort", place: { A2: east(1) } });
   assert.equal(matchOptions(coop).targets.trample, undefined);
+  assert.ok(!has(matchOptions(coop).targets.use_utility, east(1)));
   coop.workers[0].pos = south(1);
   assert.equal(
     play(coop, "trample", { target: south(1) }).workers[0].hp,

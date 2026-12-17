@@ -125,7 +125,7 @@ export function handoff(s, a, target) {
 }
 // Compare only live, carried flags. Using the remaining walk instead of a
 // straight line respects walls, broken crates, decks and chassis permissions.
-function remainingWalk(s, carrier) {
+export function remainingWalk(s, carrier) {
   const board = { ...s.board, crates: s.crates };
   const graph = arenaGraph(board, carrier.bot, [], carrier.team);
   const { dist } = flood(graph, [tileIndex(board, carrier.pos)]);

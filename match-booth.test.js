@@ -33,8 +33,8 @@ test("the Booth calls a shove off a contested point without speaking for a playe
   assert.match(line.text, /Carbon cleared the tie at Returns/);
   assert.deepEqual(after, copy);
   assert.equal(boothLine({ ...after, selfSeat: "B1" }, s), undefined);
-  for (const channel of ["All", "Picket", "Team"]) {
-    assert.equal(
+  for (const channel of ["All", "Team"]) {
+    assert.ok(
       boothLine(
         {
           ...after,
@@ -42,9 +42,18 @@ test("the Booth calls a shove off a contested point without speaking for a playe
         },
         s,
       ),
-      undefined,
     );
   }
+  assert.equal(
+    boothLine(
+      {
+        ...after,
+        comms: [{ text: "Line", round: s.round, seq: 27, channel: "Picket" }],
+      },
+      s,
+    ),
+    undefined,
+  );
   after.lastEvent.note = "Taking Returns for the point.";
   assert.equal(boothLine(after, s), undefined);
 });

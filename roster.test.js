@@ -145,7 +145,8 @@ for (const [mode, map] of ["hill", "ctf", "dom"].flatMap((mode) => [
     while (room.state.phase === "playing") {
       const s = room.state;
       const id = s.activeSeat;
-      if (s.turnIndex !== turn) {
+      const freshTurn = s.turnIndex !== turn;
+      if (freshTurn) {
         turn = s.turnIndex;
         turns.push(id);
         const ahead = turnOrder(mode, 6, "A", s.round)
@@ -158,10 +159,10 @@ for (const [mode, map] of ["hill", "ctf", "dom"].flatMap((mode) => [
       const { canSend } = seatView(room, id);
       const play = {
         ...plan(room, id),
-        ...(canSend.teamCall ? { teamCall: "Covering " + id } : {}),
-        ...(canSend.quip ? { quip: id + " was here." } : {}),
+        ...(freshTurn && canSend.teamCall ? { teamCall: "Covering " + id } : {}),
+        ...(freshTurn && canSend.quip ? { quip: id + " was here." } : {}),
       };
-      if (canSend.ping)
+      if (freshTurn && canSend.ping)
         seatRequest(room, id, true, "say", { ping: "GO", at: [2, 2] });
       entries.push(
         ...seatRequest(room, id, true, "play", {
@@ -254,7 +255,7 @@ test("the busiest full-length 3v3 CTF fits every recording limit", (t) => {
     const me = () => room.state.seats.find((a) => a.id === id);
     const { canSend } = seatView(room, id);
     if (canSend.teamCall)
-      seatRequest(room, id, true, "say", { text: line(160) });
+      seatRequest(room, id, true, "say", { text: line(500) });
     if (canSend.quip)
       seatRequest(room, id, true, "say", { text: line(160), channel: "All" });
     if (canSend.ping)
@@ -299,7 +300,13 @@ test("the busiest full-length 3v3 CTF fits every recording limit", (t) => {
   assert.throws(() =>
     normalizeMatchTape({
       ...tape,
-      public: [...tape.public, tape.public.at(-1)],
+      public: [
+        ...tape.public,
+        ...Array.from({ length: 21 }, () => ({
+          ...tape.public.findLast((c) => c.seat === "A1" && c.channel === "Team" && !c.ping),
+          seq: tape.events.length,
+        })),
+      ],
     }),
   );
 });

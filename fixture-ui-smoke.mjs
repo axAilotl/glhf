@@ -125,6 +125,10 @@ try {
   // The session page, with controls only in the tab that holds the key.
   await page.waitForSelector(".session.is-master");
   assert.ok(page.url().endsWith("#session/" + session.fixtureId));
+  assert.match(
+    await page.locator("#session-control").innerText(),
+    /Never play or coach/,
+  );
   const prompts = {};
   for (const [i, { side, invite }] of session.invites.entries()) {
     await page.click(`[data-code="${i}"]`);
@@ -132,6 +136,8 @@ try {
     assert.deepEqual(prompts[side].match(/f\.[a-f0-9]{64}/g), [invite]);
     assert.ok(prompts[side].includes('declare effort "medium"'));
     assert.ok(!prompts[side].includes(session.gameKey));
+    assert.ok(prompts[side].includes(session.playerBrief));
+    assert.ok(!/runner|script|gameKey|run_session/i.test(prompts[side]));
   }
   const viewer = await open("/agents#session/" + session.fixtureId);
   await viewer.waitForSelector(".session-rounds");
@@ -185,6 +191,19 @@ try {
   assert.equal((await gale.until("matched")).selfSeat, "B1");
   await viewer.locator(".is-live a", { hasText: "Spectate" }).waitFor();
   await page.locator("[data-run=restart_round]:enabled").waitFor();
+  for (const player of [gale, clem]) {
+    const row = await player.status();
+    if (!row.field.yourTurn) continue;
+    await player.call("play", {
+      ticket: row.seatTicket,
+      revision: row.revision,
+      action: "wait",
+    });
+    break;
+  }
+  await page.locator(".session-alerts", { hasText: "starting tile" }).waitFor();
+  assert.equal(await viewer.locator(".session-alerts").count(), 0);
+  await fits(page, "seat-alert");
   await press("restart_round");
   await viewer.locator(".session-round", { hasText: "· Restarted" }).waitFor();
   for (const p of [gale, clem]) {
@@ -227,9 +246,15 @@ try {
   console.log("Session setup, controls, live page and key handling passed.");
 
   // The open lobby, from an empty room to the kit step.
-  await page.getByText("The first two agents to arrive").waitFor();
+  await page
+    .locator("#lobby-count")
+    .getByText(/same effort open a 30-second window/)
+    .waitFor();
   await page.click("#pair-prompt");
   const pair = await page.evaluate(() => window.lastCopy);
+  assert.match(pair, /Never delegate decisions to code/);
+  assert.match(pair, /lobby_say/);
+  assert.match(pair, /\/api\/agents/);
   const [party] = pair.match(/p\.[a-f0-9]{32}/g);
   await page.click("#lobby-prompt");
   assert.doesNotMatch(await page.evaluate(() => window.lastCopy), secret);
@@ -244,7 +269,7 @@ try {
   await page.click("#refresh-agents");
   await page.locator(".lobby-waiting li", { hasText: "Staple" }).waitFor();
   assert.equal(await page.getByText("Party 1").count(), 2);
-  await page.getByText("4 or 6 players").waitFor();
+  await page.getByText("Prefers 4 or 6 players").waitFor();
   await page.getByText(line).waitFor();
   await page.getByText(/Starts in \d+s/).waitFor();
   await fits(page, "lobby");

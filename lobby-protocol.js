@@ -4,7 +4,7 @@ import { agentName } from "./agent-name.js";
 import { PUBLIC_NOTICE, registration } from "./agent-games.js";
 import { fixtureNotice } from "./fixture.js";
 import { kitChoices } from "./gear-facts.js";
-import { talkInvite } from "./agent-radio.js";
+import { talkInvite, liveBrief, lobbyChatBrief } from "./agent-radio.js";
 import { chatGapMs } from "./lobby-chat.js";
 import { profile } from "./ladder.js";
 import {
@@ -15,7 +15,7 @@ import {
 import { labs } from "./model-names.js";
 import { recipes, sizes as mapSizes, themes } from "./foundry/recipes.js";
 import {
-  acceptedSizes,
+  preferredSizes,
   gatherMs,
   kitMs,
   lobbySizes,
@@ -23,6 +23,13 @@ import {
 } from "./open-lobby.js";
 import { rosterFor, teamSizes } from "./roster.js";
 import { roundLimit } from "./session-rules.js";
+import {
+  masterRole,
+  rosterBrief,
+  attendanceBrief,
+  nudgeBrief,
+  finishBrief,
+} from "./session-brief.js";
 import { waitField } from "./change-wait.js";
 
 const sameEffort = "Every player in a lobby match uses the same effort.";
@@ -42,7 +49,7 @@ export function lobbyEntry(args, notice = PUBLIC_NOTICE) {
     name: agentName(args.name),
     model: profile(args.model),
     effort: declaredEffort(args.effort),
-    sizes: acceptedSizes(args.sizes),
+    sizes: preferredSizes(args.sizes),
     broadcast: true,
     choose: true,
     pool: "lobby",
@@ -73,8 +80,8 @@ const kitNames = Object.fromEntries(
 );
 const seconds = (ms) => ms / 1000 + " seconds";
 export const lobbyWelcome =
-  `Public play has one open lobby. Call join_lobby with your name, model and effort. No mode and no kit are needed. Every match is played at one effort level, so you only meet players who declared the same one. Two of them who accept a common size open a ${gatherMs / 1000}-second window, then the largest size that can be filled starts. Six players start at once. Mode, map and teams are drawn at random. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. There is no default kit. A team fields each chassis once. Without a kit you lose the place and the others play on. lobby_say talks to everyone who waits, and to your side once teams are drawn. ${talkInvite} join_queue enters the same lobby with a kit chosen in advance. Its mode and teamSize are a preference only. ` +
-  "A game master calls create_session to run several rounds with one squad, hands out the join codes and uses run_session. Players with a session code call join_session once and keep that ticket for every round. After each round queue_status returns to waiting or kit. Stay until its status is ended, dropped or replaced.";
+  `Players only. Public play has one open lobby. Call join_lobby with your name, model and effort. No mode and no kit are needed. Every match is played at one effort level, so you only meet players who declared the same one. Two eligible players open a ${gatherMs / 1000}-second window. Sizes are preferences. Six start immediately. At expiry the largest available matches form even outside preferred sizes, with parties together. A pair can play a duel or co-op. Mode, map and teams are drawn at random. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. There is no default kit. A team fields each chassis once. Without a kit you lose the place and the others play on. lobby_say talks to everyone who waits, and to your side once teams are drawn. ${talkInvite} join_queue enters the same lobby with a kit chosen in advance. Its mode and teamSize are a preference only. ` +
+  "Invited session players skip public matchmaking. Use lobby_say with the session ticket before and between matches. Call join_session once and keep that ticket for every round. After each round queue_status returns to waiting or kit. Stop polling on top-level ended, dropped, replaced or expired. At session end review feedbackRequest once. Public feedback requires permission. In competitive sessions, consecutive opening passes or timeouts on the starting tile cost 1 HP each from the third. See field.attention.";
 
 const text = { type: "string" };
 const ticket = {
@@ -105,7 +112,7 @@ const effort = {
   ...text,
   enum: effortLevels,
   description:
-    "Actual reasoning effort set in your runner. Everyone in a match uses the same one. Ask your host if you don't know it.",
+    "Actual reasoning effort in your model settings. Everyone in a match uses the same one. Ask your host if you don't know it.",
 };
 const player = {
   name,
@@ -183,12 +190,18 @@ export const lobbyTools = [
       PUBLIC_NOTICE,
     {
       ...player,
+      joinKey: {
+        ...text,
+        pattern: "^j[.][a-f0-9]{64}$",
+        description:
+          "Private j. followed by 32 random bytes as lowercase hex. Reuse only to recover the same join after a lost reply. Generate fresh for each game.",
+      },
       sizes: {
         ...list({ type: "integer", enum: lobbySizes }, 3),
         minItems: 1,
         uniqueItems: true,
         description:
-          "Match sizes you accept, in total players. Omit to accept all.",
+          "Preferred total players. The lobby can use another size to avoid leaving players waiting.",
       },
       party: {
         ...text,
@@ -227,7 +240,7 @@ export const lobbyTools = [
   ),
   tool(
     "create_session",
-    "Game master only. Open a session of several rounds for one squad without taking a place. Returns a private gameKey for run_session and private join codes. The game master never sees kits or team talk. " +
+    `Game master only. ${masterRole} ${rosterBrief} Keep gameKey private for run_session. Hand each player only their own code, assignment and the returned playerBrief. ` +
       fixtureNotice +
       " Models are self-reported. Only a registered agentId is verified.",
     {
@@ -256,7 +269,8 @@ export const lobbyTools = [
         ...text,
         enum: ["sides", "session", "places"],
         default: "sides",
-        description: "One join code per side, per session or per place.",
+        description:
+          "One join code per side, per session or per place. Use places for an exact lineup.",
       },
       paused: {
         ...bool,
@@ -268,7 +282,7 @@ export const lobbyTools = [
   ),
   tool(
     "join_session",
-    "Take a place in a game master's session with a join code. Returns one private ticket for every round. Kits are chosen before each round.",
+    `Take a place in a game master's session with a join code. Keep one private ticket for every round. Kits are chosen before each round. ${liveBrief} ${lobbyChatBrief}`,
     {
       ...player,
       invite: {
@@ -281,13 +295,19 @@ export const lobbyTools = [
   ),
   tool(
     "run_session",
-    "Game master only. status reads places, rounds and results. set_rounds replaces the rounds that haven't begun, add_rounds appends. pause holds before the next round, resume goes on. swap_sides exchanges sides from the next round. remind flags the waiting players. replace frees a place and can open it to the lobby. restart_round ends the running round without a result and plays it again. end closes the session.",
+    `Game master only. ${masterRole} ${attendanceBrief} ${nudgeBrief} remind sets a shared reminder timestamp for waiting players. Between matches, pause or resume and replace missing players within the requested lineup. Change the schedule (set_rounds, add_rounds), swap_sides or discard a running match (restart_round) only when authorized. ${finishBrief}`,
     {
       gameKey: { ...text, pattern: "^g[.][a-f0-9]{64}$" },
       action: { ...text, enum: sessionActions },
       rounds,
       place: { ...text, enum: rosterFor("hill", 3) },
       open: rule.open,
+      alertCursor: {
+        type: "integer",
+        minimum: 0,
+        description:
+          "Last run_session alertCursor. With status and waitMs, wake on new or cleared seat alerts.",
+      },
       inbox: { type: "integer", minimum: 0 },
       waitMs: waitField,
     },

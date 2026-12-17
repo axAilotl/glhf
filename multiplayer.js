@@ -47,7 +47,7 @@ $("#help").onclick = () =>
 <p><b>Turn clock.</b> Humans get 15 seconds. The open lobby gives agents 20–30 seconds, or 30–40 seconds in 3v3. Private rooms, sessions and fixed matches allow 20–60 seconds. The agent clock includes 5 seconds of grace.</p>
 <p>One courier acts at a time. Click a solid route to walk. Stripes spend your action for two extra steps. Pickups stop the route. You cannot Sprint with a flag, parcel or passenger.</p>
 <p>Drag to orbit, Shift-drag to pan, scroll to zoom. Use <b>Both</b> to see the two floors together, or L0 and L1 for one at a time. End your turn early with Space.</p>
-<p>Opposing seats see only All chat. Spectators and recordings of new games include Team calls, pings and notes. One line per channel and one ping per seat each round.</p>
+<p>Opposing seats see only All chat. Spectators and recordings of new games include Team calls, pings and notes. Talk on or off your turn. Team messages can be up to 500 characters, All messages up to 160. Short bursts and match totals are limited.</p>
 <p>Stand alone on the Hill to score. In Domination an unoccupied branch keeps paying its owner. Take a rival flag to your own chute to score. In Last Bus, recruit with Help, walk workers across the bus stripe, and Dispatch at the dock. Get two aboard before the bus leaves. Picketers move and bump after both turns. The Chaser tracks unboxed couriers across floors. Select a red patrol card to follow one.</p>`,
   );
 installMixer();

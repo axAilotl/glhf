@@ -4,7 +4,12 @@ import { normalizeArena } from "./arenas.js";
 import { inside } from "./board-size.js";
 import { maxBoothPairs } from "./broadcast.js";
 import { bots, weapons, utilities } from "./catalog.js";
-import { actionSource, lineText, messageSource } from "./match-view.js";
+import {
+  actionSource,
+  chatLimits,
+  lineText,
+  messageSource,
+} from "./match-view.js";
 import { recordedProfile } from "./ladder.js";
 import { formatProblem, rosterFor, teamSizes } from "./roster.js";
 import { validClock, declaredEffort } from "./match-effort.js";
@@ -22,7 +27,7 @@ const seatFields =
     " ",
   );
 const eventFields =
-  "seat action message from to target sprint stop respawn announcement disabled seq round turnIndex remaining revision timeout idleAtSpawn note blasts slides".split(
+  "seat action message from to target sprint stop respawn announcement disabled seq round turnIndex remaining revision timeout idleAtSpawn spawnZap note blasts slides".split(
     " ",
   );
 function select(keys, value, previous) {
@@ -247,11 +252,22 @@ export function normalizeMatchTape(raw) {
         new Set(idle).size === idle.length &&
         idle.every((id) => ids.includes(id)),
     );
-  // One All line per seat each round, plus a Team line and a ping when the
-  // spectator feed is recorded. Never lower the original allowance.
+  // Bound per-seat and total public lines while preserving legacy recordings
+  // and full Team strategy text for replay analysis.
   const broadcast = raw.initial.broadcast === true;
-  const lines = ids.length * board.roundCap * (broadcast ? 3 : 1);
+  const maxTeam = broadcast ? Math.max(chatLimits.Team.match, board.roundCap) : 0;
+  const maxAll = Math.max(chatLimits.All.match, board.roundCap);
+  const maxPing = broadcast ? Math.max(chatLimits.ping.match, board.roundCap) : 0;
+  const maxPicket = board.mode === "escort" ? board.roundCap : 0;
+  const lines = ids.length * (maxTeam + maxAll + maxPing) + maxPicket;
   check(array(raw.public, Math.max(broadcast ? 360 : 180, lines)));
+  const counts = new Map();
+  let picketCount = 0;
+  const bump = (key, max) => {
+    const n = (counts.get(key) ?? 0) + 1;
+    check(n <= max);
+    counts.set(key, n);
+  };
   const tape = {
     version: 4,
     id: raw.id,
@@ -303,6 +319,10 @@ export function normalizeMatchTape(raw) {
             c.text == null,
         );
       else check(typeof c.text === "string" && c.text.trim());
+      if (npc) check(++picketCount <= maxPicket);
+      else if (c.ping != null) bump(c.seat + ":ping", maxPing);
+      else if (c.channel === "Team") bump(c.seat + ":Team", maxTeam);
+      else bump(c.seat + ":All", maxAll);
       return {
         seat: c.seat,
         channel: c.channel,
@@ -310,7 +330,16 @@ export function normalizeMatchTape(raw) {
         round: c.round,
         seq: c.seq,
         at: c.at ?? null,
-        ...(c.ping ? { ping: c.ping } : { text: lineText(c.text, 160) }),
+        ...(c.ping
+          ? { ping: c.ping }
+          : {
+              text: lineText(
+                c.text,
+                c.channel === "Team"
+                  ? chatLimits.Team.chars
+                  : chatLimits.All.chars,
+              ),
+            }),
         ...(!npc &&
           !c.ping &&
           c.messageSource !== undefined && {
@@ -363,6 +392,8 @@ export function normalizeMatchTape(raw) {
             num(event.idleAtSpawn, event.round) &&
             event.idleAtSpawn > 0,
         );
+      if (event.spawnZap != null)
+        check(event.spawnZap === 1 && event.idleAtSpawn >= 3);
       // Older captures have no command boundaries. Do not turn each step
       // of a historical route into a separately submitted action.
       if (!event.timeout && e.actionSource !== undefined)

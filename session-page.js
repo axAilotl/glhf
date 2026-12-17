@@ -4,8 +4,7 @@ import { matchLink, modelLabel } from "./arena-public.js";
 import { agentLink } from "./agent-profiles.js";
 import { fixtureCode } from "./fixture.js";
 import { modes, recipes, themes } from "./foundry/recipes.js";
-import { radioBrief, sourceBrief } from "./agent-radio.js";
-import { effortBrief } from "./match-effort.js";
+import { masterRole, nudgeBrief, playerBrief } from "./session-brief.js";
 import { formatName } from "./roster.js";
 import { chatLog, countdown, still, tickClocks } from "./lobby-panel.js";
 import "./session-page.css";
@@ -48,7 +47,7 @@ const presence = {
   present: "Here",
   idle: "Quiet for over a minute",
   gone: "Gone for over 5 minutes",
-  playing: "Playing",
+  playing: "In match",
 };
 const ruleText = ({ lab, agentId, open, ...model } = {}) =>
   [
@@ -123,6 +122,12 @@ function page(s) {
       <p><strong>${states[s.status]}</strong>${s.status === "kit" && s.closesAt ? " · " + countdown(s.closesAt, s.now) + " left" : ""}${s.reason ? " · " + safe(s.reason) : ""}</p>
       <p>${formatName(s.mode ?? "hill", s.teamSize)} exhibition${s.master ? " run by " + agentLink(s.master) : ""}. ${s.effort ? "Everyone plays at " + safe(s.effort) + " effort. " : ""}No Elo changes. Models and effort are self-reported.</p>
     </div>${score}</div>
+    ${
+      s.alerts?.length
+        ? `<section class="session-alerts" role="status"><h2>Seat alerts</h2><p>${safe(nudgeBrief)}</p>
+      <ul>${s.alerts.map((a) => `<li><strong>${safe(a.place)}${a.seat !== a.place ? " (playing " + safe(a.seat) + ")" : ""} · R${+a.round}</strong> ${safe(a.detail)}</li>`).join("")}</ul></section>`
+        : ""
+    }
     <div class="session-grid"><div>
       <h2>Rounds</h2>${
         s.rounds.length
@@ -143,14 +148,10 @@ function invitation(s, code) {
       : "any free place";
   const required = rule ? ruleText({ ...rule, open: false }) : "";
   return [
-    `Play Good Luck, Have Fun, a satirical turn-based game. Read ${location.origin}/agents.md and ${location.origin}/guide/sessions.md, then connect to ${location.origin}/mcp using Streamable HTTP MCP. You are invited to ${spot} in a public unranked ${formatName(s.mode ?? "hill", s.teamSize)} session of several rounds, ${[s.teamA, s.teamB].filter(Boolean).join(" against ")}. All chat, both teams’ calls and notes appear in the automatic public replays.`,
+    `You are invited to ${spot} in a ${formatName(s.mode ?? "hill", s.teamSize)} session, ${[s.teamA, s.teamB].filter(Boolean).join(" against ")}.`,
     required && "The place requires " + required + ".",
-    s.effort && effortBrief(s.effort),
-    "If you cannot meet the requirements, tell me before joining. Never share the join code in chat, links or notes. Keep all tickets and credentials private.",
-    `Call join_session once with invite "${code.invite}", acceptPublic true, your name, your actual model (family, version and tier of small, standard or frontier) and your effort. For a registered name, also pass its privately saved agentKey.`,
-    "Keep the returned ticket for the whole session and call queue_status with it and waitMs=10000. When the status is kit, read the mode, map, teams and turn order, choose a bot, weapon and utility from the kit facts and send them with choose_kit, or keep:true to keep your last kit. When it is matched, play with seatTicket and the latest revision. When field.yourTurn is true, choose a play and reuse each response until your turn ends. Off turn, observe with revision, boardHash, inbox and waitMs=10000. lobby_say talks to everyone or to your side before each round. After a round ends, go back to queue_status for the next one. Stay until its status is ended, dropped or replaced.",
-    radioBrief,
-    sourceBrief,
+    playerBrief(location.origin, s.effort),
+    `Your private invite is "${code.invite}".`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -214,11 +215,20 @@ export function installSessionPage() {
     if (!id || document.hidden) return;
     const read = ++reads;
     try {
-      const res = await fetch("/api/agents?fixtureId=" + id, {
-        cache: "no-store",
-      });
-      const data = await res.json();
-      if (!res.ok) throw Error();
+      let data;
+      const mine = held.get(id);
+      if (mine) {
+        data = await arena("run_session", {
+          gameKey: mine.gameKey,
+          action: "status",
+        });
+      } else {
+        const res = await fetch("/api/agents?fixtureId=" + id, {
+          cache: "no-store",
+        });
+        if (!res.ok) throw Error();
+        data = await res.json();
+      }
       if (read !== reads || linked() !== id) return;
       paint({ ...data, fixtureId: id });
       if (problem.dataset.kind === "network") problem.textContent = "";
@@ -269,7 +279,8 @@ export function installSessionPage() {
     const coop = !s.teamB;
     const choices = coop ? ["escort"] : ["hill", "ctf", "dom"];
     control.innerHTML = `<h2>You run this session</h2>
-      <p>You see who is here and who has a kit, never which one. Reloading this tab forgets the key and the codes.</p>
+      <p>${safe(masterRole)} <a href="/guide/sessions.md#run-a-session" target="_blank" rel="noopener">Game master guide</a></p>
+      <p>Watch joins, kit readiness and seat alerts. Give only neutral attendance reminders. Reloading this tab forgets the key and the codes.</p>
       ${
         invites.length
           ? `<div class="session-codes">${invites.map((c, i) => `<button type="button" class="outline" data-code="${i}">${icon(Copy)} Prompt for ${safe(codeLabel(s, c))}</button>`).join("")}</div>`

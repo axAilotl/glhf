@@ -19,15 +19,32 @@ function settled(pieces, focus) {
   return fade;
 }
 
-test("the upper floor is a ghost away from units and solid around them", () => {
+test("all nine upper tiles stay solid through their corners before fading", () => {
   const fade = settled([{ id: "A1", at: at(0, gap, 0) }], null);
-  assert.equal(fade.seenAt(at(0, gap, 0)), 1);
-  assert.equal(fade.seenAt(at(6, gap, 0)), 0.25);
-  const edge = fade.seenAt(at(1.4, gap, 0));
-  assert.ok(edge > 0.25 && edge < 1);
+  for (const x of [-1.5, -1, 0, 1, 1.5])
+    for (const z of [-1.5, -1, 0, 1, 1.5])
+      assert.equal(fade.seenAt(at(x, gap, z)), 1);
+  const far = fade.seenAt(at(6, gap, 0));
+  assert.equal(far, 0.375);
+  const edge = fade.seenAt(at(2, gap, 0));
+  const corner = fade.seenAt(at(2, gap, 2));
+  assert.ok(far < corner && corner < edge && edge < 1);
   // The ground never fades by itself, and objectives upstairs stay readable.
   assert.equal(fade.seenAt(at(6, 0.7, 0)), 1);
   assert.equal(fade.seenAt(at(6, gap, 0), false), 1);
+});
+
+test("the solid area follows each upper unit, even away from camera focus", () => {
+  const pieces = [
+    { id: "A1", at: at(-6, gap, -6) },
+    { id: "B1", at: at(4, gap, 4) },
+  ];
+  const fade = settled(pieces, "A1");
+  assert.equal(fade.seenAt(at(5.5, gap, 5.5)), 1);
+  pieces[1].at = at(5, gap, 4);
+  fade.update(pieces, "A1", 16);
+  assert.equal(fade.seenAt(at(6.5, gap, 5.5)), 1);
+  assert.ok(fade.seenAt(at(2.5, gap, 4)) < 1);
 });
 
 test("the unit in focus wins over a solid floor and over other units", () => {

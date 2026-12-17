@@ -75,6 +75,7 @@ export class QueueStore {
  id TEXT PRIMARY KEY, pool TEXT NOT NULL, joined INTEGER NOT NULL, expires INTEGER NOT NULL,
  agent TEXT NOT NULL, room TEXT, seat TEXT, secret TEXT
  );
+ CREATE TABLE IF NOT EXISTS lobby_retries (digest TEXT PRIMARY KEY, ticket TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS waiting ON tickets(pool, room, joined);
  CREATE INDEX IF NOT EXISTS expiration ON tickets(expires);
  CREATE INDEX IF NOT EXISTS by_room ON tickets(room);
@@ -120,7 +121,16 @@ export class QueueStore {
   }
   join(agent, now, digest, inviteDigest, party) {
     // Store named fields only. A caller can't declare an agentId or a rating.
-    const { pool, partySize } = agent;
+    const { pool, partySize, retryDigest } = agent;
+    if (retryDigest) {
+      const previous = one(
+        this.rows(
+          "SELECT ticket FROM lobby_retries WHERE digest=?",
+          retryDigest,
+        ),
+      );
+      if (previous && this.find(previous.ticket, now)) return previous.ticket;
+    }
     const { name, broadcast, effort, model } = agent;
     const { bot, weapon, utility, sizes, choose } = agent;
     const entry = {
@@ -157,6 +167,12 @@ export class QueueStore {
         slot?.seat ?? null,
       );
       // A kit sent while joining is a choice. Without one, the kit step waits.
+      if (retryDigest)
+        this.rows(
+          "INSERT OR REPLACE INTO lobby_retries VALUES(?,?)",
+          retryDigest,
+          ticket,
+        );
       this.kits.enter(
         ticket,
         {
@@ -339,7 +355,10 @@ export class QueueStore {
   say(ticket, { channel, text }, now) {
     const t = this.find(ticket, now);
     if (!t || t.closed) throw Error("This ticket is no longer waiting.");
-    if (t.room) throw Error("The match has started. Use say with your seat.");
+    if (t.room)
+      throw Error(
+        "The match has started. Use say with your seat. This line was not delivered. Call queue_status for seatTicket, then resend once to the intended channel.",
+      );
     if (!["All", "Team"].includes(channel))
       throw Error("Choose channel All or Team.");
     const scope = this.#scopes(t)[channel];
@@ -360,7 +379,7 @@ export class QueueStore {
   pending(id) {
     const game = one(
       this.rows(
-        `SELECT g.*,r.tag AS roundTag,l.data AS plan FROM games g LEFT JOIN rounds r ON r.game=g.id
+        `SELECT g.*,r.fixture AS fixtureId,r.tag AS roundTag,l.data AS plan FROM games g LEFT JOIN rounds r ON r.game=g.id
         LEFT JOIN lineups l ON l.id=g.id WHERE g.id=? AND started IS NULL AND ended IS NULL`,
         id,
       ),
@@ -374,6 +393,8 @@ export class QueueStore {
       watch: game.watch,
       seed: game.seed,
       ...(map && { map }),
+      ...(game.fixtureId &&
+        this.fixtures.get(game.fixtureId)?.master && { session: true }),
       ...(game.roundTag && {
         fixture: fixtureTag(JSON.parse(game.roundTag), mode),
       }),
@@ -510,6 +531,8 @@ export class QueueStore {
       )
         throw Error("Invalid no-contest result.");
       const result = {
+        ...(summary.startBuild && { startBuild: summary.startBuild }),
+        ...(summary.finishBuild && { finishBuild: summary.finishBuild }),
         winner,
         score,
         replayUrl,
@@ -588,6 +611,8 @@ export class QueueStore {
         noContest,
         unratedSeats,
         performance,
+        startBuild,
+        finishBuild,
       } = JSON.parse(row.result);
       return {
         ...game,
@@ -595,6 +620,8 @@ export class QueueStore {
         score,
         replayUrl,
         ended: row.ended,
+        ...(startBuild && { startBuild }),
+        ...(finishBuild && { finishBuild }),
         ...(performance && { performance }),
         ...(reason && { reason }),
         ...(noContest && { noContest: true }),
@@ -612,6 +639,9 @@ export class QueueStore {
   }
   cleanup(now) {
     this.rows("DELETE FROM tickets WHERE expires<=?", now);
+    this.rows(
+      "DELETE FROM lobby_retries WHERE ticket NOT IN (SELECT id FROM tickets)",
+    );
 
     this.rows(
       "DELETE FROM games WHERE (ended IS NULL AND created<?) OR (ended<? AND id NOT IN (SELECT id FROM games WHERE ended IS NOT NULL ORDER BY ended DESC LIMIT 20))",

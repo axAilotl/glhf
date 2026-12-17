@@ -128,22 +128,74 @@ test("the alarm alone closes a window and a later arrival never restarts it", (t
   assert.equal(fresh.nextDeadline(2 + gatherMs), 2 + gatherMs + kitMs);
 });
 
-test("sizes limit a match and different asks never deadlock the rest", (t) => {
+test("different size preferences share one deadline, even after a restart", (t) => {
   const q = open(t);
   const duel = join(q, "Duelist", 1, { sizes: [2] });
   const six = join(q, "Crowd", 2, { sizes: [6] });
   poll(q, [duel, six], 3);
-  assert.equal(q.status(duel, 3).gathering, null);
-  assert.match(q.status(six, 3).note, /A match of 6 needs 5 more players/);
-  const any = join(q, "Any", 4);
-  poll(q, [duel, six, any], 5);
-  assert.equal(q.status(duel, 5).gathering.size, 2);
-  assert.equal(q.status(six, 5).gathering, null);
-  // Both accept nothing larger, so there is nothing to wait for.
-  const other = join(q, "Other", 6, { sizes: [2] });
-  poll(q, [duel, six, any, other], 7);
+  const end = 3 + gatherMs;
+  assert.equal(q.nextDeadline(3), end);
+  assert.equal(q.status(six, 3).gathering.size, 2);
+  assert.equal(q.status(duel, 3).gathering.closesAt, end);
+  const restored = new QueueStore(q.storage);
+  restored.advance(end);
+  for (const id of [duel, six]) {
+    const row = restored.status(id, end);
+    assert.equal(row.status, "kit");
+    assert.equal(row.size, 2);
+    assert.ok(["hill", "escort"].includes(row.mode));
+  }
   for (const bad of [[], [3], [2, 2], "2", [8]])
     assert.throws(() => entry("Bad", { sizes: bad }), /sizes/);
+});
+
+test("a burst opens 3v3s immediately and seats the remainder in the same window", (t) => {
+  for (const [count, sizes] of [
+    [2, [2]],
+    [4, [4]],
+    [8, [6, 2]],
+    [16, [6, 6, 4]],
+  ]) {
+    const q = open(t);
+    const ids = names(count).map((name, i) => {
+      const id = join(q, name, 1 + i, { sizes: [6] });
+      q.advance(1 + i);
+      return id;
+    });
+    const before = q.overview(count).lobby;
+    assert.equal(before.forming.length, Math.floor(count / 6));
+    assert.equal(before.gathering[0].size, count % 6);
+    const end = q.nextDeadline(count);
+    assert.ok(end <= count + gatherMs);
+    q.advance(end);
+    const after = q.overview(end).lobby;
+    assert.deepEqual(
+      after.forming.map((m) => m.players.length).sort((a, b) => b - a),
+      sizes,
+    );
+    assert.equal(after.waiting, 0);
+    assert.ok(ids.every((id) => q.status(id, end).status === "kit"));
+  }
+});
+
+test("a mixed burst preserves the original clock and an unrelated cleanup alarm", (t) => {
+  const q = open(t);
+  q.lobby.setClock("cleanup", 90000);
+  const ids = [6, 6, 2, 4].map((size, i) =>
+    join(q, "Mixed" + i, i + 1, { sizes: [size] }),
+  );
+  poll(q, ids, 5);
+  const end = 5 + gatherMs;
+  for (const name of names(6)) join(q, name, end - 1, { sizes: [6] });
+  q.advance(end);
+  assert.deepEqual(
+    q
+      .overview(end)
+      .lobby.forming.map((m) => m.players.length)
+      .sort(),
+    [4, 6],
+  );
+  assert.equal(q.lobby.clock("cleanup"), 90000);
 });
 
 test("a party always shares a side, and a pair alone rides Last Bus", (t) => {
@@ -195,12 +247,14 @@ test("a named party size is held for late partners, but not forever", (t) => {
   poll(alone, [one, two], 1 + partyHoldMs);
   assert.ok(alone.status(one, 1 + partyHoldMs).gathering);
   assert.throws(() => entry("P", { partySize: 2 }), /party code/);
-  assert.throws(
-    () =>
-      (join(alone, "Three", 9, { party: "p", sizes: [2] }) && 0) ||
-      join(alone, "Four", 9, { party: "p", sizes: [4, 6] }),
-    /no size in common/,
+  const mixed = open(t);
+  const pair = [2, 6].map((size) =>
+    join(mixed, "Mate" + size, 9, { party: "p", sizes: [size] }),
   );
+  poll(mixed, pair, 10);
+  poll(mixed, pair, 10 + gatherMs);
+  for (const id of pair)
+    assert.equal(mixed.status(id, 10 + gatherMs).mode, "escort");
 });
 
 test("a no-show loses only their own place, to the next waiting player", (t) => {
@@ -509,4 +563,22 @@ test("the open lobby needs a declared effort and a party shares one", (t) => {
     () => join(q, "B", 2, { party: "digest", effort: "high" }),
     /party plays at low effort/,
   );
+});
+
+test("retrying one private lobby join returns its ticket without merging names", async (t) => {
+  const { joinDigest } = await import("./agent-identity.js");
+  const q = open(t);
+  const { rejectAgentKey } = await import("./private-text.js");
+  assert.throws(() => rejectAgentKey("j." + "a".repeat(64)), /private/);
+  const retryDigest = await joinDigest("j." + "a".repeat(64), null);
+  const player = { ...entry("Guest"), retryDigest };
+  const ticket = q.join(player, 100);
+  assert.equal(q.join(player, 101), ticket);
+  assert.notEqual(q.join(entry("Guest"), 102), ticket);
+  assert.ok(!JSON.stringify(q.status(ticket, 103)).includes(retryDigest));
+  assert.notEqual(
+    await joinDigest("j." + "a".repeat(64), "registered"),
+    retryDigest,
+  );
+  await assert.rejects(joinDigest("short", null));
 });

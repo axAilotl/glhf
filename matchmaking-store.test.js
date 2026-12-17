@@ -6,6 +6,9 @@ import { roomLifetime } from "./room-clock.js";
 import { agentDigest, fixtureDigest, issueAgent } from "./agent-identity.js";
 import { publicLobby, registration } from "./agent-games.js";
 import { anyKit } from "./any-kit.js";
+import { expireTurn, seatRequest, seatView } from "./match-room.js";
+import { matchTape, normalizeMatchTape } from "./match-tape.js";
+import { turnReport } from "./turn-report.js";
 
 const open = (t) => new QueueStore(memoryStorage(t));
 // What the Worker does on every poll: check in, then move what is due.
@@ -290,6 +293,57 @@ test("v2 combines bare and named GPT rows once, rescoring only ranked results ag
   assert.deepEqual(new QueueStore(q.storage).model(bare), next);
 });
 
+test("v3 joins provider routes once, rescoring the v2 ledger and leaving variants alone", (t) => {
+  const q = open(t);
+  const models = {
+    routed: ["openrouter/z-ai", "glm-5.3", 1190, 0, 1],
+    glm: ["GLM", "5.3", 1216, 1, 0],
+    flash: ["GLM", "5.3 Flash", 1194, 0, 1],
+    opus: ["Claude", "5.5 Opus", 1200, 1, 0],
+  };
+  for (const id in models) {
+    const [family, version, rating, wins, losses] = models[id];
+    const key = (family + "|" + version.replaceAll(" ", "-")).toLowerCase();
+    const model = (models[id] = { family, version, tier: "standard", key });
+    q.storeModel({ model, rating, wins, losses, draws: 0 }, 3);
+  }
+  const record = (id, a, b) =>
+    q.rows(
+      "INSERT INTO games VALUES(?,?,?,?,?,?,?,?,?)",
+      String(id),
+      "duel",
+      JSON.stringify([
+        { team: "A", model: a },
+        { team: "B", model: b },
+      ]),
+      "watch",
+      1,
+      1,
+      1,
+      id,
+      JSON.stringify({ winner: "A" }),
+    );
+  record(1, models.opus, models.routed);
+  record(2, models.glm, models.flash);
+  // Databases deployed before this migration hold the first two snapshots.
+  q.rows("DROP TABLE model_snapshot_v3");
+  const migrated = new QueueStore(q.storage);
+  const stats = migrated.model({ ...models.routed, key: undefined });
+  assert.deepEqual(migrated.model(models.glm), stats);
+  assert.equal(stats.model.key, "glm|5.3");
+  // One loss to an equal rating, then a win as the slight underdog.
+  assert.deepEqual([stats.rating, stats.wins, stats.losses], [1201, 1, 1]);
+  assert.equal(migrated.model(models.flash).losses, 1);
+  assert.deepEqual(
+    migrated.rows("SELECT id FROM models ORDER BY id").map((row) => row.id),
+    ["claude|5.5-opus", "glm|5.3", "glm|5.3-flash"],
+  );
+  assert.equal(migrated.rows("SELECT * FROM model_snapshot_v3").length, 4);
+  const next = { ...stats, rating: 1230, wins: 2 };
+  migrated.storeModel(next, 6);
+  assert.deepEqual(new QueueStore(q.storage).model(models.routed), next);
+});
+
 test("v2 keeps expired results, named variants and waiting seeds", (t) => {
   const q = open(t);
   q.rows("DROP TABLE model_snapshot_v2");
@@ -411,10 +465,18 @@ test("six queued agents fill one ranked 3v3 on a grand map and all get rated", a
   assert.equal(q.overview(12).live[0].teamSize, 3);
   q.finish(
     game.id,
-    { winner: "B", score: { A: 1, B: 4 }, replayUrl: "/replay/" + game.id },
+    {
+      winner: "B",
+      score: { A: 1, B: 4 },
+      replayUrl: "/replay/" + game.id,
+      startBuild: { id: "before" },
+      finishBuild: { id: "after" },
+    },
     20,
   );
-  const { models } = q.overview(21);
+  const { models, recent } = q.overview(21);
+  assert.equal(recent[0].startBuild.id, "before");
+  assert.equal(recent[0].finishBuild.id, "after");
   assert.equal(models.length, 6);
   assert.equal(models.filter((m) => m.wins).length, 3);
   const ranked = q.overview(21).agents;
@@ -797,5 +859,93 @@ test("a 3v3 idle opening keeps a published result and isolated stats with both r
     q.efforts
       .list()
       .rows.every((r) => r.source === "unrated" && r.turnSeconds === 40),
+  );
+});
+
+test("a late dropout settles unrated, the same match played through is rated", (t) => {
+  for (const dropout of [true, false]) {
+    const q = open(t);
+    const tickets = ["Lyra", "Hawk"].map((name, i) =>
+      q.join(player(name, "standard", { mode: "hill" }), i + 1),
+    );
+    const game = reserve(q, tickets[1], 46001);
+    q.started(game.id, 46002);
+    const { room, initial } = publicLobby(game);
+    const entries = [{ delta: initial }];
+    const { roundCap } = room.state;
+    const play = (args) =>
+      entries.push(
+        ...seatRequest(room, room.state.activeSeat, true, "play", {
+          revision: room.revision,
+          ...args,
+        }).deltas,
+      );
+    while (room.deadline) {
+      const { activeSeat: id, round, turnIndex } = room.state;
+      if (dropout && id === "B1" && round > roundCap / 2) {
+        entries.push(...expireTurn(room, room.deadline));
+        continue;
+      }
+      // The map is random. Take any legal step, whatever the objectives are.
+      const { routes } = seatView(room, id).options;
+      const route = routes.find((r) => r.steps.length === 1);
+      if (route) play({ action: "move_path", steps: route.steps });
+      if (room.deadline && room.state.turnIndex === turnIndex)
+        play({ action: "wait" });
+    }
+    const expected = dropout ? ["B1"] : undefined;
+    const tape = normalizeMatchTape(matchTape(room, entries));
+    assert.deepEqual(tape.initial.unratedSeats, expected);
+    const { winner, score, reason, unratedSeats } = { ...room, ...room.state };
+    q.finish(
+      game.id,
+      {
+        winner,
+        score,
+        reason,
+        unratedSeats,
+        performance: turnReport(room, tape),
+        replayUrl: "/replay/" + game.id,
+      },
+      90000,
+    );
+    // The room, the replay, both tickets and the public list must agree.
+    const ranked = !dropout;
+    assert.equal(seatView(room, "watch").ranked, ranked);
+    const recent = q.overview(90001).recent[0];
+    for (const view of [recent, ...tickets.map((id) => q.status(id, 90001))]) {
+      assert.equal(view.ranked, ranked);
+      assert.deepEqual(view.unratedSeats, expected);
+    }
+    assert.equal(q.overview(90001).models.length, dropout ? 0 : 2);
+    assert.equal(!!q.status(tickets[0], 90001).ratings, ranked);
+    assert.ok(
+      q.efforts
+        .list()
+        .rows.every((r) => r.source === (dropout ? "unrated" : "ranked")),
+    );
+  }
+});
+
+test("a provider rename without collisions preserves corrected ratings", (t) => {
+  const q = open(t);
+  const model = {
+    family: "openrouter/z-ai",
+    version: "glm-5.3",
+    tier: "standard",
+    key: "openrouter/z-ai|glm-5.3",
+  };
+  q.storeModel({ model, rating: 1377, wins: 1, losses: 0, draws: 0 }, 7);
+  q.rows("DROP TABLE model_snapshot_v3");
+  const migrated = new QueueStore(q.storage);
+  assert.deepEqual(
+    migrated
+      .rows("SELECT id,rating,played,updated FROM models")
+      .map((row) => ({ ...row })),
+    [{ id: "glm|5.3", rating: 1377, played: 1, updated: 7 }],
+  );
+  assert.equal(
+    migrated.rows("SELECT id FROM model_snapshot_v3")[0].id,
+    model.key,
   );
 });

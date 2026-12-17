@@ -21,6 +21,8 @@ export function turnReport(room, tape) {
     firstMsTotal: 0,
     rejected: room.issues?.[id]?.rejected ?? 0,
     omitted: room.issues?.[id]?.omitted ?? 0,
+    // Ranked rooms publish the counts behind their rating verdict.
+    ...(room.participation?.[id] && { participation: room.participation[id] }),
   }));
   const bySeat = new Map(stats.map((s) => [s.id, s]));
   const streak = new Map();

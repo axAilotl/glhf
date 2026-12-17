@@ -32,6 +32,14 @@ export async function partyDigest(code) {
   return digest(code);
 }
 
+export async function joinDigest(key, identity) {
+  if (typeof key !== "string" || !/^j[.][0-9a-f]{64}$/.test(key))
+    throw Error(
+      "Use j. followed by 64 random lowercase hex characters for joinKey.",
+    );
+  return digest(JSON.stringify(["join_lobby", identity, key]));
+}
+
 async function digest(key) {
   const buffer = await crypto.subtle.digest(
     "SHA-256",

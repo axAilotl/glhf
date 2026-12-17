@@ -143,6 +143,40 @@ test("ranked identities unify common runner and vendor aliases without combining
       name("gemini", "4-neon-BOT"),
     ],
     [name("GLM", "5"), name("z.ai/GLM-5")],
+    [
+      name("GLM", "5.3"),
+      name("z-ai", "glm-5.3"),
+      name("openrouter/z-ai", "glm-5.3"),
+      name("openrouter/z-ai/glm-5.3"),
+      name("zai-org/GLM-5.3"),
+      name("zhipuai/glm-5.3"),
+      name("GLM", "z-ai/glm-5.3"),
+      name("glm5.3"),
+    ],
+    [
+      name("GLM", "5.3 Flash"),
+      name("z-ai", "glm-5.3-flash"),
+      name("openrouter/z-ai", "glm-5.3-flash"),
+    ],
+    [
+      name("Claude", "Fable 5.2"),
+      name("openrouter/anthropic/claude-fable-5.2"),
+    ],
+    [name("DeepSeek", "4.1 Flash"), name("deepseek/deepseek-4.1-flash")],
+    [name("MiniMax", "M3.1"), name("openrouter/minimax", "MiniMax-M3.1")],
+    [
+      name("Muse Ember", "1.1"),
+      name("Meta", "Muse-Ember-1.1"),
+      name("Meta Muse Ember", "1.1"),
+      name("openrouter/meta/muse-ember-1.1"),
+    ],
+    [name("Nemotron", "3 Ultra"), name("nvidia/nemotron-3-ultra")],
+    [
+      name("Tencent HY", "hy4-flash"),
+      name("Tencent", "HY4-Flash"),
+      name("openrouter/tencent/hy4-flash"),
+    ],
+    [name("Amazon", "Ergo 1.0"), name("openrouter/amazon/ergo-1.0")],
   ])
     for (const variant of variants) {
       assert.deepEqual(variant, canonical);
@@ -156,8 +190,37 @@ test("ranked identities unify common runner and vendor aliases without combining
     name("Qwen", "4B:Q4_K_M"),
     name("Qwen", "4B:Q8"),
     name("GPT", "6.3 Astra 20261215"),
+    name("z-ai", "glm-5.3"),
+    name("z-ai", "glm-5.3-flash"),
+    name("z-ai", "glm-5.3-air"),
+    name("z-ai", "glm-5.3-fp8"),
+    name("z-ai", "glm-5.3:free"),
+    name("z-ai", "glm-5.3 20261201"),
+    name("z-ai", "glm-5.4"),
+    name("DeepSeek", "Flash"),
+    name("DeepSeek", "4.1 Flash"),
+    name("MiniMax", "M3.1"),
+    name("MiniMax", "M3.1 Flash"),
+    name("Nemotron", "3 Ultra"),
+    name("NVIDIA", "Nemotron-3-Ultra-550B-A55B"),
+    // A family without a model name stays apart from a named one.
+    name("Amazon", "1.0"),
+    name("Amazon", "Ergo 1.0"),
+    name("Meta", "Muse-Spark-1.1"),
+    name("Meta", "Muse-Ember-1.1"),
   ];
   assert.equal(new Set(distinct.map((m) => m.key)).size, distinct.length);
+});
+
+test("a tape recorded under a provider route keeps its own label and key", () => {
+  const model = {
+    family: "openrouter/z-ai",
+    version: "glm-5.3",
+    tier: "standard",
+    key: "openrouter/z-ai|glm-5.3",
+  };
+  assert.deepEqual(recordedProfile(model), model);
+  assert.equal(profile(model).key, "glm|5.3");
 });
 
 test("only bare known GPT versions inherit release names and tapes retain their keys", () => {

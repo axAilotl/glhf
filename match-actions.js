@@ -1,3 +1,4 @@
+import { stomp, stompPlan } from "./match-stomp.js";
 import { escortOptions, escortAction, adjacent, line, park } from "./escort.js";
 import { handoff, handoffTargets, cargoAt, other } from "./modes/ctf.js";
 import { has, same, distance, floorOf, offset, atFloor } from "./board.js";
@@ -6,7 +7,7 @@ import { cardinal } from "./units.js";
 import { airRoutes } from "./air-paths.js";
 import { clearLine } from "./patrol.js";
 import { isRadial, areaRivals } from "./match-area.js";
-import { jump as hop, kitStats } from "./match-kit.js";
+import { jump as hop, kitStats, trampleCooldown } from "./match-kit.js";
 import { shell } from "./blast.js";
 import {
   hitAt,
@@ -42,12 +43,7 @@ export function actionTargets(s, a) {
       target = unitAt(s, p);
     if (!target?.hp) continue;
     if (target.kind === "picketer") add("ask", p);
-    if (
-      a.bot === "Stampede" &&
-      !a.cooldowns.trample &&
-      !(target.team && s.mode === "escort")
-    )
-      add("trample", p);
+    if (!a.cooldowns.trample && stompPlan(s, a, target)) add("trample", p);
     if (pushPlan(s, p, d)) add("shove", p);
   }
   gearTargets(s, a, a.gear, add);
@@ -85,15 +81,12 @@ function flights(s, a, gear) {
 }
 function airLandings(s, a, gear) {
   return airRoutes({ ...s.board, pos: a.pos }, gear)
-    .map((r) => r.to)
     .filter(
-      (p) =>
-        open(s, p) ||
-        (a.bot === "Stampede" &&
-          gear === "Jetpack" &&
-          unitAt(s, p)?.hp &&
-          !(s.mode === "escort" && unitAt(s, p)?.team)),
-    );
+      ({ to, path }) =>
+        open(s, to) ||
+        (gear === "Jetpack" && stompPlan(s, a, unitAt(s, to), path)),
+    )
+    .map(({ to }) => to);
 }
 function forkliftTargets(s, a, add) {
   for (const d of cardinal) {
@@ -223,10 +216,9 @@ export function interact(s, a, action, p) {
     case "grapple":
     case "jump":
     case "trample":
-      if (action === "trample") a.cooldowns.trample = 2;
+      if (action === "trample") a.cooldowns.trample = trampleCooldown;
       if (action === "jump") a.cooldowns.jump = hop.cooldown;
-      jump(s, a, p);
-      return action + " to " + p + ".";
+      return action + " to " + p + "." + jump(s, a, p, action);
   }
   const gear = action === "use_utility" ? a.utility : a.gear,
     kit = kitStats[gear];
@@ -238,7 +230,7 @@ export function interact(s, a, action, p) {
   }
   if (gearFlights.includes(gear)) {
     if (gear === "Jetpack") a.jetCharges--;
-    jump(s, a, p);
+    return gear + " at " + p + "." + jump(s, a, p, gear);
   } else if (gear === "Bubble") a.shield = 2;
   else if (gear === "Hotfix") {
     const healed = Math.min(kit.heal, target.maxHP - target.hp);
@@ -297,10 +289,16 @@ export function interact(s, a, action, p) {
   }
   return gear + " at " + p + ".";
 }
-function jump(s, a, p) {
+function jump(s, a, p, kind) {
+  const victim = unitAt(s, p);
+  const path =
+    victim && kind === "Jetpack"
+      ? airRoutes({ ...s.board, pos: a.pos }, kind).find((r) => same(r.to, p))
+          .path
+      : undefined;
   park(s, line(s, a));
-  const u = unitAt(s, p);
-  if (u) damage(s, u, u.hp);
+  const impact = victim ? stomp(s, stompPlan(s, a, victim, path)) : "";
   a.pos = p;
   contact(s, a);
+  return impact;
 }

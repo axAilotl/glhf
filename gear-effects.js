@@ -1438,6 +1438,7 @@ export const choreography = {
   // Over the ledge. From above it tumbles away. From below it drops in.
   fall(kit, e) {
     const hit = moment("fall");
+    const impact = strike(kit, e.hits, stars, hit);
     const puff =
       kit.shown(e.to) &&
       burst(kit, kit.point(e.to, 0.1), {
@@ -1454,6 +1455,7 @@ export const choreography = {
     const a = kit.point(e.from),
       b = kit.point(e.to);
     return (t) => {
+      impact(t);
       puff && puff(span(t, hit, 1));
       if (land) {
         const u = clamp(t / hit);

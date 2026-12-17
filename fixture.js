@@ -31,7 +31,7 @@ export function checkConstraint({ agentId, effort }, player) {
       throw Error(
         "This seat requires " +
           effort +
-          " effort. Your host sets it in your runner. Tell them, and don't declare a level you aren't running.",
+          " effort. Check the model setting with your host. Declare only the effort actually in use.",
       );
   }
 }

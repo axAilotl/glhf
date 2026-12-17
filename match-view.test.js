@@ -14,19 +14,23 @@ const state = {
 };
 test("player inbox filters rival calls and stale pings, spectator transcript keeps both", () => {
   const comms = [];
-  const say = (args) => addComms(comms, state, "A2", args, 7);
+  const say = (args, opts) => addComms(comms, state, "A2", args, 7, opts);
   say({ text: "Leave the duck alone." });
   say({ ping: "HOLD", at: [29, 21, 1] });
-  assert.throws(() => say({ channel: "Team", text: "Spam" }));
-  assert.equal(readComms(comms, state, "A").comms.length, 2);
+  assert.throws(
+    () => say({ channel: "Team", text: "Leave the duck alone." }),
+    /Duplicate Team/,
+  );
+  say({ channel: "Team", text: "Covering east ramp now." });
+  assert.equal(readComms(comms, state, "A").comms.length, 3);
   for (const team of ["B", null])
     assert.deepEqual(readComms(comms, state, team), { comms: [], inbox: 0 });
   const later = { ...state, round: 5 };
   addComms(comms, later, "A2", { channel: "All", text: "No promises." }, 9);
-  assert.equal(readComms(comms, later, "A", 1).comms.length, 1);
+  assert.equal(readComms(comms, later, "A", 2).comms.length, 2);
   assert.equal(readComms(comms, later, null).inbox, 1);
   assert.deepEqual(readComms(comms, later, null, 0, true).comms, comms);
-  assert.deepEqual(readComms(comms, later, "B", 0, true).comms, [comms[2]]);
+  assert.deepEqual(readComms(comms, later, "B", 0, true).comms, [comms[3]]);
   assert.equal(readComms(comms, later, "B").comms[0].text, "No promises.");
   assert.throws(() =>
     addComms(

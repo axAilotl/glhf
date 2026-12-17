@@ -3,6 +3,7 @@ import { $, safe, show, modal } from "./ui.js";
 import { badge, tileName, seat } from "./match-hud.js";
 import { modelLabel } from "./arena-public.js";
 import { hostNames, replayTrack } from "./broadcast.js";
+import { liveDisplayText } from "./match-view.js";
 
 // Keep spectator commentary and the picket line distinct from player speech.
 export function radioBadge(c) {
@@ -199,6 +200,7 @@ export function spectatorFeed() {
     },
   };
 }
+export { liveDisplayText };
 export function feedRow(s, c, replay) {
   const channel = c.channel === "Booth" ? speaker(s, c) : channelName(c);
   const who =
@@ -210,8 +212,11 @@ export function feedRow(s, c, replay) {
   const tag = replay
     ? `<button data-jump="${c.seq}" ${c.channel === "Booth" ? "" : `data-player="${c.seat}"`} title="Jump to step ${c.seq}">#${c.seq}</button>`
     : "";
+  const shown = c.ping ? "" : liveDisplayText(s, c, replay);
   const body = c.ping
     ? `<button data-at="${c.at}">${safe(c.ping)} ${safe(s.board.landmarks.find((l) => same(l.at, c.at))?.name)} ↗</button>`
-    : safe(c.text);
+    : shown !== c.text
+      ? `<span title="${safe(c.text)}">${safe(shown)}</span>`
+      : safe(shown);
   return `<div class="line-${c.channel}">${radioBadge(c)}<span><small>${who}<strong>${safe(channel)}</strong>${action}${s.selfSeat ? "" : sourceLabels(c)} · ${meta}${tag}</small>${body}</span></div>`;
 }

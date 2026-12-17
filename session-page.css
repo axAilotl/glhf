@@ -17,12 +17,21 @@
   font-weight: 700;
   margin-bottom: 18px;
 }
+.session .session-alerts,
 .session #session-problem:not(:empty) {
   margin: 0 0 14px;
   padding: 12px;
   background: #ffe5d4;
   color: var(--ink);
   border-radius: 7px;
+}
+.session .session-alerts {
+  margin-top: 14px;
+  border-left: 4px solid var(--orange);
+}
+.session-alerts ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
 }
 .session-head {
   display: flex;

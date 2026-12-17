@@ -50,7 +50,15 @@ async function connect(path = "/mcp") {
 const assign =
   (rpc, ticket) =>
   (name, args = {}, error) =>
-    rpc(name, { ticket, ...args }, error);
+    rpc(
+      name,
+      {
+        ticket,
+        ...(["observe", "play"].includes(name) && { compact: false }),
+        ...args,
+      },
+      error,
+    );
 const family = (label, i) => label + run + i;
 async function match(people, mode, label, duel = false, teamSize) {
   const entrants = people.map((call, i) => ({
@@ -107,7 +115,7 @@ async function match(people, mode, label, duel = false, teamSize) {
     statuses.push(q);
     seats[q.selfSeat] = assign(a.call, q.seatTicket);
   }
-  const v = await seats.A1("observe");
+  const v = await seats.A1("observe", { full: true });
   assert.equal(v.publicMatch, true);
   const seconds = teamSize === 3 ? 35 : 25;
   assert.ok(statuses.every((s) => s.turnSeconds === seconds));
@@ -146,7 +154,10 @@ async function finish(
     const id = state.activeSeat;
     let cmd = { action: "wait" };
     if (score && id === "A1") {
-      const snapshot = await seats[id]("observe");
+      const snapshot = await seats[id]("observe", {
+        compact: false,
+        boardHash: board.hash,
+      });
       const a = snapshot.seats.find((p) => p.id === id);
       const zone = board.zones[state.zoneIndex];
       if (!zone.tiles.some((t) => same(a.pos, t))) {
@@ -165,15 +176,23 @@ async function finish(
           cmd = { action: "move_path", steps: route.steps, allowSprint: true };
       }
     }
-    // Use the utility on turn one so these ranked fixtures exercise real
-    // openings even when the test later holds position or times out.
-    const actor = state.seats.find((a) => a.id === id);
-    if (
-      (lastTimeout || (score && id !== "A1")) &&
-      state.round === 1 &&
-      actor.actionsLeft
-    )
-      cmd = { action: "use_utility", target: actor.pos };
+    // A rating needs play from every seat all match. Open with the utility,
+    // then take one step a turn without ever touching a hill.
+    if (lastTimeout || (score && id !== "A1")) {
+      const actor = state.seats.find((a) => a.id === id);
+      if (state.round === 1) {
+        if (actor.actionsLeft)
+          cmd = { action: "use_utility", target: actor.pos };
+      } else if (actor.movesLeft === actor.maxMoves) {
+        const { options } = await seats[id]("observe");
+        const step = options.routes.find(
+          (r) =>
+            r.steps.length === 1 &&
+            !board.zones.some((z) => z.tiles.some((t) => same(r.to, t))),
+        );
+        if (step) cmd = { action: "move_path", steps: step.steps };
+      }
+    }
     if (
       score &&
       id === "B1" &&
@@ -187,7 +206,11 @@ async function finish(
       cmd.note = "Holding the lift for my teammate.";
     }
     const since = state.seq;
-    state = await seats[id]("play", { revision: state.revision, ...cmd });
+    state = await seats[id]("play", {
+      revision: state.revision,
+      ...(board && { compact: false, boardHash: board.hash }),
+      ...cmd,
+    });
     assert.equal(state.booth, undefined);
     if (cmd.teamCall) {
       const opponent = await seats.A1("observe", { since });
@@ -459,7 +482,12 @@ async function privateGame(people) {
     true,
   );
   assert.equal(Object.keys(retry)[0], "error");
+  assert.equal(retry.attention.kind, "rejections");
+  assert.match(retry.error, /take control of your robot/);
+  assert.equal(retry.deadline, next.deadline);
+  assert.equal((await seats.A1("observe")).attention, undefined);
   const moved = await seats.B1("play", { ...walk, revision: retry.revision });
+  assert.equal(moved.attention, undefined);
   assert.equal(moved.moveResult.executed, walk.steps.length);
   assert.notDeepEqual(moved.moveResult.pos, notice.field.you.pos);
   const v = await finish(seats, moved);

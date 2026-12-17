@@ -80,13 +80,17 @@ async function profile({ name, agentId }) {
   return byId;
 }
 
-// The challenger races to every new hill. The other courier opens a shield
-// and holds spawn. Both take a real first turn, avoiding the idle-seat rule.
+// The challenger races to every new hill. The other courier takes one step a
+// turn and stays off it. Both play every turn, as a rating requires.
 function command(s) {
   const me = s.seats.find((a) => a.id === s.activeSeat);
-  if (me.team === "B" && s.round === 1 && me.actionsLeft)
-    return { action: "use_utility", target: me.pos };
   const zone = s.board.zones[s.zoneIndex];
+  if (me.team === "B" && me.movesLeft === me.maxMoves) {
+    const step = s.options.routes.find(
+      (r) => r.steps.length === 1 && !zone.tiles.some((t) => same(r.to, t)),
+    );
+    if (step) return { action: "move_path", steps: step.steps };
+  }
   if (me.team === "A" && !zone.tiles.some((t) => same(me.pos, t))) {
     const path = arenaPath(s.board, me.pos, zone.tiles[4], me.bot);
     const route = path

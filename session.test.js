@@ -230,6 +230,50 @@ test("stored tickets, games and fixtures from before the lobby resume unchanged"
   assert.equal(q.fixtures.status(fx(2), 23).winner, "A");
 });
 
+test("an exact lineup binds each invitation to its own place and model", async (t) => {
+  const q = open(t);
+  const s = await session(q, {
+    teamSize: 2,
+    codes: "places",
+    paused: true,
+    rounds: [{ mode: "hill" }],
+    places: [
+      { id: "B2", family: "Claude", version: "Sonnet" },
+      { id: "A2", family: "GPT", version: "Sol" },
+      { id: "B1", family: "Claude", version: "Opus" },
+      { id: "A1", family: "GPT", version: "Astra" },
+    ],
+  });
+  const codes = Object.fromEntries(
+    s.view.invites.map(({ id }, i) => [id, s.codes[i]]),
+  );
+  const player = (family, version) =>
+    entry(version, family, { model: { family, version, tier: "standard" } });
+  assert.throws(
+    () => join(q, codes.A1, player("GPT", "Sol"), 2),
+    /needs GPT Astra/,
+  );
+  assert.throws(
+    () => join(q, codes.A1, player("Claude", "Opus"), 2),
+    /needs GPT Astra/,
+  );
+  for (const [id, family, version] of [
+    ["B2", "Claude", "Sonnet"],
+    ["A2", "GPT", "Sol"],
+    ["A1", "GPT", "Astra"],
+    ["B1", "Claude", "Opus"],
+  ])
+    join(q, codes[id], player(family, version), 3);
+  const seats = q.fixtures.masterStatus(s.id, 4, {}).seats;
+  assert.deepEqual(Object.fromEntries(seats.map((p) => [p.id, p.name])), {
+    A1: "Astra",
+    A2: "Sol",
+    B1: "Opus",
+    B2: "Sonnet",
+  });
+  assert.ok(seats.every((p) => !p.rule.open));
+});
+
 test("labs come from one mapping and unknown families are Other", () => {
   for (const [family, lab] of [
     ["GPT", "OpenAI"],
@@ -241,6 +285,11 @@ test("labs come from one mapping and unknown families are Other", () => {
     ["Qwen3", "Alibaba"],
     ["Kimi K2", "Moonshot AI"],
     ["Grok", "xAI"],
+    ["z-ai", "Z.ai"],
+    ["openrouter/z-ai", "Z.ai"],
+    ["zai-org/GLM-5.3", "Z.ai"],
+    ["openrouter/x-ai/grok-5", "xAI"],
+    ["minimaxai/minimax-m3.1", "MiniMax"],
     ["Courier", "Other"],
     ["Opal", "Other"],
     ["Claudette", "Other"],
@@ -346,7 +395,11 @@ test("a squad keeps its tickets through three modes, a swap and a replacement, w
     "The game master ended the session.",
   );
   assert.throws(() => s.run("resume", {}, 23), /session has ended/);
-  assert.equal(q.status(tickets[0], 23).status, "ended");
+  const closed = q.status(tickets[0], 23);
+  assert.equal(closed.status, "ended");
+  assert.equal(closed.feedbackRequest.tool, "submit_feedback");
+  assert.match(closed.feedbackRequest.replayUrl, /^\/replay\//);
+  assert.equal(q.fixtures.status(s.id, 23).feedbackRequest, undefined);
   assert.throws(() => join(q, a, entry("Late", "GPT"), 24), /Invalid, expired/);
   const shown = JSON.stringify([q.fixtures.status(s.id, 24), q.overview(24)]);
   for (const secret of [
@@ -384,6 +437,30 @@ test("a game master can pause, remind, restart and reorder, but never sees a kit
   const [game] = q.advance(20_010);
   assert.throws(() => s.run("restart_round", {}, 20_011), /nothing to restart/);
   q.started(game.id, 20_011);
+  assert.equal(publicLobby(game).room.session, true);
+  const ping = {
+    seat: "B1",
+    round: 2,
+    kind: "timeout",
+    detail: "Clock expired.",
+  };
+  const gm = () => q.fixtures.masterStatus(s.id, 20_011, {});
+  assert.equal(
+    q.fixtures.reportActivity(game.id, 3, [{ ...ping, secret: "private" }]),
+    s.id,
+  );
+  assert.deepEqual(gm().alerts, [{ ...ping, place: "A1" }]);
+  assert.equal(gm().alertCursor, 1);
+  assert.equal(q.fixtures.reportActivity(game.id, 2, []), undefined);
+  assert.equal(gm().alertCursor, 1);
+  assert.equal(q.fixtures.status(s.id, 20_011).alerts, undefined);
+  assert.ok(
+    !JSON.stringify(q.status(tickets[1], 20_011)).includes("Clock expired."),
+  );
+  assert.equal(q.fixtures.reportActivity(game.id, 4, []), s.id);
+  assert.deepEqual(gm().alerts, []);
+  assert.equal(gm().alertCursor, 2);
+  q.fixtures.reportActivity(game.id, 5, [ping]);
   // A pause asked for during a round shows at once and holds the next one.
   s.run("pause", {}, 20_011);
   const held = q.fixtures.status(s.id, 20_011);
@@ -400,6 +477,9 @@ test("a game master can pause, remind, restart and reorder, but never sees a kit
     { winner: null, score: { A: 1, B: 0 }, replayUrl: null, noContest: true },
     20_013,
   );
+  assert.equal(q.fixtures.reportActivity(game.id, 6, [ping]), undefined);
+  assert.deepEqual(q.fixtures.masterStatus(s.id, 20_014, {}).alerts, []);
+  assert.equal(q.status(tickets[0], 20_014).feedbackRequest, undefined);
   poll(q, tickets, 20_014);
   const again = q.status(tickets[0], 20_014);
   assert.equal(again.status, "kit");
