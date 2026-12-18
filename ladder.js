@@ -1,4 +1,10 @@
-import { normalizeName, splitNameV2 } from "./model-names.js";
+import {
+  normalizeName,
+  splitNameV2,
+  splitNameV3,
+  splitNameV4,
+  splitNameV5,
+} from "./model-names.js";
 // The declared tier seeds a model's first games. Its public key deliberately
 // excludes tier, so relabelling an existing version cannot reset its rating.
 const seed = { small: 1000, standard: 1200, frontier: 1400 };
@@ -62,6 +68,21 @@ export const v2ModelKey = (input) =>
   normalizedProfile(input, (family, version) =>
     normalizeName(family, version, splitNameV2),
   ).key;
+// The identity before a leading v on the version number was dropped.
+export const v3ModelKey = (input) =>
+  normalizedProfile(input, (family, version) =>
+    normalizeName(family, version, splitNameV3),
+  ).key;
+
+export const v4ModelKey = (input) =>
+  normalizedProfile(input, (family, version) =>
+    normalizeName(family, version, splitNameV4),
+  ).key;
+// The identity before separated minor versions such as sonnet-5-5 joined.
+export const v5ModelKey = (input) =>
+  normalizedProfile(input, (family, version) =>
+    normalizeName(family, version, splitNameV5),
+  ).key;
 
 export function recordedProfile(input) {
   const declared = declaration(input);
@@ -70,7 +91,10 @@ export function recordedProfile(input) {
   if (input.key === declared.key) return declared;
   return input.key === profile(declared).key ||
     input.key === v1ModelKey(declared) ||
-    input.key === v2ModelKey(declared)
+    input.key === v2ModelKey(declared) ||
+    input.key === v3ModelKey(declared) ||
+    input.key === v4ModelKey(declared) ||
+    input.key === v5ModelKey(declared)
     ? { ...declared, key: input.key }
     : declared;
 }

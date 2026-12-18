@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { lobbyState, seatRequest, seatView, expireTurn } from "./match-room.js";
 import { playMatch } from "./match.js";
 import { bots } from "./catalog.js";
@@ -120,7 +122,9 @@ test("every mode and supported size preserves all legal routes, targets, area an
       const cr = compact.options.routes[i];
       assert.deepEqual(cr.to, fr.to);
       assert.deepEqual(cr.steps, fr.steps);
-      assert.equal(cr.cost, fr.cost);
+      // cost is stated only when rubble makes it differ from the steps.
+      assert.equal(cr.cost ?? cr.steps.length, fr.cost);
+      if (fr.cost === fr.steps.length) assert.equal(cr.cost, undefined);
       assert.equal(Boolean(cr.allowSprint), Boolean(fr.allowSprint));
       assert.equal(
         cr.stop ?? null,
@@ -154,6 +158,154 @@ test("every mode and supported size preserves all legal routes, targets, area an
     });
     assert.ok(utf8Bytes(followUp) < utf8Bytes(compact));
   }
+});
+
+// Turn starts from four eval matches (1v1, 2v2 and 3v3): board, kits and
+// played actions only. Each position is rebuilt in a launched room.
+const evalPositions = JSON.parse(
+  gunzipSync(
+    readFileSync(new URL("fixtures/eval-positions.json.gz", import.meta.url)),
+  ),
+);
+function* evalTurnStarts() {
+  for (const { source, opener, board, seats, events } of evalPositions) {
+    const ids = seats.map((a) => a.id);
+    const r = lobbyState({
+      hostSeat: null,
+      opener,
+      ...(ids.length === 2 ? { duel: true } : { teamSize: ids.length / 2 }),
+      board,
+      controls: Object.fromEntries(ids.map((id) => [id, "Agent"])),
+    });
+    for (const { id, bot, weapon, utility } of seats)
+      seatRequest(r, id, true, "loadout", {
+        revision: r.revision,
+        bot,
+        weapon,
+        utility,
+      });
+    for (const { id } of seats)
+      seatRequest(r, id, true, "ready", { revision: r.revision, ready: true });
+    seatRequest(r, "host", false, "launch", { revision: r.revision });
+    let i = 0,
+      active = null;
+    while (i < events.length && r.state.phase === "playing") {
+      if (r.state.activeSeat !== active) {
+        active = r.state.activeSeat;
+        yield { source, i, r };
+      }
+      const { action, target, sprint, accept } = events[i];
+      const frames = playMatch(r.state, {
+        action,
+        target,
+        allowSprint: sprint,
+        accept,
+      });
+      r.state = frames.at(-1);
+      r.revision += frames.length;
+      i += frames.length;
+    }
+  }
+}
+
+test("compact routes on real positions keep every destination, stay sendable and a third of the expanded size", (t) => {
+  let positions = 0,
+    routes = 0,
+    fullBytes = 0,
+    compactBytes = 0;
+  const allowed = new Set([
+    ...["to", "steps", "cost", "allowSprint", "stop", "tail", "fallDamage"],
+    ...["wouldDisable", "stomp", "split"],
+  ]);
+  for (const { source, i, r } of evalTurnStarts()) {
+    const seat = r.state.activeSeat;
+    const boardHash = r.state.board.hash;
+    const full = seatView(r, seat, { boardHash });
+    const compact = seatView(r, seat, { compact: true, boardHash });
+    const where = source + " event " + i;
+    positions++;
+    routes += full.options.routes.length;
+    fullBytes += utf8Bytes(full.options.routes);
+    compactBytes += utf8Bytes(compact.options.routes);
+    // Same legal destinations in the same order, so routeGoal indices hold.
+    assert.deepEqual(
+      compact.options.routes.map((x) => x.to),
+      full.options.routes.map((x) => x.to),
+      where,
+    );
+    assert.deepEqual(compact.options.targets, full.options.targets, where);
+    for (const [k, fr] of full.options.routes.entries()) {
+      const cr = compact.options.routes[k];
+      for (const key of Object.keys(cr)) assert.ok(allowed.has(key), key);
+      assert.deepEqual(cr.steps, fr.steps, where);
+      assert.equal(cr.cost ?? cr.steps.length, fr.cost, where);
+      assert.equal(cr.cost === fr.steps.length, false, where);
+      assert.equal(cr.allowSprint ?? false, fr.allowSprint, where);
+      // Sent exactly as listed, a route lands where it says, unless the
+      // drop it previews disables the robot.
+      if (cr.wouldDisable) continue;
+      const end = playMatch(r.state, {
+        action: "move_path",
+        steps: cr.steps,
+        allowSprint: cr.allowSprint,
+      }).at(-1);
+      assert.deepEqual(end.seats.find((a) => a.id === seat).pos, cr.to, where);
+    }
+    for (const goal of compact.field.objectives)
+      for (const hint of [goal.route, goal.sprintRoute].filter(Boolean)) {
+        assert.ok(hint.stop !== null && hint.allowSprint !== false, where);
+        assert.ok(
+          compact.options.routes.some(
+            (x) =>
+              String(x.to) === String(hint.to) &&
+              (x.allowSprint ?? false) === (hint.allowSprint ?? false),
+          ),
+          where,
+        );
+      }
+    // The roster is static. With boardHash only field.players names seats.
+    assert.equal(compact.seats, undefined);
+    assert.ok(seatView(r, seat, { compact: true }).seats.length);
+    // One route per turn goes through the real play path as well.
+    const pick = compact.options.routes.at(-1);
+    if (pick) {
+      const room = structuredClone(r);
+      const { moveResult } = seatRequest(room, seat, true, "play", {
+        revision: room.revision,
+        action: "move_path",
+        steps: pick.steps,
+        ...(pick.allowSprint && { allowSprint: true }),
+      });
+      assert.deepEqual(moveResult.pos, pick.to, where);
+    }
+  }
+  t.diagnostic(JSON.stringify({ positions, routes, compactBytes, fullBytes }));
+  assert.ok(positions >= 30 && routes > 1000, positions + " " + routes);
+  assert.ok(compactBytes < fullBytes / 3, compactBytes + " " + fullBytes);
+});
+
+test("a compact route states cost only when rubble makes it differ from its steps", () => {
+  const { r } = makeRoom({
+    mode: "hill",
+    size: "large",
+    kitBySeat: (id) => ({
+      bot: { A1: "Dusty", A2: "Otto", B1: "Otto", B2: "Tread" }[id],
+      weapon: "Glock",
+      utility: "Bubble",
+    }),
+  });
+  const before = seatView(r, "A1").options.routes;
+  const step = before.find((x) => x.steps.length === 1 && x.to.length === 2);
+  // Dusty rolls on wheels, so one tile of rubble takes two moves.
+  r.state.board = { ...r.state.board, rubble: [step.to] };
+  const full = seatView(r, "A1").options.routes;
+  const compact = seatView(r, "A1", { compact: true }).options.routes;
+  const k = full.findIndex((x) => String(x.to) === String(step.to));
+  assert.equal(full[k].cost, 2);
+  assert.deepEqual(compact[k], { to: step.to, steps: step.steps, cost: 2 });
+  for (const [i, x] of full.entries())
+    assert.equal(compact[i].cost ?? compact[i].steps.length, x.cost);
+  assert.ok(compact.some((x) => x.cost === undefined));
 });
 
 test("special routes retain ledge fallDamage, Stampede stomp previews and Escort worker tails", () => {
@@ -276,7 +428,7 @@ test("MCP defaults to compact views while full=true, compact=false and non-MCP k
   assert.ok(mcpUncompacted.workers.length > 0);
   assert.ok(mcpUncompacted.options.routes[0].path);
 
-  const step = mcpDefault.options.routes.find((rt) => rt.cost === 1);
+  const step = mcpDefault.options.routes.find((rt) => rt.steps.length === 1);
   const mcpPlay = (
     await invoke("A1", "play", {
       revision: r.revision,
@@ -486,4 +638,62 @@ test("off-turn agents follow teammate/opponent events and chat between turns wit
     summarizeEvents(frames, 0, "B").some((e) => e.note),
     false,
   );
+});
+
+test("walk summaries keep a caption only when something happened on the walk", () => {
+  const step = (seq, action, extra = {}) => ({
+    event: {
+      seat: "A1",
+      action,
+      message: "Robot moved " + action + ".",
+      round: 1,
+      seq,
+      revision: seq,
+      stop: null,
+      ...extra,
+    },
+  });
+  const [plain] = summarizeEvents(
+    [step(1, "north"), step(2, "east", { stop: "exhausted" })],
+    0,
+    "A",
+  );
+  assert.deepEqual(plain.steps, ["north", "east"]);
+  assert.equal(plain.message, undefined);
+  const [single] = summarizeEvents([step(1, "south")], 0, "A");
+  assert.equal(single.message, undefined);
+  const [fall] = summarizeEvents(
+    [step(1, "west"), step(2, "west", { stop: "fall", message: "Fell 1 HP." })],
+    0,
+    "A",
+  );
+  assert.equal(fall.stop, "fall");
+  assert.equal(fall.message, "Fell 1 HP.");
+});
+
+test("a seat without an inbox cursor gets the latest lines, not the whole log", () => {
+  const { r } = makeRoom({
+    mode: "hill",
+    size: "compact",
+    duel: true,
+    teamSize: 1,
+  });
+  for (let i = 0; i < 30; i++)
+    r.comms.push({
+      seat: "A1",
+      channel: "All",
+      text: "line " + i,
+      round: r.state.round,
+      seq: i,
+    });
+  const bare = seatView(r, "A1", { compact: true });
+  assert.equal(bare.comms.length, 12);
+  assert.equal(bare.comms.at(-1).text, "line 29");
+  assert.equal(bare.commsOmitted, 18);
+  assert.equal(bare.inbox, 30);
+  const all = seatView(r, "A1", { compact: true, inbox: 0 });
+  assert.equal(all.comms.length, 30);
+  assert.equal(all.commsOmitted, undefined);
+  assert.equal(seatView(r, "A1", { compact: true, inbox: 28 }).comms.length, 2);
+  assert.equal(seatView(r, "A1", { full: true }).comms.length, 30);
 });

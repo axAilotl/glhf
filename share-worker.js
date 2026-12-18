@@ -1,3 +1,6 @@
+import { assembleStudy, shadowReview } from "./study-service.js";
+
+import { buildInfo } from "./build-info.js";
 import { shareHeaders as headers, sharedPage } from "./share-page.js";
 import { sharedImage } from "./card-image.js";
 import { dailyPath } from "./clip-link.js";
@@ -14,10 +17,19 @@ const missing = () => problem(404, "This link is unavailable.");
 
 // Stable run IDs keep retries of a final turn on one publication and one
 // Community row. No seat capabilities or private room IDs enter either API.
-export async function publishAgentReplay(env, room, tape) {
+export async function publishAgentReplay(env, room, tape, performance) {
   const record = agentPublication(room, tape);
   const path = "replay/" + record.data.id;
-  await env.SHARES.getByName(path).publishAgent(record);
+  await env.SHARES.getByName(path).publishAgent(record, {
+    performance,
+    build: {
+      start: room.startBuild?.id ?? null,
+      finish: buildInfo(env)?.id ?? null,
+    },
+    retries: Object.entries(room.issues ?? {}).flatMap(([seat, v]) =>
+      v.repeat ? [{ seat, ...v.repeat }] : [],
+    ),
+  });
   return "/" + path;
 }
 
@@ -50,7 +62,7 @@ export class Publication extends DurableObject {
     await this.#write(record, step, { owner });
     return owner;
   }
-  publishAgent(record) {
+  publishAgent(record, meta) {
     return this.#mutate(async () => {
       const kv = this.ctx.storage.kv;
       if (!record.auto || record.kind !== "replay" || kv.get("owner"))
@@ -77,6 +89,11 @@ export class Publication extends DurableObject {
       kv.put("listed", true);
       // Only new automatic broadcasts reach this path. An optional
       // punchline selection must never delay settlement or the next turn.
+      this.ctx.waitUntil(
+        shadowReview(this.env, record.data, meta).catch(() =>
+          console.warn("Study unavailable"),
+        ),
+      );
       if (this.env.AI) this.ctx.waitUntil(this.#review(record.data));
     });
   }
@@ -100,6 +117,12 @@ export class Publication extends DurableObject {
     }
   }
 
+  async archiveStudy() {
+    const kv = this.ctx.storage.kv;
+    if (!kv.get("auto") || !kv.get("listed")) return null;
+    const record = JSON.parse(await this.read());
+    return record?.auto ? assembleStudy(record.data).report : null;
+  }
   async archiveFeatures() {
     const kv = this.ctx.storage.kv;
     if (!kv.get("auto") || !kv.get("listed")) return [];
@@ -206,6 +229,21 @@ export async function routeShare(req, env, url) {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-cache",
       },
+    });
+  }
+  if (path === "/api/research" && read) {
+    const id = url.searchParams.get("id"),
+      after = Number(url.searchParams.get("after") ?? 0);
+    if (
+      (id !== null && !/^[a-f0-9]{32}$/.test(id)) ||
+      !Number.isSafeInteger(after) ||
+      after < 0 ||
+      (id && after)
+    )
+      return problem(400, "Invalid research cursor or replay.");
+    const page = await env.COMMUNITY.getByName("replay").research(after, id);
+    return Response.json(req.method === "HEAD" ? null : page, {
+      headers: { "Cache-Control": "no-store" },
     });
   }
   if (url.pathname === "/api/highlights" && read) {

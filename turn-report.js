@@ -99,6 +99,26 @@ export function countPlayIssue(room, id, field) {
 // diagnose a stale runner without publishing the rejected payload or error.
 export function countRejectedPlay(room, id, args) {
   if (!countPlayIssue(room, id, "rejected")) return false;
+  // Store only a bounded command shape in the room. Publish the longest
+  // repeat count and position, never arguments or private rejection text.
+  const issue = room.issues[id];
+  const shape = JSON.stringify([
+    args?.revision,
+    args?.action,
+    args?.steps,
+    args?.allowSprint,
+    args?.target,
+    args?.accept,
+  ]);
+  if (shape.length <= 256) {
+    const count =
+      issue.last?.at === room.revision && issue.last.shape === shape
+        ? issue.last.count + 1
+        : 1;
+    issue.last = { at: room.revision, shape, count };
+    if (count >= 5 && count > (issue.repeat?.count ?? 0))
+      issue.repeat = { count, seq: room.seq };
+  } else delete issue.last;
   const counts = (room.issues[id].rejections ??= {
     stale: 0,
     offTurn: 0,
@@ -117,6 +137,67 @@ export function privateRejections(room) {
       .filter(([, v]) => v.rejections)
       .map(([id, v]) => [id, v.rejections]),
   );
+}
+
+// Every column after the key is a counter or a total (first_ms sums the
+// time to first action, so first_ms/acted stays the mean). Rows that share
+// a key therefore combine by addition, whether at settlement or migration.
+const counters = [
+  "wins",
+  "losses",
+  "draws",
+  "turns",
+  "missed",
+  "partial",
+  "holds",
+  "acted",
+  "first_ms",
+  "rejected",
+  "omitted",
+];
+const addEffort = (rows, ...values) =>
+  rows(
+    `INSERT INTO effort_stats VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT DO UPDATE SET
+    wins=wins+excluded.wins, losses=losses+excluded.losses, draws=draws+excluded.draws,
+    turns=turns+excluded.turns, missed=missed+excluded.missed, partial=partial+excluded.partial,
+    holds=holds+excluded.holds, acted=acted+excluded.acted, first_ms=first_ms+excluded.first_ms,
+    rejected=rejected+excluded.rejected, omitted=omitted+excluded.omitted`,
+    ...values.flat(),
+  );
+
+// Move rows written under an earlier model key generation to the current
+// key, adding into any row already there. The stored labels are the
+// normalized profile of that generation, and the current profile of those
+// labels is the current key, so one pass joins every earlier generation.
+// The caller snapshots the table and commits in one transaction.
+export function rekeyEffortStats(rows) {
+  const dims =
+    "model=? AND effort=? AND clock=? AND mode=? AND size=? AND source=?";
+  for (const row of rows("SELECT * FROM effort_stats ORDER BY rowid")) {
+    // Tier only seeds a rating. The key excludes it.
+    const { key, family, version } = profile({
+      family: row.family,
+      version: row.version,
+      tier: "standard",
+    });
+    if (key === row.model) continue;
+    const { model, effort, clock, mode, size, source } = row;
+    rows(
+      `DELETE FROM effort_stats WHERE ${dims}`,
+      model,
+      effort,
+      clock,
+      mode,
+      size,
+      source,
+    );
+    addEffort(
+      rows,
+      [key, family, version, effort, clock, mode, size, source],
+      counters.map((c) => row[c]),
+    );
+  }
 }
 
 // Totals survive game cleanup. One observation per seat (including mirrors).
@@ -146,32 +227,12 @@ export class EffortStats {
       const { key, family, version } = profile(p.model);
       const win = Number(result.winner === p.team),
         draw = Number(result.winner === "draw");
-      this.rows(
-        `INSERT INTO effort_stats VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        ON CONFLICT DO UPDATE SET
-        wins=wins+excluded.wins, losses=losses+excluded.losses, draws=draws+excluded.draws,
-        turns=turns+excluded.turns, missed=missed+excluded.missed, partial=partial+excluded.partial,
-        holds=holds+excluded.holds, acted=acted+excluded.acted, first_ms=first_ms+excluded.first_ms,
-        rejected=rejected+excluded.rejected, omitted=omitted+excluded.omitted`,
-        key,
-        family,
-        version,
-        p.effort ?? "unknown",
-        p.turnSeconds ?? 20,
-        pool.mode,
-        pool.teamSize,
-        source,
-        win,
-        1 - win - draw,
-        draw,
-        s.turns,
-        s.missed,
-        s.partial,
-        s.holds,
-        s.acted,
-        s.firstMsTotal,
-        s.rejected,
-        s.omitted,
+      addEffort(
+        this.rows,
+        [key, family, version, p.effort ?? "unknown", p.turnSeconds ?? 20],
+        [pool.mode, pool.teamSize, source],
+        [win, 1 - win - draw, draw, s.turns, s.missed, s.partial, s.holds],
+        [s.acted, s.firstMsTotal, s.rejected, s.omitted],
       );
     }
   }

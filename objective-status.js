@@ -1,5 +1,6 @@
 import { movementAllowance } from "./movement-budget.js";
 import { scoreZones } from "./modes/zones.js";
+import { departureIfDispatched, offTheBus } from "./escort.js";
 
 // nextSeats can wrap into the following round. Only count the suffix of
 // this one, including the active turn even if some moves are already spent.
@@ -20,10 +21,29 @@ export function turnsLeft(s) {
   );
 }
 
-export function dispatchWarning(s) {
-  if (s.dispatched || s.aboard >= 2) return null;
-  const departure = Math.min(s.roundCap, s.round + 2);
-  return `Dispatch now locks departure after R${departure}. You lose if fewer than 2 workers board. Only ${s.aboard} aboard so far.`;
+// What a dispatch this turn would fix: the departure round and the living
+// workers still off the bus. options.dispatch, field.dispatchWarning and the
+// HUD all read this one preview.
+export function dispatchPreview(s) {
+  const departure = departureIfDispatched(s);
+  const waiting = offTheBus(s).map(({ name, pos }) => ({ name, pos }));
+  return {
+    warning: dispatchWarning(s, departure, waiting),
+    departure,
+    waiting,
+  };
+}
+
+function dispatchWarning(s, departure, waiting) {
+  if (s.dispatched || !waiting.length) return null;
+  const names = waiting.map((w) => w.name).join(", ");
+  return [
+    `Dispatch now fixes departure after R${departure}.`,
+    s.aboard < 2
+      ? `You lose if fewer than 2 workers board. Only ${s.aboard} aboard so far.`
+      : `${s.aboard}/4 aboard. The goal is all 4.`,
+    `Left behind unless aboard by then: ${names}.`,
+  ].join(" ");
 }
 
 export function domination(s) {

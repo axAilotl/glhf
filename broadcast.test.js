@@ -8,7 +8,8 @@ import { inkling } from "./director.js";
 import { privateLobby } from "./agent-games.js";
 import { seatRequest, seatView } from "./match-room.js";
 import { matchTape, matchFrames, normalizeMatchTape } from "./match-tape.js";
-import { playMatch } from "./match.js";
+import { createMatch, playMatch } from "./match.js";
+import { makeArena } from "./arenas.js";
 import { anyKit, readySeat } from "./any-kit.js";
 
 function start() {
@@ -263,4 +264,38 @@ test("the booth names every seat on a three-player team", () => {
   });
   assert.equal(anchor.text, "Pepper is down.");
   assert.equal(color.text, "So is Gizmo.");
+});
+
+test("the Last Bus sign-off counts the workers left behind and calls a full bus", () => {
+  const seats = ["A1", "A2"].map((id) => ({
+    id,
+    team: "A",
+    name: id,
+    bot: "Dusty",
+    control: "Agent",
+    weapon: "Slime",
+    utility: "Bubble",
+  }));
+  for (const [n, anchor] of [
+    [2, "Delivery complete. 2 of 4 workers made the bus. 2 left behind."],
+    [4, "Delivery complete. All four workers made the bus."],
+  ]) {
+    let s = createMatch(makeArena({ mode: "escort" }), seats);
+    s.seats[0].pos = s.dock;
+    s.seats[0].parcel = true;
+    s.parcel = null;
+    for (const w of s.workers.slice(0, n)) {
+      w.aboard = true;
+      w.pos = null;
+      s.aboard++;
+    }
+    s = playMatch(s, { action: "dispatch" }).at(-1);
+    let before = s;
+    while (s.phase === "playing") {
+      before = s;
+      s = playMatch(s, { action: "wait" }).at(-1);
+    }
+    assert.equal(s.winner, "A");
+    assert.equal(highlight(s, before, []).anchor, anchor);
+  }
 });

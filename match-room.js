@@ -172,6 +172,12 @@ export function seatView(r, who, args = {}) {
     args.full ? 0 : args.inbox,
     r.broadcast,
   );
+  // An agent that sends no inbox cursor has already been sent the older
+  // lines. Repeating the whole log on every reply costs it the turn clock.
+  if (agent && !args.full && args.inbox == null && mail.comms.length > 12) {
+    mail.commsOmitted = mail.comms.length - 12;
+    mail.comms = mail.comms.slice(-12);
+  }
   const attention = agent && r.alerts?.[selfSeat];
   const now = Date.now();
   const header = {

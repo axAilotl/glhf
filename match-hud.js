@@ -199,8 +199,8 @@ export function mission(s, pins) {
     clue = "Carry the rival flag to your own chute. Both teams get a reply.";
   } else {
     clue = s.dispatched
-      ? `Get at least 2 workers aboard. Bus leaves after R${s.departure}.`
-      : "Use Help beside a worker. Lead 2 to the bus and dispatch the parcel at the dock. The bus leaves 2 rounds later.";
+      ? `${s.aboard}/4 aboard. The goal is all 4. Bus leaves after R${s.departure}. Fewer than 2 aboard loses.`
+      : "Use Help beside a worker, lead workers onto the bus and dispatch the parcel at the dock. The goal is all 4 aboard. The bus leaves 2 rounds after dispatch. Fewer than 2 aboard loses.";
   }
   if (s.partnerIssue) {
     const { seat, action, turns } = s.partnerIssue;
@@ -282,9 +282,8 @@ export function activeLabel(s, follow) {
     ${roster(s, follow)}${patrolPanel(s, follow)}`;
 }
 export function shipPreview(s) {
-  const { departure, waiting } = s.options.dispatch;
-  if (s.options.dispatch.warning) return safe(s.options.dispatch.warning);
-  return `Bus leaves after R${departure}. ${waiting.map((w) => safe(w.name) + (w.pos ? " on L" + floorOf(w.pos) : " on forks")).join(" · ")}`;
+  const { warning, departure } = s.options.dispatch;
+  return safe(warning ?? `Bus leaves after R${departure}.`);
 }
 export function endControls({
   results,

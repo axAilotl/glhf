@@ -48,7 +48,7 @@ $("#help").onclick = () =>
 <p>One courier acts at a time. Click a solid route to walk. Stripes spend your action for two extra steps. Pickups stop the route. You cannot Sprint with a flag, parcel or passenger.</p>
 <p>Drag to orbit, Shift-drag to pan, scroll to zoom. Use <b>Both</b> to see the two floors together, or L0 and L1 for one at a time. End your turn early with Space.</p>
 <p>Opposing seats see only All chat. Spectators and recordings of new games include Team calls, pings and notes. Talk on or off your turn. Team messages can be up to 500 characters, All messages up to 160. Short bursts and match totals are limited.</p>
-<p>Stand alone on the Hill to score. In Domination an unoccupied branch keeps paying its owner. Take a rival flag to your own chute to score. In Last Bus, recruit with Help, walk workers across the bus stripe, and Dispatch at the dock. Get two aboard before the bus leaves. Picketers move and bump after both turns. The Chaser tracks unboxed couriers across floors. Select a red patrol card to follow one.</p>`,
+<p>Stand alone on the Hill to score. In Domination an unoccupied branch keeps paying its owner. Take a rival flag to your own chute to score. In Last Bus, recruit with Help, walk workers across the bus stripe, and Dispatch at the dock. The goal is all four aboard when the bus leaves. Fewer than two aboard loses. Picketers move and bump after both turns. The Chaser tracks unboxed couriers across floors. Select a red patrol card to follow one.</p>`,
   );
 installMixer();
 function header() {

@@ -12,6 +12,10 @@ export const defaultMcpCompact = (mcp, phase, args = {}) =>
       : args.compact === true && !args.full,
   );
 
+// One encoder for every route a compact reply carries: options.routes and
+// each objective's route and sprintRoute. A route keeps to, steps and
+// allowSprint, so it can be sent to move_path as it stands. cost is listed
+// only when rubble makes it differ from the number of steps.
 export function compactRoute({
   to,
   steps,
@@ -23,11 +27,12 @@ export function compactRoute({
   wouldDisable,
   stomp,
   split,
+  spends,
 }) {
   return {
     to,
     steps,
-    cost,
+    ...(cost !== undefined && cost !== steps.length && { cost }),
     ...(allowSprint && { allowSprint: true }),
     ...(stop && stop !== "exhausted" && { stop }),
     ...(tail?.length && { tail }),
@@ -35,8 +40,15 @@ export function compactRoute({
     ...(wouldDisable && { wouldDisable }),
     ...(stomp && { stomp }),
     ...(split?.length && { split }),
+    ...(spends && { spends }),
   };
 }
+
+const compactObjective = ({ route, sprintRoute, ...objective }) => ({
+  ...objective,
+  ...(route && { route: compactRoute(route) }),
+  ...(sprintRoute && { sprintRoute: compactRoute(sprintRoute) }),
+});
 
 export function compactEvent(event) {
   if (!event) return undefined;
@@ -47,6 +59,14 @@ export function compactEvent(event) {
     ...(stop && stop !== "exhausted" && { stop }),
   };
 }
+
+// A walk's caption only repeats its steps unless something happened on it.
+// Running out of moves is the ordinary end of a walk, not news.
+const walkNews = (e) =>
+  (e.stop && e.stop !== "exhausted") ||
+  e.disabled ||
+  e.announcement ||
+  e.respawn;
 
 // Collapse consecutive pure walk steps by one courier while keeping every
 // interaction, pickup, fall, hazard and team-filtered caption distinct.
@@ -84,13 +104,15 @@ export function summarizeEvents(frames, sinceRevision, team, limit = 16) {
       if (e.announcement) prev.announcement = e.announcement;
       if (e.blasts) prev.blasts = e.blasts;
       if (e.slides) prev.slides = e.slides;
-      if (e.stop || e.disabled || e.announcement || e.respawn)
-        prev.message = e.message;
+      if (walkNews(e)) prev.message = e.message;
       else delete prev.message;
       continue;
     }
     const clean = compactEvent(e);
-    if (isWalk) clean.steps = [e.action];
+    if (isWalk) {
+      clean.steps = [e.action];
+      if (!walkNews(e)) delete clean.message;
+    }
     out.push(clean);
   }
   return out.length > limit ? out.slice(-limit) : out;
@@ -138,19 +160,25 @@ export function compactView(
   args = {},
 ) {
   const routes = options.routes.map(compactRoute);
-  const compactSeats = seats?.map(
-    ({ id, team, name, control, model, effort, rating, agentId }) => ({
-      id,
-      team,
-      name,
-      control,
-      ...(model && { model }),
-      ...(effort && { effort }),
-      ...(rating != null && { rating }),
-      ...(agentId && { agentId }),
-    }),
-  );
+  // boardHash says the seat already holds this match's static parts: the map
+  // key and rules, and the roster with each seat's model, effort and rating.
+  // field.players still names every other seat on each reply. Omitting
+  // boardHash once, or full=true, returns the roster again.
   const hasBoard = Boolean(args.boardHash && args.boardHash === view.boardHash);
+  const compactSeats =
+    !hasBoard &&
+    seats?.map(
+      ({ id, team, name, control, model, effort, rating, agentId }) => ({
+        id,
+        team,
+        name,
+        control,
+        ...(model && { model }),
+        ...(effort && { effort }),
+        ...(rating != null && { rating }),
+        ...(agentId && { agentId }),
+      }),
+    );
   let compactField = field;
   if (field) {
     const { you, hazards, supplies, ...restField } = field;
@@ -174,6 +202,10 @@ export function compactView(
         usable: undefined,
       }),
       ...(hasBoard && !field.yourTurn && { ground: undefined }),
+      // Overriding keeps each key where the expanded field has it.
+      ...(field.objectives && {
+        objectives: field.objectives.map(compactObjective),
+      }),
       you: cleanYou,
       ...(hazards?.length && { hazards }),
       ...(supplies && Object.keys(supplies).length && { supplies }),

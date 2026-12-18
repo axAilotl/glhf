@@ -14,7 +14,7 @@ import { incoming } from "./blast.js";
 import { line } from "./escort.js";
 import { remainingWalk, returnRound } from "./modes/ctf.js";
 import {
-  dispatchWarning,
+  dispatchPreview,
   domination,
   rotation,
   turnsLeft,
@@ -30,8 +30,11 @@ const rules = {
 function escortGoal(s, objectives) {
   const { boardNext } = objectives.find((g) => g.kind === "bus");
   const carrier = s.seats.find((a) => a.parcel);
+  const lost = s.workers.filter((w) => !w.hp && !w.aboard).length;
   return [
-    s.aboard + "/4 workers aboard, at least 2 needed.",
+    s.aboard + "/4 workers aboard.",
+    lost && lost + " lost.",
+    "The goal is all 4 aboard when the bus leaves. Fewer than 2 aboard loses.",
     boardNext && "One step along the bus route pulls " + boardNext + " aboard.",
     s.dispatched
       ? "Parcel dispatched. The bus leaves at the close of R" +
@@ -73,10 +76,12 @@ function escortBrief(s, objectives) {
   const next = s.seats.find((a) => a.id === s.nextSeats[0]);
   const patrolAfter =
     s.turnIndex % s.seats.length && next?.hp ? next.id : s.activeSeat;
+  const dispatchWarning =
+    s.seats.some((a) => a.parcel && same(s.dock, a.pos)) &&
+    dispatchPreview(s).warning;
   return {
     goal: escortGoal(s, objectives),
-    ...(s.seats.some((a) => a.parcel && same(s.dock, a.pos)) &&
-      s.aboard < 2 && { dispatchWarning: dispatchWarning(s) }),
+    ...(dispatchWarning && { dispatchWarning }),
     workers,
     patrol,
     ...(patrol.length > 0 && { patrolAfter }),

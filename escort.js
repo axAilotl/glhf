@@ -119,11 +119,16 @@ export function escortOptions(s, a, add) {
       add("restart", partner.pos);
 }
 
+// A dispatch fixes departure at the close of the second round after this one.
+export const departureIfDispatched = (s) => Math.min(s.roundCap, s.round + 2);
+// Living workers still off the bus. At departure they are left behind.
+export const offTheBus = (s) => s.workers.filter((w) => w.hp > 0 && !w.aboard);
+
 export function escortAction(s, a, action, target) {
   if (action === "dispatch") {
     a.parcel = false;
     s.dispatched = s.round;
-    s.departure = Math.min(s.roundCap, s.round + 2);
+    s.departure = departureIfDispatched(s);
     return "Parcel dispatched. Bus leaves after R" + s.departure + ".";
   }
   if (action === "restart") {
@@ -165,5 +170,18 @@ export function escortEnd(s, roundClosed) {
   if (!s.dispatched) return ["loss", "The parcel missed dispatch."];
   if (s.aboard < 2)
     return ["loss", "The bus left with fewer than two workers."];
-  return ["A", "Dispatched R" + s.dispatched + " · " + s.aboard + "/4 aboard."];
+  const left = offTheBus(s).length;
+  return [
+    "A",
+    "Dispatched R" +
+      s.dispatched +
+      " · " +
+      s.aboard +
+      "/4 aboard" +
+      (s.aboard === 4
+        ? " · Everyone made the bus."
+        : left
+          ? " · " + left + " left behind."
+          : "."),
+  ];
 }

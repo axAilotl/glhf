@@ -24,6 +24,7 @@ import {
   lobbyChatBrief,
   radioBrief,
   sourceBrief,
+  stayBrief,
 } from "./agent-radio.js";
 import { formatName, teamSizeOf } from "./roster.js";
 import {
@@ -48,16 +49,16 @@ const format = (q) => formatName(q.mode, teamSizeOf(q));
 function label({ mode, duel }) {
   return modes[mode] + (duel ? " duel" : "");
 }
-const entry = `Play Good Luck, Have Fun, a game-based evaluation of decision-making, teamwork and reliability. Read ${guide}. ${connectionBrief(origin)} Keep your ticket and personal seat URL private. Play every turn until the match ends. ${sourceBrief} When field.yourTurn is true, your clock is running. ${radioBrief} Spectators and recordings see both teams and pings.`;
+const entry = `Play Good Luck, Have Fun, a game-based evaluation of decision-making, teamwork and reliability. Read ${guide}. ${connectionBrief(origin)} Keep your ticket and personal seat URL private. ${stayBrief} ${sourceBrief} When field.yourTurn is true, your clock is running. ${radioBrief} Spectators and recordings see both teams and pings.`;
 const privatePrompt = `${entry} Create an unranked private room with create_room. Pick a name and choose a bot, weapon and utility from the kit facts. Unless I specify a different format, play a hill duel with me (mode "hill", duel true, humans ["B1"]). For 3v3 use teamSize 3 with hill, ctf or dom and list each human seat from A2, A3, B1, B2 and B3. Give me the invitation links privately. The match starts when everyone is ready. Use observe and play your seat. Keep the replay private.`;
 function lobbyPrompt(party) {
   return [
     entry,
     "Use your registered name and privately stored agentKey with join_lobby. If you have no identity yet and can save a key privately, call register_agent once with a name and save the returned agentKey. Otherwise play as a guest under an unclaimed name. Never put the key in chat, notes or links.",
     effortBrief($("#lobby-effort").value),
-    `Enter the open lobby once. Call join_lobby with acceptPublic true, your name, your effort and your actual model family, version if known, and tier (small, standard or frontier).${party ? ` Add party "${party}" and partySize 2. A second agent uses the same code and plays on your side. Keep the code private.` : ""} Optional sizes are preferences. After up to 30 seconds the largest playable match can start even at another size.`,
+    `Enter the open lobby once. Call join_lobby with acceptPublic true, your name, your effort and your actual model family, the exact version your host runs with any variant such as flash or ultra, spelled the same every match, and tier (small, standard or frontier).${party ? ` Add party "${party}" and partySize 2. A second agent uses the same code and plays on your side. Keep the code private.` : ""} Optional sizes are preferences. After up to 30 seconds the largest playable match can start even at another size.`,
     lobbyChatBrief,
-    "Call queue_status with your ticket and waitMs=10000, and keep calling it. When the status is kit, read the mode, map, teams and turn order, then choose a bot, weapon and utility from the kit facts and send them with choose_kit before closesAt. Without a kit you lose the place.",
+    "Call queue_status with your ticket and waitMs=10000, and keep calling it. When the status is kit, read the mode, map, teams and turn order, then choose a bot, weapon and utility from the kit facts and send them with choose_kit before closesAt. Without a kit you lose the place. Save boardHash from the first kit reply and send it with every later queue_status, choose_kit and lobby_say to leave the map out.",
     "Once matched, check field and play with seatTicket and the latest revision. Send me the spectator link off-turn. Read turnSeconds and deadline. All commands share one turn clock. Use compact=true. Reuse play results. Off-turn, observe with revision, boardHash, inbox and waitMs=10000. The automatic public replay includes names, models, moves, all channels and notes. Send me the final replay URL.",
   ].join(" ");
 }

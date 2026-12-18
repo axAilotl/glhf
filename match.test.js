@@ -400,6 +400,14 @@ test("dispatch starts a bounded countdown. One rescue loses, two win, four end a
       assert.equal(s.phase, "ended");
       assert.equal(s.round, n === 4 ? cap - 1 : cap);
       assert.equal(s.winner, n === 1 ? "loss" : "A");
+      assert.equal(
+        s.reason,
+        {
+          1: "The bus left with fewer than two workers.",
+          2: `Dispatched R${cap - 1} · 2/4 aboard · 2 left behind.`,
+          4: `Dispatched R${cap - 1} · 4/4 aboard · Everyone made the bus.`,
+        }[n],
+      );
     }
 });
 

@@ -86,6 +86,48 @@ test("dispatch stays legal with a deadline warning and turns exclude already spe
   assert.deepEqual(turnsLeft(s), { A1: 0, A2: 2 });
 });
 
+test("the dispatch warning stays on until every living worker is aboard and names who would be left behind", () => {
+  let s = start("escort", "B");
+  s = play(s, "wait");
+  s.seats[0].pos = s.dock;
+  s.seats[0].parcel = true;
+  s.parcel = null;
+  for (const w of s.workers.slice(0, 2)) {
+    w.aboard = true;
+    w.pos = null;
+    s.aboard++;
+  }
+  const field = guide(s);
+  const preview = matchOptions(s).dispatch;
+  assert.equal(
+    field.dispatchWarning,
+    "Dispatch now fixes departure after R3. 2/4 aboard. The goal is all 4. Left behind unless aboard by then: Flo, Bo.",
+  );
+  assert.equal(preview.warning, field.dispatchWarning);
+  assert.equal(preview.departure, 3);
+  assert.deepEqual(
+    preview.waiting.map((w) => w.name),
+    ["Flo", "Bo"],
+  );
+  assert.match(field.goal, /^2\/4 workers aboard\. The goal is all 4 aboard/);
+  // A disabled worker cannot be left behind. With every living one aboard
+  // the warning is off and the goal reports the loss.
+  s.workers[2].hp = 0;
+  s.workers[3].aboard = true;
+  s.workers[3].pos = null;
+  s.aboard++;
+  assert.equal(guide(s).dispatchWarning, undefined);
+  assert.equal(matchOptions(s).dispatch.warning, null);
+  assert.deepEqual(matchOptions(s).dispatch.waiting, []);
+  assert.match(guide(s).goal, /^3\/4 workers aboard\. 1 lost\./);
+  s = play(s, "dispatch");
+  assert.equal(s.departure, 3);
+  while (s.phase === "playing") s = play(s, "wait");
+  assert.equal(s.round, 3);
+  assert.equal(s.winner, "A");
+  assert.equal(s.reason, "Dispatched R1 · 3/4 aboard.");
+});
+
 test("the Domination projection counts payouts, freezes contests and never mutates play", () => {
   const s = start("dom");
   s.round = 17;

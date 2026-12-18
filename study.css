@@ -1,0 +1,150 @@
+.study main {
+  display: block;
+  width: min(1140px, 92%);
+  margin: auto;
+  padding: 30px 0 70px;
+}
+.study main a {
+  color: inherit;
+  text-underline-offset: 4px;
+}
+.study main a:hover {
+  color: #ab3000;
+}
+.study main svg {
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+}
+.lab-top,
+.lab-label,
+#lab-filters,
+.lab-moments > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.lab-top {
+  justify-content: space-between;
+  margin-bottom: 30px;
+}
+.study .dark {
+  gap: 8px;
+  border-radius: 7px;
+}
+.study main small {
+  font: var(--mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.lab-label svg,
+.study h1 span {
+  color: var(--orange);
+}
+.study h1,
+.study h2,
+.study h3,
+.lab-stats strong {
+  font: var(--display);
+  line-height: 1.05;
+}
+.study h1 {
+  font-size: clamp(56px, 9vw, 100px);
+  letter-spacing: -0.035em;
+}
+.study h2 {
+  font-size: 36px;
+  margin: 36px 0 14px;
+}
+.study h3 {
+  font-size: 26px;
+  margin: 30px 0 12px;
+}
+.study main p {
+  line-height: 1.5;
+  max-width: 74ch;
+  margin: 10px 0 20px;
+  color: #494b43;
+}
+#lab-filters {
+  margin: 26px 0 18px;
+}
+#lab-filters select {
+  border: 1px solid #b7b9af;
+  padding: 9px 12px;
+  border-radius: 6px;
+  max-width: 175px;
+  background: white;
+}
+.lab-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  background: #20241f;
+  color: white;
+  gap: 1px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.lab-stats > div {
+  display: grid;
+  gap: 6px;
+  padding: 22px;
+  background: linear-gradient(135deg, #30362e, #252923);
+}
+.lab-stats strong {
+  font-size: 48px;
+}
+.lab-stats em {
+  font-size: 26px;
+  font-style: normal;
+  color: #c0c5b8;
+}
+.lab-stats small {
+  color: #ff9368;
+}
+.lab-stats span {
+  font-size: 14px;
+  color: #ced1c9;
+}
+.study-table {
+  overflow: auto;
+  margin-bottom: 16px;
+}
+.study table {
+  border-collapse: collapse;
+  width: 100%;
+  white-space: nowrap;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.study th,
+.study td,
+.lab-moments > div {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 10px;
+}
+.study th {
+  font: var(--mono);
+  background: #e9ebe4;
+}
+.study tbody tr:hover {
+  background: #fff3e8;
+}
+.lab-moments small {
+  min-width: 115px;
+  color: #9d350b;
+}
+.lab-moments span {
+  margin-left: auto;
+}
+.study .method {
+  margin-top: 40px;
+  padding: 20px;
+  background: #e9ebe4;
+  border-radius: 8px;
+}
+.study summary {
+  cursor: pointer;
+  font-weight: 700;
+}

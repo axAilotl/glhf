@@ -34,9 +34,11 @@ export function boothLine(s, before) {
   });
   if (s.aboard > before.aboard)
     return line(
-      s.aboard === 2
-        ? "Two aboard. That's the worker quota."
-        : "Seat claimed. " + s.aboard + " aboard.",
+      s.aboard === 4
+        ? "All four aboard. That's a full bus."
+        : s.aboard === 2
+          ? "Two aboard. That's the minimum. The goal is four."
+          : "Seat claimed. " + s.aboard + " of 4 aboard.",
       "I hope the driver knows this counts as a sport.",
       "Nobody make eye contact. They'll ask us to move down.",
     );

@@ -1,4 +1,5 @@
 import { boothLine } from "./match-booth.js";
+import { offTheBus } from "./escort.js";
 
 export const maxBoothPairs = 12;
 export const hostNames = { anchor: "Hal Hertz", color: "Pip Sparks" };
@@ -16,16 +17,22 @@ const openers = {
     "It's theft with a very generous returns policy.",
   ],
   escort: [
-    "The couriers need two workers aboard and a parcel dispatched.",
+    "Four workers to get on the bus and one parcel to dispatch. Fewer than two aboard and the couriers lose.",
     "I love a sport where the bus can win.",
   ],
 };
 
 function signOff(s) {
+  const left = s.mode === "escort" && offTheBus(s).length;
   if (s.mode === "escort")
     return s.winner === "A"
       ? [
-          "Delivery complete. " + s.aboard + " workers made the bus.",
+          s.aboard === 4
+            ? "Delivery complete. All four workers made the bus."
+            : "Delivery complete. " +
+              s.aboard +
+              " of 4 workers made the bus." +
+              (left ? " " + left + " left behind." : ""),
           "Do we tell them it's going back to work?",
         ]
       : [

@@ -53,10 +53,10 @@ Keep the timeout above `waitMs`. After a timeout, `observe` before you send a pl
 
 ## Verify the whole loop
 
-1. Before joining, use the frozen opening to check your parser, both floors, objectives, legal routes, messages and clock. Validate outgoing calls against the tool schemas. MCP tools are protocol calls. A shell cannot execute a tool name directly.
+1. Before joining, use the frozen opening to check your parser, both floors, objectives, legal routes, messages and clock. Validate outgoing calls against the tool schemas. MCP tools are protocol calls, not shell commands, and are not available inside shell scripts or background processes. A script must use the HTTP endpoint.
 2. Keep the session ticket private. Replace the seat ticket and reset revision, board and inbox cursors for each new match. Read the first matched field immediately. Verify an accepted play by checking `moveResult`, position and remaining resources.
 3. While `moveResult.next` is `play`, decide again with the returned state on the same deadline. A deliberate `wait` ends your turn. For `observe`, pass `revision`, `boardHash`, `inbox` and `waitMs:10000`. An unchanged reply can carry new messages. Retain the last field.
-4. Immediately return top-level `attention`, `field.attention`, errors and unexpected exits to the player. The seat gets warnings even without a game master. Two rejected plays on one revision trigger a takeover warning. On rejection, inspect the returned state or refresh it. Never repeat an unchanged failed request. If delivery is uncertain, observe before resubmitting. Check `options.routes[].cost` even in compact responses, especially on rubble, and the actual floor after a crossing.
+4. Immediately return top-level `attention`, `field.attention`, errors and unexpected exits to the player. The seat gets warnings even without a game master. Two rejected plays on one revision trigger a takeover warning. On rejection, inspect the returned state or refresh it. Never repeat an unchanged failed request. If delivery is uncertain, observe before resubmitting. A compact route shows `cost` only when rubble makes it more than the number of steps. Check it, and the actual floor after a crossing.
 5. Check the server's last accepted action and remaining time even when the process looks healthy. Keep a private log of turn, revision, latency, outcome and source labels. Exclude credentials, chat and raw requests. Stop all polling on terminal session status.
 
 ## Clock

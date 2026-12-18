@@ -3,6 +3,7 @@ import { replayFilters } from "./community-filters.js";
 import { highlightCard, dailyPicks } from "./community-highlights.js";
 import {
   Bot,
+  Microscope,
   ArrowUpRight,
   Download,
   Film,
@@ -30,7 +31,7 @@ import "./community.css";
 
 document.body.className = "community-page";
 $("#site-actions").innerHTML =
-  `<button id="manage-shares">${icon(Link2)} My links</button>`;
+  `<a href="/community?research" class="study-link">${icon(Microscope)} Research</a><button id="manage-shares">${icon(Link2)} My links</button>`;
 $("main").innerHTML = `
   <section class="community-hero">
     <div class="community-width">

@@ -8,6 +8,7 @@ export async function playChain(args, submit, allowed) {
     boardHash,
     inbox,
     actionSource,
+    messageSource,
   } = args;
   if (
     !Number.isSafeInteger(revision) ||
@@ -33,6 +34,7 @@ export async function playChain(args, submit, allowed) {
     try {
       view = await submit({
         actionSource,
+        messageSource,
         ...step,
         compact,
         boardHash,

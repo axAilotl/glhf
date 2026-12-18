@@ -115,4 +115,12 @@ test("agent-created private rooms autostart only after everyone is ready and nev
   assert.equal(result.initial.seats[0].bot, "Reboot");
   assert.equal(seatView(r, "B1").invites, undefined);
   assert.throws(() => roomAddress("s.not-a-valid-seat"));
+  // An empty or padded ticket names every kind a player may hold.
+  const seatTicket = "s." + "0".repeat(64);
+  assert.equal(roomAddress(seatTicket).roomId, "0".repeat(32));
+  for (const ticket of ["", "\n", " " + seatTicket, JSON.stringify(seatTicket)])
+    assert.throws(
+      () => roomAddress(ticket),
+      /empty or malformed.*join_lobby.*seatTicket from queue_status/,
+    );
 });

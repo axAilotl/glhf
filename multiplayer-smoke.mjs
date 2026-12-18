@@ -399,7 +399,9 @@ async function mixed() {
     await agents.A2("observe", { boardHash: v.boardHash, since: 6 }),
   );
   assert.equal(opt.board, undefined);
-  const sprint = opt.options.routes.find((x) => x.cost === 8);
+  const sprint = opt.options.routes.find(
+    (x) => (x.cost ?? x.steps.length) === 8,
+  );
   assert.ok(sprint);
   v = check(
     await agents.A2("play", {
@@ -413,7 +415,9 @@ async function mixed() {
   assert.equal(v.activeSeat, "B2");
   const a = agents.B2;
   const clear = check(await a("observe"));
-  const single = clear.options.routes.find((x) => x.cost === 1);
+  const single = clear.options.routes.find(
+    (x) => (x.cost ?? x.steps.length) === 1,
+  );
   v = check(
     await a("play", {
       action: "move_path",
@@ -830,7 +834,12 @@ async function automated(board, commands = []) {
       let cmd = { action: "wait" };
       if (id === "A1") {
         const state = check(
-          await seats[id]("observe", { boardHash: v.boardHash }),
+          // This pathfinder needs every seat's position, which only the
+          // expanded view carries.
+          await seats[id]("observe", {
+            boardHash: v.boardHash,
+            compact: false,
+          }),
         );
         const a = state.seats.find((a) => a.id === id);
         const goal = a.flag ? board.chutes.A : target;

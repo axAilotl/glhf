@@ -62,6 +62,13 @@ async function start() {
   const url = location.origin + path;
   const clip = query.has("clip") && linkedClip(tape, query.get("clip"));
   document.title = (clip ? clip.title : item.title) + " · Community · GLHF";
+  if (item.auto) {
+    const link = document.createElement("a");
+    link.href = "/community?research=" + tape.id;
+    link.textContent = "Analysis";
+    link.className = "study-link";
+    $("#sound").before(link);
+  }
   $("#sound").before(likeButton());
   watchMatch(tape, exit, {
     url,

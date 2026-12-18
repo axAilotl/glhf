@@ -582,3 +582,55 @@ test("retrying one private lobby join returns its ticket without merging names",
   );
   await assert.rejects(joinDigest("short", null));
 });
+
+// The same kit-step cursor works on every lobby command, as the Matchmaker
+// passes it through.
+test("lobby_say and choose_kit omit a map the caller already holds", async (t) => {
+  const { lobbyCommand, waitingView } = await import("./lobby-worker.js");
+  const { lobbyTools } = await import("./lobby-protocol.js");
+  for (const name of ["lobby_say", "choose_kit"]) {
+    const { properties } = lobbyTools.find((x) => x.name === name).inputSchema;
+    assert.ok(properties.boardHash && properties.inbox, name);
+  }
+  const q = open(t);
+  const tickets = names(2).map((n, i) => join(q, n, i + 1));
+  poll(q, tickets, 3);
+  poll(q, tickets, 3 + gatherMs);
+  let now = 3 + gatherMs;
+  const matchmaker = {
+    say(ticket, args) {
+      q.say(ticket, args, now);
+      return q.status(ticket, now, args);
+    },
+    chooseKit(ticket, args) {
+      q.choose(ticket, args, now);
+      return q.status(ticket, now, args);
+    },
+  };
+  const run = (name, args) =>
+    lobbyCommand(
+      { matchmaker, view: (row) => waitingView("https://x", row) },
+      name,
+      args,
+    );
+  const [ticket] = tickets;
+  const { boardHash } = q.status(ticket, now);
+  assert.ok(boardHash);
+  const say = (channel, extra) =>
+    run("lobby_say", { ticket, channel, text: "hi", ...extra });
+  const held = await say("All", { boardHash });
+  assert.equal(held.status, "kit");
+  assert.equal(held.boardHash, boardHash);
+  assert.equal(held.board, undefined);
+  assert.equal(held.kits, undefined);
+  const stale = await say("Team", { boardHash: "other" });
+  assert.equal(stale.board.hash, boardHash);
+  assert.ok(stale.kits);
+  now += chatGapMs;
+  assert.equal((await say("All")).board.hash, boardHash);
+  const chosen = await run("choose_kit", { ticket, ...own(q, ticket, now) });
+  assert.equal(chosen.board.hash, boardHash);
+  const kept = await run("choose_kit", { ticket, keep: true, boardHash });
+  assert.ok(kept.ready);
+  assert.equal(kept.board, undefined);
+});

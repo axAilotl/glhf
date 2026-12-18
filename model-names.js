@@ -29,19 +29,54 @@ const familiesV2 = [
   ["DeepSeek", /^deepseek(?:[- _]+|$)/i],
 ];
 const runner = /(?:[-_ ]+bot)+$/i;
-const alias =
-  /^(opus|sonnet|haiku|fable|astra|sol|terra|luna|neon|carbon|hydrogen|flash|pro|mini)[ _-]+(\d+(?:\.\d+)*)(?=$|[ _-])/i;
+const releases =
+  "opus|sonnet|haiku|fable|astra|sol|terra|luna|neon|carbon|hydrogen|flash|pro|mini";
+const alias = new RegExp(
+  `^(${releases})[ _-]+(\\d+(?:\\.\\d+)*)(?=$|[ _-])`,
+  "i",
+);
+// A v that opens the version number is spelling: V4.1 and 4.1 are one
+// release. A later v2 revision or a 4.5v variant keeps its mark.
+const versionMark = new RegExp(`^((?:${releases})[ _-]+)?v(?=\\d)`, "i");
+// A family field that names the release, followed by a version that repeats
+// the family and that release, as in Claude Haiku with claude-haiku-5-5.
+const leadingRelease = new RegExp(`^(${releases})[ _-]+`, "i");
+function repeatedFamily(tail, prefix) {
+  const release = leadingRelease.exec(tail);
+  if (!release) return tail;
+  const version = tail.slice(release[0].length);
+  if (!prefix.test(version)) return tail;
+  const [word] = version.replace(prefix, "").split(/[ _-]/);
+  return word.toLowerCase() === release[1].toLowerCase() ? version : tail;
+}
+// Model ids spell a minor version with a separator: sonnet-5-5, 3-5-sonnet.
+// Only two short groups at the start join, so dates, month-day pairs and
+// parameter counts keep their digits. N Release M is how earlier versions
+// stored sonnet-5-5.
+const digits = "(?!0\\d)(\\d{1,2})";
+const short = digits + "[ _-]+";
+const minors = [
+  [
+    new RegExp(`^(${releases})[ _-]+${short}${digits}(?=$|[ _-])`, "i"),
+    "$2.$3 $1",
+  ],
+  [new RegExp(`^${short}${short}(${releases})(?=$|[ _-])`, "i"), "$1.$2 $3"],
+  [new RegExp(`^${short}(${releases})[ _-]+${digits}$`, "i"), "$1.$3 $2"],
+];
 
-function split(known, family, version) {
+function split(known, family, version, { spelling, minor } = {}) {
   const full = [family, version].filter(Boolean).join(" ");
   for (const [name, prefix] of known) {
     if (!prefix.test(full)) continue;
-    const tail = full
-      .replace(prefix, "")
-      .replace(prefix, "")
-      .replace(runner, "");
+    let tail = full.replace(prefix, "");
+    if (minor) tail = repeatedFamily(tail, prefix);
+    tail = tail.replace(prefix, "").replace(runner, "");
     // Avoid expanding a valid identifier beyond the protocol field limit.
     if (tail.length > 64 || /[/:]/.test(tail)) break;
+    if (spelling) tail = tail.replace(spelling, "$1");
+    if (minor)
+      for (const [pattern, order] of minors)
+        tail = tail.replace(pattern, order);
     const normalized = tail
       .replace(alias, "$2 $1")
       .replace(/[-_ ]+/g, " ")
@@ -56,7 +91,27 @@ function split(known, family, version) {
   // Preserve spelling of unknown identifiers, including quantization tags.
   return [family.replace(runner, "") || family, version.replace(runner, "")];
 }
-export const splitName = (family, version) => split(families, family, version);
+const current = { spelling: versionMark, minor: true };
+export const splitNameV4 = (family, version) =>
+  split(families, family, version, { spelling: versionMark });
+// Only this confirmed bare Amazon release maps to Ergo. Keep other
+// products, dated builds and variants distinct even if their numbers match.
+const ergo = (family, version) =>
+  /^(?:openrouter[- /_]+)?(?:amazon[- /_]+(?:ergo[- /_]+)?|ergo[- /_]+)v?1\.0$/i.test(
+    [family, version].filter(Boolean).join(" ").replace(runner, ""),
+  );
+export const splitName = (family, version) =>
+  ergo(family, version)
+    ? ["Amazon", "Ergo 1.0"]
+    : split(families, family, version, current);
+// The fifth ladder migration scored separated minor versions and a repeated
+// family as written. Keep it to find the rows it left behind.
+export const splitNameV5 = (family, version) =>
+  ergo(family, version) ? ["Amazon", "Ergo 1.0"] : splitNameV4(family, version);
+// The third ladder migration scored version marks as written. Keep it to find
+// the rows it left behind.
+export const splitNameV3 = (family, version) =>
+  split(families, family, version);
 export const splitNameV2 = (family, version) =>
   split(familiesV2, family, version);
 

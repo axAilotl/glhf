@@ -269,7 +269,12 @@ test("one early warning per open turn and one rejection alert per revision", () 
   assert.equal(r.deadline, deadline);
   assert.equal(r.revision, revision);
   const v = seatView(r, "A1", { compact: true });
-  assert.ok(v.options.routes.every((route) => Number.isFinite(route.cost)));
+  assert.ok(
+    v.options.routes.every(
+      (route) =>
+        route.steps.length && Number.isFinite(route.cost ?? route.steps.length),
+    ),
+  );
   play(r, anyWalk(v.field).play.steps[0]);
   assert.equal(r.alerts.A1, undefined);
   assert.equal(warningAt(r), Infinity);

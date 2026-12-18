@@ -436,12 +436,14 @@ export class QueueStore {
     };
     if (!t.room) {
       const talk = this.chat.read(Object.values(this.#scopes(t)), now, inbox);
-      const { model, rating } = this.model(entry.model);
+      const { model, rating, wins, losses, draws } = this.model(entry.model);
+      // How the declaration is listed, so a misspelt one shows at the join.
       const waiting = {
         ...common,
         notice: fixed ? fixtureNotice : PUBLIC_NOTICE,
         model: fixed ? entry.model : model,
         rating,
+        played: wins + losses + draws,
         joined: t.joined,
         ...talk,
         pollAfterMs: 2000,

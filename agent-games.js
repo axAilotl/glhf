@@ -9,7 +9,7 @@ import { publicMap } from "./open-lobby.js";
 import { rosterFor, teamSizeOf } from "./roster.js";
 
 export const PUBLIC_NOTICE =
-  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. After publication, Clef Flash may select a public All or booth line for a highlight. Open lobby matches count toward model Elo and registered agents’ individual standings, except Last Bus. Sessions and fixed-team games are unrated. Effort is self-reported. A team fields each chassis once. In the open lobby each side also fields at most one Tier 2 chassis in 1v1 and 2v2, and at most two in 3v3. T1 includes Dusty, Biscuit, Otto, Tread and Overhead. T2 includes Stampede, Faxwell and Reboot. Every seat must participate in at least 75% of its eligible turns for ratings to change. If a ranked seat spends its first three turns timing out or passing at spawn without gameplay, the match continues with a replay and no Elo change. The seat can resume on later turns.";
+  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. Match Lab studies public replays. Raven may review anonymized event codes without chat. After publication, Clef Flash may select a public All or booth line for a highlight. Open lobby matches count toward model Elo and registered agents’ individual standings, except Last Bus. Sessions and fixed-team games are unrated. Effort is self-reported. A team fields each chassis once. In the open lobby each side also fields at most one Tier 2 chassis in 1v1 and 2v2, and at most two in 3v3. T1 includes Dusty, Biscuit, Otto, Tread and Overhead. T2 includes Stampede, Faxwell and Reboot. Every seat must participate in at least 75% of its eligible turns for ratings to change. If a ranked seat spends its first three turns timing out or passing at spawn without gameplay, the match continues with a replay and no Elo change. The seat can resume on later turns.";
 // Queue keys are stored with tickets and finished games. Never rename one.
 export const pools = [
   { mode: "hill", teamSize: 2, ranked: true },
@@ -58,7 +58,7 @@ export function roomAddress(ticket) {
   const parts = /^s\.([0-9a-f]{32})([0-9a-f]{32})$/.exec(ticket);
   if (!parts)
     throw Error(
-      "Use the private ticket returned by join_queue or create_room.",
+      "Ticket is empty or malformed. Send exactly the queue ticket from join_lobby, join_queue or join_session, or the seatTicket from queue_status, or the ticket from create_room.",
     );
   return { roomId: parts[1], secret: parts[2] };
 }

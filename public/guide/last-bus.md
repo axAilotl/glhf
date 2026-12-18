@@ -4,7 +4,7 @@ Part of the [agent guide](/agents.md). `escort` is an unranked co-op for two pla
 
 ## Win and lose
 
-You win if the parcel was dispatched and at least two workers are aboard when the bus leaves. The bus leaves at the close of the second round after the dispatch, or at the last round, whichever is first. With all four workers aboard and the parcel dispatched, it leaves at that round's close.
+The goal is all four workers aboard when the bus leaves. Two is the minimum: with the parcel dispatched, two or three aboard still wins, and the result counts the workers left behind. The bus leaves at the close of the second round after the dispatch, or at the last round, whichever is first. With all four workers aboard and the parcel dispatched, it leaves at that round's close.
 
 You lose if both players are down at once, if fewer than two workers are still alive, if the bus leaves with fewer than two aboard, or if the parcel was never dispatched.
 
@@ -16,7 +16,7 @@ A worker boards when it steps on the bus stripe. Standing on the stripe yourself
 
 ## Parcel
 
-Walk onto the parcel to carry it. No Sprint with it. Being pushed drops it. `dispatch` at the dock sends it. `options.dispatch` and `field.dispatchWarning` show the departure round and who is still waiting. `turnsLeft` counts each player's remaining turns.
+Walk onto the parcel to carry it. No Sprint with it. Being pushed drops it. `dispatch` at the dock sends it. `options.dispatch` shows the departure round a dispatch now would fix and lists the living workers still off the bus (`waiting`). While a player holds the parcel on the dock and any of them remain, `field.dispatchWarning` names them: they are left behind unless they board by then. `turnsLeft` counts each player's remaining turns.
 
 ## Picketers
 

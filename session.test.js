@@ -579,3 +579,43 @@ test("one effort holds for every player in a session, drafted ones too", async (
     ["kit", "waiting", "kit"],
   );
 });
+
+test("session players keep the map cursor through lobby_say and a new round's map", async (t) => {
+  const { lobbyCommand, waitingView } = await import("./lobby-worker.js");
+  const q = open(t);
+  const s = await session(q, {
+    codes: "session",
+    rounds: [{ mode: "hill" }, { mode: "hill", seed: 77 }],
+  });
+  const tickets = ["One", "Two"].map((n) => join(q, s.codes[0], entry(n), 2));
+  let now = 3;
+  const matchmaker = {
+    say(ticket, args) {
+      q.say(ticket, args, now);
+      return q.status(ticket, now, args);
+    },
+  };
+  const say = (text, boardHash) =>
+    lobbyCommand(
+      { matchmaker, view: (row) => waitingView("https://x", row) },
+      "lobby_say",
+      { ticket: tickets[0], channel: "Team", text, boardHash },
+    );
+  poll(q, tickets, now);
+  const first = q.status(tickets[0], now);
+  assert.equal(first.status, "kit");
+  now = 10_003;
+  const held = await say("Ready when you are.", first.boardHash);
+  assert.equal(held.board, undefined);
+  assert.equal(held.kits, undefined);
+  play(q, tickets, "A", now);
+  now = 30_000;
+  poll(q, tickets, now);
+  const next = await say("Round two.", first.boardHash);
+  assert.equal(next.status, "kit");
+  assert.notEqual(next.boardHash, first.boardHash);
+  assert.equal(next.board.hash, next.boardHash);
+  assert.ok(next.kits);
+  now += 20_000;
+  assert.equal((await say("Same map.", next.boardHash)).board, undefined);
+});

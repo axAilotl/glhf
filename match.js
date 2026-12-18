@@ -7,7 +7,7 @@ import { targetArea } from "./blast.js";
 import { bots, weapons, utilities } from "./catalog.js";
 import { checkPath, matchPathSteps, sprintReason } from "./movement-budget.js";
 import { BELT_RIDE } from "./ground.js";
-import { dispatchWarning } from "./objective-status.js";
+import { dispatchPreview } from "./objective-status.js";
 import { line, workersFor, escortEnd } from "./escort.js";
 import { bank, newFlags, ctfClose } from "./modes/ctf.js";
 import { meeting, scoreZones } from "./modes/zones.js";
@@ -259,14 +259,7 @@ export function matchOptions(s, id = s.activeSeat) {
       }
       result.splits = splits;
     }
-    if (targets.dispatch)
-      result.dispatch = {
-        warning: dispatchWarning(s),
-        departure: Math.min(s.round + 2, s.roundCap),
-        waiting: s.workers
-          .filter((w) => !w.aboard && w.hp)
-          .map((w) => ({ name: w.name, pos: w.pos })),
-      };
+    if (targets.dispatch) result.dispatch = dispatchPreview(s);
   }
   return result;
 }

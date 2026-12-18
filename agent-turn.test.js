@@ -118,7 +118,26 @@ test("compact observations retain usable sprint routes, both floors, seat metada
     ["Take Passport"],
   );
   assert.ok(!JSON.stringify(compact).includes("Opposing plan"));
-  assert.deepEqual(compact.field.objectives, full.field.objectives);
+  // Objective routes drop the defaults (no stop, no Sprint) and stay sendable.
+  const shown = (stop) => stop && stop !== "exhausted" && { stop };
+  assert.deepEqual(
+    compact.field.objectives,
+    full.field.objectives.map(({ route, sprintRoute, ...goal }) => ({
+      ...goal,
+      ...(route && {
+        route: { to: route.to, steps: route.steps, ...shown(route.stop) },
+      }),
+      ...(sprintRoute && {
+        sprintRoute: {
+          to: sprintRoute.to,
+          steps: sprintRoute.steps,
+          ...shown(sprintRoute.stop),
+          allowSprint: true,
+          spends: "action",
+        },
+      }),
+    })),
+  );
   assert.deepEqual(compact.options.targets, full.options.targets);
   assert.deepEqual(
     compact.seats,

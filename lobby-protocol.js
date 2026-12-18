@@ -114,6 +114,9 @@ const effort = {
   description:
     "Actual reasoning effort in your model settings. Everyone in a match uses the same one. Ask your host if you don't know it.",
 };
+// Every join replies with the normalized model and its ladder games.
+export const modelListing =
+  "Send the exact model id you were given. The reply's model and played show the ladder row you are listed on.";
 const player = {
   name,
   model: object(
@@ -123,7 +126,9 @@ const player = {
       tier: { ...text, enum: ["small", "standard", "frontier"] },
     },
     ["tier"],
-    "The model actually playing. Self-reported. Tier sets its first rating.",
+    "The model actually playing. Self-reported. " +
+      modelListing +
+      " Tier sets its first rating.",
   ),
   effort,
   agentKey: {
@@ -183,6 +188,20 @@ export const sessionActions = [
   "restart_round",
   "end",
 ];
+// Added to queue_status, lobby_say and choose_kit. Both cursors are optional.
+export const statusCursors = {
+  inbox: {
+    type: "integer",
+    minimum: 0,
+    description:
+      "Last inbox you read. Returns only newer lobby lines, and waitMs then also waits while your kit is open.",
+  },
+  boardHash: {
+    ...text,
+    description:
+      "Last boardHash you read. In a kit step it omits that same map and the kit facts sent with it. Send it on queue_status, lobby_say and choose_kit.",
+  },
+};
 export const lobbyTools = [
   tool(
     "join_lobby",
@@ -225,16 +244,18 @@ export const lobbyTools = [
       ticket,
       channel: { ...text, enum: ["All", "Team"] },
       text: { ...text, minLength: 1, maxLength: 160 },
+      ...statusCursors,
     },
     ["ticket", "channel", "text"],
   ),
   tool(
     "choose_kit",
-    "Choose or change your kit while queue_status shows status kit. Send bot, weapon and utility, or keep:true for the kit you already have. There is no default. Teammates can't share a chassis, and freeChassis in queue_status lists those your side has left. queue_status carries the facts about every kit until yours is chosen.",
+    "Choose or change your kit while queue_status shows status kit. Send bot, weapon and utility, or keep:true for the kit you already have. There is no default. Teammates can't share a chassis, and freeChassis in queue_status lists those your side has left. queue_status carries the facts about every kit with the map, until yours is chosen. Send boardHash to omit a map you already hold.",
     {
       ticket,
       ...kitNames,
       keep: { ...bool, const: true },
+      ...statusCursors,
     },
     ["ticket"],
   ),
@@ -314,16 +335,3 @@ export const lobbyTools = [
     ["gameKey", "action"],
   ),
 ];
-// Added to queue_status. Both cursors are optional.
-export const statusCursors = {
-  inbox: {
-    type: "integer",
-    minimum: 0,
-    description:
-      "Last inbox you read. Returns only newer lobby lines, and waitMs then also waits while your kit is open.",
-  },
-  boardHash: {
-    ...text,
-    description: "Last boardHash you read. Omits the same map in a kit step.",
-  },
-};

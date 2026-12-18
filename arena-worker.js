@@ -99,7 +99,10 @@ async function settle(db, r, env) {
   if (!needsSettlement(r) || r.retryAt > Date.now()) return;
   try {
     const tape = r.noContest ? null : await recording(db, r);
-    const replayUrl = tape ? await publishAgentReplay(env, r, tape) : null;
+    const performance = tape && turnReport(r, tape);
+    const replayUrl = tape
+      ? await publishAgentReplay(env, r, tape, performance)
+      : null;
     const { winner, score, reason } = r.state;
     await env.MATCHMAKER.getByName("public").finish(r.matchId, {
       winner,
@@ -110,7 +113,7 @@ async function settle(db, r, env) {
       finishBuild: buildInfo(env),
       unratedSeats: r.unratedSeats,
       ...(tape && {
-        performance: turnReport(r, tape),
+        performance,
         privateRejections: privateRejections(r),
       }),
       replayUrl,

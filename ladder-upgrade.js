@@ -1,4 +1,13 @@
-import { profile, updateRatings, v1ModelKey, v2ModelKey } from "./ladder.js";
+import {
+  profile,
+  updateRatings,
+  v1ModelKey,
+  v2ModelKey,
+  v3ModelKey,
+  v4ModelKey,
+  v5ModelKey,
+} from "./ladder.js";
+import { rekeyEffortStats } from "./turn-report.js";
 
 // Re-score completed matches in settlement order, with one result per
 // canonical model. Multiple teammates count once. Opposing aliases draw.
@@ -65,19 +74,51 @@ export function upgradeLadder(store) {
   const { rows, storage } = store;
   const tables = new Set(
     rows(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('model_snapshot_v1','model_snapshot_v2','model_snapshot_v3','fixtures','rounds')",
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('model_snapshot_v1','model_snapshot_v2','model_snapshot_v3','model_snapshot_v4','effort_stats','effort_snapshot_v4','model_snapshot_v5','effort_snapshot_v5','model_snapshot_v6','effort_snapshot_v6','fixtures','rounds')",
     ).map((r) => r.name),
   );
   const v1 = tables.has("model_snapshot_v1");
   const v2 = tables.has("model_snapshot_v2");
-  if (v1 && v2 && tables.has("model_snapshot_v3")) return;
+  const v3 = tables.has("model_snapshot_v3");
+  const v4 = tables.has("model_snapshot_v4");
+  const v5 = tables.has("model_snapshot_v5");
+  // Effort stats share the model key, so each step re-keys them as well.
+  // A new database creates the table only after this step.
+  const efforts =
+    tables.has("effort_stats") &&
+    ["effort_snapshot_v4", "effort_snapshot_v5", "effort_snapshot_v6"].some(
+      (name) => !tables.has(name),
+    );
+  if (v1 && v2 && v3 && v4 && v5 && tables.has("model_snapshot_v6") && !efforts)
+    return;
   storage.transactionSync(() => {
     // Snapshots are both backups and completion markers. Never overwrite
-    // an earlier backup when adding a migration. v2 joined release names and
-    // v3 joined provider routes.
+    // an earlier backup when adding a migration. v2 joined release names,
+    // v3 joined provider routes and v4 dropped a leading v on versions.
+    // v5 unifies Amazon 1.0 with Ergo 1.0. v6 joins separated minor
+    // versions (sonnet-5-5) and a family repeated in the version.
     if (!v1) rows("CREATE TABLE model_snapshot_v1 AS SELECT * FROM models");
-    for (const name of ["model_snapshot_v2", "model_snapshot_v3"])
+    for (const name of [
+      "model_snapshot_v2",
+      "model_snapshot_v3",
+      "model_snapshot_v4",
+      "model_snapshot_v5",
+      "model_snapshot_v6",
+    ])
       rows(`CREATE TABLE IF NOT EXISTS ${name} AS SELECT * FROM models`);
+    if (efforts) {
+      // Effort stats predate any snapshot of their own, so this one also
+      // holds the rows the v3 step left under provider-route keys.
+      for (const name of [
+        "effort_snapshot_v4",
+        "effort_snapshot_v5",
+        "effort_snapshot_v6",
+      ])
+        rows(
+          `CREATE TABLE IF NOT EXISTS ${name} AS SELECT * FROM effort_stats`,
+        );
+      rekeyEffortStats(rows);
+    }
     const legacy = rows("SELECT * FROM models ORDER BY updated,id");
     if (!legacy.length) return;
     if (
@@ -130,7 +171,18 @@ export function upgradeLadder(store) {
           result.winner && result.ranked !== false && !result.unratedSeats,
       )
       .map(({ players, result }) => ({ players, winner: result.winner }));
-    const previousKey = !v1 ? undefined : v2 ? v2ModelKey : v1ModelKey;
+    // Rows were last written under the identity of the latest completed step.
+    const previousKey = !v1
+      ? undefined
+      : !v2
+        ? v1ModelKey
+        : !v3
+          ? v2ModelKey
+          : !v4
+            ? v3ModelKey
+            : !v5
+              ? v4ModelKey
+              : v5ModelKey;
     const ratings = rebuildLadder(legacy, games, previousKey);
     rows("DELETE FROM models");
     for (const { stats, updated } of ratings) store.storeModel(stats, updated);

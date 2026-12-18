@@ -131,3 +131,71 @@ test("uncertain delivery returns a receipt for only the confirmed prefix", async
   assert.match(result.error, /Observe/);
   assert.equal(calls, 2);
 });
+
+test("a chain labels every attached line; a command's own label wins and unlabeled text stays unknown", async () => {
+  const r = lobbyState({
+    hostSeat: null,
+    opener: "A",
+    generate: { mode: "dom", seed: 1 },
+    controls: { A1: "Agent", A2: "Agent", B1: "Agent", B2: "Agent" },
+  });
+  for (const { id } of r.state.seats) readySeat(r, id, true);
+  seatRequest(r, "host", false, "launch", { revision: r.revision });
+  const chain = async (seat, args) => {
+    const result = await playChain(
+      { revision: r.revision, ...args },
+      async (step) => {
+        const { moveResult } = await seatRequest(r, seat, true, "play", step);
+        return { moveResult, revision: r.revision };
+      },
+      allowed,
+    );
+    assert.equal(result.error, undefined);
+    return result;
+  };
+  const first = r.state.activeSeat;
+  const route = seatView(r, first).options.routes.find(
+    (x) => x.steps.length === 1 && !x.stop,
+  );
+  const labelled = await chain(first, {
+    actionSource: "live",
+    messageSource: "original",
+    commands: [
+      {
+        action: "move_path",
+        steps: route.steps,
+        teamCall: "Taking the near tile",
+      },
+      { action: "wait", teamCall: "Holding here", messageSource: "templated" },
+    ],
+  });
+  assert.equal(labelled.chain.accepted.length, 2);
+  assert.equal(seatView(r, "watch").lastEvent.actionSource, "live");
+  const second = r.state.activeSeat;
+  assert.notEqual(second, first);
+  await chain(second, {
+    commands: [
+      { action: "wait", teamCall: "Unlabelled call", note: "Unlabelled note" },
+    ],
+  });
+  assert.equal(seatView(r, "watch").lastEvent.messageSource, "unknown");
+  assert.deepEqual(
+    r.comms.map((c) => [c.seat, c.text, c.messageSource]),
+    [
+      [first, "Taking the near tile", "original"],
+      [first, "Holding here", "templated"],
+      [second, "Unlabelled call", "unknown"],
+    ],
+  );
+});
+test("play_chain advertises chain-level action and message labels", () => {
+  const chainSchema = agentTools.find(
+    (t) => t.name === "play_chain",
+  ).inputSchema;
+  const step = chainSchema.properties.commands.items.properties;
+  for (const key of ["actionSource", "messageSource"]) {
+    assert.deepEqual(chainSchema.properties[key].enum, step[key].enum);
+    assert.match(chainSchema.properties[key].description, /replaces it/);
+  }
+  assert.ok(!chainSchema.required.includes("messageSource"));
+});

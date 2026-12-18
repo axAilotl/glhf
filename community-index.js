@@ -1,3 +1,4 @@
+import { studySchema, saveStudy, studyPage } from "./study-index.js";
 import {
   dailyShow,
   featuredClips,
@@ -78,6 +79,7 @@ export class CommunityIndex extends DurableObject {
       CREATE INDEX IF NOT EXISTS recent ON posts(created DESC, id DESC);
       CREATE INDEX IF NOT EXISTS popular ON posts(likes DESC, created DESC, id DESC);
       ${highlightSchema}
+      ${studySchema}
     `);
   }
 
@@ -106,6 +108,66 @@ export class CommunityIndex extends DurableObject {
     if (card.auto && picks) this.updateFeatures(card.id, picks);
   }
 
+  study(report, enabled) {
+    return saveStudy(this.sql, report, enabled);
+  }
+  reviewed(id, shadow) {
+    this.sql.exec(
+      "UPDATE studies SET shadow=? WHERE id=? AND trial IS NOT NULL AND json_extract(shadow,'$.status')='pending'",
+      JSON.stringify(shadow),
+      id,
+    );
+  }
+  async research(after, id) {
+    const page = studyPage(this.sql, after, id);
+    if (id && !page.reports.length) {
+      const [post] = this.sql
+        .exec(
+          "SELECT id FROM posts WHERE id=? AND json_extract(card,'$.auto')=1",
+          id,
+        )
+        .toArray();
+      if (post) {
+        const report = await this.env.SHARES.getByName(
+          "replay/" + id,
+        ).archiveStudy();
+        if (report)
+          page.reports = [
+            { ...report, trial: null, shadow: { status: "archive" } },
+          ];
+      }
+    }
+    if (!id && after === 0) this.ctx.waitUntil(this.#studyArchive());
+    return page;
+  }
+  #indexing;
+  #studyArchive() {
+    return (this.#indexing ??= this.#indexBatch().finally(() => {
+      this.#indexing = null;
+    }));
+  }
+  async #indexBatch() {
+    // Never submit old broadcasts to a model. Leave a grace period for
+    // brand-new reports to arrive with their settlement counters.
+    const batch = this.sql
+      .exec(
+        "SELECT p.id FROM posts p LEFT JOIN studies s ON s.id=p.id WHERE s.id IS NULL AND p.id NOT IN (SELECT id FROM study_skips) AND p.created<? AND json_extract(p.card,'$.auto')=1 ORDER BY p.created DESC LIMIT 6",
+        Date.now() - 300000,
+      )
+      .toArray();
+    const jobs = await Promise.allSettled(
+      batch.map(async ({ id }) => {
+        const report = await this.env.SHARES.getByName(
+          "replay/" + id,
+        ).archiveStudy();
+        if (report) saveStudy(this.sql, report, false);
+        else this.sql.exec("INSERT OR IGNORE INTO study_skips VALUES(?)", id);
+        return !!report;
+      }),
+    );
+    if (batch.length === 6 && jobs.some((j) => j.status === "fulfilled"))
+      await this.ctx.storage.setAlarm(Date.now() + 2000);
+  }
   updateFeatures(id, picks) {
     storeFeatures(this.sql, id, picks);
   }
@@ -139,6 +201,7 @@ export class CommunityIndex extends DurableObject {
   }
   async alarm() {
     await this.#scan();
+    await this.#studyArchive();
   }
   async gallery(query) {
     const indexing = await this.#scan();
@@ -155,6 +218,7 @@ export class CommunityIndex extends DurableObject {
   }
 
   remove(id) {
+    this.sql.exec("DELETE FROM studies WHERE id = ?", id);
     this.sql.exec("DELETE FROM posts WHERE id = ?", id);
     this.sql.exec("DELETE FROM highlights WHERE id = ?", id);
   }

@@ -87,21 +87,20 @@ export async function lobbyCommand(
     const { ticket } = args;
     if (!queueToken(ticket))
       throw Error("Use your own ticket from join_lobby or join_session.");
-    const { inbox, boardHash } = statusCursor(args);
+    const cursor = statusCursor(args);
     return view(
       name === "lobby_say"
         ? await matchmaker.say(ticket, {
             channel: args.channel,
             text: args.text,
-            inbox,
+            ...cursor,
           })
         : await matchmaker.chooseKit(ticket, {
             bot: args.bot,
             weapon: args.weapon,
             utility: args.utility,
             keep: args.keep,
-            inbox,
-            boardHash,
+            ...cursor,
           }),
     );
   }
