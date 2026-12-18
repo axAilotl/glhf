@@ -19,13 +19,16 @@ import {
   unbuiltSegments,
 } from "./parcel-index.js";
 import {
+  MAX_SHOW_REPLAYS,
+  SEGMENT_VERSION,
   draftSegment,
   isParcelWorthy,
+  planShowTreatments,
   selectShow,
   showOpenerLines,
 } from "./parcel-segment.js";
 
-function makeTape(id, { mode = "hill", count = 10 } = {}) {
+function makeTape(id, { mode = "hill", count = 16 } = {}) {
   const seats = Object.fromEntries(
     ["A1", "B1", "A2", "B2"].map((seatId, i) => [
       i,
@@ -85,6 +88,7 @@ function makeTape(id, { mode = "hill", count = 10 } = {}) {
     events: Array.from({ length: count }, (_, i) => ({
       seq: i + 1,
       round: 5 + Math.floor(i / 4),
+      turnIndex: Math.floor(i / 3),
       seat: i % 2 === 0 ? "A1" : "B1",
       action: "east",
       from: [4 + (i % 3), 4],
@@ -111,42 +115,74 @@ function parcelDb(t) {
   return { db, sql };
 }
 
-test("draftSegment ignores quiet matches and builds rich ESPN blueprints for standout plays", () => {
+test("draftSegment expands multi-turn arcs, captures fresh agent comms, and builds replay blueprints for big knockouts", () => {
   const quiet = makeTape("11111111111111111111111111111111");
   for (const e of quiet.events) e.action = "wait";
   assert.equal(isParcelWorthy(featureIndex(quiet)), false);
   assert.equal(draftSegment(quiet, featureIndex(quiet)), null);
 
-  const ko = makeTape("22222222222222222222222222222222");
-  ko.events[5] = {
-    seq: 6,
-    round: 7,
+  const ko = makeTape("22222222222222222222222222222222", { count: 16 });
+  ko.public.push(
+    {
+      seq: 5,
+      seat: "B2",
+      channel: "Team",
+      text: "Flanking from the elevator, draw them onto the point.",
+    },
+    {
+      seq: 8,
+      seat: "B1",
+      channel: "All",
+      text: "Hope your warranty covers chainswords.",
+    },
+    {
+      seq: 9,
+      seat: "A1",
+      channel: "Team",
+      messageSource: "templated",
+      text: "Moving to target.",
+    },
+  );
+  ko.events[11] = {
+    seq: 12,
+    round: 8,
+    turnIndex: 4,
     seat: "B1",
     action: "use",
     target: [6, 4],
     disabled: ["A1", "A2"],
   };
-  ko.deltas[6] = {
+  ko.deltas[12] = {
     score: { A: 2, B: 3 },
     seats: {
       0: { hp: 0, pos: null },
       2: { hp: 0, pos: null },
     },
   };
-  ko.deltas[10] = { phase: "ended", winner: "B", score: { A: 2, B: 4 } };
+  ko.deltas[16] = { phase: "ended", winner: "B", score: { A: 2, B: 4 } };
 
   const picks = featureIndex(ko);
   assert.equal(isParcelWorthy(picks), true);
 
   const seg = draftSegment(ko, picks, Date.parse("2026-12-18T15:30:00Z"));
   assert.ok(seg);
+  assert.equal(seg.version, SEGMENT_VERSION);
   assert.equal(seg.id, ko.id);
   assert.equal(seg.day, "2026-12-18");
+  assert.equal(seg.treatment, "instant-replay");
+  assert.ok(seg.clip.turns >= 2, "clip spans multiple turns leading to play");
+  assert.ok(seg.clip.end - seg.clip.start + 1 >= 8, "clip shows buildup steps");
+  assert.ok(seg.camera.waypoints.length >= 6);
+  assert.equal(
+    seg.comms.length,
+    2,
+    "captures Team & All fresh comms, skips templated",
+  );
+  assert.equal(seg.comms[0].channel, "Team");
+  assert.equal(seg.comms[1].channel, "All");
   assert.equal(seg.graphics.spark.text, "DOUBLE KO");
   assert.equal(seg.graphics.telestrate.length, 2);
   assert.equal(seg.graphics.callout.seat, "B1");
-  assert.equal(seg.camera.live.from.length, 6);
-  assert.equal(seg.camera.replay.to.length, 6);
   assert.equal(seg.camera.shake, true);
   assert.equal(seg.camera.flash, true);
   assert.equal(seg.graphics.card.title, "KNOCKOUT REPORT");
@@ -155,7 +191,31 @@ test("draftSegment ignores quiet matches and builds rich ESPN blueprints for sta
   assert.equal(seg.aiScripted, false);
 });
 
-test("parcel-ai keeps player/venue names out of prompts and localizes validated lines", async () => {
+test("planShowTreatments caps instant replays and varies segments across Mic'd Up and Desk Banter", () => {
+  const mk = (id, treatment, comms = []) => ({
+    id,
+    treatment,
+    comms,
+    score: 110,
+    category: "Capture",
+  });
+  const show = planShowTreatments([
+    mk("1", "instant-replay"),
+    mk("2", "instant-replay"),
+    mk("3", "instant-replay", [{ seq: 3, text: "Nice flank!" }]),
+    mk("4", "instant-replay"),
+    mk("5", "mic-up", [{ seq: 4, text: "Hold the bus!" }]),
+  ]);
+  const replayCount = show.filter(
+    (s) => s.treatment === "instant-replay",
+  ).length;
+  assert.equal(replayCount, MAX_SHOW_REPLAYS);
+  assert.equal(show[2].treatment, "mic-up");
+  assert.notEqual(show[3].treatment, "instant-replay");
+  assert.equal(show[4].treatment, "mic-up");
+});
+
+test("parcel-ai adapts to replay vs non-replay banter treatments without leaking player text", async () => {
   const tape = makeTape("33333333333333333333333333333333", { mode: "ctf" });
   tape.initial.board.title = "Secret Venue Title";
   tape.deltas[0].seats[0].name = "TopSecretPlayer";
@@ -165,22 +225,25 @@ test("parcel-ai keeps player/venue names out of prompts and localizes validated 
     channel: "All",
     text: "NeverForwardThisPrompt",
   });
-  tape.events[6] = {
-    seq: 7,
+  tape.events[10] = {
+    seq: 11,
     round: 6,
+    turnIndex: 3,
     seat: "A1",
     action: "east",
     from: [5, 4],
     to: [6, 4],
   };
-  tape.deltas[7] = { score: { A: 3, B: 2 }, phase: "ended", winner: "A" };
+  tape.deltas[11] = { score: { A: 3, B: 2 }, phase: "ended", winner: "A" };
 
   const seg = draftSegment(
     tape,
     featureIndex(tape),
     Date.parse("2026-12-18T16:00:00Z"),
   );
-  const card = segmentCueCard(seg, tape);
+  // Test instant-replay AI path
+  const replaySeg = { ...seg, treatment: "instant-replay" };
+  const card = segmentCueCard(replaySeg, tape);
   assert.ok(!JSON.stringify(card).includes("TopSecretPlayer"));
   assert.ok(!JSON.stringify(card).includes("Secret Venue Title"));
   assert.ok(!JSON.stringify(card).includes("NeverForwardThisPrompt"));
@@ -219,7 +282,7 @@ test("parcel-ai keeps player/venue names out of prompts and localizes validated 
   assert.equal(script.replay, undefined);
   assert.equal(script.reaction, "Express delivery with zero paperwork, Hal.");
 
-  const upgraded = applySegmentScript(seg, tape, script);
+  const upgraded = applySegmentScript(replaySeg, tape, script);
   assert.equal(upgraded.aiScripted, true);
   assert.equal(upgraded.lines.intro.source, "Inkling");
   assert.equal(
@@ -228,21 +291,60 @@ test("parcel-ai keeps player/venue names out of prompts and localizes validated 
   );
   assert.equal(upgraded.lines.replay.source, "Local");
   assert.equal(upgraded.lines.reaction.source, "DeepSeek");
-  assert.equal(
-    upgraded.lines.reaction.text,
-    "Express delivery with zero paperwork, Hal.",
-  );
+
+  // Test non-replay Mic'd Up / Banter AI path (skips replay, scripts Hal deadpan banter!)
+  const banterSeg = { ...seg, treatment: "mic-up" };
+  const banterCard = segmentCueCard(banterSeg, tape);
+  const banterSeen = [];
+  const banterScript = await scriptParcelSegment(banterCard, async (model) => {
+    banterSeen.push(model);
+    if (banterSeen.length === 1)
+      return {
+        choices: [
+          {
+            message: {
+              content: "Listen to A1 setting up this round 6 capture.",
+            },
+          },
+        ],
+      };
+    if (banterSeen.length === 2)
+      return {
+        choices: [
+          {
+            message: {
+              content: "That radio call deserves a corner office, Hal.",
+            },
+          },
+        ],
+      };
+    return { choices: [{ message: { content: "Denied by facilities." } }] };
+  });
+  assert.deepEqual(banterSeen, [inkling, deepseek, inkling]);
+  assert.equal(banterScript.replay, undefined);
+  assert.equal(banterScript.halBanter, "Denied by facilities.");
+  const upgradedBanter = applySegmentScript(banterSeg, tape, banterScript);
+  assert.equal(upgradedBanter.lines.banter[0].source, "DeepSeek");
+  assert.equal(upgradedBanter.lines.banter[1].source, "Inkling");
+  assert.equal(upgradedBanter.lines.banter[1].text, "Denied by facilities.");
 });
 
-test("parcel-index persists daily segments, skips quiet matches, and builds varied 5-play shows", (t) => {
+test("parcel-index persists daily segments, upgrades old local versions, and builds varied 5-play shows", (t) => {
   const { db, sql } = parcelDb(t);
   const addPost = (id, iso, auto = true) =>
     db
       .prepare("INSERT INTO posts VALUES(?,?,?)")
       .run(id, Date.parse(iso), JSON.stringify({ auto }));
 
-  const seg = (id, day, score, category, mode = "hill") => ({
-    version: 1,
+  const seg = (
+    id,
+    day,
+    score,
+    category,
+    mode = "hill",
+    version = SEGMENT_VERSION,
+  ) => ({
+    version,
     id,
     matchId: id,
     day,
@@ -260,14 +362,24 @@ test("parcel-index persists daily segments, skips quiet matches, and builds vari
   addPost("prev", "2026-12-17T18:00:00Z", true);
 
   storeSegment(sql, seg("manual", "2026-12-18", 120, "Upset"));
-  storeSegment(sql, seg("a1", "2026-12-18", 115, "Capture", "ctf"));
+  storeSegment(sql, seg("a1", "2026-12-18", 115, "Capture", "ctf", 1));
   storeSegment(sql, seg("a2", "2026-12-18", 105, "Assist", "hill"));
   storeSegment(sql, seg("prev", "2026-12-17", 110, "Last stand", "dom"));
   skipSegment(sql, "quiet");
 
   assert.equal(parcelSegmentById(sql, "manual"), null);
-  assert.equal(parcelSegmentById(sql, "a1").category, "Capture");
+  // Old local v1 segment is eligible for zero-AI v2 backfill upgrade.
+  assert.deepEqual(
+    unbuiltSegments(sql, 10).map((r) => r.id),
+    ["a1"],
+  );
+  storeSegment(
+    sql,
+    seg("a1", "2026-12-18", 115, "Capture", "ctf", SEGMENT_VERSION),
+    false,
+  );
   assert.deepEqual(unbuiltSegments(sql, 10), []);
+  assert.equal(parcelSegmentById(sql, "a1").version, SEGMENT_VERSION);
 
   const latest = parcelDay(sql);
   assert.equal(latest.day, "2026-12-18");

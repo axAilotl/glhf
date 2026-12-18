@@ -19,7 +19,11 @@ import { validDay } from "./highlight-index.js";
 import { normalizeMatchTape } from "./match-tape.js";
 import { installMixer, prepareAudio } from "./mixer.js";
 import { createParcelPlayer } from "./parcel-player.js";
-import { formatBroadcastDay } from "./parcel-segment.js";
+import {
+  formatBroadcastDay,
+  planShowTreatments,
+  treatmentLabel,
+} from "./parcel-segment.js";
 import { $, icon, safe, toast } from "./ui.js";
 import "./parcel-center.css";
 
@@ -177,27 +181,61 @@ function syncActiveSegment(seg) {
   });
   $("#pc-share").hidden = false;
 
+  const steps = seg.clip.end - seg.clip.start + 1;
+  const turns = seg.clip.turns || 1;
   $("#pc-script-meta").textContent =
-    `R${seg.round} · Steps ${seg.clip.start}–${seg.clip.end} · ${seg.aiScripted ? "AI + Local" : "Local"}`;
+    `${treatmentLabel(seg.treatment)} · ${turns}T (${steps} steps) · ${seg.aiScripted ? "AI + Local" : "Local"}`;
 
-  const rows = [
-    ["Desk Intro", seg.lines.intro],
-    ["Live Call", seg.lines.call],
-    ["Replay Cue", seg.lines.replayCue],
-    ["Instant Replay", seg.lines.replay],
-    ["Studio Reaction", seg.lines.reaction],
+  const hasReplay = (seg.treatment || "instant-replay") === "instant-replay";
+  const entries = [
+    { kind: "host", slot: "Desk Intro", line: seg.lines.intro },
+    ...(seg.lines.introReply
+      ? [{ kind: "host", slot: "Desk Tease", line: seg.lines.introReply }]
+      : []),
+    ...(seg.comms ?? []).map((c) => ({
+      kind: "comm",
+      slot: c.channel === "All" ? "All Chat" : "Team Radio",
+      comm: c,
+    })),
+    { kind: "host", slot: "Live Call", line: seg.lines.call },
+    ...(hasReplay
+      ? [
+          { kind: "host", slot: "Replay Cue", line: seg.lines.replayCue },
+          { kind: "host", slot: "Instant Replay", line: seg.lines.replay },
+        ]
+      : []),
+    ...(seg.lines.banter?.length
+      ? seg.lines.banter.map((line, idx) => ({
+          kind: "host",
+          slot: idx === 0 ? "Studio Quip" : "Desk Banter",
+          line,
+        }))
+      : [{ kind: "host", slot: "Studio Quip", line: seg.lines.reaction }]),
   ];
-  $("#pc-script").innerHTML = rows
-    .map(
-      ([slot, line]) => `
-    <div class="pc-script-line ${line.host}">
-      <div class="pc-script-head">
-        <span>${line.host === "anchor" ? "HAL HERTZ" : "PIP SPARKS"} · ${safe(slot)}</span>
-        <span>${safe(line.source)}</span>
-      </div>
-      <p>${safe(line.text)}</p>
-    </div>`,
-    )
+
+  $("#pc-script").innerHTML = entries
+    .map((entry) => {
+      if (entry.kind === "comm") {
+        const c = entry.comm;
+        return `
+      <div class="pc-script-line comm team-${safe(c.team)}">
+        <div class="pc-script-head">
+          <span>${safe(c.seat)} ${safe(c.name)} (${safe(c.bot)}) · ${safe(entry.slot)}</span>
+          <span>MIC'D UP</span>
+        </div>
+        <p>“${safe(c.text)}”</p>
+      </div>`;
+      }
+      const { line, slot } = entry;
+      return `
+      <div class="pc-script-line ${line.host}">
+        <div class="pc-script-head">
+          <span>${line.host === "anchor" ? "HAL HERTZ" : "PIP SPARKS"} · ${safe(slot)}</span>
+          <span>${safe(line.source)}</span>
+        </div>
+        <p>${safe(line.text)}</p>
+      </div>`;
+    })
     .join("");
 
   const fullUrl = "/replay/" + seg.matchId;
@@ -219,6 +257,9 @@ function segmentCardHTML(seg, rankLabel) {
     seg.mode === "escort"
       ? `${seg.teams.A.label} · ${seg.aboard}/4 aboard`
       : `${seg.teams.A.label} ${seg.teams.A.final}–${seg.teams.B.final} ${seg.teams.B.label}`;
+  const treat = treatmentLabel(seg.treatment);
+  const turns = seg.clip.turns || 1;
+  const commCount = seg.comms?.length ?? 0;
   return `
     <li>
       <button type="button" class="pc-seg-card" data-segment="${safe(seg.id)}">
@@ -227,7 +268,9 @@ function segmentCardHTML(seg, rankLabel) {
         <div class="pc-seg-info">
           <div class="pc-seg-meta">
             <span class="pc-seg-tag">${safe(seg.category)}</span>
-            <span>${safe(seg.format)} · R${seg.round}</span>
+            <span class="pc-seg-tag style-${safe(seg.treatment || "rapid-highlight")}">${safe(treat)}</span>
+            <span>${safe(seg.format)} · R${seg.round} · ${turns}T</span>
+            ${commCount ? `<span class="pc-seg-tag mic">${commCount} COMM${commCount === 1 ? "" : "S"}</span>` : ""}
             ${seg.aiScripted ? '<span class="pc-seg-tag ai">AI SCRIPT</span>' : ""}
           </div>
           <strong>${safe(seg.headline)}</strong>
@@ -246,8 +289,10 @@ function renderShow(data) {
   }
 
   const showSet = new Set(data.showIds ?? []);
-  showSegments = allSegments.filter((s) => showSet.has(s.id));
-  if (!showSegments.length) showSegments = allSegments.slice(0, 5);
+  const rawShow = allSegments.filter((s) => showSet.has(s.id));
+  showSegments = planShowTreatments(
+    rawShow.length ? rawShow : allSegments.slice(0, 5),
+  );
   const extraSegments = allSegments.filter(
     (s) => !showSegments.some((x) => x.id === s.id),
   );

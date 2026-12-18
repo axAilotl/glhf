@@ -2,7 +2,11 @@
 // CommunityIndex. Segments are generated once per qualifying match and read
 // without model calls on playback.
 import { validDay } from "./highlight-index.js";
-import { MAX_SHOW_SEGMENTS, selectShow } from "./parcel-segment.js";
+import {
+  MAX_SHOW_SEGMENTS,
+  SEGMENT_VERSION,
+  selectShow,
+} from "./parcel-segment.js";
 
 export const parcelSchema = `
   CREATE TABLE IF NOT EXISTS segments (
@@ -21,11 +25,14 @@ export const parcelSchema = `
 export function storeSegment(sql, segment, replace = true) {
   if (!segment?.id || !validDay(segment.day)) return false;
   // Never list a segment whose source post is absent or not an auto Arena replay.
+  const conflict = replace
+    ? "UPDATE SET day=excluded.day, created=excluded.created, score=excluded.score, category=excluded.category, segment=excluded.segment"
+    : `UPDATE SET day=excluded.day, created=excluded.created, score=excluded.score, category=excluded.category, segment=excluded.segment WHERE COALESCE(json_extract(segments.segment, '$.version'), 1) < ${SEGMENT_VERSION} AND COALESCE(json_extract(segments.segment, '$.aiScripted'), 0) = 0`;
   sql.exec(
     `INSERT INTO segments(id, day, created, score, category, segment)
      SELECT id, ?, ?, ?, ?, ?
      FROM posts WHERE id = ? AND json_extract(card, '$.auto') = 1
-     ON CONFLICT(id) DO ${replace ? "UPDATE SET day=excluded.day, created=excluded.created, score=excluded.score, category=excluded.category, segment=excluded.segment" : "NOTHING"}`,
+     ON CONFLICT(id) DO ${conflict}`,
     segment.day,
     segment.created,
     segment.score,
@@ -48,10 +55,16 @@ export function unbuiltSegments(sql, limit) {
        LEFT JOIN segments s ON s.id = p.id
        LEFT JOIN segment_skips k ON k.id = p.id
        WHERE json_extract(p.card, '$.auto') = 1
-         AND s.id IS NULL
          AND k.id IS NULL
+         AND (
+           s.id IS NULL OR (
+             COALESCE(json_extract(s.segment, '$.version'), 1) < ?
+             AND COALESCE(json_extract(s.segment, '$.aiScripted'), 0) = 0
+           )
+         )
        ORDER BY p.created DESC, p.id DESC
        LIMIT ?`,
+      SEGMENT_VERSION,
       limit,
     )
     .toArray()

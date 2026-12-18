@@ -1,6 +1,7 @@
 // Broadcast audio engine for Parcel Center: loops the "Sign Here" sports
 // theme on mixer.js's music bus, synthesizes broadcast transition stingers on
-// the effects bus, and pre-synthesizes Hal & Pip Flite voices with live lip-sync.
+// the effects bus, and pre-synthesizes Hal, Pip, and Mic'd Up courier voices
+// with live lip-sync and audio-level meters.
 import { loudness } from "./lip-sync.js";
 import {
   audio,
@@ -13,7 +14,7 @@ import {
   sound,
 } from "./mixer.js";
 import { prepareVoices, voiceData } from "./voice-data.js";
-import { hostVoices } from "./voices.js";
+import { courierVoice, hostVoices } from "./voices.js";
 
 const THEME_URL = "/parcel-center.mp3";
 const PANS = { anchor: -0.26, color: 0.26 };
@@ -25,6 +26,14 @@ export function estimateSpeechMs(host, text) {
     .filter(Boolean).length;
   const perWord = host === "anchor" ? 390 : 320;
   return Math.max(1150, Math.min(6200, 520 + words * perWord));
+}
+
+export function estimateCourierSpeechMs(text) {
+  const words = String(text || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+  return Math.max(1100, Math.min(4400, 480 + words * 330));
 }
 
 export function createBroadcastAudio() {
@@ -112,24 +121,30 @@ export function createBroadcastAudio() {
     } else if (kind === "stamp") {
       sound("sine", 140, 48, 0.2, 0.36, 0);
       sound("noise", 1600, 320, 0.14, 0.26, 0);
+    } else if (kind === "radio") {
+      sound("noise", 2400, 3600, 0.06, 0.14, 0);
+      sound("sine", 1046, 1318, 0.055, 0.06, 0.02);
     }
   }
 
-  function cacheKey(host, text) {
-    return host + ":" + text;
-  }
-
-  function prefetch(host, text) {
+  function prefetchVoice(key, voice, text) {
     if (!text) return;
-    const key = cacheKey(host, text);
     if (cache.has(key)) return cache.get(key);
-    const voice = hostVoices[host];
     const job = voiceData(text, voice)
       .then((wav) => ({ wav, buffer: null }))
       .catch(() => null);
     cache.set(key, job);
-    if (cache.size > 40) cache.delete(cache.keys().next().value);
+    if (cache.size > 60) cache.delete(cache.keys().next().value);
     return job;
+  }
+
+  function prefetch(host, text) {
+    return prefetchVoice(host + ":" + text, hostVoices[host], text);
+  }
+
+  function prefetchCourier(bot, twin, text) {
+    const voice = courierVoice(bot, twin);
+    return prefetchVoice(`bot:${bot}:${twin}:${text}`, voice, text);
   }
 
   function stopVoice() {
@@ -143,7 +158,14 @@ export function createBroadcastAudio() {
     duck(false);
   }
 
-  async function speak(host, text, rateMultiplier = 1) {
+  async function playSynthesized(
+    key,
+    voice,
+    text,
+    panVal,
+    fallbackMs,
+    rateMultiplier = 1,
+  ) {
     stopVoice();
     if (!text) {
       return {
@@ -154,8 +176,7 @@ export function createBroadcastAudio() {
       };
     }
 
-    const fallbackMs =
-      estimateSpeechMs(host, text) / Math.max(0.7, rateMultiplier);
+    const scaledFallback = fallbackMs / Math.max(0.7, rateMultiplier);
     const silentHandle = () => {
       const start = performance.now();
       let stopped = false;
@@ -163,13 +184,13 @@ export function createBroadcastAudio() {
       const done = new Promise((resolve) => {
         finish = resolve;
       });
-      const timer = setTimeout(() => finish(), fallbackMs);
+      const timer = setTimeout(() => finish(), scaledFallback);
       return {
-        durationMs: fallbackMs,
+        durationMs: scaledFallback,
         level() {
           if (stopped) return 0;
           const s = (performance.now() - start) / 1000;
-          if (s * 1000 >= fallbackMs) return 0;
+          if (s * 1000 >= scaledFallback) return 0;
           return Math.max(
             0,
             Math.min(
@@ -189,11 +210,10 @@ export function createBroadcastAudio() {
 
     if (!audible("voices") || !audio) return silentHandle();
 
-    const voice = hostVoices[host];
     const token = { stopped: false, source: null };
     activeVoice = token;
     try {
-      let entry = await prefetch(host, text);
+      let entry = await prefetchVoice(key, voice, text);
       if (
         token.stopped ||
         activeVoice !== token ||
@@ -211,11 +231,11 @@ export function createBroadcastAudio() {
       const source = audio.createBufferSource();
       source.buffer = entry.buffer;
       const playRate =
-        voice.rate * Math.min(1.25, Math.max(0.8, rateMultiplier));
+        (voice.rate ?? 1) * Math.min(1.25, Math.max(0.8, rateMultiplier));
       source.playbackRate.value = playRate;
 
       const pan = audio.createStereoPanner();
-      pan.pan.value = PANS[host] ?? 0;
+      pan.pan.value = panVal;
       const gain = audio.createGain();
       gain.gain.value = voice.gain ?? 1;
       source.connect(pan).connect(gain).connect(bus.voices);
@@ -267,6 +287,29 @@ export function createBroadcastAudio() {
     }
   }
 
+  function speak(host, text, rateMultiplier = 1) {
+    return playSynthesized(
+      host + ":" + text,
+      hostVoices[host],
+      text,
+      PANS[host] ?? 0,
+      estimateSpeechMs(host, text),
+      rateMultiplier,
+    );
+  }
+
+  function speakCourier(bot, twin, team, text, rateMultiplier = 1) {
+    const voice = courierVoice(bot, twin);
+    return playSynthesized(
+      `bot:${bot}:${twin}:${text}`,
+      voice,
+      text,
+      team === "A" ? -0.32 : 0.32,
+      estimateCourierSpeechMs(text),
+      rateMultiplier,
+    );
+  }
+
   const offSilence = onSilence(() => {
     stopVoice();
     stopTheme();
@@ -287,7 +330,9 @@ export function createBroadcastAudio() {
     setMusic,
     stinger,
     prefetch,
+    prefetchCourier,
     speak,
+    speakCourier,
     stopVoice,
     destroy,
   };

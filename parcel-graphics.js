@@ -295,7 +295,14 @@ export function wipe(c, k, replay = false) {
   c.restore();
 }
 
-export function scoreBug(c, segment, frame, isReplay = false, scorePulse = 0) {
+export function scoreBug(
+  c,
+  segment,
+  frame,
+  isReplay = false,
+  scorePulse = 0,
+  badgeLabel = null,
+) {
   const modeShort =
     segment.mode === "hill"
       ? "HILL"
@@ -324,6 +331,7 @@ export function scoreBug(c, segment, frame, isReplay = false, scorePulse = 0) {
     );
     micro(c, -12, 76, 260, `${modeShort}  /  R${round}`, COLORS.white);
     if (isReplay) micro(c, 252, 76, 178, "REPLAY", COLORS.yellow);
+    else if (badgeLabel) micro(c, 252, 76, 195, badgeLabel, COLORS.sky);
     c.restore();
     return;
   }
@@ -361,6 +369,8 @@ export function scoreBug(c, segment, frame, isReplay = false, scorePulse = 0) {
   micro(c, -12, 79, 323, `${modeShort}  /  ROUND ${round}`, COLORS.white);
   if (isReplay) {
     micro(c, 314, 79, 200, "REPLAY", COLORS.yellow);
+  } else if (badgeLabel) {
+    micro(c, 314, 79, 200, badgeLabel, COLORS.sky);
   } else if (frame?.phase === "ended") {
     micro(c, 314, 79, 200, "FINAL", COLORS.yellow);
   } else if (scoreA === scoreB && scoreA > 0) {
@@ -457,6 +467,81 @@ export function statCard(c, enterProgress, stampProgress, card) {
     text(c, card.stamp.text, 0, 32, 74, COLORS.white, "center", "race", 438);
     c.restore();
   }
+  c.restore();
+}
+
+export function commsBubble(c, comm, progress, clock = 0, level = 0.5) {
+  if (!comm?.text) return;
+  const a = cl(progress);
+  if (a <= 0.01) return;
+
+  const teamColor = comm.team === "A" ? COLORS.teamBlue : COLORS.teamRed;
+  const badgeColor = comm.channel === "All" ? COLORS.yellow : COLORS.sky;
+  const chanLabel =
+    comm.channel === "All" ? "MIC'D UP  ·  ALL CHAT" : "TEAM RADIO";
+  const speakerLabel = `${comm.seat} · ${(comm.name || comm.seat).toUpperCase()}`;
+
+  c.save();
+  c.font = fontSpec(34, "plain");
+  const maxW = 920;
+  const quote = `“${comm.text}”`;
+  const words = quote.split(/\s+/);
+  const lines = [];
+  let cur = "";
+  for (const w of words) {
+    const next = cur ? cur + " " + w : w;
+    if (c.measureText(next).width > maxW && cur) {
+      lines.push(cur);
+      cur = w;
+    } else cur = next;
+  }
+  if (cur) lines.push(cur);
+  const shown = lines.slice(0, 2);
+  const textW = Math.max(...shown.map((l) => c.measureText(l).width));
+  const boxW = Math.min(1040, Math.max(480, textW + 108));
+  const boxH = shown.length === 1 ? 94 : 136;
+
+  center(c, 82 - (1 - a) * 760, 742 - (shown.length === 2 ? 32 : 0));
+
+  // Main slanted radio card
+  slab(c, 4, 48, boxW, boxH, "#00000052", 0.14);
+  slab(c, -8, 42, boxW, boxH, "rgba(6, 14, 32, 0.94)", 0.14);
+  slab(c, -18, 42, 12, boxH, teamColor, 0.14);
+
+  // Top tag: channel + speaker name
+  c.font = fontSpec(22, "mono");
+  const tagText = `${chanLabel}  /  ${speakerLabel}`;
+  const tagW = Math.min(
+    boxW - 12,
+    Math.max(290, c.measureText(tagText).width + 54),
+  );
+  slab(c, 12, 0, tagW, 42, badgeColor, 0.18);
+  text(c, tagText, 30, 29, 22, COLORS.black, "left", "mono", tagW - 34);
+
+  // Animated audio equalizer bars on the left of the quote
+  const eqBaseY = 42 + boxH / 2 + 16;
+  for (let i = 0; i < 4; i++) {
+    const wave =
+      0.28 +
+      0.72 * Math.abs(Math.sin(clock * 14 + i * 1.45)) * Math.max(0.35, level);
+    const barH = 10 + wave * 30;
+    box(c, 22 + i * 11, eqBaseY - barH, 6, barH, badgeColor);
+  }
+
+  for (const [i, lineStr] of shown.entries()) {
+    text(
+      c,
+      lineStr,
+      78,
+      42 + 44 + i * 44,
+      34,
+      COLORS.white,
+      "left",
+      "plain",
+      boxW - 102,
+    );
+  }
+  c.restore();
   c.restore();
 }
 

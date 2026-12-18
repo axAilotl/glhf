@@ -11,8 +11,9 @@ import { featureClips } from "./feature-clips.js";
 import { isFeature } from "./highlight-picks.js";
 import { matchFrames } from "./match-tape.js";
 
-export const SEGMENT_VERSION = 1;
+export const SEGMENT_VERSION = 2;
 export const MAX_SHOW_SEGMENTS = 5;
+export const MAX_SHOW_REPLAYS = 2;
 
 const isoDay = (time) => new Date(time).toISOString().slice(0, 10);
 
@@ -44,66 +45,189 @@ const replayCues = [
 
 const postQuips = {
   Upset: [
-    "Somebody check the tier list, Hal.",
-    "The underdogs just filed an expense report.",
+    ["Somebody check the tier list, Hal.", "Already filed.", "In triplicate."],
+    [
+      "The underdogs just submitted a hostile expense report.",
+      "Approved by accounting.",
+      "With rush shipping.",
+    ],
   ],
   "Last stand": [
-    "Give them a medal and a fresh bumper.",
-    "That is peak workplace sacrifice, Hal.",
+    [
+      "Give them a medal and a fresh bumper.",
+      "They are robots, Pip.",
+      "Out of network, Hal.",
+    ],
+    [
+      "That is peak workplace sacrifice, Hal.",
+      "Dedication to the route.",
+      "No dental, though.",
+    ],
   ],
   Capture: [
-    "Express shipping, no signature required.",
-    "Do they get a receipt for that, Hal?",
+    [
+      "Express shipping, no signature required.",
+      "Clean handoff.",
+      "Do they get a receipt for that?",
+    ],
+    [
+      "They walked right through the lobby with the flag!",
+      "Uncontested delivery.",
+      "Security was on break.",
+    ],
   ],
   "Photo finish": [
-    "My cooling fan just hit redline watching that.",
-    "One tile closer and HR gets involved.",
+    [
+      "My cooling fan just hit redline watching that.",
+      "Down to the final turn.",
+      "One tile closer and HR gets involved.",
+    ],
+    [
+      "We need a photo finish camera in the warehouse.",
+      "We have three.",
+      "Point them at the scoreboard, Hal!",
+    ],
   ],
   Assist: [
-    "Now that is what I call cross-functional synergy.",
-    "Teamwork makes the conveyor work, Hal.",
+    [
+      "Now that is what I call cross-functional synergy.",
+      "Textbook setup and finish.",
+      "Put that on the quarterly slide deck.",
+    ],
+    [
+      "Teamwork makes the conveyor work, Hal.",
+      "They actually read each other's radio.",
+      "First time in company history.",
+    ],
   ],
   "Carrier down": [
-    "Return to sender, the hard way.",
-    "That parcel just voided its warranty.",
+    [
+      "Return to sender, the hard way.",
+      "Dropped right on the floor.",
+      "That parcel just voided its warranty.",
+    ],
+    [
+      "So much for fragile handling.",
+      "Heavy contact at the chute.",
+      "Next day delivery canceled.",
+    ],
   ],
   Rescue: [
-    "Nothing says teamwork like a mid-match reboot.",
-    "Turned them off and back on again, Hal.",
+    [
+      "Nothing says teamwork like a mid-match reboot.",
+      "Back online in one action.",
+      "Turned them off and back on again, Hal.",
+    ],
+    [
+      "IT support just saved the whole shift.",
+      "Right on schedule.",
+      "Closing the ticket now.",
+    ],
   ],
   Relay: [
-    "Smoother handoff than anything in middle management.",
-    "Hot potato, courier edition.",
+    [
+      "Smoother handoff than anything in middle management.",
+      "Zero wasted moves.",
+      "Hot potato, courier edition.",
+    ],
+    [
+      "Pass the parcel and keep rolling!",
+      "Clean chain of custody.",
+      "Audit trail looks spotless.",
+    ],
   ],
   "Point clear": [
-    "Meeting adjourned, everybody out of the room.",
-    "That is one way to clear a calendar invite.",
+    [
+      "Meeting adjourned, everybody out of the room.",
+      "Zone cleared in one move.",
+      "That is one way to decline a calendar invite.",
+    ],
+    [
+      "Cleared the floor faster than a fire drill.",
+      "Decisive positioning.",
+      "Nobody even grabbed their coffee.",
+    ],
   ],
   Takeover: [
-    "New management just changed the locks.",
-    "Hostile takeover, polite robot.",
+    [
+      "New management just changed the locks.",
+      "Branch flipped cleanly.",
+      "Check the org chart, Hal.",
+    ],
+    [
+      "Hostile takeover, very polite robot.",
+      "Efficiency counts.",
+      "Still no overtime pay.",
+    ],
   ],
   "Lead change": [
-    "Momentum just took the express elevator.",
-    "That scoreboard is getting whiplash, Hal.",
+    [
+      "Momentum just took the express elevator.",
+      "New leader on the board.",
+      "That scoreboard is getting whiplash, Hal.",
+    ],
+    [
+      "Blink and the lead changes hands.",
+      "Tight match all the way.",
+      "I stopped blinking two rounds ago.",
+    ],
   ],
   "Tag out": [
-    "Send the repair invoice straight to accounting.",
-    "That is going to need a lot of packing tape.",
+    [
+      "Send the repair invoice straight to accounting.",
+      "Heavy hit on the floor.",
+      "That is going to need a lot of packing tape.",
+    ],
+    [
+      "Somebody call the chassis clinic!",
+      "They are robots, Pip.",
+      "Still out of network, Hal.",
+    ],
   ],
   Boarding: [
-    "Next stop, overtime pay.",
-    "I love a sport where the bus can win.",
+    [
+      "Next stop, overtime pay.",
+      "Everyone made the stripe.",
+      "I love a sport where the bus can win.",
+    ],
+    [
+      "All aboard and right on time!",
+      "Clean dispatch from the dock.",
+      "Do we tell them it goes back to work?",
+    ],
   ],
   "Hot mic": [
-    "Put that quote on the breakroom wall.",
-    "Legal is definitely going to review that audio.",
+    [
+      "Put that quote on the breakroom wall.",
+      "Live over the public channel.",
+      "Legal is definitely reviewing that audio.",
+    ],
+    [
+      "Somebody forgot the mic was live!",
+      "They knew it was live, Pip.",
+      "Even better, Hal.",
+    ],
   ],
   "Booth pick": [
-    "We are earning our union scale today, Hal.",
-    "Frame that clip and hang it in the lobby.",
+    [
+      "We are earning our union scale today, Hal.",
+      "Just calling what we see.",
+      "Frame that clip and hang it in the lobby.",
+    ],
+    [
+      "Did we really just see that happen?",
+      "Right here on Parcel Center.",
+      "Give the replay truck a raise.",
+    ],
   ],
 };
+
+const micIntroTeases = [
+  "Turn up the team channel for this one, Hal!",
+  "Wait until you hear what they said on the radio.",
+  "We've got the couriers mic'd up on this sequence!",
+  "Listen closely to the comms leading into this play.",
+];
 
 function hashSeed(text) {
   let h = 2166136261;
@@ -150,6 +274,34 @@ function eventPoint(before, after) {
   return posOf(before, e.seat);
 }
 
+function lineKey(c) {
+  return String(c.text || "")
+    .toLowerCase()
+    .replace(/\d+/g, "#")
+    .replace(/[^\p{L}#]+/gu, " ")
+    .trim();
+}
+
+function freshPublicLines(tape) {
+  const lines = (tape.public ?? []).filter(
+    (c) =>
+      c.text &&
+      (c.channel === "Team" || c.channel === "All") &&
+      c.messageSource !== "templated" &&
+      !/\[private link omitted\]|https?:\/\/|[0-9a-f]{32}/i.test(c.text),
+  );
+  const seen = new Map();
+  for (const c of lines) {
+    const key = lineKey(c);
+    if (!key) continue;
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+  }
+  return lines.filter((c) => {
+    const key = lineKey(c);
+    return key && (seen.get(key) ?? 0) <= 2;
+  });
+}
+
 function chooseKeySeq(frames, clip) {
   const from = Math.max(1, clip.start);
   const to = Math.min(frames.length - 1, clip.end);
@@ -181,6 +333,175 @@ function chooseKeySeq(frames, clip) {
   return best;
 }
 
+// Expand a raw highlight cut backward across 2–3 preceding turns so viewers
+// see the buildup, positioning, and agent radio coordination that set up the
+// climax, rather than just a single move.
+function expandBroadcastWindow(tape, frames, lead, keySeq, freshComms) {
+  const maxSteps = 16;
+  const minSteps = 8;
+  const minStart = Math.max(1, keySeq - maxSteps + 1);
+  const keyEvent = tape.events[keySeq - 1];
+  const keyTurn = keyEvent?.turnIndex;
+
+  let start = Math.min(lead.start, Math.max(1, keySeq - minSteps + 1));
+
+  // Walk backward to include 2 full preceding turns (up to 3 turns total).
+  if (Number.isInteger(keyTurn)) {
+    const targetTurn = Math.max(0, keyTurn - 2);
+    for (let seq = keySeq; seq >= minStart; seq--) {
+      const ev = tape.events[seq - 1];
+      if (!ev) break;
+      if (Number.isInteger(ev.turnIndex) && ev.turnIndex < targetTurn) break;
+      start = seq;
+    }
+  } else {
+    start = Math.max(1, keySeq - 11);
+  }
+
+  // Pull back slightly further (within maxSteps) if a fresh Team/All line
+  // kicked off the coordination right before `start`.
+  const setupComm = freshComms.find(
+    (c) => c.seq >= minStart && c.seq < start && c.seq >= keySeq - 14,
+  );
+  if (setupComm) start = Math.min(start, Math.max(1, setupComm.seq));
+
+  // Trim leading timeouts or idle waits so the clip starts on real action or speech.
+  const commSeqs = new Set(freshComms.map((c) => c.seq));
+  while (start < keySeq - 2) {
+    const ev = tape.events[start - 1];
+    if (!ev) break;
+    const dull =
+      ev.timeout ||
+      ev.idleAtSpawn ||
+      (["wait", "swap", "accept"].includes(ev.action) && !commSeqs.has(start));
+    if (!dull) break;
+    start++;
+  }
+
+  // Include 1 trailing beat after keySeq if it shows a payoff/score or reaction
+  // within the same turn, never leaking far past the climax.
+  let end = Math.max(lead.end, keySeq);
+  if (end === keySeq && keySeq < frames.length - 1) {
+    const nextEv = tape.events[keySeq];
+    if (
+      nextEv &&
+      !nextEv.timeout &&
+      Number.isInteger(keyTurn) &&
+      nextEv.turnIndex === keyTurn &&
+      end - start + 1 < maxSteps
+    ) {
+      end = keySeq + 1;
+    }
+  }
+
+  // Count distinct turns covered for UI context.
+  const turns = new Set();
+  for (let seq = start; seq <= end; seq++) {
+    const ev = tape.events[seq - 1];
+    if (ev)
+      turns.add(
+        Number.isInteger(ev.turnIndex)
+          ? ev.turnIndex
+          : `${ev.round}:${ev.seat}`,
+      );
+  }
+
+  return { start, end, turns: Math.max(1, turns.size) };
+}
+
+// Pick up to 3 standout agent comms inside the broadcast window (prioritizing
+// funny All chat, team coordination leading into the play, and distinct seats).
+function extractSegmentComms(
+  tape,
+  frames,
+  start,
+  end,
+  keySeq,
+  freshComms,
+  starTeam,
+) {
+  const seats0 = frames[0]?.seats ?? [];
+  const inWindow = freshComms.filter((c) => c.seq >= start && c.seq <= end);
+  if (!inWindow.length) return [];
+
+  const scored = inWindow.map((c) => {
+    const seat = seats0.find((s) => s.id === c.seat);
+    const sameSide = seat?.team === starTeam;
+    const isAll = c.channel === "All";
+    const nearClimax = Math.max(0, 10 - Math.abs(keySeq - c.seq));
+    const len = c.text.length;
+    const punchy = len >= 12 && len <= 115 ? 8 : 2;
+    const weight = (isAll ? 22 : sameSide ? 18 : 10) + nearClimax + punchy;
+    return { c, seat, weight };
+  });
+
+  scored.sort((a, b) => b.weight - a.weight || a.c.seq - b.c.seq);
+  const picked = [];
+  for (const item of scored) {
+    if (picked.length >= 3) break;
+    // Avoid crowding two lines onto adjacent steps so voices have room to breathe.
+    if (picked.some((p) => Math.abs(p.c.seq - item.c.seq) <= 1)) continue;
+    picked.push(item);
+  }
+  picked.sort((a, b) => a.c.seq - b.c.seq);
+
+  return picked.map(({ c, seat }) => {
+    const sameChassis = seats0.filter((a) => a.bot === seat?.bot);
+    const twin = Math.max(
+      0,
+      sameChassis.findIndex((a) => a.id === seat?.id),
+    );
+    return {
+      seq: c.seq,
+      seat: c.seat,
+      name: seat?.name || c.seat,
+      team: seat?.team || c.seat?.[0] || "A",
+      bot: seat?.bot || "Otto",
+      twin,
+      channel: c.channel,
+      text: clipText(c.text, 128),
+    };
+  });
+}
+
+// Decide how this segment should be produced so Parcel Center feels like a
+// real varied sports show rather than repeating an instant replay every time.
+function chooseTreatment(lead, beforeKey, afterKey, comms, seed) {
+  const disabled = afterKey.lastEvent?.disabled ?? [];
+  const scoreSwung =
+    afterKey.score.A !== beforeKey.score.A ||
+    afterKey.score.B !== beforeKey.score.B;
+  const hasStrongComms =
+    comms.length >= 2 ||
+    (comms.length === 1 &&
+      (comms[0].channel === "All" ||
+        lead.category === "Hot mic" ||
+        lead.category === "Assist"));
+
+  const replayWorthy =
+    disabled.length >= 2 ||
+    lead.category === "Upset" ||
+    lead.category === "Last stand" ||
+    lead.category === "Capture" ||
+    lead.category === "Photo finish" ||
+    lead.category === "Carrier down" ||
+    (lead.category === "Assist" && (disabled.length >= 1 || scoreSwung));
+
+  if (
+    replayWorthy &&
+    (disabled.length >= 2 || lead.score >= 105 || seed % 3 !== 0)
+  ) {
+    return { treatment: "instant-replay", replayWorthy: true };
+  }
+  if (lead.category === "Hot mic" || hasStrongComms) {
+    return { treatment: "mic-up", replayWorthy };
+  }
+  if (seed % 2 === 0) {
+    return { treatment: "banter-breakdown", replayWorthy };
+  }
+  return { treatment: "rapid-highlight", replayWorthy };
+}
+
 function pickFloor(frames, start, end) {
   let has0 = false;
   let has1 = false;
@@ -196,6 +517,29 @@ function pickFloor(frames, start, end) {
   }
   if (has0 && has1) return "both";
   return has1 ? 1 : 0;
+}
+
+// Build smooth multi-waypoint camera targets along a longer multi-turn play so
+// the camera glides with the developing play instead of drifting off-subject.
+function buildCameraWaypoints(frames, start, end, board, floor) {
+  const pts = [];
+  for (
+    let seq = Math.max(1, start);
+    seq <= Math.min(frames.length - 1, end);
+    seq++
+  ) {
+    const p = eventPoint(frames[seq - 1], frames[seq]);
+    if (!p) continue;
+    const y =
+      floor === "both" ? (floorOf(p) === 1 ? openClearance + 0.5 : 0.5) : 0.5;
+    pts.push({
+      seq,
+      x: +clamp(p[0], 1.5, board.width - 2.5).toFixed(2),
+      y: +clamp(p[1], 1.5, board.height - 2.5).toFixed(2),
+      z: +y.toFixed(2),
+    });
+  }
+  return pts;
 }
 
 function telestrateTargets(before, after, keyPoint) {
@@ -250,7 +594,7 @@ function buildSpark(clip, beforeKey, afterKey) {
   return { text, color };
 }
 
-function buildCard(clip, finalFrame, beforeKey, afterKey, star, teams) {
+function buildCard(clip, finalFrame, beforeKey, afterKey, star, teams, turns) {
   const mode = finalFrame.mode;
   const modeLabel = modes[mode] || mode;
   const disabled = afterKey.lastEvent?.disabled ?? [];
@@ -274,7 +618,10 @@ function buildCard(clip, finalFrame, beforeKey, afterKey, star, teams) {
   if (disabled.length >= 2) {
     rows.push(["KNOCKOUTS", `${disabled.length} IN ONE PLAY`]);
   } else {
-    rows.push(["MOMENT", `R${clip.round} · ${clip.category.toUpperCase()}`]);
+    rows.push([
+      "SEQUENCE",
+      `R${clip.round} · ${turns} TURN${turns === 1 ? "" : "S"}`,
+    ]);
   }
   let stampText;
   let stampColor = "#ff5326";
@@ -313,6 +660,8 @@ function buildLocalLines(
   afterKey,
   star,
   teams,
+  comms,
+  treatment,
   seed,
 ) {
   const modeLabel = modes[afterKey.mode] || afterKey.mode;
@@ -327,9 +676,21 @@ function buildLocalLines(
       ? `${teams.A.label} on ${venue}`
       : `${teams.A.label} against ${teams.B.label} in ${modeLabel}`;
 
-  const introText = star
-    ? `Next up from ${venue}, watch ${star.name} in ${matchup}.`
-    : `Over to ${venue} for ${clip.category.toLowerCase()} action in ${modeLabel}.`;
+  const introText =
+    treatment === "mic-up" && comms.length
+      ? `Let's listen in at ${venue}, where ${comms[0].name} and ${matchup} set up a big sequence.`
+      : star
+        ? `Next up from ${venue}, watch how ${star.name} builds this play in ${matchup}.`
+        : `Over to ${venue} for ${clip.category.toLowerCase()} action in ${modeLabel}.`;
+
+  const introReply =
+    treatment === "mic-up"
+      ? {
+          host: "color",
+          text: micIntroTeases[seed % micIntroTeases.length],
+          source: "Local",
+        }
+      : null;
 
   let callText = boothAnchor;
   if (!callText) {
@@ -367,10 +728,29 @@ function buildLocalLines(
   }
 
   const quipPool = postQuips[clip.category] ?? postQuips["Tag out"];
-  const reactionText = boothColor || quipPool[seed % quipPool.length];
+  const [pip1, halReply, pip2] = quipPool[seed % quipPool.length];
+  const reactionText = boothColor || pip1;
+
+  // Multi-beat post-play studio banter (Hal & Pip back-and-forth!).
+  const banter = [
+    {
+      host: "color",
+      text: clipText(reactionText, 140),
+      source: boothColor
+        ? booth.find((l) => l.host === "color")?.source || "Local"
+        : "Local",
+    },
+    ...(treatment === "banter-breakdown" || treatment === "mic-up"
+      ? [
+          { host: "anchor", text: clipText(halReply, 90), source: "Local" },
+          { host: "color", text: clipText(pip2, 90), source: "Local" },
+        ]
+      : []),
+  ];
 
   return {
     intro: { host: "anchor", text: clipText(introText, 140), source: "Local" },
+    ...(introReply && { introReply }),
     call: {
       host: "anchor",
       text: clipText(callText, 140),
@@ -384,13 +764,8 @@ function buildLocalLines(
       text: clipText(replayText, 140),
       source: "Local",
     },
-    reaction: {
-      host: "color",
-      text: clipText(reactionText, 140),
-      source: boothColor
-        ? booth.find((l) => l.host === "color")?.source || "Local"
-        : "Local",
-    },
+    reaction: banter[0],
+    banter,
   };
 }
 
@@ -416,7 +791,6 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
   const keySeq = chooseKeySeq(frames, lead);
   const beforeKey = frames[Math.max(0, keySeq - 1)];
   const afterKey = frames[keySeq];
-  const startFrame = frames[Math.max(0, lead.start - 1)];
   const board = finalFrame.board;
   const seed = hashSeed(tape.id + ":" + lead.start + ":" + lead.end);
 
@@ -435,13 +809,33 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
       }
     : null;
 
-  const floor = pickFloor(frames, lead.start, lead.end);
-  const startPoint = eventPoint(startFrame, frames[lead.start] ?? afterKey) ??
+  const freshComms = freshPublicLines(tape);
+  const window = expandBroadcastWindow(tape, frames, lead, keySeq, freshComms);
+  const comms = extractSegmentComms(
+    tape,
+    frames,
+    window.start,
+    window.end,
+    keySeq,
+    freshComms,
+    star?.team,
+  );
+  const { treatment, replayWorthy } = chooseTreatment(
+    lead,
+    beforeKey,
+    afterKey,
+    comms,
+    seed,
+  );
+
+  const startFrame = frames[Math.max(0, window.start - 1)];
+  const floor = pickFloor(frames, window.start, window.end);
+  const startPoint = eventPoint(startFrame, frames[window.start] ?? afterKey) ??
     actorSeat?.pos ?? [board.width / 2, board.height / 2, 0];
   const keyPoint = eventPoint(beforeKey, afterKey) ??
     startPoint ?? [board.width / 2, board.height / 2, 0];
 
-  const replayStart = Math.max(lead.start, keySeq - 1);
+  const replayStart = Math.max(window.start, keySeq - 1);
   const replayEnd = Math.min(tape.events.length, keySeq);
 
   const keyFloor = floorOf(keyPoint);
@@ -449,7 +843,7 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
     floor === "both" ? (keyFloor === 1 ? openClearance + 0.5 : 0.5) : 0.5;
   const yawDir = seed % 2 ? 1 : -1;
   const baseYaw = yawDir * (0.42 + ((seed >> 3) % 25) * 0.014);
-  const liveSpan = clamp(Math.max(board.width, board.height) * 0.34, 7.6, 10.2);
+  const liveSpan = clamp(Math.max(board.width, board.height) * 0.36, 7.8, 10.6);
 
   const sx = clamp(startPoint[0], 1.5, board.width - 2.5);
   const sy = clamp(startPoint[1], 1.5, board.height - 2.5);
@@ -459,22 +853,29 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
   const camera = {
     live: {
       from: [
-        +(sx * 0.55 + kx * 0.45).toFixed(2),
-        +(sy * 0.55 + ky * 0.45).toFixed(2),
+        +sx.toFixed(2),
+        +sy.toFixed(2),
         +baseYaw.toFixed(3),
-        0.72,
+        0.74,
         +liveSpan.toFixed(2),
         +yFocus.toFixed(2),
       ],
       to: [
         +kx.toFixed(2),
         +ky.toFixed(2),
-        +(baseYaw - yawDir * 0.68).toFixed(3),
+        +(baseYaw - yawDir * 0.72).toFixed(3),
         0.54,
-        +Math.max(4.6, liveSpan * 0.56).toFixed(2),
+        +Math.max(4.7, liveSpan * 0.55).toFixed(2),
         +yFocus.toFixed(2),
       ],
     },
+    waypoints: buildCameraWaypoints(
+      frames,
+      window.start,
+      window.end,
+      board,
+      floor,
+    ),
     replay: {
       from: [
         +kx.toFixed(2),
@@ -541,7 +942,9 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
           ? "spin"
           : cue?.color === "facepalm"
             ? "facepalm"
-            : "cheer",
+            : treatment === "mic-up"
+              ? "laugh"
+              : "cheer",
     },
   };
 
@@ -557,7 +960,15 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
     finalFrame.mode === "escort" ? "CO-OP" : `${teamSize}v${teamSize}`;
 
   const spark = buildSpark(lead, beforeKey, afterKey);
-  const card = buildCard(lead, finalFrame, beforeKey, afterKey, star, teams);
+  const card = buildCard(
+    lead,
+    finalFrame,
+    beforeKey,
+    afterKey,
+    star,
+    teams,
+    window.turns,
+  );
   const telestrate = telestrateTargets(beforeKey, afterKey, keyPoint);
   const lines = buildLocalLines(
     lead,
@@ -567,6 +978,8 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
     afterKey,
     star,
     teams,
+    comms,
+    treatment,
     seed,
   );
 
@@ -578,6 +991,8 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
     created: timestamp,
     score: lead.score,
     category: lead.category,
+    treatment,
+    replayWorthy,
     headline: clipText(lead.title, 72),
     subhead: `${format} · ${modeLabel.toUpperCase()} · ${board.title.toUpperCase()}`,
     format,
@@ -590,10 +1005,12 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
     aboard: finalFrame.aboard ?? 0,
     teams,
     star,
+    comms,
     quote: lead.quote ? { speaker: lead.speaker, text: lead.quote } : null,
     clip: {
-      start: lead.start,
-      end: lead.end,
+      start: window.start,
+      end: window.end,
+      turns: window.turns,
       keySeq,
       replayStart,
       replayEnd,
@@ -607,8 +1024,8 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
             seat: star.seat,
             name: star.name,
             team: star.team,
-            seqStart: lead.start,
-            seqEnd: Math.max(lead.start + 1, keySeq - 1),
+            seqStart: Math.max(window.start, keySeq - 4),
+            seqEnd: Math.max(window.start + 1, keySeq - 1),
           }
         : null,
       telestrate,
@@ -636,6 +1053,38 @@ export function selectShow(segments, limit = MAX_SHOW_SEGMENTS) {
     selected.push(pool.shift());
   }
   return selected;
+}
+
+// Balance show pacing so Instant Replay stays special (at most MAX_SHOW_REPLAYS
+// in a full daily show) and consecutive segments vary in style and banter.
+export function planShowTreatments(segments) {
+  let replaysUsed = 0;
+  return segments.map((seg, i) => {
+    const raw =
+      seg.treatment ||
+      (seg.replayWorthy === false ? "rapid-highlight" : "instant-replay");
+    if (raw === "instant-replay") {
+      if (replaysUsed < MAX_SHOW_REPLAYS) {
+        replaysUsed++;
+        return { ...seg, treatment: "instant-replay" };
+      }
+      // Demote surplus replays to Mic'd Up (if comms exist) or Studio Banter.
+      const alt = seg.comms?.length
+        ? "mic-up"
+        : i % 2 === 0
+          ? "banter-breakdown"
+          : "rapid-highlight";
+      return { ...seg, treatment: alt };
+    }
+    return { ...seg, treatment: raw };
+  });
+}
+
+export function treatmentLabel(treatment) {
+  if (treatment === "instant-replay") return "INSTANT REPLAY";
+  if (treatment === "mic-up") return "MIC'D UP";
+  if (treatment === "banter-breakdown") return "DESK BANTER";
+  return "HIGHLIGHT";
 }
 
 export function formatBroadcastDay(day) {

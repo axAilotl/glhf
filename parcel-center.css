@@ -470,6 +470,23 @@ body.parcel-page main {
   background: #e6f6ff;
   color: #0a4d82;
 }
+.pc-seg-tag.style-instant-replay {
+  background: #1436ff;
+  color: #fffef5;
+}
+.pc-seg-tag.style-mic-up {
+  background: #fff2cc;
+  color: #6b4600;
+}
+.pc-seg-tag.style-banter-breakdown,
+.pc-seg-tag.style-rapid-highlight {
+  background: #ecece4;
+  color: #353930;
+}
+.pc-seg-tag.mic {
+  background: #e9f9f2;
+  color: #0e6040;
+}
 .pc-seg-info strong {
   display: block;
   margin-top: 3px;
@@ -529,6 +546,14 @@ body.parcel-page main {
 }
 .pc-script-line.color {
   border-left-color: #9751ff;
+}
+.pc-script-line.comm {
+  background: #f0f5ff;
+  border-left-color: #095cec;
+}
+.pc-script-line.comm.team-B {
+  background: #fff3f0;
+  border-left-color: #e7401c;
 }
 .pc-script-head {
   display: flex;
