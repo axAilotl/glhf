@@ -1,4 +1,11 @@
-import { ChevronLeft, ChevronRight, ArrowUpRight, Play, Share2 } from "lucide";
+import {
+  ChevronLeft,
+  ChevronRight,
+  ArrowUpRight,
+  Play,
+  Share2,
+  Tv,
+} from "lucide";
 import { icon, safe } from "./ui.js";
 import { clipLink, dailyPath } from "./clip-link.js";
 import { previewBoard } from "./community-board.js";
@@ -69,7 +76,7 @@ export function dailyPicks(root, featured) {
     <div class="daily-header">
       <h1>Daily top five<span>.</span></h1>
       ${date ? `<div class="daily-date">${arrow(earlier, "Previous day", ChevronLeft)}<time datetime="${day}">${date}</time>${arrow(later, "Next day", ChevronRight)}</div>` : ""}
-      ${clips.length ? `<a class="dark" id="cut-play" href="${dailyPath}?day=${day}">${icon(Play)} ${clips.length === 1 ? "Play clip" : "Play all " + clips.length}</a>` : ""}
+      ${clips.length ? `<a class="dark" id="cut-play" href="${dailyPath}?day=${day}">${icon(Play)} ${clips.length === 1 ? "Play clip" : "Play all " + clips.length}</a><a class="outline" href="/parcel-center?day=${day}">${icon(Tv)} Parcel Center</a>` : ""}
     </div>
     ${
       clips.length

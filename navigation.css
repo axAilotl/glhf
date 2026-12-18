@@ -186,6 +186,12 @@
     margin-right: 1vw;
   }
 }
+@media (max-width: 1180px) {
+  #site-header #site-pages a {
+    font-size: 14px;
+    padding-inline: 6px;
+  }
+}
 @media (max-width: 1070px) {
   #site-header #site-tools nav svg {
     display: none;
@@ -307,6 +313,17 @@
   }
   #site-header:has(#nav-back:not([hidden])) #link svg {
     display: block;
+  }
+}
+@media (max-width: 480px) {
+  #site-header #site-pages {
+    flex-wrap: wrap;
+    gap: 0;
+  }
+  #site-header #site-pages a {
+    font-size: 13px;
+    padding-inline: 5px;
+    min-height: 34px;
   }
 }
 @media (max-width: 435px) {

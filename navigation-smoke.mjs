@@ -18,6 +18,7 @@ const markers = {
   "/": "#go",
   "/multiplayer": "#create-arena",
   "/agents": "#copy-mcp",
+  "/parcel-center": "#pc-screen",
   "/feedback": "#write-feedback",
   "/community": "main [data-kind=map]",
 };

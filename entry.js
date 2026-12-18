@@ -13,6 +13,8 @@ else if (
   new URLSearchParams(location.search).has("research")
 )
   import("./study-page.js");
+else if (/^\/parcel-center\/?$/.test(location.pathname))
+  import("./parcel-center.js");
 else if (/^\/community\/?$/.test(location.pathname)) import("./community.js");
 else if (/^\/feedback\/?$/.test(location.pathname)) import("./feedback.js");
 else if (/^\/agents\/?$/.test(location.pathname)) import("./agents.js");

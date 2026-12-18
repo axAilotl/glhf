@@ -1,4 +1,6 @@
 import { assembleStudy, shadowReview } from "./study-service.js";
+import { applySegmentScript, segmentCueCard } from "./parcel-ai.js";
+import { draftSegment, isParcelWorthy } from "./parcel-segment.js";
 
 import { buildInfo } from "./build-info.js";
 import { shareHeaders as headers, sharedPage } from "./share-page.js";
@@ -81,6 +83,7 @@ export class Publication extends DurableObject {
         // optional editing hold up publication, settlement or ratings.
         console.warn("Unable to index Arena clips");
       }
+      const publishedAt = Date.now();
       await this.env.COMMUNITY.getByName("replay").publish(
         card,
         kv.get("hearts") ?? 0,
@@ -94,8 +97,35 @@ export class Publication extends DurableObject {
           console.warn("Study unavailable"),
         ),
       );
-      if (this.env.AI) this.ctx.waitUntil(this.#review(record.data));
+      this.ctx.waitUntil(this.#produce(record.data, picks, publishedAt));
     });
+  }
+
+  async #produce(tape, initialPicks, publishedAt) {
+    let picks = initialPicks;
+    if (this.env.AI) {
+      const reviewed = await this.#review(tape);
+      if (reviewed) picks = reviewed;
+    }
+    if (!isParcelWorthy(picks)) return;
+    try {
+      let segment = draftSegment(tape, picks, publishedAt);
+      if (!segment) return;
+      if (this.env.AI) {
+        const limit = await this.env.DIRECTOR_LIMIT.limit({
+          key: "parcel-segment",
+        });
+        if (limit.success) {
+          const script = await this.env.DIRECTOR.getByName(
+            "glhf",
+          ).parcelSegment(segmentCueCard(segment, tape));
+          segment = applySegmentScript(segment, tape, script);
+        }
+      }
+      await this.env.COMMUNITY.getByName("replay").storeSegment(segment);
+    } catch {
+      console.warn("Parcel Center segment production unavailable");
+    }
   }
 
   async #review(tape) {
@@ -107,14 +137,18 @@ export class Publication extends DurableObject {
         if (limit.success)
           return this.env.DIRECTOR.getByName("glhf").highlight(input);
       });
-      if (mic)
+      if (mic) {
+        const updated = featureIndex(tape, mic);
         await this.env.COMMUNITY.getByName("replay").updateFeatures(
           tape.id,
-          featureIndex(tape, mic),
+          updated,
         );
+        return updated;
+      }
     } catch {
       console.warn("Highlight review unavailable");
     }
+    return null;
   }
 
   async archiveStudy() {
@@ -122,6 +156,15 @@ export class Publication extends DurableObject {
     if (!kv.get("auto") || !kv.get("listed")) return null;
     const record = JSON.parse(await this.read());
     return record?.auto ? assembleStudy(record.data).report : null;
+  }
+  async archiveSegment(created) {
+    const kv = this.ctx.storage.kv;
+    if (!kv.get("auto") || !kv.get("listed")) return null;
+    const record = JSON.parse(await this.read());
+    if (!record?.auto) return null;
+    const picks = featureIndex(record.data);
+    if (!isParcelWorthy(picks)) return null;
+    return draftSegment(record.data, picks, created);
   }
   async archiveFeatures() {
     const kv = this.ctx.storage.kv;
@@ -216,19 +259,41 @@ export async function readUpload(req, limit = 3000000) {
 export async function routeShare(req, env, url) {
   const read = req.method === "GET" || req.method === "HEAD";
   const path = url.pathname.replace(/\/$/, "");
-  if ((path === "/community" || path === dailyPath) && read) {
+  if (
+    (path === "/community" ||
+      path === dailyPath ||
+      path === "/parcel-center") &&
+    read
+  ) {
     const shell = await env.ASSETS.fetch(new Request(new URL("/", req.url)));
     const html = (await shell.text()).replace(
       /<title>.*?<\/title>/,
-      path === dailyPath
-        ? "<title>Daily top five · Community · GLHF</title>"
-        : "<title>Community · GLHF</title>",
+      path === "/parcel-center"
+        ? "<title>Parcel Center · GLHF</title>"
+        : path === dailyPath
+          ? "<title>Daily top five · Community · GLHF</title>"
+          : "<title>Community · GLHF</title>",
     );
     return new Response(req.method === "HEAD" ? null : html, {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-cache",
       },
+    });
+  }
+  if (path === "/api/parcel-center" && read) {
+    const day = url.searchParams.get("day");
+    const segment = url.searchParams.get("segment");
+    if (day !== null && !validDay(day))
+      return problem(400, "Use a real UTC date in YYYY-MM-DD format.");
+    if (segment !== null && !/^[a-f0-9]{32}$/.test(segment))
+      return problem(400, "Invalid segment identifier.");
+    const show = await env.COMMUNITY.getByName("replay").parcelCenter(
+      day,
+      segment,
+    );
+    return Response.json(req.method === "HEAD" ? null : show, {
+      headers,
     });
   }
   if (path === "/api/research" && read) {

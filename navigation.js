@@ -2,6 +2,7 @@ import {
   Gamepad2,
   UsersRound,
   Bot,
+  Tv,
   Globe,
   MessagesSquare,
   ArrowLeft,
@@ -19,6 +20,7 @@ const labels = {
   solo: "Solo",
   multiplayer: "Multiplayer",
   agents: "Agent Arena",
+  "parcel-center": "Parcel Center",
   community: "Community",
   feedback: "Feedback",
 };
@@ -92,6 +94,7 @@ const symbols = {
   solo: Gamepad2,
   multiplayer: UsersRound,
   agents: Bot,
+  "parcel-center": Tv,
   community: Globe,
   feedback: MessagesSquare,
   editor: Dices,
@@ -119,6 +122,8 @@ if (game) {
   nav
     .querySelector(`a[href="/community?kind=${kind}"]`)
     .setAttribute("aria-current", "page");
+} else if (page === "parcel-center") {
+  $("#site-actions").replaceChildren($("#sound"));
 } else $("#site-actions").replaceChildren();
 
 // Only protect an active game. Recordings and the gallery use ordinary links.

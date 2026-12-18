@@ -59,13 +59,15 @@ export function createViewport(
   element,
   board,
   { inspect, hover, focusChanged, stepped, settled },
+  { broadcast = false, width = 1280, height = 720 } = {},
 ) {
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
   const canvas = renderer.domElement;
   canvas.setAttribute("aria-label", "Isometric match board");
   const labels = document.createElement("div");
   labels.className = "mp-labels";
-  element.append(canvas, labels);
+  if (element) element.append(canvas, labels);
+  if (broadcast) renderer.setSize(width, height, false);
   const scene = new T.Scene(),
     cam = new T.OrthographicCamera();
   const light = new T.DirectionalLight(0xfff6dc, 2.5);
@@ -76,7 +78,7 @@ export function createViewport(
   renderer.shadowMap.autoUpdate = false;
   light.position.set(-9, 29, 14);
   light.castShadow = true;
-  light.shadow.mapSize.set(1536, 1536);
+  light.shadow.mapSize.set(broadcast ? 2048 : 1536, broadcast ? 2048 : 1536);
   const span = Math.max(board.width, board.height) * 0.73;
   Object.assign(light.shadow.camera, {
     left: -span,
@@ -102,6 +104,7 @@ export function createViewport(
   // whoever is acting. `eye` eases towards its subject, `rise` is the part of
   // a floor change it has covered.
   let view,
+    lens = null,
     riding = false,
     eye = null,
     rise = 0;
@@ -406,25 +409,40 @@ export function createViewport(
     return floorOf(after);
   }
   function render(labelled = true) {
-    const w = element.clientWidth,
-      h = element.clientHeight;
+    const w = broadcast ? width : element.clientWidth,
+      h = broadcast ? height : element.clientHeight;
     if (!w || !h || !state) return;
-    const ratio = slow ? 1 : Math.min(window.devicePixelRatio, 2);
-    if (
-      canvas.width !== Math.floor(w * ratio) ||
-      canvas.height !== Math.floor(h * ratio)
-    )
-      renderer.setSize(w * ratio, h * ratio, false);
-    const p = (eye ??= subject());
-    const { at, from, size } = orbit.frame(
-      w,
-      h,
-      p[0] - center[0],
-      p[1] - center[1],
-      deck === BOTH ? { above: openClearance, playerY: p[2] } : { deck },
-    );
-    from[1] += rise;
-    at[1] += rise;
+    if (!broadcast) {
+      const ratio = slow ? 1 : Math.min(window.devicePixelRatio, 2);
+      if (
+        canvas.width !== Math.floor(w * ratio) ||
+        canvas.height !== Math.floor(h * ratio)
+      )
+        renderer.setSize(w * ratio, h * ratio, false);
+    }
+    let at, from, size;
+    if (broadcast && lens) {
+      const [cx, cy, yaw, el, span, y] = lens;
+      at = [cx - center[0], y, cy - center[1]];
+      const d = 51;
+      from = [
+        at[0] + d * Math.sin(yaw) * Math.cos(el),
+        at[1] + d * Math.sin(el),
+        at[2] + d * Math.cos(yaw) * Math.cos(el),
+      ];
+      size = span;
+    } else {
+      const p = (eye ??= subject());
+      ({ at, from, size } = orbit.frame(
+        w,
+        h,
+        p[0] - center[0],
+        p[1] - center[1],
+        deck === BOTH ? { above: openClearance, playerY: p[2] } : { deck },
+      ));
+      from[1] += rise;
+      at[1] += rise;
+    }
     cam.position.set(...from);
     cam.lookAt(...at);
     cam.left = -(cam.right = (size * w) / h / 2);
@@ -442,13 +460,13 @@ export function createViewport(
       bar.quaternion.copy(cam.quaternion);
     }
     renderer.render(scene, cam);
-    if (labelled) projectLabels();
+    if (labelled && !broadcast) projectLabels();
   }
   const resize = new ResizeObserver(() => {
     for (const tag of tags) tag.size = null;
     render();
   });
-  resize.observe(element);
+  if (!broadcast && element) resize.observe(element);
   // An upper tile cleared away to show the unit in focus below it.
   const opened = (p) =>
     deck === BOTH &&
@@ -900,7 +918,7 @@ export function createViewport(
       render();
       settled();
     }
-    if (!still.matches) frame = requestAnimationFrame(loop);
+    if (!broadcast && !still.matches) frame = requestAnimationFrame(loop);
   }
   // Someone on the way to the other deck still belongs on this one until the
   // crossing, unless an effect already shows them leaving.
@@ -1022,9 +1040,55 @@ export function createViewport(
       for (const light of Object.values(set)) light.dispose();
     light.shadow.dispose();
     renderer.dispose();
-    element.replaceChildren();
+    if (element) element.replaceChildren();
+  }
+  function shoot(before, after, ms, floor, now, nextLens) {
+    if (nextLens) lens = nextLens;
+    if (state !== after || deck !== floor || (run && ms < clock)) {
+      if (run) settle();
+      run = null;
+      state = before;
+      update(after, {
+        floor,
+        pins: [],
+        pings: [],
+        targets: [],
+        routes: [],
+        frames: after === before ? [] : [after],
+      });
+    }
+    if (run) {
+      clock = ms;
+      play(now);
+    } else {
+      live(now);
+      render(false);
+    }
+    return canvas;
+  }
+  function point(x, y, z = 0) {
+    const v = new T.Vector3(x - center[0], z, y - center[1]).project(cam);
+    return [(1 + v.x) * 960, (1 - v.y) * 540];
+  }
+  function tilePoint(p, zOffset = 0.4) {
+    if (!p) return null;
+    return point(p[0], p[1], level(p) + zOffset);
+  }
+  function seatPoint(id, zOffset = 1.25) {
+    const unit = robots.find(({ a }) => a.id === id);
+    if (!unit?.body?.visible) return null;
+    return point(
+      unit.body.position.x,
+      unit.body.position.z,
+      footing(unit.body) + zOffset,
+    );
   }
   return {
+    canvas,
+    shoot,
+    point,
+    tilePoint,
+    seatPoint,
     update,
     updateMessages,
     highlight,

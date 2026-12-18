@@ -1,5 +1,13 @@
 import { studySchema, saveStudy, studyPage } from "./study-index.js";
 import {
+  parcelDay,
+  parcelSchema,
+  parcelSegmentById,
+  skipSegment,
+  storeSegment,
+  unbuiltSegments,
+} from "./parcel-index.js";
+import {
   dailyShow,
   featuredClips,
   highlightSchema,
@@ -80,6 +88,7 @@ export class CommunityIndex extends DurableObject {
       CREATE INDEX IF NOT EXISTS popular ON posts(likes DESC, created DESC, id DESC);
       ${highlightSchema}
       ${studySchema}
+      ${parcelSchema}
     `);
   }
 
@@ -171,6 +180,65 @@ export class CommunityIndex extends DurableObject {
   updateFeatures(id, picks) {
     storeFeatures(this.sql, id, picks);
   }
+  storeSegment(segment) {
+    storeSegment(this.sql, segment, true);
+  }
+
+  #segmenting;
+  #segmentArchive() {
+    return (this.#segmenting ??= this.#buildSegmentBatch().finally(() => {
+      this.#segmenting = null;
+    }));
+  }
+  async #buildSegmentBatch() {
+    const batch = 6;
+    const rows = unbuiltSegments(this.sql, batch + 1);
+    if (!rows.length) return false;
+    const jobs = await Promise.allSettled(
+      rows.slice(0, batch).map(async ({ id, created }) => {
+        const segment = await this.env.SHARES.getByName(
+          "replay/" + id,
+        ).archiveSegment(created);
+        if (segment) storeSegment(this.sql, segment, false);
+        else skipSegment(this.sql, id);
+      }),
+    );
+    const more =
+      rows.length > batch && jobs.some((r) => r.status === "fulfilled");
+    if (more) await this.ctx.storage.setAlarm(Date.now() + 1200);
+    return more;
+  }
+
+  async parcelCenter(day, segmentId) {
+    const indexing = await this.#segmentArchive();
+    let requested = null;
+    if (segmentId) {
+      requested = parcelSegmentById(this.sql, segmentId);
+      if (!requested) {
+        const post = this.sql
+          .exec(
+            "SELECT id, created FROM posts WHERE id=? AND json_extract(card,'$.auto')=1",
+            segmentId,
+          )
+          .toArray()[0];
+        if (post) {
+          const built = await this.env.SHARES.getByName(
+            "replay/" + post.id,
+          ).archiveSegment(post.created);
+          if (built) {
+            storeSegment(this.sql, built, false);
+            requested = built;
+          }
+        }
+      }
+      if (requested && !day) day = requested.day;
+    }
+    return {
+      ...parcelDay(this.sql, day),
+      indexing,
+      ...(segmentId && { requested }),
+    };
+  }
 
   // A single shared scan handles concurrent first visits. Process old
   // public Arena matches in small batches without calling the AI director.
@@ -202,6 +270,7 @@ export class CommunityIndex extends DurableObject {
   async alarm() {
     await this.#scan();
     await this.#studyArchive();
+    await this.#segmentArchive();
   }
   async gallery(query) {
     const indexing = await this.#scan();
@@ -219,6 +288,8 @@ export class CommunityIndex extends DurableObject {
 
   remove(id) {
     this.sql.exec("DELETE FROM studies WHERE id = ?", id);
+    this.sql.exec("DELETE FROM segments WHERE id = ?", id);
+    this.sql.exec("DELETE FROM segment_skips WHERE id = ?", id);
     this.sql.exec("DELETE FROM posts WHERE id = ?", id);
     this.sql.exec("DELETE FROM highlights WHERE id = ?", id);
   }
