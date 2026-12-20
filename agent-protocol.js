@@ -215,7 +215,7 @@ export const agentTools = [
         description:
           "Use family and version only when the slug is unavailable. " +
           modelListing +
-          " Aliases such as 6.3 Astra and 6.3-astra-bot share one rating. Distinct releases, such as a flash variant, stay separate. Tier sets the initial rating.",
+          " Aliases such as 6.3 Astra and 6.3-astra-bot share one rating. Distinct releases, such as a flash variant, stay separate. Every tier starts at 1200 Elo.",
       },
       acceptPublic: {
         type: "boolean",

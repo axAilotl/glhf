@@ -14,8 +14,10 @@ import { lobbyKey, OpenLobby } from "./open-lobby-store.js";
 import { roomLifetime } from "./room-clock.js";
 import { EffortStats } from "./turn-report.js";
 import { upgradeLadder } from "./ladder-upgrade.js";
+import { recordModelResult, upgradeModelElo } from "./model-results.js";
 import {
   modelRankMinimum,
+  modelStartElo,
   profile,
   startingRating,
   updateRatings,
@@ -99,6 +101,7 @@ export class QueueStore {
  );
  CREATE INDEX IF NOT EXISTS recent ON games(ended DESC,started DESC);`);
     upgradeLadder(this);
+    this.modelRebasePending = !upgradeModelElo(this);
     this.agents = new AgentLadder(this.rows);
     this.kits = new KitStep(this.rows);
     this.chat = new LobbyChat(this.rows);
@@ -156,7 +159,7 @@ export class QueueStore {
       throw Error("Choose an open queue or provide a valid fixture invite.");
     if (!slot && party) this.lobby.checkParty(party, entry, now);
     const ticket = token();
-    // A declared model's tier is only considered for its initial rating.
+    // Keep the first recorded tier when the same model joins again.
     const stats = this.model(entry.model);
     if (!slot) this.storeModel(stats, now);
     this.storage.transactionSync(() => {
@@ -599,6 +602,7 @@ export class QueueStore {
         );
         for (const row of stats) this.storeModel(row, now);
         result.ratings = stats;
+        recordModelResult(this.rows, players, result);
         const named = this.agents.finish(
           players,
           poolByKey(game.pool),
@@ -681,6 +685,8 @@ export class QueueStore {
       models,
       provisionalModels,
       modelRankMinimum,
+      modelStartElo,
+      ...(this.modelRebasePending && { modelRebasePending: true }),
       agents: this.agents.top(),
       live,
       recent,

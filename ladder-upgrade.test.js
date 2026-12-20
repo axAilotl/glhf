@@ -310,10 +310,10 @@ test("v6 joins the separated Claude spellings and their effort stats", (t) => {
     q.rows(`CREATE TABLE ${name} AS SELECT * FROM effort_stats`);
   for (let restart = 0; restart < 2; restart++) {
     const migrated = new QueueStore(q.storage);
-    // An exact rescore under the joined keys, from the first seeds.
+    // An exact rescore under the joined keys, from a common 1200.
     assert.deepEqual(stored(migrated), [
-      { id: "claude|5.5-haiku", rating: 1049, played: 2 },
-      { id: "claude|5.5-sonnet", rating: 1182, played: 4 },
+      { id: "claude|5.5-haiku", rating: 1233, played: 2 },
+      { id: "claude|5.5-sonnet", rating: 1198, played: 4 },
       { id: "gpt|6.1-terra", rating: 1169, played: 2 },
     ]);
     assert.deepEqual(migrated.model(split), migrated.model(sonnet));
@@ -359,7 +359,7 @@ test("v6 joins the separated Claude spellings and their effort stats", (t) => {
     assert.deepEqual(recordedProfile(model), model);
 });
 
-test("v5 combines Amazon 1.0 and Ergo, keeping the original first seed and replay", (t) => {
+test("v5 combines Amazon 1.0 and Ergo, keeping the original replay", (t) => {
   const q = new QueueStore(memoryStorage(t));
   const bare = {
     family: "Amazon",

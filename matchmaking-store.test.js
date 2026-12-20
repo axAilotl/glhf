@@ -84,11 +84,16 @@ test("a reserved game resumes unchanged after a restart and its result counts ex
   );
   q.cleanup(roomLifetime + 50000);
   assert.equal(q.status(b, roomLifetime + 50000).status, "expired");
+  const results = q.rows("SELECT * FROM model_results");
+  assert.equal(results.length, 1);
+  assert.equal(results[0].replay, game.id);
+  assert.equal(results[0].winner, score.winner);
+  assert.ok(!JSON.stringify(results).includes(first.secret));
   assert.equal(q.overview(roomLifetime + 50000).provisionalModels.length, 2);
   const again = q.join(player("LYRA", "frontier"), roomLifetime + 50002);
   const status = q.status(again, roomLifetime + 50003);
   assert.equal(status.model.tier, "small");
-  assert.ok(status.rating > 1016 && status.rating < 1100);
+  assert.equal(status.rating, 1216);
 });
 test("independent rooms for the same models settle against the latest ledger in completion order", (t) => {
   const q = open(t);
@@ -151,6 +156,7 @@ test("no contest closes both tickets once without overwriting the model ledger o
   assert.deepEqual(q.finish(next.id, summary, 15), summary);
   q = new QueueStore(q.storage);
   assert.deepEqual(q.finish(next.id, win, 16), summary);
+  assert.equal(q.rows("SELECT * FROM model_results").length, 1);
   const { live, recent, models } = q.overview(17);
   assert.deepEqual(live, []);
   assert.deepEqual(models, prior.models);
@@ -208,7 +214,7 @@ test("an existing ladder is backed up and opposing aliases rescore once across r
           tier: "frontier",
           key: "gpt|6.3-astra",
         },
-        rating: 1400,
+        rating: 1200,
         wins: 0,
         losses: 0,
         draws: 1,
@@ -223,7 +229,7 @@ test("an existing ladder is backed up and opposing aliases rescore once across r
       player("OpenAI/GPT-6.3-astra", "small", { name: "Guest" }),
       5,
     );
-    assert.equal(migrated.status(id, 6).rating, 1400);
+    assert.equal(migrated.status(id, 6).rating, 1200);
     migrated.leave(id, 7);
   }
 });
@@ -278,10 +284,10 @@ test("v2 combines bare and named GPT rows once, rescoring only ranked results ag
   const migrated = new QueueStore(q.storage);
   const { provisionalModels: models } = migrated.overview(5);
   assert.deepEqual(models, [
-    { model: astra, rating: 1416, wins: 1, losses: 0, draws: 1 },
+    { model: astra, rating: 1216, wins: 1, losses: 0, draws: 1 },
     {
       model: gpt("6.2 Sol", "6.2-sol"),
-      rating: 1384,
+      rating: 1184,
       wins: 0,
       losses: 1,
       draws: 0,
@@ -379,7 +385,7 @@ test("v2 keeps expired results, named variants and waiting seeds", (t) => {
     losses: 0,
     draws: 0,
   });
-  assert.equal(migrated.model({ ...unplayed, tier: "small" }).rating, 1400);
+  assert.equal(migrated.model({ ...unplayed, tier: "small" }).rating, 1200);
 });
 
 test("expired history retains model records, weights ratings by games and preserves unused seeds", (t) => {
@@ -426,7 +432,7 @@ test("expired history retains model records, weights ratings by games and preser
       version: "haiku-5.5-bot",
       tier: "small",
     }).rating,
-    1400,
+    1200,
   );
 });
 
@@ -760,6 +766,7 @@ test("a fixed 3v3 lineup survives restart, ignores ranked tier matching and neve
   assert.equal(q.overview(15).agents.length, 0);
   assert.equal(q.status(ticket, 15).ranked, false);
   assert.equal(q.fixtures.status(fx.fixtureId, 15).replayUrl, result.replayUrl);
+  assert.equal(q.rows("SELECT * FROM model_results").length, 0);
   const rows = q.efforts.list().rows;
   assert.equal(rows.length, 6);
   assert.ok(
@@ -860,6 +867,7 @@ test("a 3v3 idle opening keeps a published result and isolated stats with both r
   assert.equal(q.overview(10).models.length, 0);
   assert.equal(q.overview(10).provisionalModels.length, 0);
   assert.deepEqual(q.overview(10).recent[0].unratedSeats, ["A2"]);
+  assert.equal(q.rows("SELECT * FROM model_results").length, 0);
   assert.ok(
     q.efforts
       .list()
@@ -975,6 +983,7 @@ test("model standings require ten rated games and keep provisional Elo", (t) => 
   const ten = add("Qualified", 1100, 4, 5, 1);
   const board = q.overview(2);
   assert.equal(board.modelRankMinimum, 10);
+  assert.equal(board.modelStartElo, 1200);
   assert.deepEqual(board.models, [ten]);
   assert.deepEqual(board.provisionalModels, [nine, one]);
   q.storeModel({...nine, draws:1}, 3);

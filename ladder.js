@@ -7,14 +7,13 @@ import {
   splitNameV6,
   splitNameV7,
 } from "./model-names.js";
-// The declared tier seeds a model's first games. Its public key deliberately
-// excludes tier, so relabelling an existing version cannot reset its rating.
+// Tier is display metadata. Every distinct model starts on equal terms.
 export const modelRankMinimum = 10;
-const seed = { small: 1000, standard: 1200, frontier: 1400 };
+export const modelStartElo = 1200;
 export function startingRating(tier) {
-  if (typeof tier !== "string" || !Object.hasOwn(seed, tier))
+  if (!["small", "standard", "frontier"].includes(tier))
     throw Error("Choose small, standard or frontier for the model tier.");
-  return seed[tier];
+  return modelStartElo;
 }
 
 function label(value, max) {

@@ -13,7 +13,7 @@ import { rekeyEffortStats } from "./turn-report.js";
 
 // Re-score completed matches in settlement order, with one result per
 // canonical model. Multiple teammates count once. Opposing aliases draw.
-function rescore(games) {
+export function rescore(games) {
   const models = new Map();
   for (const { players, winner } of games) {
     const seats = players.map(({ team, model: declared }) => {

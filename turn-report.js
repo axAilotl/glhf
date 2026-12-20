@@ -184,7 +184,7 @@ export function rekeyEffortStats(rows) {
   const dims =
     "model=? AND effort=? AND clock=? AND mode=? AND size=? AND source=?";
   for (const row of rows("SELECT * FROM effort_stats ORDER BY rowid")) {
-    // Tier only seeds a rating. The key excludes it.
+    // Model keys exclude the display tier.
     const { key, family, version } = profile({
       family: row.family,
       version: row.version,

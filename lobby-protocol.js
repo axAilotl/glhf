@@ -151,7 +151,7 @@ const player = {
     ["tier"],
     "The model actually playing. Self-reported. " +
       modelListing +
-      " Tier sets its first rating.",
+      " Every tier starts at 1200 Elo.",
   ),
   effort,
   agentKey: {

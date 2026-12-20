@@ -76,6 +76,22 @@ test("model identity normalizes declarations while retaining display labels", ()
   assert.throws(() => profile({ family: "Y" }));
   assert.throws(() => startingRating("toString"));
 });
+test("all model tiers have the same prior, including when no rating is supplied", () => {
+  for (const tier of ["small", "standard", "frontier"]) {
+    assert.equal(startingRating(tier), 1200);
+    assert.deepEqual(
+      updateRatings(
+        [
+          { team: "A", model: { family: "Alpha", tier } },
+          { team: "B", model: { family: "Beta", tier: "frontier" } },
+        ],
+        "A",
+      ).map((m) => m.rating),
+      [1216, 1184],
+    );
+  }
+});
+
 test("equal ratings shift by sixteen and a lower rated team gains more in an upset", () => {
   const ratings = [row(1, "A"), row(2, "B")];
   const snap = structuredClone(ratings);
