@@ -38,6 +38,7 @@ const labels = {
   throw: "Throw",
   break: "Break",
   handoff: "Handoff",
+  scan: "Scan",
   help: "Recruit",
   follow: "Follow",
   stay: "Stay",
@@ -46,6 +47,7 @@ const labels = {
   shove: "Shove",
 };
 export function actionName(a, key) {
+  if (key === "gear") return a.gear;
   if (key === "use_utility")
     return a.utility === "Forklift"
       ? a.carry
@@ -86,7 +88,7 @@ export function controls(s, { aim, sprint, canMove, replay }) {
       !(k === "use_utility" && a.gear === a.utility),
   );
   const parked = aim
-    ? splits?.[aim]
+    ? splits?.[aim === "gear" ? "use" : aim]
     : Object.values(splits ?? {}).find((row) => row.length);
   const actions = parts
     .map(
@@ -120,7 +122,7 @@ export function controls(s, { aim, sprint, canMove, replay }) {
      .map(
        (
          name,
-       ) => `<button data-do="swap" aria-pressed="${a.gear === name}" ${a.gear === name || !targets.swap ? "disabled" : ""} title="${safe(kitDetails(name))}">
+       ) => `<button data-do="${a.gear === name ? "gear" : "swap"}" aria-pressed="${a.gear === name}" ${a.gear !== name && !targets.swap ? "disabled" : ""} title="${safe(kitDetails(name))}">
      ${a.gear === name ? "" : icon(Repeat)}<span>${name}<small>${gearDetails(a, name)}</small></span></button>`,
      )
      .join("")}</div>

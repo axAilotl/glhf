@@ -7,7 +7,7 @@ import {
   same,
   terrain,
 } from "./board.js";
-import { upgrades } from "./catalog.js";
+import { landsSafely } from "./catalog.js";
 
 export const cardinal = [
   [0, -1],
@@ -97,7 +97,7 @@ export function fall(s, from, to) {
   const piece = unitAt(s, to);
   if (!piece) return;
   (s.falls ??= []).push({ from, to, kind: piece.kind, id: piece.unit.id });
-  if (piece.kind !== "robot" || !upgrades[s.bot]) hit(s, to, 1);
+  if (piece.kind !== "robot" || !landsSafely(s.bot)) hit(s, to, 1);
 }
 export function setDown(s, piece, from, p) {
   const to = surface(s, p);
@@ -186,11 +186,23 @@ export function toss(s, target) {
     throw Error("Choose a clear throw up to three tiles in a straight line.");
   applyPush(s, plan.moves, plan.d);
   setDown(s, s.carry, s.pos, plan.at);
+  // Push plans run farthest first. Resolve the hits at the actual landing
+  // tiles, including when either unit has just fallen through a gap.
+  const struck = plan.moves.at(-1);
+  let message = "Special delivery!";
+  if (s.throwDamage) {
+    hit(s, surface(s, plan.at), s.throwDamage);
+    message += ` Passenger −${s.throwDamage} HP.`;
+    if (struck) {
+      hit(s, surface(s, struck.next), s.throwDamage);
+      message += ` First unit hit −${s.throwDamage} HP.`;
+    }
+  }
   s.carry = null;
   s.used++;
   const sent = plan.moves.length;
   return (
-    "Special delivery!" +
+    message +
     (sent ? " Pushed " + sent + (sent === 1 ? " unit." : " units.") : "") +
     (s.falls.length ? " Landing costs 1 HP." : "")
   );

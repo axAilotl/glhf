@@ -23,11 +23,14 @@ import {
 import {
   chassis,
   upgrades,
+  soloSpecials,
+  chassisTier,
+  landsSafely,
   shoveRule,
   unlockedBot,
   difficulties,
   stats,
-  soloBots as bots,
+  bots,
   sizeOf,
   driveOf,
   kits,
@@ -42,7 +45,8 @@ import { tierFor, tiers } from "./patrol.js";
 import { goals } from "./game.js";
 import { editMap, openMapLibrary, savedMap } from "./map-library.js";
 import { thumbs } from "./scene.js";
-import { $, icon, modal, show, textPrompt, safe } from "./ui.js";
+import { $, icon, modal, show, textPrompt } from "./ui.js";
+import { missionPicker } from "./mission-picker.js";
 function choices(s, field, label, items, i, extra = "") {
   return `<section><div class="row"><h3>${icon(i)}${label}</h3><small>${extra}</small></div><div class="pick ${field === "bot" ? "bot" : "gear"}">${items.map((v) => `<button data-field="${field}" data-value="${v}" class="choice ${s[field] === v ? "on" : ""}" aria-pressed="${s[field] === v}" title="${kits[v] || chassis[v]}"><img src="${thumbs[v]}" alt="">${v}</button>`).join("")}</div></section>`;
 }
@@ -89,14 +93,14 @@ export function lobby(s, { linked, change, send, unlocked, wins }) {
         `<span title="${tiers[rank].name}" class="rank rank-${rank}">${s.spawns.slice(0, s.count).filter((_, i) => tierFor(i, s.difficulty) === rank).length} ${tiers[rank].name}</span>`,
     )
     .join("");
-  const upgrade = upgrades[s.bot];
-  const selected = savedMap(s);
+  const perk = soloSpecials[s.bot];
+  const picker = missionPicker(s, change);
   const moves = s.maxMoves + (s.maxMoves === 1 ? " move" : " moves");
   $("#overlay").innerHTML =
     `<div class="tagline"><i class="stripe"></i>Unit 0${bots.indexOf(s.bot) + 1} &nbsp; / &nbsp; Level ${s.level}</div>
  <h1>${s.bot}</h1><div class="sub">${chassis[s.bot]}</div>
  <div class="bot-spec"><span>${s.maxHP} HP</span><span>${moves} / round</span><span>${s.maxActions} action</span><span>${sizeOf[s.bot]}, ${driveOf[s.bot]}</span></div>
- <div class="space"></div>${upgrade ? `<div class="perk"><small>Tier 2 · ${upgrade.title} · Fall proof</small>${upgrade.detail} ${shoveRule(s.bot)}</div>` : ""}<div class="hint">${icon(Rotate3d)} Drag to rotate</div>
+ <div class="space"></div>${perk ? `<div class="perk"><small>Tier ${chassisTier(s.bot)} · ${perk.title}${landsSafely(s.bot) ? " · Fall proof" : ""}</small>${perk.detail} ${shoveRule(s.bot)}</div>` : ""}<div class="hint">${icon(Rotate3d)} Drag to rotate</div>
  <div class="arrows"><button id="prev" aria-label="Previous chassis">${icon(ChevronLeft)}</button><button id="next" aria-label="Next chassis">${icon(ChevronRight)}</button></div>`;
   const ammo = s.maxAmmo ? s.maxAmmo + " ammo" : "Melee";
   $("aside").innerHTML =
@@ -112,10 +116,10 @@ export function lobby(s, { linked, change, send, unlocked, wins }) {
  )}
  ${choices(s, "utility", "Utility", utilities, Wrench, "Free swap")}
  <p class="explain"><b>${s.gear}</b> · ${kits[s.gear]}</p>
+ <div class="row"><h3>${icon(Flag)}Mode</h3><button id="brief" class="textbtn">${icon(ClipboardList)}${s.brief ? "Edit brief" : "Add brief"}</button><select id="mission-mode" aria-label="Evaluation">${goals.map((v) => "<option " + (s.goal === v ? "selected" : "") + ">" + v + "</option>").join("")}</select></div>
  <section><div class="row"><h3>${icon(Warehouse)}Stage</h3><div class="map-stage-tools"><button class="textbtn" id="my-maps">${icon(FolderOpen)} My maps</button><button class="textbtn" id="edit">${icon(Dices)} Edit &amp; roll</button></div></div>
- <button class="banner" id="map"><img src="${thumbs[s.theme]}" alt=""><div><small><span>${s.layout}</span> · ${s.floors === 2 ? "Tier 2 / 2 floors" : "Tier 1"}</small>${safe(stages[s.layout]?.title ?? selected?.title ?? "Custom delivery")}</div>${icon(ChevronRight)}</button></section>
+ ${picker.html}</section>
  <section class="settings">
- <div class="row"><h3>${icon(Flag)}Eval</h3><button id="brief" class="textbtn">${icon(ClipboardList)}${s.brief ? "Edit brief" : "Add brief"}</button><select aria-label="Evaluation">${goals.map((v) => "<option " + (s.goal === v ? "selected" : "") + ">" + v + "</option>").join("")}</select></div>
  <div class="row"><h3>${icon(ChevronsRight)}Sprint</h3><small>${s.goal === "Rush" ? "Unavailable in Rush" : "1 action → +2 steps"}</small><button type="button" aria-label="Sprint" aria-pressed="${s.goal !== "Rush" && !!s.sprintEnabled}" id="sprint" ${s.goal === "Rush" ? "disabled" : ""}>${s.goal !== "Rush" && s.sprintEnabled ? "On" : "Off"}</button></div>
  <div class="row"><h3>${icon(Users)}Picketers</h3><button id="ai" type="button" aria-label="Live picketer AI" aria-pressed="${s.liveAI}" title="Toggle Cloudflare team orders and improvised dialogue. Both settings include directional memory.">${icon(BrainCircuit)}${s.liveAI ? "Live AI" : "Local"}</button><div class="counter"><button aria-label="Fewer picketers" id="minus" ${!s.count ? "disabled" : ""}>${icon(Minus)}</button><b>${s.count}</b><button aria-label="More picketers" id="plus" ${s.count >= s.spawns.length ? "disabled" : ""}>${icon(Plus)}</button></div></div>
  <div class="row difficulty"><h3>${icon(Gauge)}Difficulty</h3><div class="modes">${difficulties.map((mode) => `<button data-difficulty="${mode}" aria-pressed="${mode === s.difficulty}">${mode}</button>`).join("")}</div></div>
@@ -138,7 +142,8 @@ export function lobby(s, { linked, change, send, unlocked, wins }) {
     );
   $("#plus").onclick = () => change({ count: s.count + 1 });
   $("#minus").onclick = () => change({ count: s.count - 1 });
-  $("aside select").onchange = (e) => change({ goal: e.target.value });
+  picker.bind();
+  $("#mission-mode").onchange = (e) => change({ goal: e.target.value });
   $("#brief").onclick = () =>
     textPrompt(
       "Mission brief",

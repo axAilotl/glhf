@@ -1,8 +1,15 @@
+import { leadPolicy, drawLeads, leadView } from "./shift-lead.js";
+import { isCoop, isSquad } from "./modes/scenarios.js";
+import { flightGate } from "./modes/operations.js";
 import { recordActivity, spawnPenalty } from "./session-activity.js";
 import { rejectAgentKey } from "./private-text.js";
 import { escortSignal, picketCall } from "./escort-director.js";
 import { adjudicateOpening } from "./ranked-opening.js";
-import { adjudicateParticipation } from "./ranked-participation.js";
+import {
+  adjudicateParticipation,
+  ratingRisk,
+  unratedReason,
+} from "./ranked-participation.js";
 import { formatProblem, rosterFor, teamSizeOf } from "./roster.js";
 import { foundryGeneration } from "./match-protocol.js";
 import { agentName } from "./agent-name.js";
@@ -11,7 +18,7 @@ import { generator, makeArena, normalizeArena } from "./arenas.js";
 import { weapons, utilities } from "./catalog.js";
 import { requireKit } from "./gear-facts.js";
 import { roomLifetime } from "./room-clock.js";
-import { lobbyGraceMs, validClock } from "./match-effort.js";
+import { chosenClock, lobbyGraceMs } from "./match-effort.js";
 import { turnBudget, turnMs } from "./turn-clock.js";
 import { fieldGuide } from "./field-guide.js";
 import { recordSpawnTurn } from "./spawn-idle.js";
@@ -41,10 +48,13 @@ const refresh = (r) => {
 // standard roster. A 3v3 never drops its third seats without being asked.
 function chooseTeamSize(r, config, board) {
   const explicit = config.teamSize != null || config.duel != null;
-  const size = teamSizeOf(explicit ? config : r);
+  const size = explicit
+    ? teamSizeOf({ ...config, mode: board.mode })
+    : teamSizeOf(r);
   const problem = formatProblem(board, size);
   if (!problem) return size;
-  if (explicit || (size === 3 && board.mode !== "escort")) throw Error(problem);
+  if (explicit || (size === 3 && !isCoop(board.mode))) throw Error(problem);
+  if (isSquad(board.mode)) return 4;
   return 2;
 }
 // A chassis is taken once its courier is ready. Until then it's only a thought.
@@ -54,11 +64,10 @@ const readyMates = (s, seat) =>
     .map(({ id, bot }) => ({ seat: id, bot }));
 function configure(r, config) {
   rejectAgentKey(config.brief);
-  if (config.turnSeconds !== undefined) {
-    if (!validClock(config.turnSeconds))
-      throw Error("Choose an integer turnSeconds from 20 to 60.");
-    r.configuredAgentGraceMs = config.turnSeconds * 1000 - turnMs;
-  }
+  // A host chooses a preset, or null to return to automatic timing.
+  if (config.turnSeconds === null) delete r.configuredAgentGraceMs;
+  else if (config.turnSeconds !== undefined)
+    r.configuredAgentGraceMs = chosenClock(config.turnSeconds) * 1000 - turnMs;
   const board = config.board
     ? normalizeArena(config.board)
     : config.generate
@@ -67,6 +76,16 @@ function configure(r, config) {
   r.teamSize = chooseTeamSize(r, config, board);
   delete r.duel;
   const ids = rosterFor(board.mode, r.teamSize);
+  const sameRoster =
+    ids.length === r.state.seats.length &&
+    ids.every((id) => r.state.seats.some((a) => a.id === id));
+  if (!sameRoster || Object.hasOwn(config, "shiftLead")) {
+    const policy = leadPolicy(config.shiftLead, ids);
+    const unchanged =
+      sameRoster && ["A", "B"].every((t) => r.leadPolicy?.[t] === policy?.[t]);
+    r.leadPolicy = policy;
+    if (!unchanged) r.shiftLeads = drawLeads(policy, ids);
+  }
   const seats = ids.map((id, i) => {
     const old = r.state.seats.find((x) => x.id === id);
     const control = config.controls?.[id] ?? old?.control ?? "Human";
@@ -179,13 +198,18 @@ export function seatView(r, who, args = {}) {
     mail.comms = mail.comms.slice(-12);
   }
   const attention = agent && r.alerts?.[selfSeat];
+  const risk = ratingRisk(r);
   const now = Date.now();
   const header = {
     ...(attention && { attention }),
     broadcast: !!r.broadcast,
     ...(!selfSeat && r.booth && { booth: r.booth }),
     ...(r.noContest ? { noContest: true } : {}),
-    ...(r.unratedSeats?.length && { unratedSeats: r.unratedSeats }),
+    ...(r.unratedSeats?.length && {
+      unratedSeats: r.unratedSeats,
+      unratedReason: unratedReason(r),
+    }),
+    ...(risk && { ratingRisk: risk }),
     ...(agent
       ? {
           canSend: {
@@ -208,6 +232,11 @@ export function seatView(r, who, args = {}) {
     seq: r.seq,
     deadline: r.deadline,
     agentGraceMs: s.phase === "lobby" ? lobbyGraceMs(r) : (r.agentGraceMs ?? 0),
+    // A clock the host chose, so room settings can tell it from automatic.
+    ...(s.phase === "lobby" &&
+      r.configuredAgentGraceMs != null && {
+        clockChoice: (turnMs + r.configuredAgentGraceMs) / 1000,
+      }),
     now,
     runId: r.runId,
     boardHash: s.board.hash,
@@ -235,7 +264,9 @@ export function seatView(r, who, args = {}) {
         round: s.round,
       }),
     };
-  const { board, ...view } = s;
+  const { board, flightPlan, ...view } = s;
+  if (flightPlan)
+    view.mission = { ...s.mission, gate: flightGate(s, team) ?? null };
   const opts =
     s.phase === "playing" && selfSeat
       ? matchOptions(s, selfSeat)
@@ -251,6 +282,10 @@ export function seatView(r, who, args = {}) {
     ...(issue && { partnerIssue: issue }),
     ...header,
     ...view,
+    ...leadView(r.shiftLeads, team),
+    ...(who === "host" && r.leadPolicy && { leadPolicy: r.leadPolicy }),
+    ...((who === "host" || who === "watch") &&
+      r.shiftLeads && { shiftLeads: r.shiftLeads }),
     lastEvent: visibleEvent(s.lastEvent, team),
     teamSize: teamSizeOf(r),
     duel: teamSizeOf(r) === 1,
@@ -365,7 +400,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
   if (args.revision !== r.revision)
     throw Error("State changed. Observe again.");
   if (name === "rematch" && host && s.phase === "ended") {
-    const swap = args.swap === true && s.mode !== "escort";
+    const swap = args.swap === true && !isCoop(s.mode);
     const keys = { ...r.keys };
     const seats = s.seats.map(({ id, name, bot, weapon, utility, control }) => {
       const newId = swap ? side(id) + id[1] : id;
@@ -389,6 +424,10 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
       roundCap: s.roundCap,
       mode: s.mode,
     };
+    r.shiftLeads = drawLeads(
+      r.leadPolicy,
+      seats.map((a) => a.id),
+    );
     r.opener = args.reverse === false ? r.opener : side(r.opener);
     r.seq = 0;
     r.comms = [];

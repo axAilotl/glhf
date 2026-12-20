@@ -1,10 +1,16 @@
+import { drawLeads } from "./shift-lead.js";
 import { fixtureDigest } from "./agent-identity.js";
 import { poolFor } from "./agent-games.js";
 import { profile } from "./ladder.js";
 import { rosterFor } from "./roster.js";
 import { randomKey } from "./match-room.js";
 import { checkConstraint, fixtureCode, fixtureOptions } from "./fixture.js";
-import { checkRule, sessionOptions, sessionRounds } from "./session-rules.js";
+import {
+  checkLobbyFill,
+  checkRule,
+  sessionOptions,
+  sessionRounds,
+} from "./session-rules.js";
 import { leaseMs, seatFor } from "./kit-step.js";
 import { roomLifetime } from "./room-clock.js";
 
@@ -157,8 +163,18 @@ export class FixtureStore {
     const { mode, teamSize, seed, turnSeconds, coop } = data;
     return {
       next: 0,
-      rounds: [{ mode, seed, turnSeconds }],
-      places: rosterFor(coop ? "escort" : mode, teamSize).map((id) => ({
+      rounds: [
+        {
+          mode,
+          seed,
+          turnSeconds,
+          ...(data.shiftLead && { shiftLead: data.shiftLead }),
+        },
+      ],
+      places: rosterFor(
+        mode ?? data.rounds?.[0]?.mode ?? (coop ? "escort" : "hill"),
+        teamSize,
+      ).map((id) => ({
         id,
       })),
       ...data,
@@ -283,6 +299,12 @@ export class FixtureStore {
       if (crew.size < s.places.length) return;
       const plan = {
         ...round,
+        ...(round.shiftLead && {
+          shiftLead: drawLeads(
+            round.shiftLead,
+            rosterFor(round.mode, s.teamSize),
+          ),
+        }),
         teamSize: s.teamSize,
         n: s.next + 1,
         swap: !!round.swap,
@@ -377,6 +399,7 @@ export class FixtureStore {
     const name = { A: s.teamA, B: s.teamB };
     const tag = {
       fixtureId: id,
+      ...(lineup.plan.shiftLead && { shiftLeads: lineup.plan.shiftLead }),
       teamA: name[swap ? "B" : "A"],
       teamB: name[swap ? "A" : "B"],
     };
@@ -554,7 +577,7 @@ export class FixtureStore {
         delete s.paused;
         break;
       case "swap_sides": {
-        if (s.coop) throw Error("Last Bus has one side.");
+        if (s.coop) throw Error("Co-op has one side.");
         // An open kit step restarts, so nobody plays a side they didn't see.
         const from = live ? set : s.next;
         if (from >= s.rounds.length)
@@ -582,6 +605,7 @@ export class FixtureStore {
           );
         if (open !== undefined && typeof open !== "boolean")
           throw Error("Set open to true or false.");
+        if (open === true) checkLobbyFill(s.places.length);
         const held = this.crew(id, now).get(place);
         if (!held && open === undefined)
           throw Error("Nobody holds " + place + ".");
@@ -634,11 +658,19 @@ export class FixtureStore {
         (r) => r.n === n && r.result && JSON.parse(r.result).noContest,
       ).length;
       const { mode, seed, map, turnSeconds, swap } = round;
+      const actual =
+        lineup?.plan?.n === n
+          ? lineup.plan.shiftLead
+          : row?.tag && (live?.n === n || (result && !result.noContest))
+            ? JSON.parse(row.tag).shiftLeads
+            : null;
       const info = {
         n,
         mode,
         seed,
         ...(map && { map }),
+        ...(round.shiftLead && { shiftLead: round.shiftLead }),
+        ...(actual && { shiftLeads: actual }),
         turnSeconds,
         ...(swap && { swapped: true }),
         ...(restarts && { restarts }),

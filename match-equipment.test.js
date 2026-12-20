@@ -70,7 +70,10 @@ test("direct utilities have the same targets and effects as swap, use, swap with
     assert.equal(direct.seats[0].actionsLeft, 0);
     assert.equal(direct.seats[0].movesLeft, me.movesLeft);
     assert.equal(matchOptions(direct).targets.use_utility, undefined);
-    assert.throws(() => play(direct, "use_utility", at), /available action/);
+    assert.throws(
+      () => play(direct, "use_utility", at),
+      /^Error: No action left this turn\.$/,
+    );
   }
 });
 

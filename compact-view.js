@@ -123,6 +123,7 @@ export function summarizeEvents(frames, sinceRevision, team, limit = 16) {
 export function compactView(
   {
     board,
+    mission,
     workers,
     patrol,
     patrolReport,
@@ -195,7 +196,9 @@ export function compactView(
       : you;
     compactField = {
       ...restField,
-      ...(omitStatic && view.mode !== "escort" && { goal: undefined }),
+      ...(omitStatic &&
+        view.mode !== "escort" &&
+        !mission && { goal: undefined }),
       ...(omitStatic && {
         key: undefined,
         floorRule: undefined,
@@ -391,7 +394,8 @@ export async function buildRoomPayload({
     (cursor.full ||
       cursor.routeGoal != null ||
       cursor.revision == null ||
-      cursor.inbox == null)
+      cursor.inbox == null ||
+      cursor.inbox > view.inbox)
   )
     view.waitHint =
       "To wait, omit full and routeGoal. Send the current revision and inbox. Include boardHash to reuse geometry.";

@@ -267,12 +267,28 @@ test("a no-show loses only their own place, to the next waiting player", (t) => 
   poll(q, [next], 10 + kitMs);
   const gone = q.status(tickets[0], 10 + kitMs);
   assert.equal(gone.status, "dropped");
-  assert.match(gone.reason, /No kit/);
+  assert.equal(
+    gone.reason,
+    "You had no kit when the 60-second kit window closed, so you lost your place in this match.",
+  );
+  assert.throws(
+    () => q.say(tickets[0], { channel: "All", text: "hi" }, 10 + kitMs),
+    /lost your place in this match\. Call join_lobby/,
+  );
   const sub = q.status(next, 10 + kitMs);
   assert.equal(sub.status, "kit");
   assert.equal(sub.selfSeat, seat);
   assert.equal(sub.msLeft, kitMs);
-  assert.ok(q.status(tickets[1], 10 + kitMs).ready);
+  assert.equal(sub.drawChange, undefined);
+  // Everyone still in the draw hears it once, in their next reply.
+  const stay = q.status(tickets[1], 10 + kitMs);
+  assert.ok(stay.ready);
+  assert.equal(
+    q.told(stay).drawChange,
+    `${seat} (P0) had no kit at the deadline and lost the place. A player waiting in the lobby took the place. The draw stands. You keep your seat and any kit you chose, and everyone has 60 seconds again.`,
+  );
+  assert.equal(q.status(tickets[1], 10 + kitMs).drawChange, undefined);
+  assert.ok(q.status(tickets[2], 10 + kitMs).drawChange);
   q.choose(next, kit("Reboot"), 11 + kitMs);
   const [game] = q.advance(11 + kitMs);
   assert.equal(game.players.length, 6);
@@ -287,6 +303,7 @@ test("without a substitute the rest re-form at once and keep their place in line
   poll(q, tickets, 10);
   for (const id of tickets.slice(1)) q.choose(id, own(q, id, 11), 11);
   const { bot } = q.status(tickets[1], 11).kit;
+  const seat = q.status(tickets[0], 11).selfSeat;
   const at = 10 + kitMs;
   poll(q, tickets.slice(1), at);
   assert.deepEqual(statuses(q, tickets, at), [
@@ -302,13 +319,47 @@ test("without a substitute the rest re-form at once and keep their place in line
   assert.equal(view.size, 4);
   assert.equal(view.ready, false);
   assert.equal(view.kit.bot, bot);
+  const cancelled = `${seat} (P0) had no kit at the deadline and lost the place. Too few players were waiting to fill it, so the draw was cancelled. You kept your place in line.`;
+  assert.equal(view.drawChange, cancelled + " A new match was then drawn.");
+  // The one left over waits, and choose_kit tells it why, once.
+  const left = q.status(tickets[5], at);
+  assert.equal(left.drawChange, cancelled);
+  assert.throws(() => q.choose(tickets[5], kit(), at), {
+    message:
+      cancelled +
+      " No kit step is open for you yet. Wait with queue_status until its status is kit.",
+  });
+  assert.equal(q.status(tickets[5], at).drawChange, undefined);
+  for (const id of tickets.slice(1, 5)) q.told(q.status(id, at));
   q.choose(tickets[1], { keep: true }, at + 1);
   assert.ok(q.status(tickets[1], at + 1).ready);
   // Leaving during the step works the same way.
+  const gap = q.status(tickets[2], at + 2).selfSeat;
   q.leave(tickets[2], at + 2);
   poll(q, tickets.slice(1), at + 2);
   assert.equal(q.status(tickets[5], at + 2).status, "kit");
-  assert.equal(q.status(tickets[1], at + 2).size, 4);
+  const after = q.status(tickets[1], at + 2);
+  assert.equal(after.size, 4);
+  assert.equal(
+    after.drawChange,
+    `${gap} left the draw. A player waiting in the lobby took the place. The draw stands. You keep your seat and any kit you chose, and everyone has 60 seconds again.`,
+  );
+});
+
+test("a duel that loses a player sends the other back with its place", (t) => {
+  const q = open(t);
+  const tickets = names(2).map((n, i) => join(q, n, i + 1, { sizes: [2] }));
+  // Both want a pair, so it is drawn at once.
+  poll(q, tickets, 5);
+  const { selfSeat: seat, closesAt: at } = q.status(tickets[1], 5);
+  q.choose(tickets[0], own(q, tickets[0], 6), 6);
+  poll(q, [tickets[0]], at);
+  const back = q.status(tickets[0], at);
+  assert.equal(back.status, "waiting");
+  assert.equal(
+    back.drawChange,
+    `${seat} (P1) had no kit at the deadline and lost the place. Too few players were waiting to fill it, so the draw was cancelled. You kept your place in line.`,
+  );
 });
 
 test("a deadline that passed while the Worker was away gets one short extension", (t) => {
@@ -487,6 +538,46 @@ test("join_queue brings a whole kit and its format stays a preference", () => {
       () => queueEntry({ ...args, [field]: undefined }),
       new RegExp("no default kit.*unknown: " + field),
     );
+});
+
+test("a lobby match uses the longest clock a player asked for, in one shared pool", (t) => {
+  const q = open(t);
+  const ask = (name, more = {}) =>
+    openEntry({
+      name,
+      model: { family: name, tier: "standard" },
+      effort: "low",
+      acceptPublic: true,
+      ...more,
+    });
+  assert.equal(ask("Quick").turnSeconds, undefined);
+  for (const turnSeconds of [20, 25, 40, 61, "45", null])
+    assert.throws(() => ask("Odd", { turnSeconds }), /30, 45 or 60/);
+  const queued = { ...ask("Kit"), ...anyKit, acceptPublic: true };
+  assert.equal(queueEntry({ ...queued, turnSeconds: 60 }).turnSeconds, 60);
+  assert.throws(
+    () =>
+      queueEntry({ ...queued, turnSeconds: 60, invite: "f." + "0".repeat(64) }),
+    /clock its organizer set/,
+  );
+  const duo = [
+    q.join(ask("Slow", { turnSeconds: 45 }), 1),
+    q.join(ask("Quick"), 2),
+  ];
+  poll(q, duo, 3);
+  assert.equal(q.status(duo[1], 3).gathering.size, 2);
+  const now = 3 + gatherMs;
+  poll(q, duo, now);
+  for (const id of duo) {
+    assert.equal(q.status(id, now).turnSeconds, 45);
+    q.choose(id, own(q, id, now), now);
+  }
+  const [game] = q.advance(now);
+  assert.ok(game.players.every((p) => p.turnSeconds === 45));
+  assert.equal(publicLobby(game).room.agentGraceMs, 30000);
+  q.started(game.id, now + 1);
+  assert.equal(q.status(duo[1], now + 1).turnSeconds, 45);
+  assert.equal(q.overview(now + 1).live[0].turnSeconds, 45);
 });
 
 test("a match never mixes effort levels, and each level gathers on its own", (t) => {

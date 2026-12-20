@@ -1,3 +1,4 @@
+import { isCoop } from "./modes/scenarios.js";
 // 1920x1080 ESPN-style 2D broadcast graphics package for Parcel Center,
 // adapted directly from the GLHF Parcel Center video (art.js & overlays.js).
 export const W = 1920;
@@ -310,18 +311,35 @@ export function scoreBug(
         ? "CTF"
         : segment.mode === "dom"
           ? "DOM"
-          : "LAST BUS";
+          : ({ flights: "FLIGHTS", drill: "FIRE DRILL", overtime: "OVERTIME" }[
+              segment.mode
+            ] ?? "LAST BUS");
   const round = frame?.round ?? segment.round;
 
-  if (segment.mode === "escort") {
-    const aboard = frame?.aboard ?? segment.aboard ?? 0;
+  if (isCoop(segment.mode)) {
+    const drill = segment.mode === "drill",
+      overtime = segment.mode === "overtime";
+    const progress = drill
+      ? (frame?.mission?.charge ?? segment.progress)
+      : overtime
+        ? (frame?.mission?.cleared ?? segment.progress)
+        : (frame?.aboard ?? segment.aboard);
     center(c, 80, 57);
     slab(c, -11, 0, 385, 76, COLORS.black);
     slab(c, -18, 0, 10, 76, COLORS.yellow);
-    text(c, "ABOARD", 24, 54, 48, COLORS.white, "left", "bold");
     text(
       c,
-      `${aboard}/4`,
+      drill ? "HVAC" : overtime ? "WAVES" : "ABOARD",
+      24,
+      54,
+      48,
+      COLORS.white,
+      "left",
+      "bold",
+    );
+    text(
+      c,
+      `${progress ?? 0}/${drill ? 3 : overtime ? 5 : 4}`,
       344,
       58,
       58 + Math.sin(cl(scorePulse) * Math.PI) * 16,

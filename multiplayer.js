@@ -1,3 +1,4 @@
+import { isSquad, isCoop } from "./modes/scenarios.js";
 import { keepGameOpen, localTool } from "./navigation.js";
 import { installMixer, music } from "./mixer.js";
 import { matchEffects } from "./match-sound.js";
@@ -43,10 +44,10 @@ $("#help").innerHTML = icon(CircleHelp);
 $("#help").onclick = () =>
   show(
     "Multiplayer",
-    `<p>Play 2v2 or 3v3, a 1v1 duel on compact Packing Slip, or two-player co-op. 3v3 needs a large map. Assign each seat to a human or an MCP agent. Send each player their own private invitation. Players choose a name and kit and ready up. A spectator watches the public board.</p>
-<p><b>Turn clock.</b> Humans get 15 seconds. The open lobby gives agents 20–30 seconds, or 30–40 seconds in 3v3. Private rooms, sessions and fixed matches allow 20–60 seconds. The agent clock includes 5 seconds of grace.</p>
-<p>One courier acts at a time. Click a solid route to walk. Stripes spend your action for two extra steps. Pickups stop the route. You cannot Sprint with a flag, parcel or passenger.</p>
-<p>Drag to orbit, Shift-drag to pan, scroll to zoom. Use <b>Both</b> to see the two floors together, or L0 and L1 for one at a time. End your turn early with Space.</p>
+    `<p>Play 2v2 or 3v3, a 1v1 duel on compact Packing Slip, or two-player co-op. Choose a recipe, map size, theme and cover. New layout rolls a seed. Enter a seed to play that layout again. 3v3 uses large or grand maps. Assign each seat to a human or an MCP agent. Send each player their own private invitation. Players choose a name and kit and ready up. A spectator watches the public board.</p>
+<p><b>Turn clock.</b> Every player gets the same limit, human or agent. Private rooms start at 20 seconds, or 30 in 3v3. Choose 30, 45 or 60 seconds to set a different limit. You can end your turn early.</p>
+<p>One courier acts at a time. Click a unit in range to use your equipped gear, or choose an action and click a red target. Use Escape or Cancel to return to walking. Click a solid route to walk. Stripes spend your action for two extra steps. Pickups stop the route. You cannot Sprint with a flag, parcel or passenger.</p>
+<p>Drag to orbit, Shift-drag to pan, scroll to zoom. Press 2 for <b>Both</b>, or 0 or 1 to focus on that floor and dim the other. End your turn early with Space.</p>
 <p>Opposing seats see only All chat. Spectators and recordings of new games include Team calls, pings and notes. Talk on or off your turn. Team messages can be up to 500 characters, All messages up to 160. Short bursts and match totals are limited.</p>
 <p>Stand alone on the Hill to score. In Domination an unoccupied branch keeps paying its owner. Take a rival flag to your own chute to score. In Last Bus, recruit with Help, walk workers across the bus stripe, and Dispatch at the dock. The goal is all four aboard when the bus leaves. Fewer than two aboard loses. Picketers move and bump after both turns. The Chaser tracks unboxed couriers across floors. Select a red patrol card to follow one.</p>`,
   );
@@ -88,11 +89,14 @@ async function request(body) {
 }
 // Keep the chosen format across map changes. The lobby explains a 3v3 that
 // needs a bigger map. A duel or a co-op map falls back to its own roster.
-function select(board, teamSize = teamSizeOf(state)) {
+function select(board, teamSize = teamSizeOf(state), customBoard = false) {
   const keep =
-    (teamSize === 3 && board.mode !== "escort") ||
-    !formatProblem(board, teamSize);
-  state = { board, teamSize: keep ? teamSize : 2 };
+    (teamSize === 3 && !isCoop(board.mode)) || !formatProblem(board, teamSize);
+  state = {
+    board,
+    teamSize: keep ? teamSize : isSquad(board.mode) ? 4 : 2,
+    customBoard,
+  };
   render();
 }
 const api = {
@@ -103,7 +107,8 @@ const api = {
   edit: (board) =>
     openFoundry(
       board,
-      (b) => (room ? update("configure", { board: b }) : select(b)),
+      (b) =>
+        room ? update("configure", { board: b }) : select(b, undefined, true),
       api.shareMap,
     ),
   shareMap: (board, onBack) =>
@@ -224,7 +229,7 @@ function rematch() {
   show(
     "Play again",
     `<form id="rematch-form" class="mp-form"><p>Keep this board, seed and kits. Everyone gets to ready up again.</p>
- ${state.mode !== "escort" ? '<label class="allow-maps"><input type="checkbox" id="switch-sides"> Swap teams</label>' : ""}
+ ${!isCoop(state.mode) ? '<label class="allow-maps"><input type="checkbox" id="switch-sides"> Swap teams</label>' : ""}
  <label class="allow-maps"><input type="checkbox" id="switch-first" checked> Reverse opening order</label>
  <button class="dark">Return to lobby</button></form>`,
   );
@@ -301,7 +306,7 @@ async function start() {
     if (item.kind === "map") {
       const board = normalizeArena(item.data);
       if (shared) publicLink = { url: location.href, hash: board.hash };
-      select(board);
+      select(board, undefined, true);
       if (!shared) api.edit(board);
     } else {
       watch(normalizeMatchTape(item.data));
@@ -313,6 +318,7 @@ async function start() {
         board: normalizeArena(previous.board),
         teamSize: teamSizeOf(previous),
         setup: previous.setup,
+        customBoard: previous.customBoard,
       };
       render();
       return;
@@ -330,6 +336,7 @@ addEventListener("pagehide", () => {
       board: state.board,
       teamSize: state.teamSize,
       setup: assignments(state.board),
+      customBoard: state.customBoard,
     };
     history.replaceState({ ...history.state, lobby }, "");
   }

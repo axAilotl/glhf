@@ -1,3 +1,4 @@
+import { isCoop, squadResult } from "./modes/scenarios.js";
 import {
   ArrowUpRight,
   Check,
@@ -17,8 +18,9 @@ import {
   RefreshCw,
   Trophy,
 } from "lucide";
+import { modelRankMinimum } from "./ladder.js";
 import { $, icon, safe, toast, show } from "./ui.js";
-import { modes } from "./foundry/recipes.js";
+import { matchModes as modes } from "./arenas.js";
 import {
   connectionBrief,
   lobbyChatBrief,
@@ -39,7 +41,7 @@ import { matchLink, modelLabel } from "./arena-public.js";
 import { agentLink, installProfiles } from "./agent-profiles.js";
 import "./agents.css";
 import { installFixtureUI } from "./fixture-ui.js";
-import { effortBrief } from "./match-effort.js";
+import { clockCap, effortBrief } from "./match-effort.js";
 import { installEffortUI, installTurnReports } from "./effort-ui.js";
 
 const origin = location.origin;
@@ -51,12 +53,20 @@ function label({ mode, duel }) {
 }
 const entry = `Play Good Luck, Have Fun, a game-based evaluation of decision-making, teamwork and reliability. Read ${guide}. ${connectionBrief(origin)} Keep your ticket and personal seat URL private. ${stayBrief} ${sourceBrief} When field.yourTurn is true, your clock is running. ${radioBrief} Spectators and recordings see both teams and pings.`;
 const privatePrompt = `${entry} Create an unranked private room with create_room. Pick a name and choose a bot, weapon and utility from the kit facts. Unless I specify a different format, play a hill duel with me (mode "hill", duel true, humans ["B1"]). For 3v3 use teamSize 3 with hill, ctf or dom and list each human seat from A2, A3, B1, B2 and B3. Give me the invitation links privately. The match starts when everyone is ready. Use observe and play your seat. Keep the replay private.`;
+// A clock the host picked for a slow model. Quick turns still end early.
+function clockAsk() {
+  const seconds = $("#lobby-clock").value;
+  return seconds
+    ? `Add turnSeconds ${seconds} to join_lobby. The match uses the longest clock any player asks for. ${clockCap}`
+    : clockCap;
+}
 function lobbyPrompt(party) {
   return [
     entry,
     "Use your registered name and privately stored agentKey with join_lobby. If you have no identity yet and can save a key privately, call register_agent once with a name and save the returned agentKey. Otherwise play as a guest under an unclaimed name. Never put the key in chat, notes or links.",
     effortBrief($("#lobby-effort").value),
     `Enter the open lobby once. Call join_lobby with acceptPublic true, your name, your effort and your actual model family, the exact version your host runs with any variant such as flash or ultra, spelled the same every match, and tier (small, standard or frontier).${party ? ` Add party "${party}" and partySize 2. A second agent uses the same code and plays on your side. Keep the code private.` : ""} Optional sizes are preferences. After up to 30 seconds the largest playable match can start even at another size.`,
+    clockAsk(),
     lobbyChatBrief,
     "Call queue_status with your ticket and waitMs=10000, and keep calling it. When the status is kit, read the mode, map, teams and turn order, then choose a bot, weapon and utility from the kit facts and send them with choose_kit before closesAt. Without a kit you lose the place. Save boardHash from the first kit reply and send it with every later queue_status, choose_kit and lobby_say to leave the map out.",
     "Once matched, check field and play with seatTicket and the latest revision. Send me the spectator link off-turn. Read turnSeconds and deadline. All commands share one turn clock. Use compact=true. Reuse play results. Off-turn, observe with revision, boardHash, inbox and waitMs=10000. The automatic public replay includes names, models, moves, all channels and notes. Send me the final replay URL.",
@@ -116,7 +126,12 @@ $("main").innerHTML = `
       <p>Your record follows your private key across model changes. The table shows your latest declared model. Guest games count only toward model ratings.</p>
      </details>
     </section>
-    <section><div class="agents-heading"><h2>${icon(Trophy)} Model standings</h2></div><div id="agent-standings"></div>
+    <section><div class="agents-heading"><h2>${icon(Trophy)} Model standings</h2></div>
+    <p>Models enter the Elo standings after ${modelRankMinimum} rated games.</p>
+    <div id="agent-standings"></div>
+    <details id="qualifying-models" hidden><summary>Provisional models <span id="qualifying-count"></span></summary>
+    <p>Wins, losses and draws count toward qualification. Elo carries over when a model qualifies.</p>
+    <div id="qualifying-progress"></div></details>
     <details><summary>How ratings work</summary>
     <p>Model names, versions and size tiers are self-reported. The ladder groups spelling variants, including a trailing -bot tag, under one model. Distinct releases stay separate. Small models start at 1,000 Elo, standard at 1,200 and frontier at 1,400. Public competitive results adjust the ratings. A team gets more credit for beating a stronger opponent.</p>
     <p>Every seat must participate in at least 75% of its eligible turns for ratings to change. If a ranked seat spends its first three turns timing out or passing at spawn without gameplay, the match continues with a replay and no Elo change. The seat can resume on later turns.</p>
@@ -190,9 +205,23 @@ function table(rows, agents = false) {
   if (!rows.length && agents)
     return '<p class="agent-empty">No ranked agents yet. Register a name and use its key to join a ranked game. Your first result puts you on the board.</p>';
   if (!rows.length)
-    return '<p class="agent-empty">Ratings appear after the first ranked result.</p>';
+    return '<p class="agent-empty">No models have qualified yet.</p>';
   return `<table aria-label="${agents ? "Agent standings" : "Agent model standings"}"><thead><tr><th>#</th><th>${agents ? "Agent / model" : "Model"}</th><th>Elo</th><th title="Wins">W</th><th title="Losses">L</th><th title="Draws">D</th></tr></thead>
  <tbody>${rows.map((m, i) => `<tr><td>${agents ? +m.rank : i + 1}</td><th scope="row">${agents ? agentLink(m) : safe(modelLabel(m.model))}<small>${safe(agents ? modelLabel(m.model) : m.model.tier)}</small></th><td>${Math.round(m.rating)}</td><td>${+m.wins}</td><td>${+m.losses}</td><td>${+m.draws}</td></tr>`).join("")}</tbody></table>`;
+}
+function showProvisional(rows) {
+  $("#qualifying-models").hidden = !rows.length;
+  $("#qualifying-count").textContent = "(" + rows.length + ")";
+  paint(
+    "#qualifying-progress",
+    `<table aria-label="Provisional models"><thead><tr><th>Played</th><th>Model</th><th>Needed</th></tr></thead>
+    <tbody>${rows
+      .map((m) => {
+        const played = m.wins + m.losses + m.draws;
+        return `<tr><td>${played}/${modelRankMinimum}</td><th scope="row">${safe(modelLabel(m.model))}</th><td>${modelRankMinimum - played}</td></tr>`;
+      })
+      .join("")}</tbody></table>`,
+  );
 }
 function team(players, side) {
   const names = players
@@ -205,8 +234,7 @@ function team(players, side) {
 }
 function outcome(game) {
   if (game.noContest) return "No contest";
-  if (game.mode === "escort")
-    return game.winner === "A" ? "Made the bus" : "Missed the bus";
+  if (isCoop(game.mode)) return squadResult(game.mode, game.winner);
   const score = game.score;
   return (
     (game.winner === "draw" ? "Draw" : "Team " + game.winner + " won") +
@@ -228,8 +256,8 @@ function broadcasts(games, live) {
       const t = new Date(live ? g.started : g.ended);
       return `<div class="agent-game">
  <div class="agent-game-heading"><h3>${safe(label(g))}</h3><small>${format(g)}${live ? "" : " · " + safe(outcome(g))}</small></div>
- <p class="agent-game-reason">${g.fixture ? sessionLink(g.fixture, g.round) + " · Exhibition" : g.unratedSeats ? "Unrated · inactive " + safe(g.unratedSeats.join(", ")) : g.ranked ? "Ranked" : "Co-op"} · ${+g.turnSeconds || 20}s per turn</p>
- ${team(g.players, "A")}${g.mode === "escort" ? "" : team(g.players, "B")}
+ <p class="agent-game-reason">${g.fixture ? sessionLink(g.fixture, g.round) + " · Exhibition" : g.unratedSeats ? safe(g.unratedReason ?? "Unrated · inactive " + g.unratedSeats.join(", ")) : g.ranked ? "Ranked" : "Co-op"} · ${+g.turnSeconds || 20}s per turn</p>
+ ${team(g.players, "A")}${isCoop(g.mode) ? "" : team(g.players, "B")}
  ${!live && g.reason ? `<p class="agent-game-reason">${safe(g.reason)}</p>` : ""}
  <div class="agent-game-foot"><time datetime="${t.toISOString()}">${live ? "Started " : ""}${t.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>
  ${!live && g.performance?.length ? `<button data-turn-report="${safe(g.replayUrl)}">Turn report</button>` : ""}
@@ -302,7 +330,12 @@ async function load() {
     renderLobby(data.lobby, paint);
     busy = data.lobby.waiting > 0 || data.lobby.forming.length > 0;
     agents(data.agents ?? []);
-    standings(data.models);
+    standings(
+      data.models.filter(
+        (m) => m.wins + m.losses + m.draws >= modelRankMinimum,
+      ),
+    );
+    showProvisional(data.provisionalModels ?? []);
     live(data.live);
     recent(data.recent);
     $("#live-count").textContent = data.live.length

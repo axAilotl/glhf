@@ -1,3 +1,4 @@
+import { isCoop, isScenario, scenarios } from "./modes/scenarios.js";
 // The open lobby's rules, free of storage and clocks of its own. Players wait
 // in one place, then a size, a mode, a map and two teams are drawn for them.
 import { makeArena } from "./arenas.js";
@@ -160,7 +161,11 @@ export function publicMap({ mode, teamSize, seed, map }) {
   return {
     mode,
     seed,
-    size: teamSize === 3 ? "grand" : recipes[defaultRecipe[mode]].size,
+    size: isScenario(mode)
+      ? "large"
+      : teamSize === 3
+        ? "grand"
+        : recipes[defaultRecipe[mode]].size,
     generatorVersion: generator,
     ...map,
   };
@@ -198,9 +203,9 @@ export function drawMap(mode, teamSize, random) {
 export const firstRound = (mode, teamSize, seed) =>
   turnOrder(
     mode,
-    mode === "escort" ? 2 : teamSize * 2,
+    isCoop(mode) ? teamSize : teamSize * 2,
     seed % 2 ? "A" : "B",
     1,
   );
 
-export const modeName = (mode) => modes[mode];
+export const modeName = (mode) => modes[mode] ?? scenarios[mode];

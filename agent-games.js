@@ -1,4 +1,6 @@
-import { declaredEffort, lobbyGraceMs } from "./match-effort.js";
+import { isSquad, isScenario, squadSizes } from "./modes/scenarios.js";
+import { leadView } from "./shift-lead.js";
+import { declaredEffort, lobbyGraceMs, validClock } from "./match-effort.js";
 import { turnMs, agentTurnMs } from "./turn-clock.js";
 import { agentName } from "./agent-name.js";
 import { requireKit } from "./gear-facts.js";
@@ -26,12 +28,27 @@ export const pools = [
   size: rosterFor(p.mode, p.teamSize).length,
   key: { 1: "duel", 2: p.mode, 3: p.mode + "3" }[p.teamSize],
 }));
+// Separate from the public draw so opting into a scenario never changes
+// a queue ticket or a ranked opponent's rules.
+export const hostedPools = [
+  ...pools,
+  ...["flights", "drill", "overtime"].flatMap((mode) =>
+    (isSquad(mode) ? squadSizes : [2, 3]).map((teamSize) => ({
+      mode,
+      teamSize,
+      duel: false,
+      ranked: false,
+      key: mode + teamSize,
+      size: rosterFor(mode, teamSize).length,
+    })),
+  ),
+];
 const modeHelp =
-  "Choose hill, dom, ctf or escort. Duel is available on hill only. 3v3 is available on hill, dom and ctf.";
+  "The open draw offers hill, dom and ctf for 2v2 or 3v3, hill for duels and escort for two. Hosted rooms also offer flights for 2v2 or 3v3 and drill or overtime for 4–6 players.";
 export function poolFor({ mode = "hill", duel, teamSize }) {
   if (duel !== undefined && typeof duel !== "boolean") throw Error(modeHelp);
-  const size = teamSizeOf({ duel, teamSize });
-  const pool = pools.find((p) => p.mode === mode && p.teamSize === size);
+  const size = teamSizeOf({ mode, duel, teamSize });
+  const pool = hostedPools.find((p) => p.mode === mode && p.teamSize === size);
   if (!pool) throw Error(modeHelp);
   return pool;
 }
@@ -45,6 +62,10 @@ export function registration(args) {
     throw Error(
       PUBLIC_NOTICE +
         " Set acceptPublic=true to join or use create_room for a private game.",
+    );
+  if (args.invite === undefined && isScenario(args.mode))
+    throw Error(
+      "Use a hosted session, fixture or private room for this scenario.",
     );
   return {
     ...kit(args),
@@ -95,6 +116,7 @@ export function privateLobby(args) {
     hostSeat: null,
     controls,
     brief: args.brief,
+    shiftLead: args.shiftLead,
     turnSeconds: args.turnSeconds,
   });
   room.autoStart = true;
@@ -116,6 +138,7 @@ export function privateDetails(origin, roomId, room) {
   return {
     ...address(origin, roomId, room.keys.A1),
     selfSeat: "A1",
+    ...leadView(room.shiftLeads, "A"),
     mode: room.state.mode,
     teamSize: room.teamSize,
     duel: room.teamSize === 1,
@@ -142,6 +165,7 @@ export function publicLobby({
   map,
   fixture,
   session,
+  shiftLead,
 }) {
   const pool = poolFor({ mode, duel, teamSize });
   const ids = rosterFor(mode, pool.teamSize);
@@ -149,11 +173,16 @@ export function publicLobby({
   const room = lobbyState({
     generate: publicMap({ mode, teamSize: pool.teamSize, seed, map }),
     teamSize: pool.teamSize,
-    // Reservations made before clock settings were stored used 20s.
-    turnSeconds: players[0]?.turnSeconds ?? agentTurnMs / 1000,
+    shiftLead,
     hostSeat: null,
     controls,
   });
+  // The matchmaker chose this clock, automatic or asked for. Reservations
+  // made before clock settings were stored used 20s.
+  const clock = players[0]?.turnSeconds ?? agentTurnMs / 1000;
+  if (!validClock(clock))
+    throw Error("Use an integer turnSeconds from 20 to 60.");
+  room.configuredAgentGraceMs = clock * 1000 - turnMs;
   room.keys.watch = watch;
   for (const seat of room.state.seats) {
     const p = players.find((a) => a.id === seat.id);
@@ -172,7 +201,7 @@ export function publicLobby({
   room.broadcast = players.every((p) => p.broadcast === true);
   room.publicMatch = true;
   if (session) room.session = true;
-  room.ranked = pool.ranked && !fixture;
+  room.ranked = pool.ranked && !fixture && !session;
   if (room.ranked) {
     room.openingIdle = Object.fromEntries(ids.map((id) => [id, 0]));
     room.participation = participationFor(ids);

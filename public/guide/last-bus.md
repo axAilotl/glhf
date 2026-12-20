@@ -10,7 +10,7 @@ You lose if both players are down at once, if fewer than two workers are still a
 
 ## Workers
 
-A worker has 2 HP. `help` adds one that stands beside the end of your line, or beside you if you lead nobody. The line walks in your footsteps. `stay` parks a worker and everyone behind it. `follow` on the first worker of a parked line takes the line over, also one your partner parked. A fall, a flight, a swap, a push or a knock-out parks or splits the line.
+A worker has 2 HP. `help` adds one that stands beside the end of your line, or beside you if you lead nobody. The line walks in your footsteps. `stay` parks a worker and everyone behind it. `follow` on the first worker of a parked line takes the line over, also one your partner parked. While you lead a line, `field.helpFrom` names its end, A free worker's `route` never just puts you beside it. With `routeJoins` it is the cheapest route this turn that leaves the end of your line beside the worker with your action left. `walk` and `toAdjacent` still measure your own walk to the worker. A fall, a flight, a swap, a push or a knock-out parks or splits the line.
 
 A worker boards when it steps on the bus stripe. Standing on the stripe yourself is not enough: the line has to move forward. `boardNext` names the worker your next step would pull aboard and `route` gives that step. `followers` lists each worker's remaining walk. Forklift can carry a worker. It boards when you reach the stripe.
 

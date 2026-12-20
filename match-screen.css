@@ -1018,3 +1018,22 @@ main.match-screen {
     padding: 6px 9px;
   }
 }
+
+.mp-labels .mp-other-deck {
+  opacity: 0.7;
+}
+.mp-labels .mp-other-deck::before {
+  content: attr(data-level);
+  font: var(--mono);
+  font-size: 10px;
+  margin-right: 3px;
+}
+.mp-labels .mp-other-deck:has(.seat-badge) {
+  opacity: 0.85;
+}
+.mp-labels .mp-other-deck:has(.seat-badge)::before {
+  background: #151b24;
+  color: white;
+  padding: 2px 3px;
+  border-radius: 3px;
+}

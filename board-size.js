@@ -44,7 +44,14 @@ export function arenaGraph(board, bot, blocked = [], team) {
   const size = area * (board.floors ?? 1);
   const closed = new Uint8Array(size),
     links = new Uint8Array(area);
-  for (const layer of [board.walls, board.voids, board.crates, blocked])
+  for (const layer of [
+    board.walls,
+    board.voids,
+    board.crates,
+    board.fence,
+    board.gate && !board.gateOpen ? [board.gate] : [],
+    blocked,
+  ])
     for (const p of layer ?? []) closed[tileIndex(board, p)] = 1;
   if (board.floors === 2) {
     for (const kind of CONNECTORS) {

@@ -172,6 +172,8 @@ test("ranked identities unify common runner and vendor aliases without combining
       name("deepseek/deepseek-4.1-flash"),
       // A leading v before the version number is spelling, not a release.
       name("DeepSeek", "v4.1 Flash"),
+      name("DeepSeek", "Flash"),
+      name("deepseek/deepseek-flash"),
       name("deepseek", "V4.1-Flash"),
       name("deepseek/deepseek-v4.1-flash"),
     ],
@@ -217,7 +219,7 @@ test("ranked identities unify common runner and vendor aliases without combining
     name("z-ai", "glm-5.3:free"),
     name("z-ai", "glm-5.3 20261201"),
     name("z-ai", "glm-5.4"),
-    name("DeepSeek", "Flash"),
+    name("DeepSeek", "4 Flash"),
     name("DeepSeek", "4.1 Flash"),
     // Only a v that opens a version number is dropped.
     name("z-ai", "glm-4.5"),
@@ -229,7 +231,7 @@ test("ranked identities unify common runner and vendor aliases without combining
     name("Qwen", "v2.5"),
     name("MiniMax", "M3.1"),
     name("MiniMax", "M3.1 Flash"),
-    name("Nemotron", "3 Ultra"),
+    name("Nemotron", "3 Nano"),
     name("NVIDIA", "Nemotron-3-Ultra-550B-A55B"),
     name("Amazon", "Nova 1.0"),
     name("Amazon", "1.1"),
@@ -300,10 +302,13 @@ test("separated minor versions and a repeated family join their release", () => 
     assert.equal(name(family, version).key, key);
 });
 
-test("every recorded declaration keeps its row except three Claude spellings", () => {
+test("every recorded declaration keeps its row except confirmed aliases", () => {
   // Each distinct model in the run records to 2026-12-18 and the live
   // standings, as stored, with the row it belongs to.
   const merged = new Set([
+    "Nemotron|3 Ultra",
+    "NVIDIA|Nemotron-3-Ultra",
+    "DeepSeek|Flash",
     "Claude|5 Fable 2",
     "Claude|5 Sonnet 5",
     "Claude|Haiku Claude Haiku 5 5",
@@ -323,7 +328,7 @@ test("every recorded declaration keeps its row except three Claude spellings", (
     ["Claude", "Sonnet 5.5", "claude|5.5-sonnet"],
     ["DeepSeek", "4.1 Flash", "deepseek|4.1-flash"],
     // Bare Flash is not confirmed to be 4.1.
-    ["DeepSeek", "Flash", "deepseek|flash"],
+    ["DeepSeek", "Flash", "deepseek|4.1-flash"],
     ["DeepSeek", "v4.1 Flash", "deepseek|4.1-flash"],
     ["DeepSeek", "V4.1 Flash", "deepseek|4.1-flash"],
     ["Gemini", "4 Carbon", "gemini|4-carbon"],
@@ -349,10 +354,10 @@ test("every recorded declaration keeps its row except three Claude spellings", (
     ["Muse Ember", "1.1", "muse ember|1.1"],
     ["Nemotron", "3", "nemotron|3"],
     ["Nemotron", "3 Ultra 550b a55b", "nemotron|3-ultra-550b-a55b"],
-    ["Nemotron", "3 Ultra", "nemotron|3-ultra"],
+    ["Nemotron", "3 Ultra", "nemotron|3-ultra-550b-a55b"],
     ["NVIDIA", "Nemotron 3 Ultra 550B A55B", "nemotron|3-ultra-550b-a55b"],
     ["NVIDIA", "Nemotron-3-Ultra-550B-A55B", "nemotron|3-ultra-550b-a55b"],
-    ["NVIDIA", "Nemotron-3-Ultra", "nemotron|3-ultra"],
+    ["NVIDIA", "Nemotron-3-Ultra", "nemotron|3-ultra-550b-a55b"],
     ["openrouter/z-ai", "glm-5.3", "glm|5.3"],
     ["Qwen", "4-35b-a3b", "qwen|4-35b-a3b"],
     ["Qwen", "4-35B-A3B", "qwen|4-35b-a3b"],
@@ -481,4 +486,31 @@ test("the join reply shows the ladder row an exact model id is listed on", (t) =
   // A misspelt id shows a new row with no games.
   const typo = join("claude-sonet-5-5");
   assert.deepEqual([typo.model.key, typo.played], ["claude|sonet-5-5", 0]);
+});
+
+test("host slugs take precedence and retain release suffixes", () => {
+  for (const [slug, key] of [
+    [
+      "openrouter/nvidia/nemotron-3-ultra-550b-a55b",
+      "nemotron|3-ultra-550b-a55b",
+    ],
+    ["zai/glm-5.3-flash", "glm|5.3-flash"],
+    ["zai/glm-5.3", "glm|5.3"],
+    ["deepseek/deepseek-flash", "deepseek|4.1-flash"],
+    ["minimax/minimax-m3.1-flash", "minimax|m3.1-flash"],
+    ["minimax/minimax-m4", "minimax|m4"],
+    ["mistralai/mistral-5-nano", "mistral|5-nano"],
+    ["openrouter/mistralai/mistral-5-flash", "mistral|5-flash"],
+    ["qwen/qwen4-35b-a3b", "qwen|4-35b-a3b"],
+    ["moonshotai/kimi-k3.1-pro", "kimi|k3.1-pro"],
+  ]) {
+    const result = profile({
+      slug,
+      family: "GLM",
+      version: "5.3",
+      tier: "standard",
+    });
+    assert.equal(result.key, key);
+    assert.deepEqual(profile(result), result);
+  }
 });

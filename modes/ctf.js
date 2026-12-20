@@ -1,3 +1,4 @@
+import { collect } from "./operations.js";
 import { same } from "../board.js";
 import { adjacent } from "../escort.js";
 import { arenaGraph, flood, tileIndex } from "../board-size.js";
@@ -58,7 +59,9 @@ export function dropCargo(s, a) {
     a.flag = null;
   }
   if (a.parcel) {
-    s.parcel = a.pos ?? s.board.packageAt;
+    if (s.mode === "flights")
+      s.mission.cases[a.team] = a.pos ?? s.board.depots[a.team];
+    else s.parcel = a.pos ?? s.board.packageAt;
     a.parcel = false;
   }
 }
@@ -84,7 +87,7 @@ export function cargoAt(s, a, point = a.pos) {
     a.sprintLeft = 0;
     return "Parcel aboard";
   }
-  if (s.mode !== "ctf") return;
+  if (s.mode !== "ctf") return collect(s, a, point);
   const ours = s.flags[a.team],
     rival = other(a.team),
     theirs = s.flags[rival];

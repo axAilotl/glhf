@@ -9,7 +9,7 @@ import { History, Download, Trash2, Play, Link2 } from "lucide";
 import { show, icon, toast, safe, modal, $ } from "./ui.js";
 import { matchFrames, normalizeMatchTape } from "./match-tape.js";
 import { share, openLinks } from "./sharing.js";
-import { modes } from "./arenas.js";
+import { matchModes as modes } from "./arenas.js";
 import { renderMatch, closeMatch } from "./match-screen.js";
 const title = (t) =>
   modes[t.initial.board.mode] + " · " + t.initial.board.title;

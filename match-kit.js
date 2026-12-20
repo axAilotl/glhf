@@ -23,7 +23,20 @@ const numbers = Object.fromEntries(
 // Overhead's own flight. It follows the Jetpack's path rules with no charges to
 // spend, and recharges instead.
 export const jump = { bot: "Overhead", path: "Jetpack", cooldown: 3 };
+// Boinger punches a line and pushes, so it hits softer than solo's one-target
+// spring punch.
 export const kitStats = {
   ...numbers,
   Slime: { ...numbers.Slime, stun: 1, cooldown: 2 },
+  Boinger: { ...numbers.Boinger, damage: 2 },
 };
+
+// A cooldown drops by one at the start of each of that robot's turns and is
+// gone at 0. A 1 left now is gone by its next turn, so that turn can use it.
+export const readyNextTurn = (a, key) => !(a.cooldowns[key] > 1);
+// Whether a robot's weapon can fire on its next turn as things stand. A
+// knocked-out robot returns, if at all, without its action.
+export const weaponReadyNextTurn = (a) =>
+  a.hp > 0 &&
+  readyNextTurn(a, a.weapon) &&
+  !(kitStats[a.weapon].ammo && !a.ammo);

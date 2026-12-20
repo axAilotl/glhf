@@ -1,4 +1,5 @@
-import { normalizeArena, modes } from "./arenas.js";
+import { isCoop, isSquad, squadResult } from "./modes/scenarios.js";
+import { normalizeArena, matchModes as modes } from "./arenas.js";
 import { normalizeMatchTape } from "./match-tape.js";
 import { normalizeMap } from "./shared-map.js";
 import { normalizeTape } from "./tape.js";
@@ -26,6 +27,7 @@ export function publication(kind, body, automatic = false) {
   if (!automatic && kind === "replay" && data.version === 4) {
     delete data.initial.fixture;
     delete data.initial.unratedSeats;
+    delete data.initial.unratedReason;
     for (const seat of Object.values(data.deltas[0].seats)) delete seat.agentId;
   }
   const record = { kind, title, data };
@@ -38,6 +40,7 @@ export function publication(kind, body, automatic = false) {
 }
 
 export function matchResult(s) {
+  if (isSquad(s.mode)) return squadResult(s.mode, s.winner) + " · R" + s.round;
   return s.mode === "escort"
     ? (s.winner === "A" ? "Made the bus" : "Missed the bus") +
         " · " +
@@ -66,7 +69,7 @@ const agentTitle = (s) => {
     return names.map((name) => clip(name, cap)).join(" + ");
   };
   return (
-    (s.mode === "escort" ? team("A") : team("A") + " vs " + team("B")) +
+    (isCoop(s.mode) ? team("A") : team("A") + " vs " + team("B")) +
     " · " +
     result
   );

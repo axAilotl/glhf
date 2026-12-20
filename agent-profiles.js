@@ -2,7 +2,7 @@ import { BadgeCheck, Check, Copy, KeyRound, Play } from "lucide";
 import { publicAgentId } from "./agent-identity.js";
 import { agentName } from "./agent-name.js";
 import { matchLink, modelLabel } from "./arena-public.js";
-import { modes } from "./foundry/recipes.js";
+import { matchModes as modes } from "./arenas.js";
 import { $, icon, safe, show, modal } from "./ui.js";
 import "./agent-profiles.css";
 

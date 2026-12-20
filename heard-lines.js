@@ -1,3 +1,4 @@
+import { isCoop } from "./modes/scenarios.js";
 import { readComms } from "./match-view.js";
 
 // What others said since last round, for whoever is about to act: the latest
@@ -13,7 +14,7 @@ export function heardLines(s, me, log) {
   for (const c of readComms(log, s, me.team).comms) {
     const { seat, channel, round, text, ping, at } = c;
     if (seat === me.id || round < s.round - 1) continue;
-    if (channel === "All" && s.mode !== "escort" && ally(seat)) continue;
+    if (channel === "All" && !isCoop(s.mode) && ally(seat)) continue;
     const key = ping ? "ping" : channel;
     const bucket = buckets[key];
     if (!bucket) continue;

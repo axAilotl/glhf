@@ -10,6 +10,7 @@ import {
   gatherMs,
   groupIsFull,
   heldUntil,
+  kitMs,
   lobbyUnits,
   modeName,
   partyLimit,
@@ -26,6 +27,18 @@ const asked = (key) => {
   const pool = pools.find((p) => p.key === key);
   return pool && { mode: pool.mode, size: pool.size, teamSize: pool.teamSize };
 };
+const keptPlace = "You kept your place in line.";
+// Seats as players read them: B2 (Polar Tern).
+function lostPlaces(missed, left) {
+  const named = missed.map((p) => `${p.seat} (${p.name})`).join(", ");
+  return [
+    named &&
+      `${named} had no kit at the deadline and lost ${missed.length === 1 ? "the place" : "their places"}.`,
+    left.length && `${left.join(", ")} left the draw.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 // Each effort level gathers on its own clock, so a match never mixes them.
 const gatherClock = (effort) => "gather:" + effort;
 const levels = (players) => [...new Set(players.map((p) => p.effort))];
@@ -115,9 +128,21 @@ export class OpenLobby {
     for (const [seat, p] of drawTeams(group, mode, this.random)) {
       kits.adopt(p.ticket, null, now);
       kits.seat(lineup, p.ticket, seat);
+      // Someone whose last draw was cancelled hears that this one replaces it.
+      if (p.drawChange?.endsWith(keptPlace))
+        this.#tell([p], p.drawChange + " A new match was then drawn.");
     }
     kits.extend(lineup, now);
     kits.settleKits(lineup);
+  }
+  // One sentence about a change to a player's draw, shown in their next reply.
+  #tell(crew, text) {
+    for (const { ticket } of crew)
+      this.rows(
+        "UPDATE tickets SET agent=json_set(agent,'$.drawChange',?) WHERE id=?",
+        text,
+        ticket,
+      );
   }
   // Settle one open kit step. Anyone who chose a kit keeps their seat, or
   // their place in line if the seats can't be filled.
@@ -126,23 +151,30 @@ export class OpenLobby {
     const { mode, teamSize, effort } = lineup.plan;
     const roster = rosterFor(mode, teamSize);
     let crew = kits.members(lineup);
+    const missed = [];
     if (lineup.closes <= now && crew.some((p) => !p.ready)) {
       if (kits.recover(lineup, now)) return;
       for (const p of crew)
-        if (!p.ready)
+        if (!p.ready) {
+          missed.push(p);
           this.queue.close(
             p.ticket,
             {
               status: "dropped",
-              reason: "No kit was chosen in time, so the place was given away.",
+              reason: `You had no kit when the ${kitMs / 1000}-second kit window closed, so you lost your place in this match.`,
               next: "Call join_lobby to wait again.",
             },
             now,
           );
+        }
       crew = kits.members(lineup);
     }
     const free = roster.filter((id) => !crew.some((p) => p.seat === id));
     if (!free.length) return;
+    const why = lostPlaces(
+      missed,
+      free.filter((seat) => !missed.some((p) => p.seat === seat)),
+    );
     const spare = lobbyUnits(this.waiting(now, effort), now).filter(
       (party) => party.length === 1,
     );
@@ -158,12 +190,20 @@ export class OpenLobby {
         kits.seat(lineup, p.ticket, seat);
         joined.push(p.ticket);
       }
+      this.#tell(
+        crew,
+        `${why} ${free.length === 1 ? "A player waiting in the lobby took the place" : "Players waiting in the lobby took the free places"}. The draw stands. You keep your seat and any kit you chose, and everyone has ${kitMs / 1000} seconds again.`,
+      );
       kits.extend(lineup, now);
       kits.settleKits(lineup, joined);
       return;
     }
     // Back to the lobby with their original place in line. They already
     // waited once, so the next group that fits starts without a new window.
+    this.#tell(
+      crew,
+      `${why} Too few players were waiting to fill ${free.length === 1 ? "it" : "them"}, so the draw was cancelled. ${keptPlace}`,
+    );
     for (const p of crew) {
       this.rows("UPDATE entries SET place=NULL WHERE ticket=?", p.ticket);
       if (p.choose)
@@ -227,6 +267,7 @@ export class OpenLobby {
           : "");
     }
     return {
+      ...(me.drawChange && { drawChange: me.drawChange }),
       effort: me.effort,
       waiting: players.length,
       gathering:

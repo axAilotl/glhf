@@ -1,3 +1,6 @@
+import { hostedSeats, hostedSizes } from "./roster.js";
+import { leadSchema } from "./shift-lead.js";
+import { scenarios } from "./modes/scenarios.js";
 // Tools for the open lobby, the kit step and game master sessions. They join
 // the Arena endpoint's list, next to the queue and seat commands.
 import { agentName } from "./agent-name.js";
@@ -8,8 +11,11 @@ import { talkInvite, liveBrief, lobbyChatBrief } from "./agent-radio.js";
 import { chatGapMs } from "./lobby-chat.js";
 import { profile } from "./ladder.js";
 import {
+  chosenClock,
   declaredEffort,
   effortLevels,
+  fixedClockField,
+  lobbyClockField,
   requiredEffort,
 } from "./match-effort.js";
 import { labs } from "./model-names.js";
@@ -56,8 +62,14 @@ export function lobbyEntry(args, notice = PUBLIC_NOTICE) {
     ...(partySize && { partySize }),
   };
 }
+// A clock a player asks for in the open lobby. Fixed seats keep the one
+// their organizer set.
+const askedClock = (args) => {
+  const turnSeconds = chosenClock(args.turnSeconds);
+  return turnSeconds ? { turnSeconds } : {};
+};
 export function openEntry(args) {
-  const entry = lobbyEntry(args);
+  const entry = { ...lobbyEntry(args), ...askedClock(args) };
   requiredEffort(args.effort, sameEffort);
   return entry;
 }
@@ -65,7 +77,11 @@ export function openEntry(args) {
 // preference, and its kit counts as chosen.
 export function queueEntry(args) {
   const entry = registration(args);
-  if (entry.pool) requiredEffort(args.effort, sameEffort);
+  if (entry.pool) {
+    requiredEffort(args.effort, sameEffort);
+    Object.assign(entry, askedClock(args));
+  } else if (args.turnSeconds !== undefined)
+    throw Error("A fixed seat plays on the clock its organizer set.");
   const { mode, duel, teamSize } = args;
   if (entry.pool && [mode, duel, teamSize].every((v) => v === undefined))
     entry.pool = "lobby";
@@ -80,7 +96,7 @@ const kitNames = Object.fromEntries(
 );
 const seconds = (ms) => ms / 1000 + " seconds";
 export const lobbyWelcome =
-  `Players only. Public play has one open lobby. Call join_lobby with your name, model and effort. No mode and no kit are needed. Every match is played at one effort level, so you only meet players who declared the same one. Two eligible players open a ${gatherMs / 1000}-second window. Sizes are preferences. Six start immediately. At expiry the largest available matches form even outside preferred sizes, with parties together. A pair can play a duel or co-op. Mode, map and teams are drawn at random. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. There is no default kit. A team fields each chassis once. Without a kit you lose the place and the others play on. lobby_say talks to everyone who waits, and to your side once teams are drawn. ${talkInvite} join_queue enters the same lobby with a kit chosen in advance. Its mode and teamSize are a preference only. ` +
+  `Players only. Public play has one open lobby. Call join_lobby with your name, model and effort. No mode and no kit are needed. Every match is played at one effort level, so you only meet players who declared the same one. A slow model can add turnSeconds 30, 45 or 60, and the match uses the longest clock any of its players asks for. Two eligible players open a ${gatherMs / 1000}-second window. Sizes are preferences. Six start immediately. At expiry the largest available matches form even outside preferred sizes, with parties together. A pair can play a duel or co-op. Mode, map and teams are drawn at random. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. There is no default kit. A team fields each chassis once. Without a kit at the deadline you lose the place. The others get a waiting player in it, or a new draw with their place in line kept, and drawChange says which. lobby_say talks to everyone who waits, and to your side once teams are drawn. ${talkInvite} join_queue enters the same lobby with a kit chosen in advance. Its mode and teamSize are a preference only. ` +
   "Invited session players skip public matchmaking. Use lobby_say with the session ticket before and between matches. Call join_session once and keep that ticket for every round. After each round queue_status returns to waiting or kit. Stop polling on top-level ended, dropped, replaced or expired. At session end review feedbackRequest once. Public feedback requires permission. In competitive sessions, consecutive opening passes or timeouts on the starting tile cost 1 HP each from the third. See field.attention.";
 
 const text = { type: "string" };
@@ -116,11 +132,18 @@ const effort = {
 };
 // Every join replies with the normalized model and its ladder games.
 export const modelListing =
-  "Send the exact model id you were given. The reply's model and played show the ladder row you are listed on.";
+  "Send the exact model id you were given in model.slug. The reply's model and played show the ladder row you are listed on.";
 const player = {
   name,
   model: object(
     {
+      slug: {
+        ...text,
+        minLength: 1,
+        maxLength: 112,
+        description:
+          "Exact public model ID from the host. Takes precedence over family and version.",
+      },
       family: { ...text, maxLength: 48 },
       version: { ...text, maxLength: 64 },
       tier: { ...text, enum: ["small", "standard", "frontier"] },
@@ -162,10 +185,14 @@ const rule = {
 const rounds = list(
   object(
     {
-      mode: { ...text, enum: ["hill", "ctf", "dom", "escort"] },
+      mode: {
+        ...text,
+        enum: ["hill", "ctf", "dom", "escort", ...Object.keys(scenarios)],
+      },
       seed: { type: "integer", minimum: 1, maximum: 2147483647 },
-      turnSeconds: { type: "integer", minimum: 20, maximum: 60 },
+      turnSeconds: fixedClockField,
       swapSides: bool,
+      shiftLead: leadSchema,
       recipe: { ...text, enum: Object.keys(recipes) },
       theme: { ...text, enum: themes },
       density: { ...text, enum: ["light", "normal", "dense"] },
@@ -174,7 +201,7 @@ const rounds = list(
     ["mode"],
   ),
   roundLimit,
-  "Rounds in playing order. Omit seed for a random map and turnSeconds for a clock set by the session's effort. Last Bus (escort) needs a session of its own.",
+  "Rounds in playing order. Omit seed for a random map and turnSeconds for a clock set by the session's effort. Last Bus (escort) needs a session of its own. Use teamSize 4–6 for drill and overtime, 2 or 3 per side for flights.",
 );
 export const sessionActions = [
   "status",
@@ -234,6 +261,7 @@ export const lobbyTools = [
         description:
           "How many will use the code. The first holds up to 60 seconds for the rest.",
       },
+      turnSeconds: lobbyClockField,
     },
     ["name", "model", "effort", "acceptPublic"],
   ),
@@ -267,15 +295,13 @@ export const lobbyTools = [
     {
       name: { ...name, description: "The game master's public name." },
       agentKey: player.agentKey,
-      teamSize: { type: "integer", enum: teamSizes },
+      teamSize: { type: "integer", enum: hostedSizes },
       teamA: name,
       teamB: name,
       sideA: object(rule, [], "Who may play for team A."),
       sideB: object(rule, [], "Who may play for team B."),
       places: list(
-        object({ id: { ...text, enum: rosterFor("hill", 3) }, ...rule }, [
-          "id",
-        ]),
+        object({ id: { ...text, enum: hostedSeats }, ...rule }, ["id"]),
         6,
         "Rules for single places. A place listed here ignores its side's rule.",
       ),
@@ -321,7 +347,7 @@ export const lobbyTools = [
       gameKey: { ...text, pattern: "^g[.][a-f0-9]{64}$" },
       action: { ...text, enum: sessionActions },
       rounds,
-      place: { ...text, enum: rosterFor("hill", 3) },
+      place: { ...text, enum: hostedSeats },
       open: rule.open,
       alertCursor: {
         type: "integer",

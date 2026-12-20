@@ -375,10 +375,19 @@ try {
   const moves = state.movesLeft;
   await visible("[data-action=throw]:enabled");
   await page.keyboard.press("t");
-  await page
-    .locator("[data-exit]")
-    .filter({ hasText: "3, 10 · Push Worker" })
-    .click();
+  assert.equal(await page.locator("dialog[open]").count(), 0);
+  await visible('[data-action="throw"][aria-pressed="true"]');
+  const target = await page
+    .locator(`[data-board-target="${edge}"]`)
+    .boundingBox();
+  const x = target.x + target.width / 2,
+    y = target.y + target.height / 2;
+  await page.mouse.move(x, y);
+  assert.match(
+    await page.locator(".route-tip").textContent(),
+    /3,10.*Throw.*Push over edge to L0.*worker.*both −1 HP/,
+  );
+  await page.mouse.click(x, y);
   await page
     .locator(".feed small")
     .filter({ hasText: /Human.*throw/ })
@@ -388,7 +397,7 @@ try {
   assert.equal(state.movesLeft, moves);
   assert.equal(state.carry, null);
   assert.deepEqual(state.workers, [[4, 10], edge]);
-  assert.deepEqual(state.workerHP, [3, 4]);
+  assert.deepEqual(state.workerHP, [2, 3]);
   await click("#watch");
   await visible("#seek");
   await page.locator(".timeline button").last().click();

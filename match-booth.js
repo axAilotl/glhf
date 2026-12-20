@@ -32,6 +32,29 @@ export function boothLine(s, before) {
     seq: e.seq,
     reply: answers[(e.round + e.seq) % answers.length],
   });
+  if (s.mode === "drill" && s.mission.charge === 3 && before.mission.charge < 3)
+    return line(
+      "The HVAC checks have passed. The archive is open.",
+      "At last, a thermostat I can trust.",
+    );
+  if (
+    s.mode === "overtime" &&
+    s.phase !== "ended" &&
+    s.mission.cleared > before.mission.cleared
+  )
+    return line(
+      "Wave " + s.mission.cleared + " cleared. Supplies are back on the floor.",
+      "Two whole rounds for lunch, Hal.",
+    );
+  if (s.mode === "flights" && s.departure !== before.departure)
+    return line(
+      "Another flight out. The score is " +
+        s.score.A +
+        " to " +
+        s.score.B +
+        ".",
+      "Hope they put the bags on the same plane.",
+    );
   if (s.aboard > before.aboard)
     return line(
       s.aboard === 4
@@ -84,7 +107,12 @@ export function boothLine(s, before) {
     );
   if (actor.parcel && !previous.parcel)
     return line(
-      name + " has the parcel. Next stop, dispatch.",
+      name +
+        (s.mode === "flights"
+          ? " has the cargo."
+          : s.mode === "drill"
+            ? " has the glass records."
+            : " has the parcel. Next stop, dispatch."),
       "And my tracking page still says label created.",
     );
   for (const [i, a] of s.seats.entries()) {
@@ -93,11 +121,13 @@ export function boothLine(s, before) {
       return line(
         a.name +
           " is down." +
-          (s.mode === "escort"
-            ? a.restarted
-              ? " No restarts left."
-              : " A teammate can restart them."
-            : " Next turn is movement only."),
+          (s.mode === "overtime"
+            ? " No respawns this shift."
+            : s.mode === "escort"
+              ? a.restarted
+                ? " No restarts left."
+                : " A teammate can restart them."
+              : " Next turn is movement only."),
         "Listen closely, Hal. You can hear the warranty expiring.",
         "That's the longest I've seen anyone hold the floor.",
         "Give it a second. I think it's installing an update.",
@@ -109,7 +139,10 @@ export function boothLine(s, before) {
       );
     if (old.parcel && !a.parcel && s.parcel)
       return line(
-        a.name + " dropped the parcel.",
+        a.name +
+          (s.mode === "drill"
+            ? " dropped the glass records."
+            : " dropped the parcel."),
         "I knew that fragile sticker was a dare.",
       );
     if (a.stun && !old.stun)

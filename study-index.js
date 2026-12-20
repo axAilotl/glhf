@@ -1,3 +1,5 @@
+import { studyIdentity } from "./study-models.js";
+
 export const studySchema = `
 CREATE INDEX IF NOT EXISTS study_public ON posts(created DESC) WHERE json_extract(card,'$.auto')=1;
 CREATE TABLE IF NOT EXISTS study_trials (n INTEGER PRIMARY KEY, id TEXT UNIQUE);
@@ -26,13 +28,23 @@ export function saveStudy(sql, report, enabled) {
   const next = sql
     .exec("SELECT COALESCE(MAX(n),0)+1 AS n FROM study_trials")
     .toArray()[0].n;
+  // The sample holds 100 attempts that did not come back unavailable. A
+  // failure frees its place for a later broadcast, never a retry of its own,
+  // and 200 attempts bound the calls during a long outage. Attempt numbers
+  // are never reused. A trial whose study row is gone keeps its place.
+  const held = sql
+    .exec(
+      "SELECT COUNT(*) AS n FROM study_trials t LEFT JOIN studies s ON s.id=t.id WHERE s.id IS NULL OR json_extract(s.shadow,'$.status')<>'unavailable'",
+    )
+    .toArray()[0].n;
   const trial =
     enabled &&
     !sql.exec("SELECT n FROM study_trials WHERE id=?", report.id).toArray()
       .length &&
     report.source === "live" &&
     report.probe &&
-    next <= 100
+    held < 100 &&
+    next <= 200
       ? next
       : null;
   const status =
@@ -65,13 +77,12 @@ export function studyPage(sql, after = 0, id = null) {
       id,
     )
     .toArray();
-  const reports = rows
-    .slice(0, 50)
-    .map((row) => ({
-      ...JSON.parse(row.report),
-      trial: row.trial,
-      shadow: JSON.parse(row.shadow),
-    }));
+  const reports = rows.slice(0, 50).map((row) => {
+    const report = JSON.parse(row.report);
+    if (report.seats)
+      report.seats = report.seats.map((s) => studyIdentity(report.id, s));
+    return { ...report, trial: row.trial, shadow: JSON.parse(row.shadow) };
+  });
   const total = sql
     .exec(
       "SELECT COUNT(*) AS count FROM posts WHERE json_extract(card,'$.auto')=1",

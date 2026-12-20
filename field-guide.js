@@ -1,3 +1,5 @@
+import { operationGoals, operationBrief } from "./modes/brief.js";
+import { isCoop, isScenario } from "./modes/scenarios.js";
 // Facts about the board for one seat: distances, legal route prefixes, every
 // player's public kit and status, hazards and what each legal action would do.
 // Nothing here picks a target or a play. The server's current options remain
@@ -9,9 +11,10 @@ import { arenaGraph, flood, tileIndex, tilePoint } from "./board-size.js";
 import { occupied } from "./match-world.js";
 import { zoneStatus } from "./modes/zones.js";
 import { actionEffects } from "./action-effects.js";
-import { crateHP } from "./gear-facts.js";
+import { crateHP, gearFacts } from "./gear-facts.js";
+import { kitStats, weaponReadyNextTurn } from "./match-kit.js";
 import { incoming } from "./blast.js";
-import { line } from "./escort.js";
+import { adjacent, line, lineEndText } from "./escort.js";
 import { remainingWalk, returnRound } from "./modes/ctf.js";
 import {
   dispatchPreview,
@@ -48,7 +51,7 @@ function escortGoal(s, objectives) {
     .join(" ");
 }
 
-function escortBrief(s, objectives) {
+function escortBrief(s, me, objectives) {
   const workers = s.workers.map(
     ({ id, name, pos, hp, leader, group, order, aboard }) => ({
       id,
@@ -79,8 +82,10 @@ function escortBrief(s, objectives) {
   const dispatchWarning =
     s.seats.some((a) => a.parcel && same(s.dock, a.pos)) &&
     dispatchPreview(s).warning;
+  const end = line(s, me).at(-1);
   return {
     goal: escortGoal(s, objectives),
+    ...(end && { helpFrom: lineEndText(end) }),
     ...(dispatchWarning && { dispatchWarning }),
     workers,
     patrol,
@@ -89,7 +94,8 @@ function escortBrief(s, objectives) {
   };
 }
 
-function goals(s) {
+function goals(s, me) {
+  if (isScenario(s.mode)) return operationGoals(s, me.team);
   const b = s.board;
   if (s.mode === "hill" || s.mode === "dom")
     return b.zones.flatMap((z, i) => {
@@ -187,6 +193,10 @@ function diagrams(s, me, targets) {
   for (const key of Object.values(supplyKinds)) mark(s[key], "$");
   mark(s.crates, "%");
   for (const z of targets) mark(z.tiles, "*");
+  if (s.board.fence) {
+    mark(s.board.fence, "=");
+    if (!s.mission.gateOpen) mark([s.board.gate], "|");
+  }
   for (const k of CONNECTORS)
     for (const p of s.board[k])
       mark(
@@ -306,9 +316,26 @@ function convoyGuide(s, me, routes, bus) {
   if (followers.length) bus.followers = followers;
 }
 
+// Once you lead a line, help and follow reach from its end, not from beside
+// you. field.helpFrom names the end. A route that only puts you beside a free
+// worker goes. The cheapest route after which the end stands beside it with
+// your action unspent replaces the others and is marked routeJoins.
+function joinGuide(s, me, routes, objective) {
+  const tail = line(s, me);
+  if (!objective.interact || !tail.length) return;
+  const [at] = objective.tiles;
+  const reach =
+    !adjacent(at, tail.at(-1).pos) &&
+    routes.find((r) => r.actionsLeft > 0 && adjacent(at, r.tail.at(-1)));
+  for (const key of ["route", "sprintRoute"])
+    if (reach || adjacent(at, objective[key]?.to)) delete objective[key];
+  if (reach)
+    Object.assign(objective, routeHints(me, [reach]), { routeJoins: true });
+}
+
 function walking(s, me, routes) {
   if (!me.pos || !me.hp) return () => ({});
-  const b = { ...s.board, crates: s.crates };
+  const b = { ...s.board, crates: s.crates, gateOpen: s.mission?.gateOpen };
   const graph = arenaGraph(
     b,
     me.bot,
@@ -455,6 +482,18 @@ const kit = ({ bot, weapon, utility }) => ({
   weapon,
   utility,
 });
+// What a rival's weapon does and whether it can fire on that robot's next
+// turn. Utilities deal no damage. Stomps depend on the victim's chassis. A
+// shape says the range is not every tile in sight within it.
+const reach = (a) => {
+  const { shape } = gearFacts[a.weapon];
+  return {
+    damage: kitStats[a.weapon].damage,
+    range: kitStats[a.weapon].range,
+    ...(shape && { shape }),
+    readyNextTurn: weaponReadyNextTurn(a),
+  };
+};
 
 export function fieldGuide(
   s,
@@ -464,7 +503,7 @@ export function fieldGuide(
   routeGoal,
 ) {
   const active = s.activeSeat === me.id;
-  const targets = goals(s);
+  const targets = goals(s, me);
   const walk = walking(s, me, options.routes);
   const objectives = targets.map((g, i) => {
     const objective = { ...g, ...walk(g, i === routeGoal) };
@@ -472,6 +511,7 @@ export function fieldGuide(
       objective.relation = g.team === me.team ? "own" : "rival";
     if (g.kind === "next") Object.assign(objective, rotation(s, me, objective));
     if (g.kind === "bus") convoyGuide(s, me, options.routes, objective);
+    if (g.kind === "worker") joinGuide(s, me, options.routes, objective);
     return objective;
   });
   const scoreIfClosedNow = { ...s.score };
@@ -499,8 +539,10 @@ export function fieldGuide(
     }),
     ...(heard.length && { heard }),
     ...(s.mode === "escort"
-      ? escortBrief(s, objectives)
-      : { goal: rules[s.mode] }),
+      ? escortBrief(s, me, objectives)
+      : isScenario(s.mode)
+        ? operationBrief(s, me)
+        : { goal: rules[s.mode] }),
     ...(["hill", "dom"].includes(s.mode) && { scoreIfClosedNow }),
     ...(s.mode === "dom" && { domination: domination(s) }),
     ...(objectives.some((g) => g.climbAt) && {
@@ -532,6 +574,7 @@ export function fieldGuide(
         hp: a.hp,
         maxHP: a.maxHP,
         ...status(a, s.round),
+        ...(a.team !== me.team && { reach: reach(a) }),
         ...(s.mode === "ctf" && a.team === me.team && { accept: a.accept }),
       })),
     ...(s.doubles.length && {
@@ -562,7 +605,8 @@ export function fieldGuide(
     ...(ground && { ground }),
     key:
       "x east from 0, y south from 0. @ you + ally X rival o decoy " +
-      (s.mode === "escort" ? "W worker P picketer C Chaser " : "") +
+      (isCoop(s.mode) ? "W worker P picketer C Chaser " : "") +
+      (s.mode === "drill" ? "= fence | locked gate " : "") +
       "* objective # wall ~ gap % crate $ supply ! fire M Mortar mark m rest of its blast E elevator R ramp S stairs L ladder. Lowercase connectors are closed to your chassis." +
       groundKey(s.board),
     ...diagrams(s, me, targets),

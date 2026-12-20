@@ -9,7 +9,7 @@ import { adjacent } from "./escort.js";
 import { slimed } from "./slime-coat.js";
 import { landsAt, slideMs } from "./effect-timing.js";
 import { weapons } from "./catalog.js";
-import { areaRivals, isRadial } from "./match-area.js";
+import { areaHits, isRadial, punchLine } from "./match-area.js";
 import { jump } from "./match-kit.js";
 
 const actions = new Set(["shove", "throw", "ask", "box", "handoff", "special"]);
@@ -111,9 +111,20 @@ export function matchGear(before, after) {
     } else if (isRadial(gear))
       primary = add(gear, {
         ...single,
-        hits: claim(areaRivals(before, a, [...lost.values()])),
+        hits: claim(areaHits(before, a, [...lost.values()])),
       });
-    else if (gear === "Flamer") {
+    else if (gear === "Boinger") {
+      // Everyone hit along the line. The glove reaches the farthest of them,
+      // or the end of the line. Older one-target shots hit only the target.
+      const d = [
+        Math.sign(target[0] - from[0]),
+        Math.sign(target[1] - from[1]),
+      ];
+      const tiles = [target, ...punchLine(before, from, d)];
+      const hits = claim(tiles.map((p) => unitAt(before, p)));
+      const reach = hits.at(-1)?.at ?? punchLine(before, from, d).at(-1);
+      primary = add(gear, { ...single, to: reach ?? target, hits });
+    } else if (gear === "Flamer") {
       const tiles = lane(from, target);
       primary = add(gear, {
         ...single,
@@ -235,7 +246,9 @@ export function matchGear(before, after) {
   const riding = ["throw", "Forklift"].includes(primary?.kind);
   for (const u of everyone(before)) {
     const next = find(after, u.id);
-    const pushed = ["shove", "throw"].includes(e.action) && u.id !== a.id;
+    const pushed =
+      (["shove", "throw"].includes(e.action) || primary?.kind === "Boinger") &&
+      u.id !== a.id;
     if (u.id === primary?.carry?.id && riding) {
       claim([u]);
       continue;

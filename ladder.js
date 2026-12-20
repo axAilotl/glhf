@@ -4,9 +4,12 @@ import {
   splitNameV3,
   splitNameV4,
   splitNameV5,
+  splitNameV6,
+  splitNameV7,
 } from "./model-names.js";
 // The declared tier seeds a model's first games. Its public key deliberately
 // excludes tier, so relabelling an existing version cannot reset its rating.
+export const modelRankMinimum = 10;
 const seed = { small: 1000, standard: 1200, frontier: 1400 };
 export function startingRating(tier) {
   if (typeof tier !== "string" || !Object.hasOwn(seed, tier))
@@ -59,7 +62,19 @@ function normalizedProfile(input, normalize) {
   return { family, version, tier: declared.tier, key };
 }
 
-export const profile = (input) => normalizedProfile(input, normalizeName);
+export function profile(input) {
+  if (input?.slug !== undefined) {
+    const slug = label(input.slug, 112);
+    if (!slug || /\s/.test(slug))
+      throw Error("Supply the exact public model slug.");
+    const [family, version] = normalizeName(slug, "");
+    return normalizedProfile(
+      { family, version, tier: input.tier },
+      normalizeName,
+    );
+  }
+  return normalizedProfile(input, normalizeName);
+}
 // Historic games can predate even the first alias migration, which did
 // not rewrite their model keys. Re-derive the identity v1 scored.
 export const v1ModelKey = (input) => normalizedProfile(input, splitNameV2).key;
@@ -84,6 +99,16 @@ export const v5ModelKey = (input) =>
     normalizeName(family, version, splitNameV5),
   ).key;
 
+export const v6ModelKey = (input) =>
+  normalizedProfile(input, (family, version) =>
+    normalizeName(family, version, splitNameV6),
+  ).key;
+
+export const v7ModelKey = (input) =>
+  normalizedProfile(input, (family, version) =>
+    normalizeName(family, version, splitNameV7),
+  ).key;
+
 export function recordedProfile(input) {
   const declared = declaration(input);
   // Accept only a derived identity. Preserve a recording's original label
@@ -94,7 +119,9 @@ export function recordedProfile(input) {
     input.key === v2ModelKey(declared) ||
     input.key === v3ModelKey(declared) ||
     input.key === v4ModelKey(declared) ||
-    input.key === v5ModelKey(declared)
+    input.key === v5ModelKey(declared) ||
+    input.key === v6ModelKey(declared) ||
+    input.key === v7ModelKey(declared)
     ? { ...declared, key: input.key }
     : declared;
 }

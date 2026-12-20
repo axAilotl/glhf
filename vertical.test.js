@@ -9,7 +9,7 @@ import {
   distance,
   terrain,
 } from "./board.js";
-import { difficulties, soloBots, upgrades, unlockedBot } from "./catalog.js";
+import { bots, difficulties, landsSafely, unlockedBot } from "./catalog.js";
 import { launch, step } from "./game.js";
 import { seed, respond, clearLine } from "./patrol.js";
 import { frames, normalizeTape, newCapture, appendCapture } from "./tape.js";
@@ -50,7 +50,7 @@ test("both floors occupy independent cells and neither sight nor interaction pas
 });
 
 test("a connector takes one move and checks chassis and both landings", () => {
-  for (const bot of soloBots)
+  for (const bot of bots)
     for (const kind of ["ramps", "elevators", "stairs", "ladders"]) {
       const first = launch(map({ bot, [kind]: [[0, 9]] }));
       assert.throws(() => step(first, "climb"), /Stand on/);
@@ -59,7 +59,7 @@ test("a connector takes one move and checks chassis and both landings", () => {
       const can =
         kind === "ladders"
           ? ["Otto", "Reboot"].includes(bot)
-          : kind !== "stairs" || bot !== "Dusty";
+          : kind !== "stairs" || !["Dusty", "Overhead"].includes(bot);
       assert.equal(s.connector.allowed, can);
       if (!can) {
         assert.throws(() => step(s, "climb"), /chassis/);
@@ -140,8 +140,8 @@ test("grapple and Portal travel both ways, respect solid landings, and retain re
   }
 });
 
-test("falls cost one HP, except for tier two. Unsafe landings and empty space are blocked", () => {
-  for (const bot of soloBots) {
+test("falls cost one HP, except for tier two and hover. Unsafe landings and empty space are blocked", () => {
+  for (const bot of bots) {
     const state = launch(
       map({
         bot,
@@ -156,10 +156,10 @@ test("falls cost one HP, except for tier two. Unsafe landings and empty space ar
     assert.throws(() => step(state, "east"), /Blocked/);
     assert.deepEqual(state.drops, [[3, 9]]);
     const landed = step(state, "north");
-    assert.equal(landed.integrity, state.maxHP - (upgrades[bot] ? 0 : 1));
+    assert.equal(landed.integrity, state.maxHP - (landsSafely(bot) ? 0 : 1));
     assert.deepEqual(landed.pos, [3, 9]);
     assert.equal(landed.jump.kind, "drop");
-    if (!upgrades[bot])
+    if (!landsSafely(bot))
       assert.equal(step({ ...state, integrity: 1 }, "north").phase, "lost");
     assert.throws(
       () => step({ ...state, workers: [[3, 9]] }, "north"),

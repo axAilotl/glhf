@@ -146,6 +146,29 @@ function teamRamp(tile, team, p, drop) {
 
 // One floor. The upper one brings a relief of the ground below it, unless the
 // ground is drawn too and `drop` says how far down that is.
+// Half-segments meet at fence corners. Crates and the gate fill gaps in
+// the perimeter. Their meshes belong to the removable pieces layer.
+function chainLink(t, b, p) {
+  const [x, y] = p;
+  const neighbours = [...b.fence, b.gate, ...b.crates];
+  box(t, ink, 0, 0.42, 0, 0.08, 0.84, 0.08);
+  box(t, gold, 0, 0.84, 0, 0.13, 0.09, 0.13);
+  for (const [dx, dy] of [
+    [0, 1],
+    [0, -1],
+    [1, 0],
+    [-1, 0],
+  ]) {
+    if (!has(neighbours, [x + dx, y + dy])) continue;
+    const panel = group(t, dx * 0.25, 0, dy * 0.25);
+    if (dy) panel.rotation.y = Math.PI / 2;
+    for (const h of [0.12, 0.71])
+      box(panel, 0x455766, 0, h, 0, 0.5, 0.055, 0.065);
+    for (const d of [-1, 1])
+      box(panel, 0x8198a3, 0, 0.42, 0, 0.76, 0.032, 0.035).rotation.z =
+        d * 0.87;
+  }
+}
 export function terrainLayer(b, deck, drop = 0) {
   const g = new Group();
   const holes = stamp(b.voids),
@@ -182,7 +205,8 @@ export function terrainLayer(b, deck, drop = 0) {
           wall.scale.y = 0.72;
           prop(wall, b.theme, x, y, deck);
         }
-      } else if (isRubble(b, p)) rubblePile(tile, p);
+      } else if (b.fence && has(b.fence, p)) chainLink(tile, b, p);
+      else if (isRubble(b, p)) rubblePile(tile, p);
       else if (beltAt(b, p)) belt(tile, beltAt(b, p));
       else if (rampTeam(b, p))
         teamRamp(tile, rampTeam(b, p), p, drop || clearance);
@@ -199,12 +223,69 @@ export function terrainLayer(b, deck, drop = 0) {
       }
   return g;
 }
+function objectiveModel(t, pin) {
+  const teal = 0x30f5cf,
+    red = 0xff5235;
+  if (pin.kind === "key") {
+    const key = group(t, 0, 0.39, 0);
+    key.rotation.y = Math.PI / 4;
+    cyl(key, ink, -0.19, 0, 0, 0.18, 0.09, "z", 8);
+    cyl(key, gold, -0.19, 0, 0, 0.1, 0.1, "z", 8);
+    box(key, ink, 0.16, 0, 0, 0.44, 0.105, 0.09);
+    for (const x of [0.2, 0.33]) box(key, ink, x, -0.08, 0, 0.08, 0.12, 0.09);
+  } else if (pin.kind === "fence") {
+    for (const z of [-0.46, 0.46]) box(t, ink, 0, 0.47, z, 0.15, 0.94, 0.1);
+    for (const h of [0.26, 0.7]) {
+      box(t, red, 0, h, 0, 0.13, 0.18, 1);
+      for (const z of [-0.28, 0, 0.28])
+        box(t, white, 0, h, z, 0.14, 0.19, 0.13);
+    }
+  } else if (pin.kind === "plate") {
+    const light = pin.holder || pin.latched ? teal : gold;
+    cyl(t, ink, 0, 0.065, 0, 0.42, 0.07, "y", 8);
+    cyl(t, light, 0, 0.115, 0, 0.34, 0.04, "y", 8);
+    for (const x of [-0.16, 0, 0.16]) box(t, ink, x, 0.14, 0, 0.07, 0.02, 0.34);
+  } else if (pin.kind === "display" || pin.kind === "terminal") {
+    const display = pin.kind === "display";
+    const sign = group(t, 0, 0, -0.39);
+    box(sign, ink, 0, 0.38, 0, 0.1, 0.76, 0.1);
+    box(sign, ink, 0, 0.73, 0, 0.82, 0.49, 0.105, 0.04);
+    for (const y of [0.62, 0.74, 0.86])
+      box(
+        sign,
+        display ? teal : red,
+        0,
+        y,
+        0,
+        display ? 0.55 : 0.23,
+        0.05,
+        0.11,
+      );
+  } else if (pin.kind === "incoming") {
+    for (const d of [-1, 1])
+      box(t, ink, 0, 0.07, 0, 0.78, 0.04, 0.13).rotation.y = (d * Math.PI) / 4;
+  } else if (pin.kind === "gate" || pin.kind === "dock") {
+    for (const d of [-1, 1])
+      box(t, ink, 0.12 * d, 0.07, 0, 0.12, 0.035, 0.37).rotation.y = d * 0.66;
+  }
+}
 function zone(g, pin) {
+  const accent = {
+    gate: pin.confirmed ? 0x28e6ac : pin.candidate ? gold : 0x7c8ea5,
+    plate: pin.latched || pin.holder ? 0x21ba98 : gold,
+    customs: 0x9181e0,
+    display: 0x4faed6,
+    terminal: 0xee8247,
+    dock: 0x28d095,
+    incoming: 0xf8644d,
+  };
   const color =
+    accent[pin.kind] ??
     teams[pin.team] ??
     (pin.kind === "next" ? 0xaa86d7 : pin.kind === "bus" ? 0x1ba780 : gold);
   for (const p of pin.tiles ?? [pin.at]) {
     const t = tileGroup(g, p);
+    objectiveModel(t, pin);
     box(t, color, 0, 0.022, 0, 0.97, 0.041, 0.97);
     for (const d of [-1, 1])
       for (const [dx, dy] of [

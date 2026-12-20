@@ -100,10 +100,49 @@ const ergo = (family, version) =>
   /^(?:openrouter[- /_]+)?(?:amazon[- /_]+(?:ergo[- /_]+)?|ergo[- /_]+)v?1\.0$/i.test(
     [family, version].filter(Boolean).join(" ").replace(runner, ""),
   );
-export const splitName = (family, version) =>
+export const splitNameV6 = (family, version) =>
   ergo(family, version)
     ? ["Amazon", "Ergo 1.0"]
     : split(families, family, version, current);
+// DeepSeek Direct's unversioned Flash in this evaluation is 4.1 Flash.
+// Keep every explicitly versioned release and variant distinct.
+export function splitNameV7(family, version) {
+  const [name, label] = splitNameV6(family, version);
+  return name === "DeepSeek" && label === "Flash"
+    ? [name, "4.1 Flash"]
+    : [name, label];
+}
+// Recognize registry routes without changing older migration keys. Never
+// infer an Ultra, Flash or parameter count from an ambiguous base name.
+const routes = [
+  ["Mistral", family("mistralai", "mistral")],
+  ["Qwen", family("qwen", "qwen")],
+  ["Kimi", family("moonshotai", "kimi")],
+];
+export function splitName(family, version) {
+  const full = [family, version].filter(Boolean).join(" ");
+  for (const [name, prefix] of routes) {
+    if (!prefix.test(full)) continue;
+    const tail = full
+      .replace(prefix, "")
+      .replace(prefix, "")
+      .replace(runner, "");
+    if (!tail || tail.length > 64 || /[/:]/.test(tail)) break;
+    const value = tail.replace(/[-_ ]+/g, " ").trim();
+    if (name === "Mistral" && /^5 (flash|nano)$/i.test(value))
+      return [name, /^5 flash$/i.test(value) ? "5 Flash" : "5 Nano"];
+    if (name === "Qwen" && /^4 35b a3b$/i.test(value))
+      return [name, "4 35B A3B"];
+    if (name === "Kimi" && /^k3\.1 pro$/i.test(value))
+      return [name, "K3.1 Pro"];
+    return [name, value];
+  }
+  const [name, label] = splitNameV7(family, version);
+  if (name === "Nemotron" && /^3 Ultra(?: 550B A55B)?$/i.test(label))
+    return [name, "3 Ultra 550B A55B"];
+  return [name, label];
+}
+
 // The fifth ladder migration scored separated minor versions and a repeated
 // family as written. Keep it to find the rows it left behind.
 export const splitNameV5 = (family, version) =>

@@ -6,6 +6,8 @@ import {
   v3ModelKey,
   v4ModelKey,
   v5ModelKey,
+  v6ModelKey,
+  v7ModelKey,
 } from "./ladder.js";
 import { rekeyEffortStats } from "./turn-report.js";
 
@@ -74,7 +76,7 @@ export function upgradeLadder(store) {
   const { rows, storage } = store;
   const tables = new Set(
     rows(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('model_snapshot_v1','model_snapshot_v2','model_snapshot_v3','model_snapshot_v4','effort_stats','effort_snapshot_v4','model_snapshot_v5','effort_snapshot_v5','model_snapshot_v6','effort_snapshot_v6','fixtures','rounds')",
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('model_snapshot_v1','model_snapshot_v2','model_snapshot_v3','model_snapshot_v4','effort_stats','effort_snapshot_v4','model_snapshot_v5','effort_snapshot_v5','model_snapshot_v6','effort_snapshot_v6','model_snapshot_v7','effort_snapshot_v7','model_snapshot_v8','effort_snapshot_v8','fixtures','rounds')",
     ).map((r) => r.name),
   );
   const v1 = tables.has("model_snapshot_v1");
@@ -82,14 +84,30 @@ export function upgradeLadder(store) {
   const v3 = tables.has("model_snapshot_v3");
   const v4 = tables.has("model_snapshot_v4");
   const v5 = tables.has("model_snapshot_v5");
+  const v6 = tables.has("model_snapshot_v6");
+  const v7 = tables.has("model_snapshot_v7");
   // Effort stats share the model key, so each step re-keys them as well.
   // A new database creates the table only after this step.
   const efforts =
     tables.has("effort_stats") &&
-    ["effort_snapshot_v4", "effort_snapshot_v5", "effort_snapshot_v6"].some(
-      (name) => !tables.has(name),
-    );
-  if (v1 && v2 && v3 && v4 && v5 && tables.has("model_snapshot_v6") && !efforts)
+    [
+      "effort_snapshot_v4",
+      "effort_snapshot_v5",
+      "effort_snapshot_v6",
+      "effort_snapshot_v7",
+      "effort_snapshot_v8",
+    ].some((name) => !tables.has(name));
+  if (
+    v1 &&
+    v2 &&
+    v3 &&
+    v4 &&
+    v5 &&
+    v6 &&
+    v7 &&
+    tables.has("model_snapshot_v8") &&
+    !efforts
+  )
     return;
   storage.transactionSync(() => {
     // Snapshots are both backups and completion markers. Never overwrite
@@ -104,6 +122,8 @@ export function upgradeLadder(store) {
       "model_snapshot_v4",
       "model_snapshot_v5",
       "model_snapshot_v6",
+      "model_snapshot_v7",
+      "model_snapshot_v8",
     ])
       rows(`CREATE TABLE IF NOT EXISTS ${name} AS SELECT * FROM models`);
     if (efforts) {
@@ -113,6 +133,8 @@ export function upgradeLadder(store) {
         "effort_snapshot_v4",
         "effort_snapshot_v5",
         "effort_snapshot_v6",
+        "effort_snapshot_v7",
+        "effort_snapshot_v8",
       ])
         rows(
           `CREATE TABLE IF NOT EXISTS ${name} AS SELECT * FROM effort_stats`,
@@ -182,7 +204,11 @@ export function upgradeLadder(store) {
             ? v3ModelKey
             : !v5
               ? v4ModelKey
-              : v5ModelKey;
+              : !v6
+                ? v5ModelKey
+                : !v7
+                  ? v6ModelKey
+                  : v7ModelKey;
     const ratings = rebuildLadder(legacy, games, previousKey);
     rows("DELETE FROM models");
     for (const { stats, updated } of ratings) store.storeModel(stats, updated);

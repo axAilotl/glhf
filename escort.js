@@ -104,9 +104,28 @@ export function followStep(s, plan, burn) {
   return hit;
 }
 
+// help and follow reach a worker beside the end of your line, or beside you
+// if you lead nobody.
+const joinsAt = (s, a) => line(s, a).at(-1)?.pos ?? a.pos;
+const tile = (p) => JSON.stringify(p);
+export const lineEndText = (end) =>
+  "the end of your line: " + end.name + " at " + tile(end.pos);
+
+// Why help or follow cannot take this worker, when the reason is where it
+// stands. Other refusals return nothing.
+export function joinRefusal(s, a, action, target) {
+  if (action !== "help" && action !== "follow") return;
+  const w = s.workers.find((v) => v.hp && same(v.pos, target));
+  const kind = action === "help" ? !w?.group : w?.group === w?.id;
+  if (!w || w.leader || !kind || adjacent(w.pos, joinsAt(s, a))) return;
+  const end = line(s, a).at(-1);
+  return end
+    ? `${action} reaches a worker beside ${lineEndText(end)}. ${w.name} at ${tile(w.pos)} is not beside it.`
+    : `${action} reaches a worker beside you. ${w.name} at ${tile(w.pos)} is not.`;
+}
+
 export function escortOptions(s, a, add) {
-  const convoy = line(s, a);
-  const tail = convoy.at(-1)?.pos ?? a.pos;
+  const tail = joinsAt(s, a);
   for (const w of s.workers) {
     if (w.leader === a.id) add("stay", w.pos);
     if (w.leader || !adjacent(w.pos, tail)) continue;

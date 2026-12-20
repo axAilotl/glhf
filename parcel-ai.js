@@ -1,3 +1,4 @@
+import { isSquad, squadResult } from "./modes/scenarios.js";
 // One-shot AI desk scriptwriter for newly completed qualifying matches.
 // Follows GLHF's strict prompt hygiene: only server-owned game facts, seat
 // codes, chassis and numeric scores reach the models. Player and venue names
@@ -5,7 +6,7 @@
 import { deepseek, colorTokens } from "./broadcast-ai.js";
 import { chassis } from "./catalog.js";
 import { inkling, maxTokens, spokenLine } from "./director.js";
-import { modes } from "./foundry/recipes.js";
+import { matchModes as modes } from "./arenas.js";
 
 export function segmentCueCard(segment, tape) {
   const seats = Object.values(tape.deltas[0].seats);
@@ -30,8 +31,9 @@ export function segmentCueCard(segment, tape) {
     disabled,
     scoreBefore: `${segment.teams.A.scoreBefore}-${segment.teams.B.scoreBefore}`,
     scoreAfter: `${segment.teams.A.scoreAfter}-${segment.teams.B.scoreAfter}`,
-    finalScore:
-      segment.mode === "escort"
+    finalScore: isSquad(segment.mode)
+      ? squadResult(segment.mode, segment.winner)
+      : segment.mode === "escort"
         ? `${segment.aboard}/4 aboard`
         : `${segment.teams.A.final}-${segment.teams.B.final}`,
     winner: segment.winner,
@@ -57,6 +59,8 @@ function buildFactSheet(card) {
     parts.push(`Knocked out: ${card.disabled.join(" and ")}.`);
   if (card.mode === "Last Bus") {
     parts.push(`Bus result: ${card.finalScore}.`);
+  } else if (card.mode === modes.drill || card.mode === modes.overtime) {
+    parts.push(`Squad outcome: ${card.finalScore}.`);
   } else {
     parts.push(
       `Score changed ${card.scoreBefore} to ${card.scoreAfter}. Final: ${card.finalScore}, winner: ${card.winner}.`,
@@ -99,7 +103,7 @@ function localizeLine(value, tape) {
     ...zones.map((z, i) => ["Zone" + (i + 1), z.name]),
   ]);
   const text = value.replace(
-    /\b([AB][123]|Zone[123])\b/g,
+    /\b(A[1-6]|B[123]|Zone[123])\b/g,
     (key) => labels[key] ?? key,
   );
   return text.length <= 150 && !/[\p{Cc}\p{Cf}]/u.test(text) ? text : value;

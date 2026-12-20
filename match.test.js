@@ -826,3 +826,28 @@ test("a courier and a worker can be hit in the same patrol and both impacts surv
   assert.match(both.patrolReport, /A1 −1 HP/);
   assert.equal(both.lastEvent.announcement, both.patrolReport);
 });
+
+test("a walk longer than the budget says why Sprint is not in it", () => {
+  const s = fixture("ctf", {}, "Biscuit");
+  const a = s.seats.find((u) => u.id === s.activeSeat);
+  const walk = (allowSprint) => () =>
+    playMatch(s, {
+      action: "move_path",
+      steps: Array(a.maxMoves + 1).fill("south"),
+      allowSprint,
+    });
+  const budget = (n) =>
+    `Path exceeds the available movement budget. ${a.maxMoves + 1} steps requested, ${n} moves available.`;
+  assert.throws(walk(false), {
+    message: budget(a.maxMoves) + " Sprint needs allowSprint:true.",
+  });
+  a.flag = "B";
+  assert.throws(walk(true), {
+    message: budget(a.maxMoves) + " No Sprint: Flag aboard.",
+  });
+  a.flag = null;
+  a.actionsLeft = 0;
+  assert.throws(walk(true), {
+    message: budget(a.maxMoves) + " No Sprint: Action spent.",
+  });
+});

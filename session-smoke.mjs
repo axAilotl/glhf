@@ -238,6 +238,7 @@ try {
   const after = await read(base);
   const named = (list) =>
     list.filter((m) => ["GPT", "Claude"].includes(m.model.family));
+  assert.deepEqual(named(after.provisionalModels), named(before.provisionalModels));
   assert.deepEqual(named(after.models), named(before.models), "Elo moved");
   const open = strip([page, after, done]);
   for (const secret of [gameKey, code.A, code.B, ...tickets, gus.ticket])

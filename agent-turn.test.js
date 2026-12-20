@@ -203,6 +203,38 @@ test("configured clocks apply in lobby and play including zero extra time", () =
   }
 });
 
+test("a turn closes once moves, Sprint and action are spent, and the next clock starts at once", () => {
+  const { r, play } = game("dom", 30000);
+  const within45s = (before) =>
+    r.deadline >= before + 45000 && r.deadline <= Date.now() + 45000;
+  // Moves, Sprint and the action all spent: no wait needed.
+  const spent = seatView(r, "A1").options.routes.find(
+    (x) => !x.movesLeft && !x.sprintLeft && !x.actionsLeft,
+  );
+  const before = Date.now();
+  const { moveResult } = play({
+    action: "move_path",
+    steps: spent.steps,
+    allowSprint: spent.allowSprint,
+  });
+  assert.equal(moveResult.stop, "exhausted");
+  assert.equal(moveResult.turnEnded, true);
+  assert.equal(r.state.activeSeat, "B1");
+  assert.ok(within45s(before));
+});
+
+test("a stuck courier with only wait and swap left keeps its turn until wait", () => {
+  const { r, play } = game("dom");
+  const a = r.state.seats.find((x) => x.id === "A1");
+  Object.assign(a, { stun: 1, movesLeft: 0, sprintLeft: 0 });
+  const { options } = seatView(r, "A1");
+  assert.deepEqual(Object.keys(options.targets), ["wait", "swap"]);
+  assert.equal(options.routes.length, 0);
+  // Swapping gear is still a legal choice, so the turn stays open.
+  assert.equal(play({ action: "swap" }).moveResult.next, "play");
+  assert.equal(play({ action: "wait" }).moveResult.next, "observe");
+});
+
 test("a game-ending action directs the runner to finish even when turn index is unchanged", () => {
   const { r, play } = game("hill");
   let result;

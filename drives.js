@@ -13,11 +13,13 @@ export const sizeOf = {
 // What a chassis moves on sets its price for rubble, whether belts carry it,
 // the connectors it can use besides lifts and ramps, and how far a push sends
 // it. Only a drive that floats lands softly without express suspension.
+// Tracks and hover ignore the ground: rubble costs them nothing extra and belts
+// do not carry them.
 export const drives = {
   wheels: { rubble: 2, belts: true, climbs: [] },
   "two legs": { rubble: 2, belts: true, climbs: ["stairs", "ladders"] },
   "four legs": { rubble: 1, belts: true, climbs: ["stairs"] },
-  tracks: { rubble: 1, belts: true, climbs: ["stairs"] },
+  tracks: { rubble: 1, belts: false, climbs: ["stairs"] },
   "strut legs": { rubble: 1, belts: true, climbs: ["stairs"] },
   hover: { rubble: 1, belts: false, climbs: [], floats: true, slide: 2 },
 };

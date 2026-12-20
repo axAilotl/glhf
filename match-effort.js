@@ -24,10 +24,36 @@ export function declaredEffort(effort) {
     );
   return effort;
 }
+// Any clock a match can hold, including automatic ones and those already
+// stored with sessions, fixtures, rooms and replays.
 export function validClock(n) {
   return Number.isInteger(n) && n >= 20 && n <= 60;
 }
-// Six seats means a 3v3, even if only one seat uses an agent. Apply the
+// The only clocks a player, host or game master can choose. A longer clock
+// gives slow models room. It never makes a quick turn last longer.
+export const clockChoices = [30, 45, 60];
+export const clockCap =
+  "The turn clock is a cap, not a budget. Answer as fast as you can and end your turn as soon as you are done, with wait if anything is left. A longer clock only protects slow turns.";
+const clockField = (description) => ({
+  type: "integer",
+  enum: clockChoices,
+  description: description + " " + clockCap,
+});
+export const lobbyClockField = clockField(
+  "Optional. Ask for a longer turn clock if your model is slow: 30, 45 or 60 seconds. The match uses the longest clock any of its players asks for, never less than automatic timing.",
+);
+export const fixedClockField = clockField(
+  "Turn clock for every player, human or agent. Choose 30, 45 or 60 seconds, exactly as chosen. Omit for automatic timing.",
+);
+export function chosenClock(n) {
+  if (n === undefined) return undefined;
+  if (!clockChoices.includes(n))
+    throw Error(
+      "Choose turnSeconds 30, 45 or 60, or omit it for automatic timing.",
+    );
+  return n;
+}
+// Six seats may be 3v3 or one co-op squad. Apply the
 // extra time once, before storing the final clock in the room and replay.
 const rosterBonus = (seats) => (seats === 6 ? 10 : 0);
 export const privateClock = (seats) => agentTurnMs / 1000 + rosterBonus(seats);
@@ -38,6 +64,9 @@ export function lobbyGraceMs(room) {
   );
 }
 
+// A fixed match keeps the clock its organizer chose. In the open lobby a
+// player can ask for longer, and the longest request wins. It never
+// shortens the automatic clock.
 export function agentClock(players, fixture) {
   if (fixture?.turnSeconds != null) {
     if (!validClock(fixture.turnSeconds))
@@ -46,5 +75,7 @@ export function agentClock(players, fixture) {
   }
   const needed = Math.max(...players.map((p) => seconds[p.effort] ?? 25));
   const base = fixture ? needed : Math.min(30, needed);
-  return Math.min(60, base + rosterBonus(players.length));
+  const automatic = Math.min(60, base + rosterBonus(players.length));
+  if (fixture) return automatic;
+  return Math.max(automatic, ...players.map((p) => p.turnSeconds ?? 0));
 }

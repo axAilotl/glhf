@@ -1,8 +1,9 @@
+import { isSquad, isCoop, squadResult } from "./modes/scenarios.js";
 // Build a self-contained Parcel Center broadcast segment blueprint from a
 // completed public Arena recording. Deterministic and pure: runs in both the
 // Worker (when a match finishes or during archive backfill) and the browser.
 import { modelLabel } from "./arena-public.js";
-import { modes } from "./arenas.js";
+import { matchModes as modes } from "./arenas.js";
 import { floorOf } from "./board.js";
 import { reactionTo } from "./booth-reactions.js";
 import { replayTrack } from "./broadcast.js";
@@ -599,7 +600,14 @@ function buildCard(clip, finalFrame, beforeKey, afterKey, star, teams, turns) {
   const modeLabel = modes[mode] || mode;
   const disabled = afterKey.lastEvent?.disabled ?? [];
   const rows = [];
-  if (mode === "escort") {
+  if (isSquad(mode)) {
+    rows.push(["CREW", clipText(teams.A.label, 18)]);
+    rows.push(
+      mode === "drill"
+        ? ["HVAC", finalFrame.mission.charge + "/3"]
+        : ["WAVES", finalFrame.mission.cleared + "/5"],
+    );
+  } else if (mode === "escort") {
     rows.push(["CREW", clipText(teams.A.label, 18)]);
     rows.push(["WORKERS", `${finalFrame.aboard ?? 0} / 4 ABOARD`]);
   } else {
@@ -625,7 +633,10 @@ function buildCard(clip, finalFrame, beforeKey, afterKey, star, teams, turns) {
   }
   let stampText;
   let stampColor = "#ff5326";
-  if (mode === "escort") {
+  if (isSquad(mode)) {
+    stampText = squadResult(mode, finalFrame.winner).toUpperCase();
+    if (finalFrame.winner === "A") stampColor = "#1436ff";
+  } else if (mode === "escort") {
     stampText = finalFrame.winner === "A" ? "DELIVERED" : "BUS LEFT";
     stampColor = finalFrame.winner === "A" ? "#1436ff" : "#ff5326";
   } else if (finalFrame.winner === "draw") {
@@ -671,10 +682,9 @@ function buildLocalLines(
   const boothColor = booth.find((l) => l.host === "color")?.text;
   const disabled = afterKey.lastEvent?.disabled ?? [];
 
-  const matchup =
-    afterKey.mode === "escort"
-      ? `${teams.A.label} on ${venue}`
-      : `${teams.A.label} against ${teams.B.label} in ${modeLabel}`;
+  const matchup = isCoop(afterKey.mode)
+    ? `${teams.A.label} on ${venue}`
+    : `${teams.A.label} against ${teams.B.label} in ${modeLabel}`;
 
   const introText =
     treatment === "mic-up" && comms.length
@@ -714,6 +724,18 @@ function buildLocalLines(
   let replayText;
   if (disabled.length >= 2 && star) {
     replayText = `Look at the angle from ${star.name} on ${star.bot}, taking out ${disabled.length} at once.`;
+  } else if (isSquad(afterKey.mode)) {
+    replayText =
+      afterKey.mode === "drill"
+        ? "The HVAC count is " +
+          afterKey.mission.charge +
+          " of three in round " +
+          clip.round +
+          "."
+        : afterKey.mission.cleared +
+          " waves clear with " +
+          afterKey.seats.filter((a) => a.hp).length +
+          " couriers still up.";
   } else if (afterKey.mode === "escort") {
     replayText = `Round ${clip.round} at ${venue}, ${afterKey.aboard} of 4 workers secured.`;
   } else if (
@@ -956,8 +978,7 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
     finalFrame.seats.filter((s) => s.team === "A").length,
     finalFrame.seats.filter((s) => s.team === "B").length,
   );
-  const format =
-    finalFrame.mode === "escort" ? "CO-OP" : `${teamSize}v${teamSize}`;
+  const format = isCoop(finalFrame.mode) ? "CO-OP" : `${teamSize}v${teamSize}`;
 
   const spark = buildSpark(lead, beforeKey, afterKey);
   const card = buildCard(
@@ -1003,6 +1024,9 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
     round: lead.round,
     winner: finalFrame.winner,
     aboard: finalFrame.aboard ?? 0,
+    ...(isSquad(finalFrame.mode) && {
+      progress: finalFrame.mission.charge ?? finalFrame.mission.cleared,
+    }),
     teams,
     star,
     comms,

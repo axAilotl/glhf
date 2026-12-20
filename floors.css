@@ -1,5 +1,4 @@
-.express-fleet,
-.landings {
+.express-fleet {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
@@ -108,6 +107,7 @@
 }
 .modes button,
 .deck-buttons button {
+  transition: none;
   padding: 6px 10px;
   font-size: 14px;
   gap: 5px;
@@ -354,15 +354,6 @@
   color: #833407;
   border-radius: 4px;
 }
-.landings {
-  margin-block: 6px;
-  gap: 4px;
-}
-.landings [data-exit] {
-  font: var(--mono);
-  font-size: 12px;
-  min-height: 36px;
-}
 .playing + aside:has(.active-effects) {
   gap: 9px;
 }
@@ -412,5 +403,56 @@
   .round b {
     font-size: 10px;
     padding-inline: 5px;
+  }
+}
+.deck-covered {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+  border: 1px solid white;
+  border-radius: 50%;
+  color: white;
+  background: #922633;
+  box-shadow: 0 1px 3px #191a1855;
+  pointer-events: none;
+}
+.deck-covered svg {
+  width: 100%;
+  height: 100%;
+  padding: 2px;
+  stroke-width: 2.5;
+  display: block;
+}
+.deck-covered[data-piece="worker"] {
+  background: #116346;
+}
+.deck-covered[data-piece="bot"],
+.deck-covered[data-piece="double"] {
+  background: #087d9e;
+}
+.deck-covered[data-piece="you"] {
+  background: #bc3908;
+  font: 700 10px/16px Barlow, sans-serif;
+  width: 26px;
+  border-radius: 9px;
+  text-align: center;
+}
+.deck-covered[data-piece="parcel"],
+.deck-covered[data-piece="dock"] {
+  color: #191a18;
+  background: #ffce34;
+  border-radius: 4px;
+}
+.deck-covered[data-piece="dock"] {
+  background: #47dc9b;
+}
+@media (max-width: 600px) {
+  .deck-covered:not([data-piece="you"]) {
+    width: 15px;
+    height: 15px;
+  }
+  .deck-covered svg {
+    padding: 1px;
   }
 }

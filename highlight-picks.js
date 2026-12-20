@@ -1,3 +1,4 @@
+import { isCoop } from "./modes/scenarios.js";
 // Rank the captured frames. No turn simulation, inference, re-scoring or
 // audience-submitted text is used to decide who won.
 import { has } from "./board.js";
@@ -136,6 +137,24 @@ export function moment(s, before, call, booth, losses = []) {
   const { A, B } = s.score;
   if (s.phase === "ended" && upset(s))
     return [125, "Upset", "Team " + s.winner + " wins with a lower model tier"];
+  if (s.mode === "drill") {
+    if (s.winner === "A")
+      return [117, "Extraction", "Records delivered to the loading dock"];
+    if (s.mission.charge === 3 && before.mission.charge < 3)
+      return [107, "Unlock", "Three closes on both HVAC plates"];
+  }
+  if (s.mode === "overtime" && s.mission.cleared > before.mission.cleared)
+    return [
+      84 + s.mission.cleared * 5,
+      "Wave clear",
+      "Wave " +
+        s.mission.cleared +
+        " held · " +
+        s.seats.filter((a) => a.hp).length +
+        " still up",
+    ];
+  if (s.mode === "flights" && (A !== before.score.A || B !== before.score.B))
+    return [109, "Departure", "Gate delivery · " + A + "–" + B];
   const exchange = trade(s, before, player, old, losses);
   if (exchange) return exchange;
   if (s.aboard > before.aboard)
@@ -198,7 +217,7 @@ export function moment(s, before, call, booth, losses = []) {
     s.phase === "ended" &&
     Math.abs(A - B) <= 1 &&
     ["A", "B"].includes(s.winner) &&
-    s.mode !== "escort"
+    !isCoop(s.mode)
   )
     return [
       95,
@@ -206,6 +225,7 @@ export function moment(s, before, call, booth, losses = []) {
       "Team " + s.winner + " takes it · " + A + "–" + B,
     ];
   if (
+    !isCoop(s.mode) &&
     s.score[lead] > s.score[rival] &&
     before.score[lead] <= before.score[rival]
   )

@@ -15,6 +15,9 @@ export const surface = (s, p) =>
 export const floorTile = (s, p) =>
   inside(s.board, p) &&
   !has(s.board.walls, p) &&
+  (!s.board.fence ||
+    (!has(s.board.fence, p) &&
+      (s.mission.gateOpen || !same(s.board.gate, p)))) &&
   !has(s.board.voids, p) &&
   !has(s.crates, p);
 export const open = (s, p) => floorTile(s, p) && !unitAt(s, p);
@@ -57,12 +60,11 @@ export function load(s, a, u) {
   u.pos = null;
   a.sprintLeft = 0;
 }
-export function unload(s, a, target) {
+export function unload(s, a, target, impact = 0) {
   const u = [...s.workers, ...s.patrol].find((u) => u.id === a.carry.id);
   a.carry = null;
-  u.pos = surface(s, target);
-  if (!same(target, u.pos)) damage(s, u, 1);
-  if (u.hp) contact(s, u);
+  const to = surface(s, target);
+  displace(s, { u, to, fall: !same(target, to), impact });
 }
 
 export function damage(s, u, n) {
@@ -166,11 +168,12 @@ export function push(s, moves) {
   for (const move of moves) displace(s, move);
   if (moves.length === 1) glide(s, moves[0]);
 }
-export function displace(s, { u, to, fall }) {
+export function displace(s, { u, to, fall, impact = 0 }) {
   sever(s, u);
   if (u.team) dropCargo(s, u);
   u.pos = to;
-  if (fall && !landsSafely(u.bot)) damage(s, u, 1);
+  const loss = impact + (fall && !landsSafely(u.bot) ? 1 : 0);
+  if (loss) damage(s, u, loss);
   if (u.hp) contact(s, u);
 }
 // Nothing under a hover drive grips the floor. Pushed on its own it keeps

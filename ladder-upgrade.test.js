@@ -391,3 +391,50 @@ test("v5 combines Amazon 1.0 and Ergo, keeping the original first seed and repla
     assert.deepEqual(recordedProfile(bare), bare);
   }
 });
+
+test("v7 joins Direct Flash with 4.1 Flash once and preserves raw tape identity", (t) => {
+  const q = new QueueStore(memoryStorage(t));
+  const bare = {
+    family: "DeepSeek",
+    version: "Flash",
+    tier: "standard",
+    key: "deepseek|flash",
+  };
+  for (const model of [bare, tape.plain])
+    q.storeModel({ model, rating: 1216, wins: 1, losses: 0, draws: 0 }, 3);
+  q.storeModel(
+    { model: tape.terra, rating: 1170, wins: 0, losses: 2, draws: 0 },
+    3,
+  );
+  record(q, 1, bare, tape.terra, "A");
+  record(q, 2, tape.plain, tape.terra, "A");
+  q.rows("DROP TABLE model_snapshot_v7");
+  for (let i = 0; i < 2; i++) {
+    const db = new QueueStore(q.storage);
+    assert.deepEqual(db.model(bare), db.model(tape.plain));
+    assert.equal(db.model(bare).rating, 1231);
+    assert.equal(db.model(bare).wins, 2);
+    assert.deepEqual(recordedProfile(bare), bare);
+    assert.equal(db.rows("SELECT * FROM model_snapshot_v7").length, 3);
+  }
+});
+
+test("v8 renames Nemotron Ultra once without changing Elo or the original recording", (t) => {
+  const q = new QueueStore(memoryStorage(t));
+  const short = {
+    family: "Nemotron",
+    version: "3 Ultra",
+    key: "nemotron|3-ultra",
+    tier: "standard",
+  };
+  q.storeModel({ model: short, rating: 1217, wins: 1, losses: 0, draws: 0 }, 3);
+  q.rows("DROP TABLE model_snapshot_v8");
+  for (let i = 0; i < 2; i++) {
+    const db = new QueueStore(q.storage);
+    const row = db.model(short);
+    assert.equal(row.model.key, "nemotron|3-ultra-550b-a55b");
+    assert.equal(row.rating, 1217);
+    assert.deepEqual(recordedProfile(short), short);
+    assert.equal(db.rows("SELECT id FROM model_snapshot_v8")[0].id, short.key);
+  }
+});

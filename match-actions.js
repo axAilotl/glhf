@@ -1,12 +1,15 @@
+import { canScan, scan } from "./modes/operations.js";
 import { stomp, stompPlan } from "./match-stomp.js";
 import { escortOptions, escortAction, adjacent, line, park } from "./escort.js";
 import { handoff, handoffTargets, cargoAt, other } from "./modes/ctf.js";
 import { has, same, distance, floorOf, offset, atFloor } from "./board.js";
 import { inside } from "./board-size.js";
+import { throwDamage } from "./catalog.js";
 import { cardinal } from "./units.js";
 import { airRoutes } from "./air-paths.js";
 import { clearLine } from "./patrol.js";
-import { isRadial, areaRivals } from "./match-area.js";
+import { isRadial, areaHits, punchLine } from "./match-area.js";
+import { headings } from "./ground.js";
 import { jump as hop, kitStats, trampleCooldown } from "./match-kit.js";
 import { shell } from "./blast.js";
 import {
@@ -30,6 +33,7 @@ export function actionTargets(s, a) {
   const t = { wait: [a.pos], swap: [a.pos] };
   if (!a.actionsLeft) return t;
   const add = (key, p) => (t[key] ??= []).push(p);
+  if (canScan(s, a)) add("scan", a.pos);
   if (a.boxes) add("box", a.pos);
   if (s.mode === "escort") escortOptions(s, a, add);
   if (s.mode === "ctf") for (const p of handoffTargets(s, a)) add("handoff", p);
@@ -115,9 +119,30 @@ function throughSight(s, a, gear, add) {
     obstacles = [...b.walls, ...b.voids, ...s.crates];
   const visible = (p) =>
     p && distance(p, a.pos) <= range && clearLine(a.pos, p, obstacles, b);
+  // The pull needs the line itself clear: a unit on the way, or standing on
+  // the cargo, blocks it like a wall.
   if (gear === "Magnet") {
-    const p = s.mode === "ctf" ? s.flags[other(a.team)].at : s.parcel;
-    if (visible(p)) add("use", p);
+    const p =
+      s.mode === "ctf"
+        ? s.flags[other(a.team)].at
+        : s.mode === "flights"
+          ? s.mission.cases[a.team]
+          : s.parcel;
+    const units = occupied(s).map((u) => u.pos);
+    if (
+      visible(p) &&
+      !unitAt(s, p) &&
+      clearLine(a.pos, p, [...obstacles, ...units], b)
+    )
+      add("use", p);
+    return;
+  }
+  // One target per direction: the tile beside you, whoever stands there.
+  if (gear === "Boinger") {
+    for (const d of cardinal) {
+      const [p] = punchLine(s, a.pos, d);
+      if (p) add("use", p);
+    }
     return;
   }
   if (gear === "Hotfix") {
@@ -185,6 +210,8 @@ export function interact(s, a, action, p) {
     case "dispatch":
     case "restart":
       return escortAction(s, a, action, p);
+    case "scan":
+      return scan(s, a);
     case "handoff":
       return handoff(s, a, p);
     case "box":
@@ -202,16 +229,25 @@ export function interact(s, a, action, p) {
     case "shove":
     case "throw": {
       const d = [Math.sign(p[0] - a.pos[0]), Math.sign(p[1] - a.pos[1])];
-      push(s, pushPlan(s, surface(s, p), d));
+      const moves = pushPlan(s, surface(s, p), d);
+      let message = "Moved the line.";
+      if (action === "throw") {
+        // The push plan keeps references to the units, farthest first. Claim
+        // the landing before a disabled carrier looks for a free drop tile.
+        const struck = moves.at(-1);
+        message = `Air freight. ${a.carry.id} −${throwDamage} HP.`;
+        if (struck) {
+          struck.impact = throwDamage;
+          message += ` ${struck.u.id} −${throwDamage} HP.`;
+        }
+        unload(s, a, p, throwDamage);
+      }
+      push(s, moves);
       const slid = s.lastEvent.slides?.map(
         ({ id, path }) =>
           ` ${s.seats.find((u) => u.id === id).name} slid ${path.length} tiles.`,
       );
-      if (action === "throw") unload(s, a, p);
-      return (
-        (action === "throw" ? "Air freight." : "Moved the line.") +
-        (slid?.join("") ?? "")
-      );
+      return message + (slid?.join("") ?? "");
     }
     case "grapple":
     case "jump":
@@ -276,8 +312,9 @@ export function interact(s, a, action, p) {
         if ((v.team || v.kind === "double") && adjacent(u.pos, v.pos))
           circuit.add(v);
     for (const v of circuit) damage(s, v, kit.damage);
-  } else if (isRadial(gear)) {
-    const hits = areaRivals(s, a, occupied(s));
+  } else if (gear === "Boinger") return punch(s, a, p, kit.damage);
+  else if (isRadial(gear)) {
+    const hits = areaHits(s, a, occupied(s));
     for (const u of hits) damage(s, u, kit.damage);
     return (
       gear + " · " + (hits.length === 1 ? "1 hit." : hits.length + " hits.")
@@ -288,6 +325,40 @@ export function interact(s, a, action, p) {
       target.stun = Math.max(target.stun ?? 0, kit.stun);
   }
   return gear + " at " + p + ".";
+}
+// Every unit on the line takes the hit. Then each survivor is pushed one tile
+// on, the far one first so the near one has room. Each push is a shove of that
+// unit alone: a shield, Stampede or anything behind it holds it in place, and
+// a ledge drops it with its fall damage.
+function punch(s, a, p, n) {
+  const d = [Math.sign(p[0] - a.pos[0]), Math.sign(p[1] - a.pos[1])];
+  const struck = punchLine(s, a.pos, d).flatMap((at) => {
+    const u = unitAt(s, at);
+    return u?.hp ? [{ u, from: at, hp: u.hp }] : [];
+  });
+  for (const { u } of struck) damage(s, u, n);
+  for (const hit of [...struck].reverse()) {
+    const plan = hit.u.hp && pushPlan(s, hit.u.pos, d);
+    if (plan?.length !== 1) continue;
+    hit.fall = plan[0].fall;
+    push(s, plan);
+  }
+  // The loss counts the fall and anything on the landing tile too.
+  const hits = struck.map(
+    ({ u, from, hp, fall }) =>
+      `${u.id} lost ${hp - u.hp} HP and ` +
+      (!u.hp
+        ? fall
+          ? "was knocked out by the fall."
+          : "was knocked out."
+        : same(u.pos, from)
+          ? "held its ground."
+          : floorOf(u.pos) !== floorOf(from)
+            ? `fell to ${u.pos}.`
+            : `was pushed to ${u.pos}.`),
+  );
+  const dir = headings[cardinal.findIndex((c) => same(c, d))];
+  return `Boinger ${dir} · ${hits.join(" ") || "Nobody there."}`;
 }
 function jump(s, a, p, kind) {
   const victim = unitAt(s, p);

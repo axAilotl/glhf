@@ -104,11 +104,11 @@ export function legsOf(step, id) {
       slide: true,
     }));
   const e = step.after.lastEvent;
-  // Keep a stomp survivor on its tile until impact. A knocked-out unit
-  // that respawns immediately is still marked out in the recorded hit.
+  // Keep a stomp or Boinger survivor on its tile until impact. A knocked-out
+  // unit that respawns immediately is still marked out in the recorded hit.
   const impact = step.effects.find(
     (f) =>
-      ["trample", "Jetpack", "fall"].includes(f.kind) &&
+      ["trample", "Jetpack", "fall", "Boinger"].includes(f.kind) &&
       f.hits?.some((h) => h.id === id && !h.out),
   );
   if (impact && b) {

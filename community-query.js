@@ -1,5 +1,5 @@
 import { modelLabel } from "./arena-public.js";
-import { modes } from "./arenas.js";
+import { matchModes as modes } from "./arenas.js";
 import { goals } from "./game.js";
 import { validDay } from "./highlight-index.js";
 import { splitName } from "./model-names.js";

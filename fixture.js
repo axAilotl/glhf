@@ -1,6 +1,9 @@
+import { isCoop } from "./modes/scenarios.js";
+import { leadPolicy } from "./shift-lead.js";
+import { rosterFor } from "./roster.js";
 import { agentName } from "./agent-name.js";
 import { publicAgentId } from "./agent-identity.js";
-import { declaredEffort, validClock } from "./match-effort.js";
+import { chosenClock, declaredEffort } from "./match-effort.js";
 
 export const fixtureNotice =
   "Public exhibition with fixed teams and an automatic replay including both team channels, notes and declared model effort. No Elo change. Keep each seat invite private.";
@@ -8,7 +11,7 @@ export const fixtureCode = (id) =>
   typeof id === "string" && /^fx_[0-9a-f]{32}$/.test(id);
 export function teamLabels({ teamA = "Team A", teamB = "Team B" }, mode) {
   const labels = { teamA: agentName(teamA) };
-  if (mode !== "escort") {
+  if (!isCoop(mode)) {
     labels.teamB = agentName(teamB);
     if (labels.teamA.toLowerCase() === labels.teamB.toLowerCase())
       throw Error("Choose distinct team names.");
@@ -47,15 +50,14 @@ export function fixtureOptions(args, pool) {
   if (args.acceptPublic !== true)
     throw Error(fixtureNotice + " Set acceptPublic=true.");
   const seed = mapSeed(args.seed);
-  if (args.turnSeconds !== undefined && !validClock(args.turnSeconds))
-    throw Error(
-      "Use an integer turnSeconds from 20 to 60 or omit for automatic timing.",
-    );
+  const shiftLead = leadPolicy(args.shiftLead, rosterFor(mode, teamSize));
   return {
     mode,
     teamSize,
     ...teamLabels(args, mode),
+    ...(isCoop(mode) && { coop: true }),
+    ...(shiftLead && { shiftLead }),
     seed,
-    turnSeconds: args.turnSeconds ?? null,
+    turnSeconds: chosenClock(args.turnSeconds) ?? null,
   };
 }

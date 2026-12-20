@@ -13,7 +13,7 @@ import { matchFrames, normalizeMatchTape } from "./match-tape.js";
 import { priceArena } from "./route-budget.js";
 import { makeArena } from "./arenas.js";
 import { arenaPath } from "./board-size.js";
-import { same } from "./board.js";
+import { LAYERS, same } from "./board.js";
 
 const base = process.argv[2] || "http://127.0.0.1:8787";
 assert.ok(
@@ -162,6 +162,151 @@ async function walk(p, call, zone) {
   );
   return next;
 }
+// Aim at real screen positions. The marker itself has no pointer events,
+// so these clicks go through the same 3D picking as a human's.
+async function targeting() {
+  const p = await page();
+  await p.emulateMedia({ reducedMotion: "reduce" });
+  const target = async (tile, hint, click = true) => {
+    const dot = p.locator(`[data-board-target="${tile}"]`);
+    await dot.scrollIntoViewIfNeeded();
+    const b = await dot.boundingBox();
+    const x = b.x + b.width / 2,
+      y = b.y + b.height / 2;
+    await p.mouse.move(x, y);
+    await p.locator(".route-tip, #mp-hint").filter({ hasText: hint }).waitFor();
+    assert.equal(await p.locator("dialog[open]").count(), 0);
+    if (click) await p.mouse.click(x, y);
+  };
+  const config = {
+    ...Object.fromEntries(LAYERS.map((k) => [k, []])),
+    layout: "Custom",
+    theme: "office",
+    floors: 2,
+    start: [5, 5],
+    packageAt: [7, 5, 1],
+    dock: [14, 1],
+    ramps: [[10, 6]],
+    workers: [
+      [5, 4],
+      [6, 5],
+      [5, 6, 1],
+    ],
+    voids: [
+      [5, 4, 1],
+      [6, 4, 1],
+      [7, 4, 1],
+      [6, 6, 1],
+    ],
+    dronesAt: [[5, 8]],
+    count: 0,
+    bot: "Overhead",
+    utility: "Forklift",
+    gear: "Forklift",
+    liveAI: false,
+  };
+  await p.addInitScript((cfg) => {
+    localStorage.config = JSON.stringify(cfg);
+  }, config);
+  await p.goto(base);
+  await p.click("#go");
+  await p
+    .locator(".board-guide span:visible")
+    .filter({ hasText: /^X/ })
+    .first()
+    .waitFor();
+  await p
+    .locator(".board-guide span:visible")
+    .filter({ hasText: /^Y/ })
+    .first()
+    .waitFor();
+  await p.click('[data-action="use"]');
+  // The model on 6,5 overlaps the lift marker behind it.
+  await target([5, 4], /5,4 · Lift/);
+  await p.getByText(/Carrying worker/).waitFor();
+  await p.click('[data-action="wait"]');
+  await p.click('[data-action="throw"]');
+  await target([6, 5], /Throw · Push.*both −1 HP/, false);
+  await p.keyboard.press("Escape");
+  await p.locator("#cancel-aim").waitFor({ state: "hidden" });
+  // The equipped Forklift can throw straight at an occupied square.
+  await target([6, 5], /Throw · Push/);
+  await p.locator(".feed small").filter({ hasText: "throw" }).waitFor();
+  await p.click('[data-action="wait"]');
+  await p.click('[data-action="special"]');
+  for (const key of ["2", "1", "0"]) {
+    await p.keyboard.press(key);
+    await p
+      .locator(
+        `[data-floor-view][aria-keyshortcuts="${key}"][aria-pressed="true"]`,
+      )
+      .waitFor();
+  }
+  await p.setViewportSize({ width: 390, height: 844 });
+  // Wait for the board's ResizeObserver to reproject the targets.
+  await p.waitForFunction(() => {
+    const canvas = document.querySelector("#stage canvas");
+    return canvas.width === canvas.clientWidth && canvas.width <= 390;
+  });
+  await target([4, 5], /L0 · 4,5 · Jump/);
+  await p.locator(".feed small").filter({ hasText: "special" }).waitFor();
+
+  await p.setViewportSize({ width: 1440, height: 940 });
+  await p.goto(base);
+  await p.click("#go");
+  await p.click('[data-slot="Glock"]');
+  await target([5, 8], /Glock.*3 HP/);
+  await p
+    .locator('[data-slot="Glock"]')
+    .filter({ hasText: "7/8 ammo" })
+    .waitFor();
+
+  const room = check(
+    await post("/arena", {
+      generate: { mode: "hill" },
+      teamSize: 1,
+      opener: "A",
+      turnSeconds: 60,
+    }),
+  );
+  const call = actor(room, "host"),
+    other = actor(room, "B1");
+  let v = check(
+    await call("loadout", {
+      revision: room.revision,
+      bot: "Overhead",
+      weapon: "Glock",
+      utility: "Jetpack",
+    }),
+  );
+  v = check(await other("ready", { revision: v.revision, ready: true }));
+  v = check(await call("ready", { revision: v.revision, ready: true }));
+  v = check(await call("launch", { revision: v.revision }));
+  assert.ok(v.deadline - Date.now() > 55000);
+  const tile = v.options.targets.jump.find((t) =>
+    v.options.routes.some((r) => same(t, r.to)),
+  );
+  assert.ok(tile);
+  await p.goto(base + "/multiplayer#" + room.id + "/" + room.key);
+  await p.locator('[data-do="jump"]').waitFor();
+  await p.keyboard.press("2");
+  await p.locator('[data-deck="both"][aria-pressed="true"]').waitFor();
+  await p.keyboard.press("0");
+  await p.locator('[data-deck="0"][aria-pressed="true"]').waitFor();
+  await p.click('[data-do="jump"]');
+  await target(tile, /Jump/);
+  const after = await until(async () => {
+    const next = check(await call("observe"));
+    return next.seq > v.seq && next;
+  });
+  assert.equal(after.lastEvent.action, "jump");
+  assert.deepEqual(after.seats.find((a) => a.id === "A1").pos, tile);
+  await p.close();
+  console.log(
+    "Solo lift, direct throw, phone jump, weapon swap and multiplayer jump on a walkable tile passed",
+  );
+}
+
 async function soloRoutes() {
   for (const [parcel, obstruction, n] of [
     [12, false, 6],
@@ -434,6 +579,25 @@ async function mixed() {
   const spectator = await page(1200);
   await spectator.goto(base + "/multiplayer#" + id + "/" + info.invites.watch);
   await spectator.locator("#mp-board").waitFor();
+  // Switching focus keeps the other deck's couriers on the board. Both
+  // restores the automatic cutaway and removes the off-deck label treatment.
+  const visibleSeats = check(await watch("observe")).seats.filter((a) => a.pos);
+  for (const floor of [1, 0, "both"]) {
+    const button = spectator.locator(`[data-deck="${floor}"]`);
+    await button.click();
+    assert.equal(await button.getAttribute("aria-pressed"), "true");
+    const dimmed = visibleSeats.filter(
+      (a) => floor !== "both" && (a.pos[2] ?? 0) !== floor,
+    );
+    assert.equal(
+      await spectator.locator(".mp-labels .seat-badge").count(),
+      visibleSeats.length,
+    );
+    assert.equal(
+      await spectator.locator(".mp-other-deck .seat-badge").count(),
+      dimmed.length,
+    );
+  }
   await spectator
     .getByText("We should have emailed.", { exact: false })
     .first()
@@ -555,10 +719,8 @@ async function sixes() {
   await phone.emulateMedia({ reducedMotion: "reduce" });
   await host.goto(base + "/multiplayer");
   await host.click("#format-3");
-  assert.ok(await host.locator("#create-arena").isDisabled());
-  await host.getByText("3v3 needs a large map.").waitFor();
-  await screenshot(host, "3v3-needs-map");
-  await host.click("#use-large");
+  assert.equal(await host.inputValue("#quick-size"), "large");
+  assert.ok(await host.isDisabled('#quick-size option[value="compact"]'));
   await host.locator("#create-arena:enabled").waitFor();
   assert.equal(await host.locator(".assignment [data-seat]").count(), 6);
   for (const id of ["A2", "B2", "A3", "B3"])
@@ -567,7 +729,14 @@ async function sixes() {
   await fits(host, "3v3 setup");
   await screenshot(host, "3v3-format");
   await phone.goto(base + "/multiplayer");
+  // An edited map stays intact until the host explicitly chooses to replace it.
+  await phone.click("#open-foundry");
+  await phone.fill("#fy-name", "Keep my board");
+  await phone.locator("#fy-name").blur();
+  await phone.click("#fy-use");
   await phone.click("#format-3");
+  assert.ok(await phone.isDisabled("#create-arena"));
+  assert.equal(await phone.textContent(".sheet-label h2"), "Keep my board");
   await phone.locator("#use-large").waitFor();
   await fits(phone, "3v3 phone notice");
   await phone.locator(".format-picker").evaluate((el) => el.scrollIntoView());
@@ -974,6 +1143,7 @@ async function foundry() {
 }
 
 try {
+  if (!process.argv[3] || process.argv[3] === "targeting") await targeting();
   if (!process.argv[3] || process.argv[3] === "solo") await soloRoutes();
   if (!process.argv[3] || process.argv[3] === "mixed") await mixed();
   if (!process.argv[3] || process.argv[3] === "sixes") await sixes();

@@ -149,13 +149,15 @@ export class Matchmaker extends DurableObject {
   async status(ticket, ms = 0, cursor = {}) {
     this.queue.checkIn(ticket, Date.now());
     await this.sync();
-    const read = () => this.queue.status(ticket, Date.now(), cursor);
+    // A change to the draw is told once, in the reply that returns it.
+    const read = () =>
+      this.queue.told(this.queue.status(ticket, Date.now(), cursor));
     const row = read();
     if (!ms || !row.pollAfterMs) return row;
-    // Unread talk or an unmade choice is worth an answer now.
+    // Unread talk, a changed draw or an unmade choice is worth an answer now.
     const unread = cursor.inbox == null ? false : row.inbox > cursor.inbox;
     const undecided = row.status === "kit" && !row.ready;
-    if (unread || undecided) return row;
+    if (unread || undecided || row.drawChange) return row;
     await this.waiters.wait(
       ticket,
       row.status === "starting" ? Math.min(ms, row.pollAfterMs) : ms,

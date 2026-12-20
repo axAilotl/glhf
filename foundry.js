@@ -32,7 +32,7 @@ import { downloadMap, readMapFile } from "./map-file.js";
 import "./foundry.css";
 
 const savedKey = "glhf-arenas-1";
-function library() {
+export function savedArenas() {
   try {
     const saved = JSON.parse(localStorage.getItem(savedKey) || "[]");
     return Array.isArray(saved) ? saved : [];
@@ -162,7 +162,7 @@ export function openFoundry(initial, onUse, onShare) {
   el("use").hidden = !onUse;
   el("share").hidden = !onShare;
   function savedOptions() {
-    const entries = library();
+    const entries = savedArenas();
     el("saved").innerHTML = entries.length
       ? options(entries.map((b) => b.title))
       : choices(["Saved arenas"]);
@@ -315,7 +315,7 @@ export function openFoundry(initial, onUse, onShare) {
                 b.price.legs[0] +
                 " rounds &nbsp; Rotation · " +
                 b.price.legs[1];
-      hint.innerHTML = `<strong>${b.roundCap} rounds</strong><p>${turns} turns · up to ${matchMinutes(b.roundCap, n, n)} min with agents</p><div>${cost}</div><small>${b.hash.slice(0, 8)} · ${b.width} × ${b.height} × 2</small>`;
+      hint.innerHTML = `<strong>${b.roundCap} rounds</strong><p>${turns} turns · up to ${matchMinutes(b.roundCap, n)} min at the default clock</p><div>${cost}</div><small>${b.hash.slice(0, 8)} · ${b.width} × ${b.height} × 2</small>`;
     } else hint.textContent = issue.message;
     hint.classList.toggle("bad", !valid);
     el("details").hidden = !routes || !valid;
@@ -550,14 +550,14 @@ export function openFoundry(initial, onUse, onShare) {
   };
   el("bot").onchange = draw;
   click("save", () => {
-    const next = [valid, ...library().filter((v) => v.hash !== valid.hash)];
+    const next = [valid, ...savedArenas().filter((v) => v.hash !== valid.hash)];
     writeLibrary(next);
     savedOptions();
     status("Saved in this browser. Sharing is optional.");
   });
-  click("load", () => replace(normalizeArena(library()[+value("saved")])));
+  click("load", () => replace(normalizeArena(savedArenas()[+value("saved")])));
   click("delete", () => {
-    const list = library(),
+    const list = savedArenas(),
       n = +value("saved");
     if (confirm("Remove " + list[n].title + " from this browser?")) {
       list.splice(n, 1);

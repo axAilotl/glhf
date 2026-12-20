@@ -1,3 +1,11 @@
+import {
+  isCoop,
+  isSquad,
+  squadSizes,
+  departureRounds,
+  waves,
+} from "./modes/scenarios.js";
+import { leadPolicy } from "./shift-lead.js";
 import { publicAgentId } from "./agent-identity.js";
 import { agentName } from "./agent-name.js";
 import { normalizeArena } from "./arenas.js";
@@ -14,12 +22,13 @@ import { recordedProfile } from "./ladder.js";
 import { formatProblem, rosterFor, teamSizes } from "./roster.js";
 import { validClock, declaredEffort } from "./match-effort.js";
 import { fixtureTag } from "./fixture.js";
+import { unratedReason } from "./ranked-participation.js";
 import { turnBudget, turnMs } from "./turn-clock.js";
 
 // Geometry is immutable. Store just the fields that changed and individual
 // courier patches. No game engine, model or running timer during playback.
 const fields =
-  "phase activeSeat nextSeats round turnIndex score winner reason zoneIndex nextZoneIndex owners flags tiedCaptures parcel dock workers patrol patrolReport dispatched departure aboard crates crateHP repairs boosts ammoPacks pickups fires marks doubles".split(
+  "phase mission activeSeat nextSeats round turnIndex score winner reason zoneIndex nextZoneIndex owners flags tiedCaptures parcel dock workers patrol patrolReport dispatched departure aboard crates crateHP repairs boosts ammoPacks pickups fires marks doubles".split(
     " ",
   );
 const seatFields =
@@ -98,11 +107,16 @@ export function matchTape(room, entries) {
     initial: {
       board: s.board,
       ...(room.publicMatch &&
-        room.unratedSeats?.length && { unratedSeats: room.unratedSeats }),
+        room.unratedSeats?.length && {
+          unratedSeats: room.unratedSeats,
+          unratedReason: unratedReason(room),
+        }),
+      ...(room.shiftLeads && { shiftLeads: room.shiftLeads }),
       ...(room.publicMatch && s.fixture && { fixture: s.fixture }),
       brief,
       opener,
       clock: turnMs,
+      sharedClock: true,
       ...(room.agentGraceMs ? { agentGraceMs: room.agentGraceMs } : {}),
       rules: 1,
       ...(room.broadcast ? { broadcast: true } : {}),
@@ -127,10 +141,15 @@ export function* matchFrames(tape) {
     brief,
     ...(tape.initial.unratedSeats && {
       unratedSeats: tape.initial.unratedSeats,
+      ...(tape.initial.unratedReason && {
+        unratedReason: tape.initial.unratedReason,
+      }),
     }),
+    ...(tape.initial.shiftLeads && { shiftLeads: tape.initial.shiftLeads }),
     ...(tape.initial.fixture && { fixture: tape.initial.fixture }),
     broadcast: tape.initial.broadcast === true,
     agentGraceMs: tape.initial.agentGraceMs ?? 0,
+    sharedClock: tape.initial.sharedClock === true,
     mode: board.mode,
     opener,
     roundCap: board.roundCap,
@@ -184,7 +203,7 @@ function boothTrack(lines, events) {
 }
 const nested = new Set(
   (
-    "A B at queue memory expires fresh burned trample jump carrier dropRound returnRound handoffRound id team leader pos kind name hp maxHP order parked group boarded aboard tier splash hits damage chaser pursuit stun turn owner remaining trail index path from to moves steps route age heat source duration target active cooldowns special " +
+    "A B charge gateOpen cleared cases read flight gate candidates at queue memory expires fresh burned trample jump carrier dropRound returnRound handoffRound id team leader pos kind name hp maxHP order parked group boarded aboard tier splash hits damage chaser pursuit stun turn owner remaining trail index path from to moves steps route age heat source duration target active cooldowns special " +
     [...utilities, ...weapons].join(" ")
   ).split(" "),
 );
@@ -237,13 +256,15 @@ export function normalizeMatchTape(raw) {
   const tiles = board.width * board.height * board.floors;
   // A recording carries no format field. Its first frame lists every seat.
   const count = Object.keys(raw.deltas[0]?.seats ?? {}).length;
-  const teamSize = board.mode === "escort" ? 2 : count / 2;
+  const teamSize = isCoop(board.mode) ? count : count / 2;
   const ids = rosterFor(board.mode, teamSize);
   check(
-    teamSizes.includes(teamSize) &&
+    (isSquad(board.mode) ? squadSizes : teamSizes).includes(teamSize) &&
       ids.length === count &&
       !formatProblem(board, teamSize),
   );
+  const shiftLeads = leadPolicy(raw.initial.shiftLeads, ids);
+  if (shiftLeads) check(!Object.values(shiftLeads).includes("random"));
   const idle = raw.initial.unratedSeats;
   if (idle !== undefined)
     check(
@@ -255,9 +276,13 @@ export function normalizeMatchTape(raw) {
   // Bound per-seat and total public lines while preserving legacy recordings
   // and full Team strategy text for replay analysis.
   const broadcast = raw.initial.broadcast === true;
-  const maxTeam = broadcast ? Math.max(chatLimits.Team.match, board.roundCap) : 0;
+  const maxTeam = broadcast
+    ? Math.max(chatLimits.Team.match, board.roundCap)
+    : 0;
   const maxAll = Math.max(chatLimits.All.match, board.roundCap);
-  const maxPing = broadcast ? Math.max(chatLimits.ping.match, board.roundCap) : 0;
+  const maxPing = broadcast
+    ? Math.max(chatLimits.ping.match, board.roundCap)
+    : 0;
   const maxPicket = board.mode === "escort" ? board.roundCap : 0;
   const lines = ids.length * (maxTeam + maxAll + maxPing) + maxPicket;
   check(array(raw.public, Math.max(broadcast ? 360 : 180, lines)));
@@ -276,11 +301,17 @@ export function normalizeMatchTape(raw) {
       board,
       brief: lineText(raw.initial.brief ?? "", 400),
       opener: raw.initial.opener,
+      ...(shiftLeads && { shiftLeads }),
       clock: turnMs,
+      ...(raw.initial.sharedClock === true && { sharedClock: true }),
       ...(raw.initial.agentGraceMs
         ? { agentGraceMs: raw.initial.agentGraceMs }
         : {}),
       ...(idle && { unratedSeats: idle }),
+      ...(idle &&
+        typeof raw.initial.unratedReason === "string" && {
+          unratedReason: lineText(raw.initial.unratedReason, 400),
+        }),
       ...(raw.initial.fixture
         ? { fixture: fixtureTag(raw.initial.fixture, board.mode) }
         : {}),
@@ -518,11 +549,41 @@ export function normalizeMatchTape(raw) {
             (u.chaser == null || typeof u.chaser === "boolean") &&
             (u.pursuit == null ||
               (typeof u.pursuit === "string" &&
-                /^(D?A[12]|W[1-4])$/.test(u.pursuit))) &&
+                /^(D?A[1-6]|W[1-4])$/.test(u.pursuit))) &&
             (u.path == null || (array(u.path, 2) && u.path.every(point))),
         ) &&
         s.workers.every((u) => typeof u.name === "string" && num(u.hp, 5)),
     );
+    const m = s.mission;
+    if (s.mode === "drill") {
+      check(num(m?.charge, 3) && typeof m.gateOpen === "boolean");
+      check(
+        s.seats.filter((a) => a.parcel).length + Number(!!s.parcel) ===
+          Number(m.charge === 3),
+      );
+    } else if (s.mode === "overtime") check(num(m?.cleared, waves));
+    else if (s.mode === "flights") {
+      const sides = ["A", "B"];
+      check(
+        num(m?.flight, 2) &&
+          departureRounds[m.flight] === s.departure &&
+          array(m.read, 2) &&
+          m.read.every((t) => sides.includes(t)),
+      );
+      check(
+        array(m.candidates, 2) &&
+          m.candidates.every((i) => num(i, board.gates.length - 1)) &&
+          (m.gate === null || m.candidates.includes(m.gate)),
+      );
+      for (const team of sides)
+        check(
+          m.cases &&
+            (m.cases[team] === null || point(m.cases[team])) &&
+            s.seats.filter((a) => a.team === team && a.parcel).length +
+              Number(!!m.cases[team]) ===
+              1,
+        );
+    } else check(m == null);
     if (s.mode === "hill")
       check(
         num(s.zoneIndex, 2) &&

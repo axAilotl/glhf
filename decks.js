@@ -1,7 +1,6 @@
-import { floorOf, has, inBounds, offset, WIDTH, HEIGHT } from "./board.js";
+import { floorOf, has, inBounds, offset } from "./board.js";
 import { box, cyl, group } from "./models.js";
 import { teams } from "./livery.js";
-import { themes } from "./themes.js";
 
 const ink = 0x182239,
   light = 0xfff5d2;
@@ -20,27 +19,11 @@ export const linkLabels = {
   ladders: "Ladder",
 };
 
-// The inactive floor is a recessed, unmarked relief. The only brightly
-// colored surfaces, targets and game pieces belong to the selected deck.
+// A broadcast shot framed on one deck uses a shallow relief underneath it.
 export const clearance = 1.45;
 // With both floors drawn at once, the upper one is lifted clear of the couriers
 // and cover below it.
 export const openClearance = 2.7;
-export function underlay(terrain, state) {
-  const [edge, floor, cover, lid] = themes[state.theme].deck.below;
-  const below = group(terrain, -(WIDTH - 1) / 2, -clearance, -(HEIGHT - 1) / 2);
-  for (let x = 0; x < WIDTH; x++)
-    for (let y = 0; y < HEIGHT; y++) {
-      const p = [x, y];
-      if (has(state.voids, p)) continue;
-      box(below, edge, x, -0.08, y, 1, 0.16, 1);
-      box(below, floor, x, 0.008, y, 0.97, 0.026, 0.97);
-      if (has(state.walls, p) || has(state.crates, p)) {
-        box(below, cover, x, 0.18, y, 0.88, 0.34, 0.88);
-        box(below, lid, x, 0.36, y, 0.9, 0.035, 0.9);
-      }
-    }
-}
 
 export const directions = [
   [1, 0],

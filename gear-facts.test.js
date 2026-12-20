@@ -221,7 +221,7 @@ test("each item's legal targets, modes and floors are the ones stated", () => {
     const facts = gearFacts[name];
     // Lines and blasts are aimed at tiles, whoever stands there. Other tile
     // gear needs the tile empty.
-    const over = ["Flamer", "Mortar"].includes(name);
+    const over = ["Flamer", "Mortar", "Boinger"].includes(name);
     for (const kind of kinds) {
       if (kind === "cargo" && facts.target.includes("tile")) continue;
       const s = facing(name, kind, east(1));
@@ -269,11 +269,16 @@ test("range and sight hold for every item", () => {
       { range } = kitStats[name];
     if (facts.target.includes("self")) continue;
     const tile = facts.target.includes("tile");
+    // Boinger names the tile beside you. Its line reaches the rest.
+    const covers = (s) =>
+      name === "Boinger"
+        ? Object.values(matchOptions(s).area ?? {}).flat()
+        : aims(s, name);
     const reach = (n, map) => {
       const s = tile
         ? stage(holder(name), { map })
         : facing(name, facts.target[0], east(n), map);
-      return has(aims(s, name), east(n));
+      return has(covers(s), east(n));
     };
     if (facts.floor !== "other") {
       assert.ok(reach(range), `${name} reaches ${range}`);
@@ -285,7 +290,7 @@ test("range and sight hold for every item", () => {
     const behind = (map) =>
       tile
         ? reach(2, map)
-        : has(aims(facing(name, facts.target[0], east(2), map), name), east(2));
+        : has(covers(facing(name, facts.target[0], east(2), map)), east(2));
     if (facts.floor === "other") continue;
     // Only Portal and Mortar ignore a wall. A Jetpack goes round one.
     for (const cover of ["walls", "crates"])
@@ -308,12 +313,14 @@ test("damage, who else it hurts and what a shield stops", () => {
   for (const name of weapons) {
     const { damage, splash, stun } = kitStats[name];
     const aimed = gearFacts[name].target.includes("tile");
-    // Rival south of A1, its partner behind the rival.
+    // Rival south of A1. A1's partner beside the rival, or two tiles south
+    // for gear aimed at tiles.
     let s = stage(holder(name), {
-      place: { A2: south(2), ...(aimed ? {} : { B1: south(1) }) },
+      place: aimed ? { A2: south(2) } : { A2: [11, 9], B1: south(1) },
     });
     courier(s, "B1").shield = 2;
-    s = play(s, "use", { target: south(aimed ? 2 : 1) });
+    const target = has(aims(s, name), south(2)) ? south(2) : south(1);
+    s = play(s, "use", { target });
     if (!aimed) {
       assert.equal(hp(s, "B1"), 5 - damage, name + " ignores a shield");
       assert.equal(courier(s, "B1").stun, stun ?? 0, name);
@@ -352,8 +359,9 @@ test("ready again counts the owner's turns", () => {
   for (const name of gear) {
     const pick = (s) => {
       if (name === "Forklift") s.workers[0].pos = east(1);
+      // A unit on the flag blocks the pull, so it lies on the other side.
       if (name === "Magnet")
-        s.flags.B = { ...s.flags.B, at: east(1), carrier: null };
+        s.flags.B = { ...s.flags.B, at: [me[0] - 1, me[1]], carrier: null };
       return s;
     };
     const mode =
@@ -416,8 +424,9 @@ test("a crate has the stated HP, breaks as stated and leaves an open tile", () =
       }
     }
     // Using a weapon beside a crate leaves it alone, except fire and shells.
-    const aimed = gearFacts[weapon].target.includes("tile");
-    let used = play(s, "use", { target: aimed ? at : south(1) });
+    let used = play(s, "use", {
+      target: has(aims(s, weapon), at) ? at : south(1),
+    });
     const worn = [used.crateHP[0] ?? 0];
     for (const round of [2, 3, 4]) {
       used = until(used, round);
@@ -525,7 +534,7 @@ const stompHP = {
   Tread: 3,
   Stampede: 5,
 };
-test("all three stomp paths use chassis size, including allies, shields and anchored targets", () => {
+test("all three stomp paths use chassis size, including allies and anchored targets", () => {
   assert.deepEqual(Object.keys(stompHP).sort(), [...bots].sort());
   for (const [bot, left] of Object.entries(stompHP)) {
     for (const action of ["trample", "use", "use_utility", "east"]) {
@@ -534,7 +543,7 @@ test("all three stomp paths use chassis size, including allies, shields and anch
       const id = action === "use" ? "A2" : "B1";
       let s = stage(big, {
         others: { [id]: { bot } },
-        place: { [id]: { pos: at, shield: 2 } },
+        place: { [id]: at },
         map: drop ? { voids: [east(1, 1)] } : {},
       });
       if (drop) courier(s).pos = east(0, 1);
@@ -852,6 +861,24 @@ test("a respawn and the supplies give exactly what is stated", () => {
 
 test("every action does what it says and spends the action only where stated", () => {
   const acts = {
+    scan: () => {
+      const s = stage(
+        {},
+        {
+          mode: "flights",
+          map: {
+            depots: { A: east(2), B: east(5) },
+            gates: [{}, {}, {}],
+            displays: [east(0, 1)],
+            customs: [],
+          },
+          place: { A1: east(0, 1) },
+        },
+      );
+      s.round = 2;
+      s.mission.candidates = [0, 1];
+      return s;
+    },
     wait: () => stage(),
     swap: () => stage(),
     use: () => stage({}, { place: { B1: east(1) } }),
@@ -927,6 +954,7 @@ test("every action does what it says and spends the action only where stated", (
   assert.equal(after.swap.seats[0].gear, "Bubble");
   assert.equal(after.box.seats[0].cover, 3);
   assert.equal(after.ask.patrol.at(-1).stun, 2);
+  assert.deepEqual(after.scan.mission.read, ["A"]);
   assert.equal(after.dispatch.departure, 3);
   assert.equal(hp(after.restart, "A2"), 1);
   courier(after.restart, "A2").hp = 0;
@@ -936,6 +964,54 @@ test("every action does what it says and spends the action only where stated", (
   assert.equal(after.help.workers[0].leader, "A1");
   assert.equal(after.stay.workers[0].leader, null);
   assert.equal(after.follow.workers[0].leader, "A1");
+});
+
+test("Forklift previews the two impact hits and pushes the rest of the line unharmed", () => {
+  const start = stage(
+    { utility: "Forklift" },
+    { mode: "escort", place: { W1: east(1), W2: east(2), W3: east(3) } },
+  );
+  const s = back(play(start, "use_utility", { target: east(1) }));
+  const drop = play(s, "use_utility", { target: east(1) });
+  assert.equal(drop.workers[0].hp, 2);
+  const toss = play(s, "throw", { target: east(1) });
+  assert.equal(toss.workers[0].hp, 1);
+  const at = east(2);
+  const effects = actionEffects(s, courier(s), { throw: [at] });
+  assert.deepEqual(effects.throw.results, [
+    { at, hp: { W1: -1, W2: -1 }, moved: { W2: east(3), W3: east(4) } },
+  ]);
+  const hit = play(s, "throw", { target: at });
+  assert.deepEqual(
+    hit.workers.map((w) => w.hp),
+    [1, 1, 2, 2],
+  );
+  assert.deepEqual(hit.workers[0].pos, at);
+  assert.deepEqual(hit.workers[1].pos, east(3));
+  assert.deepEqual(hit.workers[2].pos, east(4));
+});
+
+test("an adjacent throw stacks with fall damage before the pushed worker can board", () => {
+  const start = stage(
+    { utility: "Forklift" },
+    {
+      mode: "escort",
+      map: { bus: [east(2)], voids: [east(2, 1)] },
+      place: {
+        A1: east(0, 1),
+        W1: { pos: [10, 9, 1], hp: 1 },
+        W2: east(1, 1),
+      },
+    },
+  );
+  const s = back(play(start, "use_utility", { target: [10, 9, 1] }));
+  const hit = play(s, "throw", { target: east(1, 1) });
+  assert.deepEqual(
+    hit.workers.map((w) => w.hp),
+    [0, 0, 2, 2],
+  );
+  assert.equal(hit.aboard, 0);
+  assert.deepEqual(hit.lastEvent.disabled, ["W1", "W2"]);
 });
 
 test("a shove moves a line, drops cargo and can send a unit over a ledge", () => {
@@ -969,4 +1045,262 @@ test("the kit check names what is missing with facts and fills nothing in", () =
     assert.equal(facts().split("\n").length, values.length);
   const kit = { bot: "Otto", weapon: "Arc", utility: "Portal" };
   assert.deepEqual(requireKit({ ...kit, name: "x" }), kit);
+});
+
+const boinger = (extra = {}) => ({ weapon: "Boinger", ...extra });
+const preview = (s, at, action = "use") =>
+  actionEffects(s, courier(s), matchOptions(s).targets)[action].results?.find(
+    (r) => same(r.at, at),
+  );
+
+test("Boinger punches every unit on its two tiles and pushes the far one first", () => {
+  const s = stage(boinger(), { place: { B1: east(1), A2: east(2) } });
+  const { targets, area } = matchOptions(s);
+  assert.deepEqual(targets.use, [
+    [me[0], me[1] - 1],
+    east(1),
+    south(1),
+    [me[0] - 1, me[1]],
+  ]);
+  assert.deepEqual(area.east, [east(1), east(2)]);
+  // The preview names both hits, the damage and where each ends up.
+  assert.deepEqual(preview(s, east(1)), {
+    at: east(1),
+    hp: { B1: -2, A2: -2 },
+    moved: { B1: east(2), A2: east(3) },
+  });
+  const after = play(s, "use", { target: east(1) });
+  assert.deepEqual([hp(after, "B1"), hp(after, "A2")], [3, 3]);
+  assert.deepEqual(courier(after, "B1").pos, east(2));
+  assert.deepEqual(courier(after, "A2").pos, east(3));
+  assert.equal(courier(after, "A1").cooldowns.Boinger, 2);
+  assert.match(
+    after.lastEvent.message,
+    /Boinger east · B1 lost 2 HP and was pushed to 12,8\. A2 lost 2 HP and was pushed to 13,8\./,
+  );
+  // Playback hits both and slides each survivor once the glove lands.
+  const step = matchStep(s, after);
+  const [punch] = step.effects;
+  assert.equal(punch.kind, "Boinger");
+  assert.deepEqual(punch.to, east(2));
+  assert.deepEqual(
+    punch.hits.map((h) => h.id),
+    ["B1", "A2"],
+  );
+  for (const id of ["B1", "A2"]) {
+    const [leg] = legsOf(step, id);
+    assert.equal(leg.slide, true);
+    assert.equal(leg.from, landsAt("Boinger"));
+  }
+  // Nobody there is still a legal punch, and the line is all it reaches.
+  const empty = play(stage(boinger()), "use", { target: south(1) });
+  assert.equal(courier(empty, "A1").actionsLeft, 0);
+  assert.match(empty.lastEvent.message, /Boinger south · Nobody there\./);
+  const far = stage(boinger(), { place: { B1: east(3) } });
+  assert.equal(preview(far, east(1)), undefined);
+  // A diagonal or a far tile is no target. The refusal says how to aim.
+  assert.throws(
+    () =>
+      play(stage(boinger(), { place: { B1: east(2) } }), "use", {
+        target: east(2),
+      }),
+    /Boinger is aimed by direction\. Name the tile beside you/,
+  );
+});
+
+test("a Boinger push over a ledge drops with fall damage and can knock out", () => {
+  const s = stage(boinger(), {
+    map: { voids: [east(2, 1)] },
+    place: { B1: { pos: east(1, 1), hp: 3 }, B2: east(4) },
+  });
+  courier(s).pos = east(0, 1);
+  // 2 from the punch and 1 from the fall, from 3 HP.
+  assert.deepEqual(preview(s, east(1, 1)), {
+    at: east(1, 1),
+    hp: { B1: -3 },
+    out: ["B1"],
+  });
+  const out = play(s, "use", { target: east(1, 1) });
+  assert.equal(hp(out, "B1"), 0);
+  assert.ok(out.lastEvent.disabled.includes("B1"));
+  assert.match(
+    out.lastEvent.message,
+    /B1 lost 3 HP and was knocked out by the fall\./,
+  );
+  // A survivor lands below, and playback shows the fall.
+  courier(s, "B1").hp = 5;
+  const down = play(s, "use", { target: east(1, 1) });
+  assert.equal(hp(down, "B1"), 2);
+  assert.deepEqual(courier(down, "B1").pos, east(2));
+  assert.match(down.lastEvent.message, /B1 lost 3 HP and fell to 12,8\./);
+  assert.ok(
+    matchStep(s, down).effects.some((e) => e.kind === "fall" && e.id === "B1"),
+  );
+  // The tile below is taken, so the push is held. The damage still lands.
+  courier(s, "B2").pos = east(2);
+  const held = play(s, "use", { target: east(1, 1) });
+  assert.deepEqual([hp(held, "B1"), courier(held, "B1").pos], [3, east(1, 1)]);
+});
+
+test("a Boinger push is held by what is behind, a shield or Stampede, never the damage", () => {
+  // A unit just beyond the line holds the far one, which holds the near one.
+  let s = stage(boinger(), {
+    place: { B1: east(1), A2: east(2), B2: east(3) },
+  });
+  let after = play(s, "use", { target: east(1) });
+  assert.deepEqual(
+    ["B1", "A2", "B2"].map((id) => [hp(after, id), courier(after, id).pos]),
+    [
+      [3, east(1)],
+      [3, east(2)],
+      [5, east(3)],
+    ],
+  );
+  assert.match(after.lastEvent.message, /B1 lost 2 HP and held its ground\./);
+  // A crate or wall ends the line and holds a unit beside it.
+  for (const cover of ["crates", "walls"]) {
+    s = stage(boinger(), {
+      map: { [cover]: [east(2)] },
+      place: { B1: east(1) },
+    });
+    assert.deepEqual(matchOptions(s).area.east, [east(1)]);
+    after = play(s, "use", { target: east(1) });
+    assert.deepEqual([hp(after, "B1"), courier(after, "B1").pos], [3, east(1)]);
+    assert.deepEqual(after.crates.length, cover === "crates" ? 1 : 0);
+  }
+  // A wall beside you leaves no line that way.
+  s = stage(boinger(), { map: { walls: [east(1)] } });
+  assert.equal(matchOptions(s).area.east, undefined);
+  assert.ok(!has(matchOptions(s).targets.use, east(1)));
+  // A shield and Stampede stand firm and still lose HP.
+  s = stage(boinger(), {
+    place: { B1: { pos: east(1), shield: 2 }, B2: south(1) },
+    others: { B2: { bot: "Stampede" } },
+  });
+  assert.deepEqual(preview(s, east(1)), { at: east(1), hp: { B1: -2 } });
+  after = play(s, "use", { target: east(1) });
+  assert.deepEqual([hp(after, "B1"), courier(after, "B1").pos], [3, east(1)]);
+  after = play(s, "use", { target: south(1) });
+  assert.deepEqual([hp(after, "B2"), courier(after, "B2").pos], [7, south(1)]);
+});
+
+test("a Boinger push drops cargo, lets Overhead slide and hits workers and picketers", () => {
+  let s = stage(boinger(), { mode: "ctf", place: { B1: east(1) } });
+  courier(s, "B1").flag = "A";
+  s.flags.A = { ...s.flags.A, at: null, carrier: "B1" };
+  let after = play(s, "use", { target: east(1) });
+  assert.deepEqual(after.flags.A.at, east(1));
+  assert.equal(courier(after, "B1").flag, null);
+  // Overhead, pushed on its own, slides on to a second tile.
+  s = stage(boinger(), {
+    place: { B1: east(2) },
+    others: { B1: { bot: "Overhead" } },
+  });
+  after = play(s, "use", { target: east(1) });
+  assert.deepEqual(courier(after, "B1").pos, east(4));
+  // Workers, picketers and your own partner are all on the line.
+  s = stage(boinger(), { mode: "escort", place: { A2: south(2) } });
+  s.workers[0].pos = east(1);
+  s.patrol.push(picketer(east(2), { hp: 3, maxHP: 3 }));
+  after = play(s, "use", { target: east(1) });
+  assert.equal(after.workers[0].hp, 0);
+  assert.equal(after.patrol.at(-1).hp, 1);
+  assert.deepEqual(after.patrol.at(-1).pos, east(3));
+  after = play(s, "use", { target: south(1) });
+  assert.equal(hp(after, "A2"), 3);
+  assert.deepEqual(courier(after, "A2").pos, south(3));
+});
+
+test("Chainsword hits allies and workers around it, and its preview shows them", () => {
+  const s = stage(
+    { weapon: "Chainsword" },
+    { mode: "escort", place: { A2: [11, 9] } },
+  );
+  s.workers[0].pos = east(1);
+  s.patrol.push(picketer(south(1)));
+  assert.deepEqual(preview(s, me), {
+    at: me,
+    hp: { A2: -3, P9: -2, W1: -2 },
+    out: ["P9", "W1"],
+  });
+  const after = play(s, "use");
+  assert.equal(hp(after, "A2"), 2);
+  assert.equal(after.workers[0].hp, 0);
+  assert.equal(hp(after, "A1"), 5, "never you");
+});
+
+test("Magnet pulls the flag along a line free of units, and never from a carrier", () => {
+  const s = stage({ utility: "Magnet" }, { mode: "ctf" });
+  s.flags.B.at = east(3);
+  assert.deepEqual(matchOptions(s).targets.use_utility, [east(3)]);
+  // A unit of either side between you, or on the flag, blocks the pull.
+  for (const [id, at] of [
+    ["B1", east(1)],
+    ["A2", east(2)],
+    ["B1", east(3)],
+  ]) {
+    const blocked = structuredClone(s);
+    courier(blocked, id).pos = at;
+    assert.equal(matchOptions(blocked).targets.use_utility, undefined, id + at);
+  }
+  // Beside the line is not on it.
+  const beside = structuredClone(s);
+  courier(beside, "B1").pos = south(1);
+  const pulled = play(beside, "use_utility", { target: east(3) });
+  assert.equal(courier(pulled, "A1").flag, "B");
+  assert.equal(pulled.flags.B.carrier, "A1");
+  // Walls, crates and gaps block it as they block sight.
+  const walled = structuredClone(s);
+  walled.board = { ...walled.board, crates: [] };
+  walled.crates.push(east(2));
+  assert.equal(matchOptions(walled).targets.use_utility, undefined);
+  // A carried flag is no target.
+  const carried = structuredClone(s);
+  Object.assign(carried.flags.B, { at: null, carrier: "B1" });
+  courier(carried, "B1").flag = "B";
+  courier(carried, "B1").pos = east(3);
+  assert.equal(matchOptions(carried).targets.use_utility, undefined);
+});
+
+test("belts carry neither tracks nor hover", () => {
+  const belt = [0, 1, 2].map((n) => ({ at: south(n), dir: "south" }));
+  for (const [bot, ride] of [
+    ["Tread", 0],
+    ["Faxwell", 0],
+    ["Overhead", 0],
+    ["Biscuit", BELT_RIDE],
+  ]) {
+    const s = back(stage({ bot }, { map: { belts: belt } }));
+    assert.deepEqual(courier(s, "A1").pos, south(ride), bot);
+  }
+});
+
+test("a shield stops every Stampede stomp and nothing is spent", () => {
+  for (const action of ["trample", "use_utility", "east"]) {
+    const drop = action === "east";
+    let s = stage(big, {
+      place: { B1: { pos: east(1), shield: 1 } },
+      others: { B1: { bot: "Dusty" } },
+      map: drop ? { voids: [east(1, 1)] } : {},
+    });
+    if (drop) courier(s).pos = east(0, 1);
+    const opts = matchOptions(s);
+    assert.ok(!has(opts.targets[action] ?? [], east(1)), action);
+    assert.ok(!opts.routes.some((r) => same(r.to, east(1))), action);
+    const before = structuredClone(courier(s));
+    assert.throws(() => play(s, action, drop ? {} : { target: east(1) }));
+    assert.deepEqual(courier(s), before);
+    assert.deepEqual(courier(s, "B1").pos, east(1));
+    // The same unit without its shield is stomped all three ways.
+    courier(s, "B1").shield = 0;
+    s = play(s, action, drop ? {} : { target: east(1) });
+    assert.equal(hp(s, "B1"), 0, action);
+  }
+  // Other damage still goes through a shield.
+  let s = stage(
+    { weapon: "Glock" },
+    { place: { B1: { pos: east(1), shield: 2 } } },
+  );
+  s = play(s, "use", { target: east(1) });
+  assert.equal(hp(s, "B1"), 4);
 });

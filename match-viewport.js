@@ -1,7 +1,7 @@
 import * as T from "three";
+import { boardGuide } from "./board-guide.js";
 import { boardOrbit } from "./orbit.js";
-import { atFloor, floorOf, has, same } from "./board.js";
-import { inside } from "./board-size.js";
+import { floorOf, has, same } from "./board.js";
 import {
   terrainLayer,
   piecesLayer,
@@ -24,7 +24,12 @@ import {
 import { teams } from "./livery.js";
 import { clearance, openClearance } from "./decks.js";
 import {
+  BOTH,
   alphaSeal,
+  coveredAbove,
+  deckHits,
+  onDeck,
+  pieceHit,
   createFade,
   fadedPiece,
   fadedTerrain,
@@ -51,7 +56,7 @@ const piece = (s, id) =>
   s.doubles.find((d) => d.id === id);
 
 // The floor to show: 0, 1, or both of them together.
-export const BOTH = "both";
+export { BOTH };
 
 // Geometry is frozen at launch. Keep the decks cached across seat changes,
 // replacing only the simulation pieces, highlights and projected labels.
@@ -66,7 +71,12 @@ export function createViewport(
   canvas.setAttribute("aria-label", "Isometric match board");
   const labels = document.createElement("div");
   labels.className = "mp-labels";
-  if (element) element.append(canvas, labels);
+  if (element) element.append(canvas);
+  const guide =
+    !broadcast && element
+      ? boardGuide(element, board.width, board.height)
+      : null;
+  if (element) element.append(labels);
   if (broadcast) renderer.setSize(width, height, false);
   const scene = new T.Scene(),
     cam = new T.OrthographicCamera();
@@ -101,13 +111,11 @@ export function createViewport(
     rate = 1,
     tilePx = 40;
   // What the screen last asked for, and whether the camera rides along with
-  // whoever is acting. `eye` eases towards its subject, `rise` is the part of
-  // a floor change it has covered.
+  // whoever is acting. `eye` eases towards its subject.
   let view,
     lens = null,
     riding = false,
-    eye = null,
-    rise = 0;
+    eye = null;
   const orbit = boardOrbit(canvas, {
     width: board.width,
     height: board.height,
@@ -127,10 +135,13 @@ export function createViewport(
     pale = paleShadow();
   scene.add(seal);
   let fading = false;
-  // Which tiles are in view, and how high each floor is drawn.
-  const shown = (p) => deck === BOTH || floorOf(p) === deck;
-  const gap = () => (deck === BOTH ? openClearance : clearance);
-  const level = (p) => (floorOf(p) - (deck === BOTH ? 0 : deck)) * gap();
+  // Focus chooses the interactive deck. Keep both decks in world space,
+  // except for a broadcast shot composed around a single floor at y=0.
+  const stacked = () => deck === BOTH || (!broadcast && board.floors > 1);
+  const shown = (p) => onDeck(deck, p);
+  const drawnHere = (p) => stacked() || shown(p);
+  const gap = () => (stacked() ? openClearance : clearance);
+  const level = (p) => (floorOf(p) - (stacked() ? 0 : deck)) * gap();
   const dynamic = new T.Group(),
     overlay = new T.Group(),
     path = new T.Group();
@@ -169,7 +180,8 @@ export function createViewport(
     dynamic.add(tile);
     return tile;
   }
-  const pens = [],
+  const bodies = [],
+    pens = [],
     robots = [],
     patrol = [],
     extras = [],
@@ -264,27 +276,14 @@ export function createViewport(
   }
   // How high the floor under a piece is, without the bounce of its walk.
   const footing = (body) =>
-    deck === BOTH ? body.position.y - (body.userData.bounce ?? 0) : 0;
+    stacked() ? body.position.y - (body.userData.bounce ?? 0) : 0;
   const toward = new T.Vector3();
   // Whether something solid upstairs lies between a point and the camera.
-  function roofed(from) {
-    for (const rise of [0, 0.5]) {
-      const climb = (openClearance + rise - from.y) / toward.y;
-      if (climb <= 0.05) continue;
-      const at = from.clone().addScaledVector(toward, climb);
-      const p = [Math.round(at.x + center[0]), Math.round(at.z + center[1]), 1];
-      if (!inside(board, p) || has(board.voids, p)) continue;
-      const cover = has(board.walls, p) || has(state.crates, p);
-      if (rise && !cover) continue;
-      const plate =
-        !rise && view.pins.some((pin) => has(pin.tiles ?? [pin.at], p));
-      if (fade.seenAt(at, !plate) > 0.55) return true;
-    }
-    return false;
-  }
+  const roofed = (from) =>
+    coveredAbove(from, toward, center, fade, board, state.crates, view.pins);
   // A unit out of focus that something hides: the floor above, or another unit.
   function covered({ a, body }) {
-    if (deck !== BOTH || !body.visible || a.id === focal()) return false;
+    if (!body.visible || (a.id === focal() && shown(a.pos))) return false;
     const chest = new T.Vector3(
       body.position.x - center[0],
       footing(body) + 0.55,
@@ -338,7 +337,7 @@ export function createViewport(
   }
   const spot = (p) => [p[0], p[1], level(p)];
   // Resets to the middle of everything in view.
-  const middle = () => [...center, deck === BOTH ? openClearance / 2 : 0];
+  const middle = () => [...center, stacked() ? openClearance / 2 : 0];
   function subject() {
     const rest = focus ? spot(focus) : middle();
     if (!follow) return rest;
@@ -374,7 +373,8 @@ export function createViewport(
   // Move the see-through spots along with their units. Returns whether any
   // are still settling.
   function refocus(ms) {
-    if (deck !== BOTH) return (fading = false);
+    if (!stacked()) return (fading = false);
+    if (deck !== BOTH) return (fading = fade.update([], null, ms, deck));
     const units = [...robots, ...patrol, ...extras]
       .filter(({ body }) => body.visible)
       .map(({ a, body }) => ({
@@ -388,25 +388,17 @@ export function createViewport(
     fading = fade.update(units, focal(), still.matches ? Infinity : ms);
     return fading;
   }
-  // Seen one at a time, both decks are drawn at the same height. Rise half a floor on the one
-  // being left and the rest on the other, and the cut between them is hidden.
+  // The decks no longer move on a crossing. Switch which one is solid
+  // when the followed piece reaches the other side.
   function deckNow() {
     const step = riding && playing();
-    rise = 0;
     if (!step || view.floor === BOTH) return view.floor;
     const id = lead(step);
     const after = piece(step.after, id)?.pos,
       before = piece(step.before, id)?.pos;
     const cut = crossing(step, id);
-    if (!cut) return after || before ? floorOf(after ?? before) : view.floor;
-    const t = clock - step.from;
-    if (t < cut.at) {
-      rise = cut.up * clearance * 0.5 * ease(clamp(t / cut.at)) ** 2;
-      return floorOf(before);
-    }
-    const rest = Math.max(200, Math.min(520, step.length - cut.at));
-    rise = -cut.up * clearance * 0.5 * (1 - ease(clamp((t - cut.at) / rest)));
-    return floorOf(after);
+    if (cut && clock - step.from < cut.at) return floorOf(before);
+    return after || before ? floorOf(after ?? before) : view.floor;
   }
   function render(labelled = true) {
     const w = broadcast ? width : element.clientWidth,
@@ -438,10 +430,8 @@ export function createViewport(
         h,
         p[0] - center[0],
         p[1] - center[1],
-        deck === BOTH ? { above: openClearance, playerY: p[2] } : { deck },
+        stacked() ? { above: openClearance, playerY: p[2] } : { deck },
       ));
-      from[1] += rise;
-      at[1] += rise;
     }
     cam.position.set(...from);
     cam.lookAt(...at);
@@ -460,7 +450,16 @@ export function createViewport(
       bar.quaternion.copy(cam.quaternion);
     }
     renderer.render(scene, cam);
-    if (labelled && !broadcast) projectLabels();
+    if (labelled && !broadcast) {
+      guide?.draw(
+        cam,
+        w,
+        h,
+        deck,
+        seat(state, state.selfSeat ?? state.activeSeat)?.pos,
+      );
+      projectLabels();
+    }
   }
   const resize = new ResizeObserver(() => {
     for (const tag of tags) tag.size = null;
@@ -477,6 +476,8 @@ export function createViewport(
   // The tiles under the pointer, upper floor first. A tile that is hidden from
   // view is left out, so nobody acts on one they cannot see.
   function hit(e) {
+    const marked = guide?.pick(e);
+    if (marked) return [marked];
     const rect = canvas.getBoundingClientRect(),
       ray = new T.Raycaster();
     ray.setFromCamera(
@@ -486,22 +487,22 @@ export function createViewport(
       },
       cam,
     );
-    const at = (z, height) => {
-      const p = ray.ray.intersectPlane(
-        new T.Plane(new T.Vector3(0, 1, 0), -height),
-        new T.Vector3(),
-      );
-      const tile = [Math.round(p.x + center[0]), Math.round(p.z + center[1])];
-      return { p, tile: atFloor(tile, z) };
-    };
-    if (deck !== BOTH) return [at(deck, 0).tile];
-    const upper = at(1, openClearance),
-      ground = at(0, 0);
-    if (!inside(board, upper.tile) || has(board.voids, upper.tile))
-      return [ground.tile];
-    return roofed(ground.p) || !inside(board, ground.tile)
-      ? [upper.tile]
-      : [upper.tile, ground.tile];
+    const tiles = deckHits(ray.ray, center, deck, board, roofed);
+    // A legal target wins over a walk behind its head. Bystanders leave
+    // highlighted routes and other targets clickable.
+    if (
+      !view.targets.length &&
+      view.routes.some((route) => has(tiles, route.to))
+    )
+      return tiles;
+    const hit = pieceHit(
+      ray,
+      bodies,
+      deck,
+      roofed,
+      (p) => !view.targets.length || has(view.targets, p),
+    );
+    return hit ? [hit.tile] : tiles;
   }
   canvas.addEventListener("pointermove", (e) => {
     if (!e.buttons && e.pointerType === "mouse") hover(hit(e));
@@ -510,17 +511,21 @@ export function createViewport(
     canvas.addEventListener(type, () => hover([]));
 
   function tag(at, height, html, style, body) {
-    if (!body && (!at || !shown(at))) return;
+    if (!body && (!at || !drawnHere(at))) return;
     const el = document.createElement("div");
     el.innerHTML = html;
     el.className = style;
+    if (!shown(at)) {
+      el.classList.add("mp-other-deck");
+      el.dataset.level = "L" + floorOf(at);
+    }
     labels.append(el);
     tags.push({ el, at, height, body });
   }
   function renderTags(pins, pings) {
     labels.replaceChildren();
     tags.length = 0;
-    if (deck === BOTH)
+    if (stacked())
       for (const unit of [...robots, ...patrol, ...extras]) {
         const el = document.createElement("i");
         el.style.width = el.style.height = markerSize + "px";
@@ -568,16 +573,26 @@ export function createViewport(
     for (const l of board.landmarks)
       if (
         !pins.some(
-          (p) => same(p.at, l.at) || (p.kind === "bus" && l.name === "Bus"),
+          (p) =>
+            p.tiles?.some((q) => same(q, l.at)) ||
+            same(p.at, l.at) ||
+            (p.kind === "bus" && l.name === "Bus"),
         ) &&
         !state.workers.some((w) => same(w.pos, l.at))
       )
         tag(l.at, 1.25, safe(l.name), "mp-landmark");
+    // Give tags on the focused floor priority within each group. A landmark
+    // should never push a courier's badge out of view on either floor.
+    if (stacked() && deck !== BOTH) {
+      const rank = (t) =>
+        t.marker ? 0 : (t.body ? 1 : 3) + Number(!shown(t.at));
+      tags.sort((a, b) => rank(a) - rank(b));
+    }
   }
   // Cover on either floor: one batch for both, which the shaders tell apart by
   // height.
   function batchCover(layer, parent, batches) {
-    const open = deck === BOTH;
+    const open = stacked();
     const from = batches.length;
     batchTerrain(layer, parent, batches, open ? fadedTerrain : undefined);
     if (open)
@@ -588,26 +603,27 @@ export function createViewport(
     batches.length = 0;
   }
   function switchFloor() {
-    if (!decks.has(deck)) {
+    const key = stacked() ? BOTH : deck;
+    if (!decks.has(key)) {
       const group = new T.Group(),
         batches = [];
       const terrain = new T.Group();
-      if (deck === BOTH) {
+      if (stacked()) {
         const upper = terrainLayer(board, 1, openClearance);
         upper.position.y = openClearance;
         terrain.add(terrainLayer(board, 0), upper);
       } else terrain.add(terrainLayer(board, deck));
       batchCover(terrain, group, batches);
-      decks.set(deck, { group, batches });
+      decks.set(key, { group, batches });
       world.add(group);
     }
-    for (const [z, { group }] of decks) group.visible = z === deck;
-    seal.visible = deck === BOTH;
+    for (const [z, { group }] of decks) group.visible = z === key;
+    seal.visible = stacked();
   }
   // The same pieces on whichever floors are in view, batched together.
   function layers(build) {
     const all = new T.Group();
-    for (const z of deck === BOTH ? [0, 1] : [deck]) {
+    for (const z of stacked() ? [0, 1] : [deck]) {
       const layer = build(z);
       layer.position.y = level([0, 0, z]);
       all.add(layer);
@@ -616,7 +632,7 @@ export function createViewport(
   }
   // In the view of both floors a unit gives way to the one in focus.
   function yielding(body) {
-    if (deck !== BOTH) return;
+    if (!stacked()) return;
     body.traverse((node) => {
       if (node.isMesh) node.material = fadedPiece(node.material);
     });
@@ -658,8 +674,8 @@ export function createViewport(
     const driven = new Map();
     for (const step of run) {
       const moved = stage.play(step.effects, world, {
-        deck: deck === BOTH ? 0 : deck,
-        both: deck === BOTH,
+        deck: stacked() ? 0 : deck,
+        both: stacked(),
         gap: gap(),
         find: (key) => actors.get(key),
         ghost: ghostOf(step.before),
@@ -711,9 +727,9 @@ export function createViewport(
     if (clock >= unit.taken) body.visible = true;
     else if (leg) {
       const t = clamp((clock - leg.from) / (leg.to - leg.from));
-      const walk = onFoot(leg) && shown(leg.a);
+      const walk = onFoot(leg) && drawnHere(leg.a);
       const p = walk || t >= 0.5 ? leg.b : leg.a;
-      body.visible = !!p && shown(p);
+      body.visible = !!p && drawnHere(p);
       if (walk)
         body.position.set(
           leg.a[0] + t * (leg.b[0] - leg.a[0]),
@@ -741,7 +757,7 @@ export function createViewport(
     }
     // Flying in from the other deck later on. Nothing is here until then.
     else if (unit.taken < Infinity)
-      body.visible = !!unit.origin && shown(unit.origin);
+      body.visible = !!unit.origin && drawnHere(unit.origin);
     if (!model) return;
     let angle = headings.get(a.id) ?? model.rotation.y;
     for (const turn of turns)
@@ -824,7 +840,6 @@ export function createViewport(
       settle();
       run = null;
       riding = false;
-      rise = 0;
       renderer.shadowMap.needsUpdate = true;
       if (deck !== view.floor) {
         deck = view.floor;
@@ -929,22 +944,24 @@ export function createViewport(
           (e) =>
             (e.id === id && (e.recoil || e.kind === "fall")) ||
             (e.other === id && (e.kind === "Transpose" || e.carry)),
-        ) && legsOf(step, id).some((leg) => leg.a && leg.b && shown(leg.a)),
+        ) && legsOf(step, id).some((leg) => leg.a && leg.b && drawnHere(leg.a)),
     );
   }
   function rebuild() {
     const { pins, pings, routes, targets } = view;
-    const here = (a) => a.pos && (shown(a.pos) || leaving(a.id));
+    guide?.highlight(null);
+    guide?.targets(targets);
+    const here = (a) => a.pos && (drawnHere(a.pos) || leaving(a.id));
     stage.clear();
     switchFloor();
     dynamic.clear();
     dispose(pens);
-    robots.length = patrol.length = extras.length = 0;
+    robots.length = patrol.length = extras.length = bodies.length = 0;
     batchTerrain(
       layers((z) => piecesLayer(state, z, pins)),
       dynamic,
       pens,
-      deck === BOTH ? fadedPiece : undefined,
+      stacked() ? fadedPiece : undefined,
     );
     batchCover(
       layers((z) => cratesLayer(state, z)),
@@ -971,6 +988,8 @@ export function createViewport(
         if (here(a)) extras.push({ a, ...build(dynamic, a, state) });
     for (const { a, body } of [...robots, ...patrol, ...extras]) {
       body.position.y = level(a.pos);
+      body.userData.target = { tile: a.pos };
+      bodies.push(body);
       yielding(body);
     }
     renderTags(pins, pings);
@@ -1091,6 +1110,7 @@ export function createViewport(
     seatPoint,
     update,
     updateMessages,
+    highlightGrid: guide?.highlight,
     highlight,
     aim,
     destroy,

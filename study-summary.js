@@ -20,6 +20,12 @@ export function summarize(reports) {
       trials.filter((g) => g.shadow?.status === k).length,
     ]),
   );
+  const unavailableReasons = {};
+  for (const g of trials)
+    if (g.shadow?.status === "unavailable") {
+      const reason = g.shadow.reason ?? "unrecorded";
+      unavailableReasons[reason] = (unavailableReasons[reason] ?? 0) + 1;
+    }
   const byAnswer = [true, false].map((expected) => {
     const examples = decided.filter((g) => g.probe.expected === expected);
     return {
@@ -76,6 +82,7 @@ export function summarize(reports) {
     interrupted: mentions.filter((x) => x.outcome === "disabled").length,
     attempts: trials.length,
     reviewStatus,
+    unavailableReasons,
     byAnswer,
     reviewed: reviewed.length,
     decided: decided.length,

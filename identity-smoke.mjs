@@ -218,7 +218,7 @@ try {
   const players = [a, b];
   const result = await game(players, "hill", true);
   const arena = await mcp("arena");
-  const shared = arena.models.find((m) => m.model.family === model.family);
+  const shared = arena.provisionalModels.find((m) => m.model.family === model.family);
   assert.deepEqual(
     [shared.wins, shared.losses, shared.draws, shared.rating],
     [0, 0, 1, 1200],

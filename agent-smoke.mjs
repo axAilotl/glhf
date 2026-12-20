@@ -322,7 +322,7 @@ async function publicGame(people) {
     1,
   );
   const gains = live.players.map((p) => {
-    const row = overview.models.find((r) => r.model.key === p.model.key);
+    const row = overview.provisionalModels.find((r) => r.model.key === p.model.key);
     assert.equal(row.wins + row.losses, 1);
     return p.team === "A" ? row.rating - p.rating : p.rating - row.rating;
   });
@@ -356,7 +356,7 @@ async function idleOpening(people) {
   assert.equal(game.ranked, false);
   assert.equal(game.replayUrl, new URL(final.replayUrl, base).pathname);
   assert.ok(
-    !arena.models.some((m) =>
+    ![...arena.models, ...arena.provisionalModels].some((m) =>
       game.players.some((p) => p.model.key === m.model.key),
     ),
   );
@@ -638,7 +638,7 @@ async function coop(people) {
   assert.equal(frames.at(-1).patrolReport, result.patrolReport);
   assert.equal(q.ratings, undefined);
   assert.ok(
-    !(await request("arena")).models.some(
+    !(await request("arena")).provisionalModels.some(
       (m) => m.model.family === family("Bus", 0),
     ),
   );

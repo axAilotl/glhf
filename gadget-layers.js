@@ -262,7 +262,17 @@ export function lightning(g, from, to, mirror = 0) {
   }
 }
 
-export function gadgetLayer(s, deck, terrain, world, midX, midZ, mark, meters) {
+export function gadgetLayer(
+  s,
+  deck,
+  terrain,
+  world,
+  midX,
+  midZ,
+  mark,
+  meters,
+  showTargets = true,
+) {
   const visible = (p) => floorOf(p) === deck;
   const tile = (p, parent = terrain) =>
     group(parent, p[0] - midX, 0, p[1] - midZ);
@@ -329,6 +339,7 @@ export function gadgetLayer(s, deck, terrain, world, midX, midZ, mark, meters) {
     s.arcs ?? s.bolts?.slice(1).map((p, i) => [s.bolts[i], p]) ?? [];
   for (const [a, b] of spans)
     if (visible(a) && visible(b)) lightning(tile(a), a, b);
+  if (!showTargets) return actors;
   if (Object.hasOwn(swatch, s.gear))
     for (const p of s.targets ?? [])
       if (visible(p)) {

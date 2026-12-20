@@ -1,3 +1,4 @@
+import { isSquad, squadResult } from "./modes/scenarios.js";
 // Top-level Parcel Center broadcast page (/parcel-center).
 // Loads saved daily broadcast segments from /api/parcel-center and renders
 // them live in a 16:9 in-engine SportsCenter player with zero model calls.
@@ -253,8 +254,9 @@ function segmentCardHTML(seg, rankLabel) {
   const botArt = seg.star?.bot
     ? `<img src="/community-art/${encodeURIComponent(seg.star.bot)}.webp" alt="" loading="lazy">`
     : "";
-  const matchup =
-    seg.mode === "escort"
+  const matchup = isSquad(seg.mode)
+    ? seg.teams.A.label + " · " + squadResult(seg.mode, seg.winner)
+    : seg.mode === "escort"
       ? `${seg.teams.A.label} · ${seg.aboard}/4 aboard`
       : `${seg.teams.A.label} ${seg.teams.A.final}–${seg.teams.B.final} ${seg.teams.B.label}`;
   const treat = treatmentLabel(seg.treatment);

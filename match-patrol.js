@@ -197,11 +197,11 @@ function bump(s, u, victim) {
   );
 }
 
-// One shared patrol phase after both couriers act. Keep the actual route
+// One shared patrol phase after the squad acts. Keep the actual route
 // and impacts on the frame so a replay never has to rerun pathfinding.
 export function patrolRound(s, order = "patrol") {
   if (!s.patrol.length) return;
-  const b = { ...s.board, crates: s.crates };
+  const b = { ...s.board, crates: s.crates, gateOpen: s.mission?.gateOpen };
   const graph = arenaGraph(b, "Picketer");
   const solid = new Set(
     [...b.walls, ...b.voids, ...b.crates].map((p) => tileIndex(b, p)),

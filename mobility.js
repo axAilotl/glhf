@@ -17,8 +17,9 @@ import {
   shoveTargets,
   unitAt,
 } from "./units.js";
-import { upgrades } from "./catalog.js";
+import { landsSafely, soloSpecials } from "./catalog.js";
 import { airRoutes } from "./air-paths.js";
+import { jump as hop } from "./match-kit.js";
 
 export function walkable(s, p) {
   return openTile(s, p);
@@ -67,12 +68,20 @@ function routes(s, name) {
   }
   if (name !== "Jetpack" && name !== "Grapple") return [];
   if (name === "Jetpack" && !s.jetCharges) return [];
-  return airRoutes(s, name).filter(({ to }) =>
-    canLand(s, to, name === "Jetpack"),
-  );
+  return flights(s, name);
 }
+const flights = (s, name) =>
+  airRoutes(s, name).filter(({ to }) => canLand(s, to, name === "Jetpack"));
+// The kind of jump each built-in special records, for effects and labels.
+// Rounds a special needs before it works again. Replays check against the most.
+const recharge = { Stampede: 2, [hop.bot]: hop.cooldown };
+export const longestRecharge = Math.max(...Object.values(recharge));
+export const specialKind = (bot) =>
+  bot === "Stampede" ? "trample" : bot === hop.bot ? hop.path : "Grapple";
 function specialRoutes(s) {
   if (s.bot === "Faxwell") return routes(s, "Grapple");
+  // Overhead flies the Jetpack's paths without its charges, then recharges.
+  if (s.bot === hop.bot) return s.specialCooldown ? [] : flights(s, hop.path);
   if (s.bot === "Stampede" && !s.specialCooldown)
     return cardinal
       .map((d) => ({ to: offset(s.pos, d) }))
@@ -126,7 +135,7 @@ export function walk(s, d) {
   fall(s, from, move.to);
   return crushed
     ? "Special delivery! Landed on a picketer."
-    : upgrades[s.bot]
+    : landsSafely(s.bot)
       ? "Shock absorbers engaged."
       : "Fell to floor 0. Integrity −1.";
 }
@@ -155,7 +164,7 @@ export function fly(s, target) {
   return s.gear + " · landed on floor " + floorOf(to) + ".";
 }
 export function special(s, target) {
-  if (!upgrades[s.bot]) throw Error("This chassis has no special move.");
+  if (!soloSpecials[s.bot]) throw Error("This chassis has no special move.");
   if (s.specialCooldown) throw Error("Special recharging.");
   s.used++;
   if (s.bot === "Reboot") {
@@ -171,9 +180,14 @@ export function special(s, target) {
     jump(s, to, "Grapple", path);
     return "Fax sent to floor " + floorOf(to) + ".";
   }
+  if (s.bot === hop.bot) {
+    jump(s, to, hop.path, path);
+    s.specialCooldown = recharge[s.bot];
+    return "Jump · landed on floor " + floorOf(to) + ".";
+  }
   s.heading = [to[0] - s.pos[0], to[1] - s.pos[1]];
   const kind = jump(s, to, "trample");
-  s.specialCooldown = 2;
+  s.specialCooldown = recharge[s.bot];
   return kind === "picketer"
     ? "Trampled! One picketer on paid leave."
     : "Trampled! One " + kind + " flattened.";

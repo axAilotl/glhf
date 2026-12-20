@@ -1,3 +1,4 @@
+import { isCoop } from "./modes/scenarios.js";
 import { profile } from "./ladder.js";
 import { actionSources, messageSources, messageSource } from "./match-view.js";
 import { turnMs } from "./turn-clock.js";
@@ -8,6 +9,11 @@ const tally = (keys) => Object.fromEntries(keys.map((k) => [k, 0]));
 // Timing starts at seat activation and includes all runner and transport overhead.
 export function turnReport(room, tape) {
   const budget = turnMs + (tape.initial.agentGraceMs ?? 0);
+  const legacyHumans = new Set(
+    tape.initial.sharedClock
+      ? []
+      : room.state.seats.filter((a) => a.control === "Human").map((a) => a.id),
+  );
   const stats = room.state.seats.map(({ id }) => ({
     id,
     turns: 0,
@@ -58,7 +64,10 @@ export function turnReport(room, tape) {
     } else if (!acted && e.action !== "swap") {
       streak.delete(e.seat);
       s.acted++;
-      s.firstMsTotal += Math.max(0, budget - e.remaining);
+      s.firstMsTotal += Math.max(
+        0,
+        (legacyHumans.has(e.seat) ? turnMs : budget) - e.remaining,
+      );
       acted = true;
     }
   }
@@ -81,7 +90,7 @@ export function replayReport(tape, finalFrame) {
     mode,
     winner,
     players: seats,
-    teamSize: mode === "escort" ? 2 : seats.length / 2,
+    teamSize: isCoop(mode) ? seats.length : seats.length / 2,
     turnSeconds: (turnMs + (tape.initial.agentGraceMs ?? 0)) / 1000,
     performance,
   };

@@ -1,3 +1,4 @@
+import { isCoop } from "./modes/scenarios.js";
 // What Hal and Pip make of a play, and when it lands on screen. Derived from
 // two recorded frames like the effects and the pacing, so live matches,
 // spectators, replays and highlight shows all get the same performance.
@@ -113,7 +114,7 @@ function finish(before, after) {
     ? category
     : after.winner === "draw"
       ? "Draw"
-      : after.mode === "escort" && after.winner !== "A"
+      : isCoop(after.mode) && after.winner !== "A"
         ? "Loss"
         : "Win";
   return cue(play, matchStep(before, after).walk || 120);

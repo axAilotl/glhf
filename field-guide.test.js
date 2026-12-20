@@ -9,6 +9,8 @@ import { domination, turnsLeft } from "./objective-status.js";
 import { bots, utilities, weapons } from "./catalog.js";
 import { random } from "./seed.js";
 import { anyKit, readySeat } from "./any-kit.js";
+import { open } from "./match-world.js";
+import { same } from "./board.js";
 
 function start(mode, opener = "A") {
   const ids = mode === "escort" ? ["A1", "A2"] : ["A1", "B1", "A2", "B2"];
@@ -377,4 +379,197 @@ test("carried flag shows the same route length to either observer", () => {
   assert.equal(read("B1"), read("A1"));
   a.pos = s.board.chutes.A;
   assert.equal(read("B1"), 0);
+});
+
+// Seats that stand still beside each other so a weapon always has a target.
+function standoff(kits) {
+  const s = createMatch(
+    makeArena({ mode: "hill" }),
+    Object.entries(kits).map(([id, [bot, weapon]]) => ({
+      id,
+      team: id[0],
+      name: id,
+      bot,
+      control: "Agent",
+      weapon,
+      utility: "Bubble",
+    })),
+  );
+  for (const [a, b] of [
+    ["A1", "B1"],
+    ["A2", "B2"],
+  ]) {
+    const me = s.seats.find((u) => u.id === a);
+    const rival = s.seats.find((u) => u.id === b);
+    rival.pos = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]
+      .map(([dx, dy]) => [me.pos[0] + dx, me.pos[1] + dy])
+      .find((p) => open(s, p));
+    me.hp = me.maxHP = 99;
+  }
+  return s;
+}
+
+test("a rival's reach states its weapon and whether it fires on that robot's next turn", () => {
+  let s = standoff({
+    A1: ["Stampede", "Glock"],
+    B1: ["Dusty", "Boinger"],
+    A2: ["Tread", "Glock"],
+    B2: ["Biscuit", "Boomer"],
+  });
+  s.seats.find((a) => a.id === "B2").ammo = 1;
+  const reach = (id) => guide(s, "A1").players.find((a) => a.id === id).reach;
+  // Boinger's range is one straight line, which shape says.
+  assert.deepEqual(reach("B1"), {
+    damage: 2,
+    range: 2,
+    shape: "line",
+    readyNextTurn: true,
+  });
+  assert.deepEqual(reach("B2"), { damage: 2, range: 3, readyNextTurn: true });
+  // Allies carry no reach.
+  assert.equal(
+    guide(s, "A1").players.find((a) => a.id === "A2").reach,
+    undefined,
+  );
+  // What the view said while the rival waited is what the engine allows at
+  // the start of its next turn.
+  const said = {};
+  const seen = new Set();
+  for (let turn = 0; turn < 24; turn++) {
+    const id = s.activeSeat;
+    const { use } = matchOptions(s).targets;
+    if (id in said) {
+      assert.equal(!!use, said[id], `${id} turn ${turn}`);
+      seen.add(id + ":" + said[id]);
+      delete said[id];
+    }
+    // During the rival's own turn, next means the turn after this one. It
+    // cannot fire now and waits, so what the view says still holds then.
+    if (id[0] === "B" && !use) {
+      said[id] = reach(id).readyNextTurn;
+      if (said[id]) seen.add(id + ":true during its own turn");
+    }
+    s = id[0] === "B" && use ? play(s, "use", { target: use[0] }) : s;
+    s = s.activeSeat === id ? play(s, "wait") : s;
+    for (const b of ["B1", "B2"])
+      if (s.activeSeat !== b) said[b] = reach(b).readyNextTurn;
+  }
+  // Boinger alternates through its cooldown. Boomer runs out of ammo.
+  assert.deepEqual([...seen].sort(), [
+    "B1:false",
+    "B1:true",
+    "B1:true during its own turn",
+    "B2:false",
+    "B2:true",
+  ]);
+  const b1 = s.seats.find((a) => a.id === "B1");
+  b1.hp = 0;
+  assert.equal(reach("B1").readyNextTurn, false);
+  while (s.activeSeat !== "B1") s = play(s, "wait");
+  assert.equal(matchOptions(s).targets.use, undefined);
+});
+
+// A leader with one worker behind it and two free workers on either side.
+function crossing() {
+  const s = start("escort");
+  const a = s.seats[0];
+  const free = (p) => open(s, p) && !s.board.bus.some((q) => same(p, q));
+  const at = (p, [dx, dy]) => [p[0] + dx, p[1] + dy];
+  for (let y = 1; y < s.board.height - 1; y++)
+    for (let x = 1; x < s.board.width - 1; x++) {
+      const p = [x, y];
+      const tiles = [
+        p,
+        at(p, [0, -1]),
+        at(p, [-1, 0]),
+        at(p, [1, 0]),
+        at(p, [0, 1]),
+      ];
+      if (!tiles.every(free) || !free(at(p, [0, 2]))) continue;
+      const [mo, jo, flo, bo] = s.workers;
+      a.pos = p;
+      Object.assign(mo, { pos: tiles[1], leader: a.id, order: 1 });
+      jo.pos = tiles[2];
+      flo.pos = tiles[3];
+      bo.hp = 0;
+      bo.pos = null;
+      return s;
+    }
+  throw Error("No open crossing on the escort map.");
+}
+
+test("a leader's help reaches from the end of its line, and the guide routes that end beside the worker", () => {
+  const s = crossing();
+  const [mo, jo, flo] = s.workers;
+  const field = guide(s);
+  assert.equal(
+    field.helpFrom,
+    `the end of your line: Mo at ${JSON.stringify(mo.pos)}`,
+  );
+  assert.equal(matchOptions(s).targets.help, undefined);
+  const objectives = field.objectives.filter((g) => g.kind === "worker");
+  assert.deepEqual(
+    objectives.map((g) => [g.name, g.interact, g.walk]),
+    [
+      ["Jo", "help", 0],
+      ["Flo", "help", 0],
+    ],
+  );
+  for (const [w, g] of [
+    [jo, objectives[0]],
+    [flo, objectives[1]],
+  ]) {
+    assert.ok(g.route, w.name);
+    assert.equal(g.routeJoins, true);
+    assert.equal(g.sprintRoute, undefined);
+    const after = play(s, "move_path", g.route);
+    assert.ok(
+      matchOptions(after).targets.help.some((p) => same(p, w.pos)),
+      w.name,
+    );
+  }
+  assert.throws(
+    () => playMatch(s, { action: "help", target: jo.pos }),
+    (error) =>
+      error.message ===
+        `help reaches a worker beside the end of your line: Mo at ${JSON.stringify(mo.pos)}. Jo at ${JSON.stringify(jo.pos)} is not beside it.` &&
+      error.interaction === "help",
+  );
+  // Leading nobody, help reaches from beside you.
+  Object.assign(mo, { leader: null, order: 0 });
+  assert.equal(guide(s).helpFrom, undefined);
+  assert.ok(matchOptions(s).targets.help.some((p) => same(p, jo.pos)));
+  const [x, y] = s.seats[0].pos;
+  jo.pos = [x, y + 2];
+  assert.throws(() => playMatch(s, { action: "help", target: jo.pos }), {
+    message: `help reaches a worker beside you. Jo at ${JSON.stringify(jo.pos)} is not.`,
+  });
+});
+
+test("a refused target names the floor it is on, and a spent action says so", () => {
+  const s = start("hill");
+  const a = s.seats.find((u) => u.id === s.activeSeat);
+  const up = [];
+  for (let y = 0; y < s.board.height && !up.length; y++)
+    for (let x = 0; x < s.board.width; x++)
+      if (open(s, [x, y, 1])) {
+        up.push(x, y);
+        break;
+      }
+  a.pos = [up[0], up[1], 1];
+  assert.throws(
+    () => playMatch(s, { action: "wait", target: [up[0], up[1]] }),
+    {
+      message: `No wait target at ${JSON.stringify([up[0], up[1]])} on L0. ${JSON.stringify(a.pos)} is on L1.`,
+    },
+  );
+  a.actionsLeft = 0;
+  assert.throws(() => playMatch(s, { action: "box", target: a.pos }), {
+    message: "No action left this turn.",
+  });
 });

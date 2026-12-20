@@ -18,7 +18,7 @@ import { browsePosts, fold } from "./community-query.js";
 export { communityQuery } from "./community-query.js";
 import { splitName } from "./model-names.js";
 import { modelLabel } from "./arena-public.js";
-import { modes } from "./arenas.js";
+import { matchModes as modes } from "./arenas.js";
 import { recordedName } from "./agent-name.js";
 import { DurableObject } from "cloudflare:workers";
 import { maps } from "./board.js";

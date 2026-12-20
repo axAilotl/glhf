@@ -1,3 +1,5 @@
+import { objectiveHold } from "./modes/brief.js";
+import { isCoop } from "./modes/scenarios.js";
 import { distance, has, same } from "./board.js";
 import { directions } from "./match-movement.js";
 import { countTurn } from "./ranked-participation.js";
@@ -12,6 +14,7 @@ const waitingForBus = (s) =>
 function protectedHold(s, a) {
   return (
     a.flag ||
+    objectiveHold(s, a) ||
     waitingForBus(s) ||
     s.board.zones.some((z) => has(z.tiles, a.pos)) ||
     (s.mode === "ctf" &&
@@ -25,7 +28,7 @@ function protectedHold(s, a) {
 }
 function openingPass(s, a, stats) {
   return (
-    s.mode !== "escort" &&
+    !isCoop(s.mode) &&
     !stats.retired &&
     a.control === "Agent" &&
     a.hp &&

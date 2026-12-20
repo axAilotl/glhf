@@ -84,7 +84,7 @@ try {
   assert.equal(await rounds.count(), 2);
   await rounds.first().locator("[data-key=mode]").selectOption("hill");
   await rounds.first().locator("[data-key=seed]").fill("7431");
-  await rounds.first().locator("[data-key=turnSeconds]").fill("41");
+  await rounds.first().locator("[data-key=turnSeconds]").selectOption("45");
   await rounds.last().locator("[data-key=mode]").selectOption("hill");
   await field("name").fill("Ref");
   await field("teamA").fill("Open lab");
@@ -111,7 +111,7 @@ try {
   assert.deepEqual(
     session.rounds.map((r) => [r.mode, r.turnSeconds]),
     [
-      ["hill", 41],
+      ["hill", 45],
       ["hill", null],
     ],
   );

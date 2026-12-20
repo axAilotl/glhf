@@ -1,9 +1,10 @@
+import { isCoop } from "./modes/scenarios.js";
 // Who may field what on one side. Every courier on a team is a different
 // chassis, so each brings its own role. The open lobby also limits Tier 2.
 import { bots, chassisTier } from "./catalog.js";
 
 export const tierLimit = (mode, teamSize) =>
-  mode === "escort" ? null : teamSize === 3 ? 2 : 1;
+  isCoop(mode) ? null : teamSize === 3 ? 2 : 1;
 const heavy = (p) => chassisTier(p.bot) === 2;
 
 // Why this chassis can't join these teammates, or null if it can.

@@ -1,6 +1,7 @@
+import { isCoop } from "./modes/scenarios.js";
 import { ArrowLeft, Flag, History, RotateCw, Trophy, X } from "lucide";
 import { bots } from "./catalog.js";
-import { genres } from "./foundry/recipes.js";
+import { matchGenres as genres } from "./arenas.js";
 import { matchOutcome } from "./match-outcome.js";
 import { icon, safe } from "./ui.js";
 import "./match-result.css";
@@ -18,10 +19,10 @@ function teamRow(s, team, decided) {
     .join(" · ");
   const status = decided ? (won ? icon(Trophy) + " Won" : "Lost") : "";
   return `<div class="result-team result-team-${team}">
-    <div><div class="result-label">${escort ? "Couriers" : "Team " + team}${name ? " · " + safe(name) : ""}
+    <div><div class="result-label">${isCoop(s.mode) ? "Couriers" : "Team " + team}${name ? " · " + safe(name) : ""}
       ${status ? `<span>${status}</span>` : ""}</div>
       <p>${players}</p></div>
-    <div class="result-score">${escort ? safe(s.aboard) + "/4<small>aboard</small>" : safe(s.score[team])}</div>
+    <div class="result-score">${escort ? safe(s.aboard) + "/4<small>aboard</small>" : s.mode === "drill" ? safe(s.mission.charge) + "/3<small>HVAC</small>" : s.mode === "overtime" ? safe(s.mission.cleared) + "/5<small>waves</small>" : safe(s.score[team])}</div>
   </div>`;
 }
 
@@ -31,12 +32,11 @@ function content(s, api, outcome, title) {
   const decided = outcome !== "no-contest" && outcome !== "draw";
   const me = s.seats.find((a) => a.id === s.selfSeat);
   const bot = (me ?? s.seats.find((a) => a.team === s.winner))?.bot;
-  const teams =
-    s.mode === "escort"
-      ? ["A"]
-      : s.winner === "B" && decided
-        ? ["B", "A"]
-        : ["A", "B"];
+  const teams = isCoop(s.mode)
+    ? ["A"]
+    : s.winner === "B" && decided
+      ? ["B", "A"]
+      : ["A", "B"];
   return `<div class="result-banner">
       ${bots.includes(bot) ? `<img src="/community-art/${bot}.webp" alt="">` : icon(Flag)}
       <div class="result-copy">

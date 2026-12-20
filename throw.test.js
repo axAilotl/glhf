@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { LAYERS, has } from "./board.js";
 import { launch, step } from "./game.js";
 import { seed } from "./patrol.js";
+import { startRun, makeEvent, playEvent } from "./run.js";
+import { newCapture, appendCapture, normalizeTape, frames } from "./tape.js";
 import { throwTargets, toss, shove } from "./units.js";
 
 function platform(changes = {}) {
@@ -28,6 +30,36 @@ function loaded(changes) {
   return step(lifted, "wait");
 }
 
+test("a pre-impact room and its command log can lift the same worker after four throws", () => {
+  let room = startRun(platform().initial);
+  delete room.throwDamage;
+  delete room.initial.throwDamage;
+  const tape = newCapture(room);
+  const at = [3, 4, 1];
+  const act = (action, target) => {
+    room = playEvent(
+      room,
+      makeEvent(room, "play", { action, target }, "Human"),
+    );
+    appendCapture(tape, room);
+  };
+  for (let i = 0; i < 4; i++) {
+    act("use", at);
+    act("wait");
+    act("throw", at);
+    act("wait");
+  }
+  act("use", at);
+  assert.equal(room.carry.unit.hp, 4);
+  for (const version of [2, 3]) {
+    const copy = normalizeTape({ ...tape, version });
+    assert.equal(copy.initial.throwDamage, 0);
+    assert.equal(frames(copy).at(-1).carry.unit.hp, 4);
+    // A fresh launch always uses today's rules, even with an old loadout.
+    assert.deepEqual(step(loaded(copy.initial), "throw", at).workerHP, [3]);
+  }
+});
+
 test("Forklift throws cost an action, preserve movement and require a passenger in the active slot", () => {
   const start = platform();
   assert.deepEqual(throwTargets(start), []);
@@ -51,11 +83,13 @@ test("Forklift throws cost an action, preserve movement and require a passenger 
   assert.equal(thrown.carry, null);
   assert.deepEqual(thrown.throwTargets, []);
   assert.deepEqual(thrown.workers, [[5, 5, 1]]);
-  assert.deepEqual(thrown.workerHP, [4]);
+  assert.deepEqual(thrown.workerHP, [3]);
+  const dropped = step(aimed, "use", [3, 5, 1]);
+  assert.deepEqual(dropped.workerHP, [4]);
   assert.deepEqual(step(thrown, "south").pos, [2, 6, 1]);
 });
 
-test("a ranged impact pushes the queue exactly one square like a shove, including the last picketer's fall", () => {
+test("a throw pushes the whole line but only hurts the passenger and the first unit on impact", () => {
   const state = loaded({ voids: [[8, 5, 1]] });
   state.visitors = [
     [6, 5, 1],
@@ -72,16 +106,34 @@ test("a ranged impact pushes the queue exactly one square like a shove, includin
   ]);
   assert.deepEqual(
     state.patrol.map((u) => u.hp),
-    [2, 2],
+    [1, 2],
   );
   assert.deepEqual(
     state.patrol.map((u) => u.stun),
     [1, 1],
   );
-  for (const key of ["visitors", "patrol", "falls", "heading"])
+  assert.deepEqual(
+    direct.patrol.map((u) => u.hp),
+    [2, 2],
+  );
+  for (const key of ["visitors", "falls", "heading"])
     assert.deepEqual(state[key], direct[key]);
   assert.deepEqual(state.workers, [[6, 5, 1]]);
-  assert.deepEqual(state.workerHP, [4]);
+  assert.deepEqual(state.workerHP, [3]);
+});
+
+test("an adjacent throw can knock out both units and charges each loss once", () => {
+  const s = loaded();
+  s.carry.unit.hp = 1;
+  s.visitors = [[4, 5, 1]];
+  seed(s);
+  s.patrol[0].hp = 1;
+  const after = step(s, "throw", [4, 5, 1]);
+  assert.equal(after.carry, null);
+  assert.equal(after.workersLost, 1);
+  assert.equal(after.cleared, 1);
+  assert.deepEqual(after.workers, []);
+  assert.deepEqual(after.visitors, []);
 });
 
 test("walls, crates, occupied lanes and blocked chain reactions preserve the entire load", () => {
@@ -145,7 +197,7 @@ test("throw across gaps or aim into an opening to push a unit below and land in 
     [5, 5],
     [6, 5, 1],
   ]);
-  assert.deepEqual(across.workerHP, [4, 4]);
+  assert.deepEqual(across.workerHP, [4, 3]);
   assert.deepEqual(across.falls, []);
   state.fires = [{ at: [5, 5], remaining: 2 }];
   const down = step(state, "throw", [5, 5, 1]);
@@ -153,7 +205,7 @@ test("throw across gaps or aim into an opening to push a unit below and land in 
     [6, 5],
     [5, 5],
   ]);
-  assert.deepEqual(down.workerHP, [4, 2]);
+  assert.deepEqual(down.workerHP, [3, 1]);
   assert.equal(down.falls.length, 1);
   assert.deepEqual(down.falls[0].to, [5, 5]);
 });
@@ -168,8 +220,8 @@ test("throwing a picketer into a ledge shove triggers both fall and tile damage 
   const thrown = step(loadedPicketer, "throw", [6, 5, 1]);
   assert.deepEqual(thrown.visitors, [[6, 5, 1]]);
   assert.equal(thrown.patrol[0].stun, 1);
-  assert.equal(thrown.patrol[0].hp, 2);
-  assert.deepEqual(thrown.drones[0].pos, [7, 5]);
-  assert.equal(thrown.drones[0].hp, 1);
+  assert.equal(thrown.patrol[0].hp, 1);
+  assert.deepEqual(thrown.falls[0].to, [7, 5]);
+  assert.deepEqual(thrown.drones, []);
   assert.equal(thrown.cleared, 0);
 });

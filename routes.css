@@ -96,3 +96,69 @@
 .route-tools button[hidden] {
   display: none;
 }
+
+#solo-aim:not(:empty) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-left: 3px solid #d73a18;
+  padding: 7px 9px;
+  border-radius: 4px;
+  background: #ffefe4;
+  font-size: 14px;
+  color: #842909;
+}
+#solo-aim select {
+  flex: 1;
+  min-width: 94px;
+  max-width: 100%;
+  padding: 6px;
+  background: white;
+}
+#cancel-aim {
+  padding: 6px 8px;
+  color: white;
+  background: var(--ink);
+}
+.playing + aside [data-action][aria-pressed="true"],
+.match-screen .mp-acts [data-do][aria-pressed="true"] {
+  transition: none;
+  background: #b5280c;
+  border-color: #b5280c;
+  color: white;
+}
+
+.board-guide {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.board-guide > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.board-guide span {
+  padding: 1px 3px;
+  border-radius: 3px;
+  color: #494d48;
+  background: #fafaf7db;
+  font: var(--mono);
+  font-size: 10px;
+  line-height: 1.2;
+}
+.board-guide span.lit {
+  color: white;
+  background: #172c40;
+}
+.board-guide i {
+  border-radius: 50%;
+  width: 10px;
+  height: 10px;
+  box-shadow: 0 1px 3px #311b0c88;
+  border: 2px solid white;
+  background: #d92912;
+}

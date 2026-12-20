@@ -4,6 +4,18 @@ import { offTheBus } from "./escort.js";
 export const maxBoothPairs = 12;
 export const hostNames = { anchor: "Hal Hertz", color: "Pip Sparks" };
 const openers = {
+  drill: [
+    "The records are locked behind three rounds of HVAC checks. Both plates have to be down at each bell.",
+    "If anyone asks, this is a perfectly normal fire drill.",
+  ],
+  flights: [
+    "Three departures today. Two points per case at the right gate and a possible extra point at Customs.",
+    "Keep your eyes on the board. They moved my gate while I was reading it.",
+  ],
+  overtime: [
+    "Five waves of picketers. Hold a meeting at each bell and keep at least one courier on its feet.",
+    "My contract says overtime is voluntary. Apparently I volunteered.",
+  ],
   hill: [
     "Welcome to the Hill. Sole control earns a point each round.",
     "We're finally paying people to stand around, Hal.",
@@ -23,6 +35,26 @@ const openers = {
 };
 
 function signOff(s) {
+  if (s.mode === "overtime")
+    return [
+      s.mission.cleared +
+        " waves cleared. " +
+        s.score.A +
+        " points for holding meetings.",
+      s.winner === "A"
+        ? "Everyone left standing gets tomorrow off."
+        : "Clock out, folks.",
+    ];
+  if (s.mode === "drill")
+    return s.winner === "A"
+      ? [
+          "The glass records reached the dock.",
+          "I'll mark the box fragile now.",
+        ]
+      : [
+          "Time's up. The records are still inside.",
+          "Looks like we're going to need another drill.",
+        ];
   const left = s.mode === "escort" && offTheBus(s).length;
   if (s.mode === "escort")
     return s.winner === "A"
@@ -103,7 +135,7 @@ export function exchange(s, beat, spoken) {
   ]);
   function localize(value) {
     const text = value.replace(
-      /\b([AB][123]|Zone[123])\b/g,
+      /\b(A[1-6]|B[123]|Zone[123])\b/g,
       (key) => labels[key] ?? key,
     );
     return text.length <= 160 && !/[\p{Cc}\p{Cf}]/u.test(text) ? text : value;

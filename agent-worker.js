@@ -55,6 +55,8 @@ async function statusView(env, origin, record) {
       fixture,
       options,
       unratedSeats,
+      unratedReason,
+      ratingRisk,
     } = await seatCommand(env, origin, record, "observe", { compact: true });
     return {
       ...(attention && { attention }),
@@ -83,6 +85,8 @@ async function statusView(env, origin, record) {
       fixture,
       options,
       unratedSeats,
+      unratedReason,
+      ratingRisk,
       comms,
     };
   } catch {
@@ -181,11 +185,10 @@ async function command(req, env, origin, name, args) {
       if (
         args.fixtureId !== undefined ||
         args.seat !== undefined ||
-        args.team !== undefined ||
-        args.turnSeconds !== undefined
+        args.team !== undefined
       )
         throw Error(
-          "Use the private invite from create_fixture to select a fixed seat and clock.",
+          "Use the private invite from create_fixture to select a fixed seat.",
         );
       const agent = queueEntry(args);
       const slot =

@@ -1,0 +1,294 @@
+import { same, has, distance } from "../board.js";
+import { tiers } from "../patrol.js";
+import { landing } from "../match-world.js";
+import {
+  isSquad,
+  departureRounds,
+  waves,
+  waveStart,
+  waveRounds,
+  restRounds,
+} from "./scenarios.js";
+
+function announce(s, message) {
+  if (s.lastEvent)
+    s.lastEvent.announcement = [s.lastEvent.announcement, message]
+      .filter(Boolean)
+      .join(" · ")
+      .slice(0, 500);
+}
+export const aliveAt = (s, at) => s.seats.find((p) => p.hp && same(p.pos, at));
+export const holders = (s) =>
+  s.board.plates.map((p) => aliveAt(s, p)?.id ?? null);
+const teams = ["A", "B"];
+export const gateName = (s, i) => (i == null ? null : s.board.gates[i].name);
+export const flightGate = (s, team) =>
+  s.mission.gate ??
+  (s.mission.read.includes(team)
+    ? s.flightPlan?.[s.mission.flight]?.gate
+    : null);
+export const canScan = (s, a) =>
+  s.mode === "flights" &&
+  s.mission.candidates.length > 0 &&
+  s.mission.gate == null &&
+  !s.mission.read.includes(a.team) &&
+  has(s.board.displays, a.pos);
+export function scan(s, a) {
+  s.mission.read.push(a.team);
+  // The event and frame delta are public. Only the seat projection carries
+  // the early answer, and the final gate is recorded when it goes public.
+  return "Departures board read for team " + a.team + ".";
+}
+function newFlight(s, flight) {
+  for (const a of s.seats) a.parcel = false;
+  s.mission = {
+    flight,
+    gate: null,
+    candidates: [],
+    read: [],
+    cases: { ...s.board.depots },
+  };
+  s.departure = departureRounds[flight];
+  for (const team of teams) {
+    const a = aliveAt(s, s.board.depots[team]);
+    if (a?.team === team) collect(s, a, a.pos);
+  }
+}
+export function collect(s, a, p) {
+  if (s.mode === "drill") {
+    if (!s.mission.gateOpen && same(p, s.board.keyAt)) {
+      s.mission.gateOpen = true;
+      return "Key recovered · gate open";
+    }
+    if (!same(p, s.parcel)) return;
+    s.parcel = null;
+    a.parcel = true;
+    a.sprintLeft = 0;
+    a.movesLeft = Math.max(0, a.movesLeft - 1);
+    return "Glass records aboard · −1 move";
+  }
+  if (s.mode === "flights" && same(p, s.mission.cases[a.team])) {
+    s.mission.cases[a.team] = null;
+    a.parcel = true;
+    a.sprintLeft = 0;
+    return "Cargo aboard";
+  }
+}
+function checkFlight(s) {
+  if (s.round !== s.departure) return;
+  const gate = s.board.gates[s.mission.gate];
+  const here = s.seats.filter((a) => a.hp && has(s.board.customs, a.pos));
+  const report = teams.map((team) => {
+    const delivered = s.seats.some(
+      (a) => a.hp && a.team === team && a.parcel && has(gate.tiles, a.pos),
+    );
+    const bonus = here.length > 0 && here.every((p) => p.team === team);
+    const gain = delivered ? 2 + Number(bonus) : 0;
+    s.score[team] += gain;
+    return team + " +" + gain + (gain === 3 ? " incl. Customs" : "");
+  });
+  announce(s, gate.name + " departed · " + report.join(" · "));
+  if (s.round === s.roundCap)
+    return [
+      s.score.A === s.score.B ? "draw" : s.score.A > s.score.B ? "A" : "B",
+      "Final departure. " + report.join(" · "),
+    ];
+  newFlight(s, s.mission.flight + 1);
+}
+export const waveIndex = (round) =>
+  Math.floor((round - 1) / (waveRounds + restRounds));
+export function waveInfo(s) {
+  const i = waveIndex(s.round),
+    elapsed = s.round - waveStart(i),
+    rest = elapsed >= waveRounds;
+  const zone = i % s.board.zones.length;
+  const next = (i + 1) % s.board.zones.length;
+  const active = rest ? [] : [zone];
+  if (elapsed === waveRounds - 1 && i + 1 < waves) active.push(next);
+  return {
+    wave: i + 1,
+    rest,
+    active,
+    holdAt: waveStart(i) + waveRounds - 1,
+    next: i + 1 < waves ? next : null,
+  };
+}
+const drillAlarms = [3, 7, 11, 15];
+function entry(s, i) {
+  const b = s.board;
+  const wave = s.mode === "overtime";
+  const count = wave
+    ? Math.min(12, Math.ceil(s.seats.length / 2) + i * 2)
+    : s.seats.length >= 6
+      ? 3
+      : 2;
+  const sites = [...b.spawns];
+  if (wave) {
+    const zone = b.zones[i % b.zones.length].tiles;
+    const near = (p) => Math.min(...zone.map((q) => distance(p, q)));
+    sites.sort((a, b) => near(a) - near(b));
+  } else {
+    const skip = (b.seed + i * 2) % sites.length;
+    sites.push(...sites.splice(0, skip));
+  }
+  return {
+    round: wave ? waveStart(i) : drillAlarms[i],
+    sites: sites.slice(0, count),
+  };
+}
+export function warning(s) {
+  if (s.mode === "drill") {
+    const next = drillAlarms.findIndex((n) => s.round < n && s.round >= n - 2);
+    if (next >= 0) return entry(s, next);
+  } else if (s.mode === "overtime") {
+    const i = waveIndex(s.round) + 1;
+    if (i < waves && s.round >= waveStart(i) - 3) return entry(s, i);
+  }
+  return null;
+}
+function arrive(s, i) {
+  const { sites } = entry(s, i);
+  for (const [n, p] of sites.entries()) {
+    const pos = landing(s, [p]);
+    if (!pos) continue;
+    const tier =
+      s.mode === "drill"
+        ? 1 + Number(i >= 2 && n === 0)
+        : Math.min(3, 1 + Math.floor((i + (n % 2)) / 2));
+    const { name, hp } = tiers[tier];
+    s.patrol.push({
+      id: "P" + s.patrol.length,
+      kind: "picketer",
+      name,
+      tier,
+      hp,
+      maxHP: hp,
+      stun: 0,
+      pos,
+      chaser: true,
+    });
+  }
+  announce(
+    s,
+    (s.mode === "overtime" ? "Wave " + (i + 1) : "Breach") +
+      " · " +
+      sites.length +
+      " picketers",
+  );
+}
+export function beginOperation(s, flightPlan) {
+  if (s.mode === "flights") {
+    // A room-private draw, never a function of the player-visible map seed.
+    s.flightPlan =
+      flightPlan ??
+      Array.from(departureRounds, () => {
+        const gate = Math.floor(Math.random() * s.board.gates.length);
+        const other =
+          (gate + 1 + Math.floor(Math.random() * (s.board.gates.length - 1))) %
+          s.board.gates.length;
+        return { gate, other };
+      });
+    newFlight(s, 0);
+  }
+  if (s.mode === "drill") s.mission = { charge: 0, gateOpen: false };
+  if (s.mode === "overtime") {
+    s.mission = { cleared: 0 };
+    arrive(s, 0);
+  }
+}
+export function beginRound(s) {
+  if (s.mode === "flights" && s.round === s.departure - 4) {
+    const { gate, other } = s.flightPlan[s.mission.flight];
+    s.mission.candidates = [gate, other].sort();
+    announce(
+      s,
+      "R" +
+        s.departure +
+        " possible gates · " +
+        s.mission.candidates.map((i) => gateName(s, i)).join(" or "),
+    );
+  }
+  if (s.mode === "flights" && s.round === s.departure - 2) {
+    s.mission.gate = s.flightPlan[s.mission.flight].gate;
+    announce(
+      s,
+      "R" +
+        s.departure +
+        " departure · " +
+        gateName(s, s.mission.gate) +
+        " gate",
+    );
+  }
+  if (s.mode === "drill" && drillAlarms.includes(s.round))
+    arrive(s, drillAlarms.indexOf(s.round));
+  if (s.mode === "overtime" && s.round === waveStart(waveIndex(s.round)))
+    arrive(s, waveIndex(s.round));
+  if (isSquad(s.mode)) {
+    const next = warning(s);
+    if (next && next.round === s.round + 2)
+      announce(
+        s,
+        "Incoming R" + next.round + " · " + next.sites.length + " picketers",
+      );
+  }
+}
+export function immediateOutcome(s) {
+  if (s.mode === "overtime" && !s.seats.some((a) => a.hp))
+    return [
+      "loss",
+      "Squad wiped out · " + s.mission.cleared + " waves cleared.",
+    ];
+  if (
+    s.mode === "drill" &&
+    s.seats.some((a) => a.hp && a.parcel && same(a.pos, s.dock))
+  )
+    return ["A", "Glass records extracted in R" + s.round + "."];
+}
+function drillClose(s) {
+  const m = s.mission;
+  if (m.charge < 3) {
+    const before = m.charge;
+    m.charge = holders(s).every(Boolean) ? before + 1 : 0;
+    if (m.charge === 3) {
+      s.parcel = s.board.packageAt;
+      const a = aliveAt(s, s.parcel);
+      if (a) collect(s, a, a.pos);
+      announce(s, "HVAC online · archive unlocked");
+    } else if (m.charge !== before) announce(s, "HVAC " + m.charge + "/3");
+  }
+  if (s.round >= s.roundCap) return ["loss", "Archive deadline missed."];
+}
+function overtimeClose(s) {
+  const info = waveInfo(s);
+  if (info.rest) return;
+  const held = info.active.filter((i) =>
+    s.seats.some((a) => a.hp && has(s.board.zones[i].tiles, a.pos)),
+  );
+  s.score.A += held.length;
+  if (s.round !== info.holdAt) return;
+  if (!held.length)
+    return ["loss", "No meeting held at wave " + info.wave + " close."];
+  s.mission.cleared++;
+  if (info.wave === waves) return ["A", "All " + waves + " waves survived."];
+  s.patrol = [];
+  for (const a of s.seats) if (a.carry?.kind === "picketer") a.carry = null;
+  s.repairs = [...s.board.repairs];
+  s.ammoPacks = [...s.board.ammoAt];
+  announce(
+    s,
+    "Wave " +
+      info.wave +
+      " clear · supplies refilled · next wave R" +
+      waveStart(info.wave),
+  );
+}
+export function operationClose(s) {
+  return (
+    immediateOutcome(s) ??
+    (s.mode === "drill"
+      ? drillClose(s)
+      : s.mode === "flights"
+        ? checkFlight(s)
+        : overtimeClose(s))
+  );
+}

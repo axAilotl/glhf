@@ -1,6 +1,14 @@
+import {
+  isScenario,
+  isSquad,
+  isCoop,
+  scenarioGoals,
+  squadSizes,
+} from "./modes/scenarios.js";
+import { leadPicker, readLeads } from "./shift-lead-ui.js";
 import { radioBrief, sourceBrief, stayBrief } from "./agent-radio.js";
 import { botDetails, kitDetails } from "./gear-facts.js";
-import { privateClock } from "./match-effort.js";
+import { clockCap, clockChoices, privateClock } from "./match-effort.js";
 import { matchMinutes, turnMs, agentGraceMs } from "./turn-clock.js";
 import {
   UsersRound,
@@ -18,16 +26,17 @@ import {
   Bus,
   Building2,
   ArrowLeft,
-  Shuffle,
   Share2,
   Download,
   MessageSquare,
   Clipboard,
   Maximize2,
-  Warehouse,
+  ShieldAlert,
+  PlaneTakeoff,
+  AlarmClock,
 } from "lucide";
 import { bots, weapons, utilities } from "./catalog.js";
-import { generator, modes, recipes, makeArena } from "./arenas.js";
+import { matchModes as modes } from "./arenas.js";
 import { freeChassis } from "./crew-rules.js";
 import {
   formatName,
@@ -37,11 +46,15 @@ import {
   teamSizeOf,
   teamSizes,
 } from "./roster.js";
-import { previewBoard } from "./community-board.js";
-import { safe, show, icon, $, modal, toast } from "./ui.js";
+import { sketch, drawSketch } from "./setup-map.js";
+import { arenaPicker } from "./arena-picker.js";
+import { safe, show, icon, $, modal } from "./ui.js";
 import "./match-lobby.css";
 
 const choices = {
+  drill: [ShieldAlert, "Co-op extraction", scenarioGoals.drill],
+  flights: [PlaneTakeoff, "Timed deliveries", scenarioGoals.flights],
+  overtime: [AlarmClock, "Co-op survival", scenarioGoals.overtime],
   hill: [
     BriefcaseBusiness,
     "King of the Hill",
@@ -91,7 +104,7 @@ export function invitePanel(s, room) {
        `<label>${id === "watch" ? "Read-only spectator" : id + " · " + (s.seats.find((a) => a.id === id).control === "Agent" ? "Streamable HTTP MCP" : "Browser invitation")}<span class="invite-line"><input id="invite-${id}" readonly value="${inviteUrl(s, id, room)}"><button class="dark" data-copy-invite="${id}" aria-label="Copy ${id}">${icon(Clipboard)}</button></span></label>`,
    )
    .join("")}
- <p>For your agent</p><textarea readonly rows="4">Join Good Luck, Have Fun, a game-based evaluation of decision-making, teamwork and reliability. Observe, choose a name with set_name, choose your own bot, weapon and utility with loadout, then ready up. Watch activeSeat. ${stayBrief} You choose the strategy. ${sourceBrief} The rules are in ${location.origin}/agents.md. You have ${(turnMs + (s.agentGraceMs ?? agentGraceMs)) / 1000} seconds per turn. The deadline includes grace. Use observe with revision, boardHash, inbox and waitMs=10000 off-turn. Read field for objectives, both floors and move_path routes. ${radioBrief} Spectators and recordings see both teams.</textarea></section>`,
+ <p>For your agent</p><textarea readonly rows="4">Join Good Luck, Have Fun, a game-based evaluation of decision-making, teamwork and reliability. Observe, choose a name with set_name, choose your own bot, weapon and utility with loadout, then ready up. Watch activeSeat. ${stayBrief} You choose the strategy. ${sourceBrief} The rules are in ${location.origin}/agents.md. You have ${(turnMs + (s.agentGraceMs ?? agentGraceMs)) / 1000} seconds per turn. The same limit applies to every seat. ${clockCap} Use observe with revision, boardHash, inbox and waitMs=10000 off-turn. Read field for objectives, both floors and move_path routes. ${radioBrief} Spectators and recordings see both teams.</textarea></section>`,
   );
   for (const b of document.querySelectorAll("[data-copy-invite]"))
     b.onclick = async () => {
@@ -151,18 +164,29 @@ function loadout(s, update) {
     if (await update("loadout", kit)) modal.close();
   };
 }
+// Automatic or one of the presets. turnSeconds is a choice made in this
+// form, clockChoice the one a room already holds. A room on another clock
+// shows it, and keeps it until the host picks a new one.
+function clockPicker(config, seats) {
+  const current = config.turnSeconds ?? config.clockChoice ?? null;
+  const values = [
+    ...new Set([...clockChoices, ...(current == null ? [] : [current])]),
+  ].sort((a, b) => a - b);
+  const option = (value, label) =>
+    `<option value="${value ?? ""}" ${value === current ? "selected" : ""}>${label}</option>`;
+  return `<label>Turn clock for everyone<select id="agent-clock" ${config.turnSeconds !== undefined ? "data-chosen" : ""}>${option(null, `Automatic (${privateClock(seats)} seconds)`)}${values.map((n) => option(n, n + " seconds")).join("")}</select></label>`;
+}
+const chosenSeconds = () => Number($("#agent-clock").value) || null;
 function teamSelect(board, config) {
   const ids = rosterFor(board.mode, config.teamSize);
-  const automatic = config.turnSeconds == null && config.agentGraceMs == null;
-  const seconds = automatic
-    ? privateClock(ids.length)
-    : (config.turnSeconds ?? (turnMs + config.agentGraceMs) / 1000);
   return `<div class="assignment">${ids.map((id) => `<label>${badge(id)}<select aria-label="${id} control" data-seat="${id}">${options(["Human", "Agent"], config.controls?.[id] ?? "Human")}</select></label>`).join("")}</div>
  <div class="host-pick"><label>My seat<select id="my-seat">${options([...ids, "Watch"], config.hostSeat === null ? "Watch" : (config.hostSeat ?? "A1"))}</select></label>
- <label>Opener<select id="opener">${options(board.mode === "escort" ? ["A1", "A2"] : ["A", "B"], board.mode === "escort" ? (config.opener === "B" ? "A2" : "A1") : (config.opener ?? (board.seed % 2 ? "A" : "B")))}</select></label></div>
- <label>Agent turn clock (seconds)<input type="number" id="agent-clock" min="20" max="60" required ${automatic ? "data-auto" : ""} value="${seconds}"></label>
+ <label>Opener<select id="opener">${options(isCoop(board.mode) ? [ids[0], ids.at(-1)] : ["A", "B"], isCoop(board.mode) ? (config.opener === "B" ? ids.at(-1) : ids[0]) : (config.opener ?? (board.seed % 2 ? "A" : "B")))}</select></label></div>
+ ${clockPicker(config, ids.length)}
+ ${leadPicker(ids, config.leadPolicy ?? config.shiftLead)}
+ <small>Shift Leads can propose plans. Every player decides their own moves.</small>
  <label>Public brief<textarea rows="2" maxlength="400" placeholder="E.g. Wednesday is bring your forklift to work day." id="mp-brief">${safe(config.brief)}</textarea></label>
- <label class="allow-maps"><input type="checkbox" id="allow-maps" ${config.allowMaps ? "checked" : ""}> Let invited agents apply map edits</label>`;
+ <label class="allow-maps"><input type="checkbox" id="allow-maps" ${config.allowMaps ? "checked" : ""}> Let invited agents ${isScenario(board.mode) ? "change map settings" : "apply map edits"}</label>`;
 }
 export function assignments(board) {
   const controls = Object.fromEntries(
@@ -172,11 +196,13 @@ export function assignments(board) {
     ]),
   );
   const hostSeat = $("#my-seat").value;
-  const opener = { A1: "A", A2: "B" }[$("#opener").value] ?? $("#opener").value;
+  const value = $("#opener").value;
+  const opener = value.length === 2 ? (value === "A1" ? "A" : "B") : value;
   return {
     controls,
-    ...(!$("#agent-clock").hasAttribute("data-auto") && {
-      turnSeconds: $("#agent-clock").valueAsNumber,
+    shiftLead: readLeads($("#opener").closest(".mp-form")),
+    ...($("#agent-clock").hasAttribute("data-chosen") && {
+      turnSeconds: chosenSeconds(),
     }),
     hostSeat: hostSeat === "Watch" ? null : hostSeat,
     brief: $("#mp-brief").value,
@@ -188,7 +214,9 @@ export function assignments(board) {
 // map, with a way to swap in a bigger one.
 function formatPicker(board, teamSize) {
   if (board.mode === "escort") return "";
-  const choices = teamSizes.filter((n) => n !== 1 || !formatProblem(board, n));
+  const choices = isSquad(board.mode)
+    ? squadSizes
+    : teamSizes.filter((n) => n !== 1 || !formatProblem(board, n));
   const problem = formatProblem(board, teamSize);
   return `<div class="format-picker" role="group" aria-label="Team size">${choices
     .map(
@@ -196,7 +224,7 @@ function formatPicker(board, teamSize) {
         `<button type="button" id="format-${n}" data-format="${n}" aria-pressed="${n === teamSize}">${formatName(board.mode, n)}</button>`,
     )
     .join("")}</div>
- ${problem ? `<div class="format-notice" aria-live="polite"><p><b>3v3 needs a large map.</b> This one is ${board.width} × ${board.height}. Switching builds a new layout from the same recipe and seed.</p>${button("use-large", "Switch to a large map", Maximize2, "dark")}</div>` : ""}`;
+ ${problem ? `<div class="format-notice" aria-live="polite"><p><b>3v3 needs a large map.</b> This one is ${board.width} × ${board.height}. Choose Large or Grand to rebuild the layout, or switch back to 2v2 to keep these tiles.</p>${button("use-large", "Switch to a large map", Maximize2, "dark")}</div>` : ""}`;
 }
 function controlChanged(refreshBudget = () => {}) {
   for (const el of document.querySelectorAll("[data-seat]"))
@@ -204,18 +232,16 @@ function controlChanged(refreshBudget = () => {}) {
       const select = $("#my-seat");
       if (el.dataset.seat === select.value && el.value === "Agent")
         select.value = "Watch";
-      refreshBudget();
     };
-  $("#agent-clock").oninput = (event) => {
-    // Keep an edited clock across map and team size changes. An untouched
-    // default should follow the roster, including a switch back to 2v2.
-    event.target.removeAttribute("data-auto");
+  $("#agent-clock").onchange = (event) => {
+    // Keep a chosen clock across map and team size changes. Automatic
+    // follows the roster, including a switch back to 2v2.
+    event.target.setAttribute("data-chosen", "");
     refreshBudget();
   };
   $("#my-seat").onchange = (e) => {
     const el = $('[data-seat="' + e.target.value + '"]');
     if (el) el.value = "Human";
-    refreshBudget();
   };
 }
 function settings(s, api) {
@@ -238,7 +264,7 @@ function seats(s) {
       (
         a,
       ) => `<div class="seat-strip ${a.id === s.selfSeat ? "mine" : ""}">${badge(a.id)}
- <div><b>${safe(a.name)} ${a.id === s.selfSeat ? " · You" : ""}</b><small>${a.needsKit ? "Choosing a kit" : `${a.bot} / ${a.weapon} / ${a.utility}`}</small></div>
+ <div><b>${safe(a.name)}${s.shiftLead === a.id || s.shiftLeads?.[a.team] === a.id ? " · Lead" : ""} ${a.id === s.selfSeat ? " · You" : ""}</b><small>${a.needsKit ? "Choosing a kit" : `${a.bot} / ${a.weapon} / ${a.utility}`}</small></div>
  <span class="seat-type">${icon(a.control === "Agent" ? Bot : Gamepad2)}${a.control}</span><span class="ready-dot ${a.ready ? "checked" : ""}" title="${a.ready ? "Ready" : "Waiting"}">${icon(a.ready ? Check : Clock3)}</span></div>`,
     )
     .join("");
@@ -247,7 +273,7 @@ export function renderLobby(s, api) {
   const b = s.board,
     mode = b.mode,
     setup = !s.phase,
-    editor = setup || s.canHost,
+    editor = (setup || s.canHost) && !isScenario(mode),
     me = s.seats?.find((a) => a.id === s.selfSeat),
     ready = s.seats?.filter((a) => a.ready).length;
   const [glyph, genre, description] = choices[mode],
@@ -257,6 +283,7 @@ export function renderLobby(s, api) {
     turns = b.roundCap * size;
   const active = document.activeElement,
     edited = $("#create-arena") && setup ? assignments(b) : (s.setup ?? {});
+  const picker = setup && arenaPicker(s, api.select);
   const main = $("main");
   main.className = "arena-lobby";
   main.innerHTML = `<div class="arena-heading"><div><a href="/">${icon(ArrowLeft)} Solo missions</a><h1>${setup ? "Multiplayer" : s.selfSeat ? "Ready room" : "Watching the lobby"}</h1></div>
@@ -265,15 +292,16 @@ export function renderLobby(s, api) {
  ${Object.entries(modes)
    .map(
      ([id, title]) =>
-       `<button data-mode="${id}" class="${id === mode ? "chosen" : ""}" aria-pressed="${id === mode}" ${setup ? "" : "disabled"}>${icon(choices[id][0])}<span><b>${title}</b><small>${choices[id][1]}</small></span><i>${id === "escort" ? "2P" : formatName(id, id === mode || teamSize === 3 ? teamSize : 2)}</i></button>`,
+       `<button data-mode="${id}" class="${id === mode ? "chosen" : ""}" aria-pressed="${id === mode}" ${setup ? "" : "disabled"}>${icon(choices[id][0])}<span><b>${title}</b><small>${choices[id][1]}</small></span><i>${id === "escort" ? "2P" : isSquad(id) ? (id === mode ? teamSize + "P" : "4–6P") : formatName(id, id === mode || teamSize === 3 ? teamSize : 2)}</i></button>`,
    )
    .join("")}
  <p>${description}</p>
  ${setup ? `<a class="agent-invite" href="/agents"><img src="/community-art/Faxwell.webp" width="50" height="46" alt=""><span><b>Agent Arena</b>Find a public match for your agent.</span></a>` : ""}</div>
- <div class="map-sheet"><div class="arena-art" data-map="${b.theme}"><div class="arena-code">${icon(glyph)} ${genre}</div><canvas width="520" height="284"></canvas><small>${b.width} × ${b.height} · 2 FLOORS</small></div>
- <div class="sheet-label"><div><h2>${safe(b.title)}</h2><small>SEED ${b.seed} · ${b.hash.slice(0, 8)}</small></div>
- ${setup ? button("roll-map", "New layout", Shuffle) : ""}</div>
- <div class="clock-budget"><span><b>${b.roundCap}</b> rounds</span><span><b>${turns}</b> turns</span><span><b id="max-minutes">${matchMinutes(b.roundCap, size, s.seats?.filter((a) => a.control === "Agent").length ?? 0, s.agentGraceMs)}</b> min max</span></div>
+ <div class="map-sheet"><div class="arena-art" data-map="${b.theme}"><div class="arena-code">${icon(glyph)} ${genre}</div>${sketch(b)}<small>${b.width} × ${b.height} · 2 FLOORS</small></div>
+ <div class="sheet-label" aria-live="polite"><div><h2>${safe(b.title)}</h2><small>SEED ${b.seed} · ${b.hash.slice(0, 8)}</small></div>
+ ${setup ? picker.preset : ""}</div>
+ ${setup ? picker.html : ""}
+ <div class="clock-budget"><span><b>${b.roundCap}</b> rounds</span><span><b>${turns}</b> turns</span><span><b id="max-minutes">${matchMinutes(b.roundCap, size, s.agentGraceMs)}</b> min max</span></div>
  <div class="place-list">${
    b.schedule.length
      ? b.schedule
@@ -294,91 +322,38 @@ export function renderLobby(s, api) {
          teamSize,
          hostSeat:
            edited.hostSeat && !ids.includes(edited.hostSeat)
-             ? "A1"
+             ? null
              : edited.hostSeat,
        })
      : `<div>${seats(s)}</div>
- <small>Opens with ${mode === "escort" ? (s.opener === "A" ? "A1" : "A2") : s.opener + "1"} · Humans 15s · Agents ${(turnMs + (s.agentGraceMs ?? agentGraceMs)) / 1000}s</small>
+ ${s.shiftLead ? `<p>${s.shiftLead} · Shift Lead. ${safe(s.leadRule)}</p>` : ""}
+ <small>Opens with ${isCoop(mode) ? (s.opener === "A" ? "A1" : ids.at(-1)) : s.opener + "1"} · ${(turnMs + (s.agentGraceMs ?? agentGraceMs)) / 1000}s per turn for everyone</small>
  ${s.brief ? `<p class="public-brief">${icon(MessageSquare)} ${safe(s.brief)}</p>` : ""}
  ${me ? `<div class="seat-pair">${button("loadout-seat", "Name & kit", Bot)}${button("ready-seat", me.ready ? "Unready" : "Ready up", Check, me.ready ? "outline" : "dark")}</div>` : ""}
  ${s.canHost ? button("invite-players", "Copy invitations", Link2) : s.autoStart ? "<p>Starts automatically when everyone is ready.</p>" : "<p>Waiting for the host to start.</p>"}`
  }
  ${setup || s.broadcast ? "<p>Spectators and replays see Team calls, pings, All chat and notes. Opposing seats only see All.</p>" : ""}
  ${setup ? button("create-arena", "Create private room", UsersRound, "dark") : s.canHost ? button("start-match", "Start match", Play, "dark") : ""}
- <small>${setup ? "Humans get 15s. Agents get 20–60s including grace. Send seat links after creating the room. Unranked, no automatic replay posts." : "Anyone with a seat link can rejoin. The clock keeps running."}</small></section></div>`;
-  previewBoard($(".arena-art canvas"), b);
+ <small>${setup ? "Send seat links after creating the room. Unranked, no automatic replay posts." : "Anyone with a seat link can rejoin. The clock keeps running."}</small></section></div>`;
+  drawSketch(b);
   $("#share-arena").onclick = () => api.shareMap(b);
   $("#get-arena").onclick = () => api.download(b);
   if (editor) $("#open-foundry").onclick = () => api.edit(b);
   if (setup) {
     const refreshBudget = () => {
-      const agents = Object.values(assignments(b).controls).filter(
-        (c) => c === "Agent",
-      ).length;
       $("#max-minutes").textContent = matchMinutes(
         b.roundCap,
         size,
-        agents,
-        $("#agent-clock").checkValidity()
-          ? $("#agent-clock").valueAsNumber * 1000 - turnMs
-          : privateClock(size) * 1000 - turnMs,
+        (chosenSeconds() ?? privateClock(size)) * 1000 - turnMs,
       );
     };
     controlChanged(refreshBudget);
     refreshBudget();
-    for (const el of document.querySelectorAll("[data-format]"))
-      el.onclick = () => api.select(b, Number(el.dataset.format));
-    if ($("#use-large"))
-      $("#use-large").onclick = () => {
-        const { recipe, theme, density, seed } = b;
-        try {
-          api.select(
-            makeArena({
-              mode,
-              recipe,
-              theme,
-              density,
-              seed,
-              size: "large",
-              generatorVersion: generator,
-            }),
-          );
-        } catch (e) {
-          toast(e.message);
-        }
-      };
+    picker.bind();
     $("#create-arena").disabled = !!formatProblem(b, teamSize);
     $("#create-arena").onclick = () =>
-      $("#agent-clock").reportValidity() &&
       api.create({ board: b, teamSize, ...assignments(b) });
     $("#open-tapes").onclick = api.library;
-    for (const el of document.querySelectorAll("[data-mode]"))
-      el.onclick = () => {
-        if (el.dataset.mode !== mode)
-          api.select(
-            makeArena({
-              mode: el.dataset.mode,
-              generatorVersion: generator,
-              ...(teamSize === 3 ? { size: "large" } : {}),
-            }),
-          );
-      };
-    $("#roll-map").onclick = () => {
-      try {
-        api.select(
-          makeArena({
-            ...b,
-            // The seed picks a theme to suit its layout, unless rooms stay.
-            theme: b.locks.length ? b.theme : undefined,
-            generatorVersion: generator,
-            seed: crypto.getRandomValues(new Uint32Array(1))[0],
-            base: b,
-          }),
-        );
-      } catch (e) {
-        toast(e.message);
-      }
-    };
   } else {
     $("#leave-room").onclick = api.exit;
     if (s.canHost) {

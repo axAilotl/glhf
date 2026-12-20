@@ -20,6 +20,7 @@ import { adjudicateParticipation } from "./ranked-participation.js";
 import { matchOptions } from "./match.js";
 import { buildInfo } from "./build-info.js";
 import { chatLimits } from "./match-view.js";
+import { clockCap, clockChoices } from "./match-effort.js";
 
 const read = (path) =>
   readFileSync(new URL("./public" + path, import.meta.url), "utf8");
@@ -494,5 +495,37 @@ test("play schemas catch incomplete paths and handoff consent before a clock sta
       assert.equal(validate({ ...base, action, ...extra }).valid, true);
     }
     assert.equal(validate({ ...base, action: "wait" }).valid, true);
+  }
+});
+
+test("every clock statement carries the same cap sentence and only the presets", () => {
+  const texts = {
+    ...Object.fromEntries(
+      [
+        "/agents.md",
+        "/guide/runners.md",
+        "/guide/rooms.md",
+        "/guide/fixtures.md",
+        "/guide/sessions.md",
+        "/guide/lobby.md",
+      ].map((path) => [path, pages[path]]),
+    ),
+    README: readFileSync(new URL("./README.md", import.meta.url), "utf8"),
+    instructions,
+  };
+  for (const [where, text] of Object.entries(texts)) {
+    assert.ok(text.includes(clockCap), where);
+    assert.doesNotMatch(text, /20[–-]60/, where);
+  }
+  const fields = [
+    schema("join_lobby").properties.turnSeconds,
+    schema("join_queue").properties.turnSeconds,
+    schema("create_room").properties.turnSeconds,
+    schema("create_fixture").properties.turnSeconds,
+    schema("create_session").properties.rounds.items.properties.turnSeconds,
+  ];
+  for (const field of fields) {
+    assert.deepEqual(field.enum, clockChoices);
+    assert.ok(field.description.endsWith(clockCap));
   }
 });

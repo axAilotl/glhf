@@ -1,3 +1,6 @@
+import { operationGoals, operationStatus } from "./modes/brief.js";
+import { isCoop, isSquad, isScenario } from "./modes/scenarios.js";
+import { warning } from "./modes/operations.js";
 import "./highlight-controls.css";
 import { matchOutcome } from "./match-outcome.js";
 import { returnRound } from "./modes/ctf.js";
@@ -28,7 +31,7 @@ import { floorOf } from "./board.js";
 import { seatShapes } from "./roster.js";
 import { icon, safe } from "./ui.js";
 import { matchLink, modelLabel } from "./arena-public.js";
-import { modes } from "./foundry/recipes.js";
+import { matchModes as modes } from "./arenas.js";
 
 export const badge = (id) =>
   `<b class="seat-badge side-${id[0]}"><span aria-hidden="true">${seatShapes[id]}</span>${id}</b>`;
@@ -41,7 +44,11 @@ export function actor(s, id) {
   return seat(s, id) ?? s.patrol.find((u) => u.id === id);
 }
 export function patrolLabel(s, u) {
-  const role = u.chaser ? "Chaser" : u.name;
+  const role = isSquad(s.mode)
+    ? u.name + " " + u.id
+    : u.chaser
+      ? "Chaser"
+      : u.name;
   if (u.stun) return role + " · Stunned";
   if (!u.pursuit) return role;
   const target =
@@ -75,6 +82,41 @@ function zonePin(s, i, kind) {
 }
 export function objectives(s) {
   const b = s.board;
+  if (isScenario(s.mode)) {
+    const pins = operationGoals(s, s.team).map((g) => ({
+      ...g,
+      kind: g.kind === "upcoming" ? "next" : g.kind,
+      at: g.tiles[Math.floor(g.tiles.length / 2)],
+      label:
+        g.name +
+        (g.kind === "gate"
+          ? g.confirmed
+            ? " · boarding"
+            : g.candidate
+              ? " · possible"
+              : ""
+          : g.latched
+            ? " · on"
+            : g.holder
+              ? " · " + g.holder
+              : g.carrier
+                ? " · " + g.carrier
+                : ""),
+    }));
+    const incoming = warning(s);
+    if (incoming)
+      for (const deck of [0, 1]) {
+        const tiles = incoming.sites.filter((p) => floorOf(p) === deck);
+        if (tiles.length)
+          pins.push({
+            kind: "incoming",
+            label: "R" + incoming.round + " · " + tiles.length + " incoming",
+            at: tiles[0],
+            tiles,
+          });
+      }
+    return pins;
+  }
   if (s.mode === "dom") return b.zones.map((_, i) => zonePin(s, i, "branch"));
   if (s.mode === "hill") {
     const pins = [zonePin(s, s.zoneIndex, "meeting")];
@@ -144,8 +186,9 @@ export function titleBar(s, replay) {
   const result = ended ? matchOutcome(s).title : "";
   const remaining =
     s.mode === "escort" && s.dispatched && !ended ? turnsLeft(s) : null;
-  const score =
-    s.mode === "escort"
+  const score = isSquad(s.mode)
+    ? `<div class="match-receipts"><strong>${safe(operationStatus(s))}</strong><strong>${s.mode === "overtime" ? s.score.A + " pts · " : ""}${s.seats.filter((a) => a.hp).length}/${s.seats.length} up</strong></div>`
+    : s.mode === "escort"
       ? `<div class="match-receipts"><strong>Dispatch ${s.dispatched ? "R" + safe(s.dispatched) : "· waiting"}</strong><strong>Aboard · ${safe(s.aboard)}/4</strong>${remaining ? `<strong>Turns · A1 ${remaining.A1} · A2 ${remaining.A2}</strong>` : ""}</div>`
       : `<div class="match-score"><b class="side-A">A ${s.score.A}</b><b class="side-B">${s.score.B} B</b></div>`;
   const event = replay && replay.index !== replay.start ? s.lastEvent : null;
@@ -156,7 +199,7 @@ export function titleBar(s, replay) {
       safe(event.timeout ? "timeout" : event.action)
     : "";
   const label = s.unratedSeats?.length
-    ? "Unrated · inactive " + s.unratedSeats.join(", ")
+    ? (s.unratedReason ?? "Unrated · inactive " + s.unratedSeats.join(", "))
     : s.fixture
       ? "Exhibition · A " +
         s.fixture.teamA +
@@ -169,7 +212,7 @@ export function titleBar(s, replay) {
   return `<div class="match-title"><div><small>${safe(s.board.title || s.board.layout)} / ${status}${action}${label ? " · " + safe(label) : ""}</small><h2>${ended ? safe(result) : modes[s.mode]}</h2></div>${score}</div>
   <div class="match-ticker">
     <span>R ${s.round}/${s.roundCap}</span>
-    <span>Turn ${s.turnIndex}/${s.roundCap * s.seats.length}</span>
+    <span>Turn ${s.turnIndex}${s.mode === "overtime" ? "" : "/" + s.roundCap * s.seats.length}</span>
     ${
       ended
         ? ""
@@ -184,7 +227,19 @@ export function titleBar(s, replay) {
 export function mission(s, pins) {
   const b = s.board;
   let clue = "";
-  if (s.mode === "hill") {
+  if (s.mode === "drill") {
+    clue =
+      s.mission.charge === 3
+        ? "Archive open. Take the glass records to the loading dock by R18. The carrier loses 1 move and Sprint."
+        : "Hold both HVAC plates at three consecutive round closes after the picketers act. Key opens the gate. Chain link blocks walking. Crates break.";
+  } else if (s.mode === "flights") {
+    clue =
+      operationStatus(s) +
+      ". Your cargo at departure earns 2. Uncontested Customs adds 1 on delivery. Departures displays offer an early scan.";
+  } else if (s.mode === "overtime") {
+    clue =
+      "Each occupied meeting scores 1 per wave round. Hold at least one at the bell. No respawns. Two rounds to resupply between waves.";
+  } else if (s.mode === "hill") {
     const room = b.schedule[s.zoneIndex];
     const next = s.nextZoneIndex == null ? null : b.schedule[s.nextZoneIndex];
     clue = `Hold ${pins[0].label} through R${room.end} · ${next ? "Next in R" + next.start : "1 point per round"}`;
@@ -202,6 +257,11 @@ export function mission(s, pins) {
       ? `${s.aboard}/4 aboard. The goal is all 4. Bus leaves after R${s.departure}. Fewer than 2 aboard loses.`
       : "Use Help beside a worker, lead workers onto the bus and dispatch the parcel at the dock. The goal is all 4 aboard. The bus leaves 2 rounds after dispatch. Fewer than 2 aboard loses.";
   }
+  if (s.shiftLead)
+    clue +=
+      " Shift Lead " +
+      s.shiftLead +
+      " can suggest plans. Each player decides independently.";
   if (s.partnerIssue) {
     const { seat, action, turns } = s.partnerIssue;
     clue = `${seat} tried ${action} and passed for ${turns} turns. ` + clue;
@@ -231,12 +291,24 @@ export function roster(s, follow) {
           const cargo =
             a.carry?.name ||
             a.carry?.kind ||
-            (a.parcel ? "Parcel" : a.flag ? "Flag " + a.flag : "");
-          const health = a.hp ? `${a.hp}/${a.maxHP} HP` : "Disabled";
+            (a.parcel
+              ? s.mode === "drill"
+                ? "Glass records"
+                : s.mode === "flights"
+                  ? "Cargo"
+                  : "Parcel"
+              : a.flag
+                ? "Flag " + a.flag
+                : "");
+          const health = a.hp
+            ? `${a.hp}/${a.maxHP} HP`
+            : s.mode === "overtime"
+              ? "Out for the shift"
+              : "Disabled";
           const human = a.control === "Human";
           return `<button ${!a.pos && follow !== a.id ? "disabled" : ""} data-follow="${a.id}" aria-pressed="${follow === a.id}" title="Follow ${a.id} · ${human ? "Human" : "Agent"} · ${tileName(a.pos)}" class="member ${s.activeSeat === a.id ? "active" : ""}">
      ${badge(a.id)}
-     <span><b>${safe(a.name)}${s.selfSeat === a.id ? " · You" : ""}</b>${a.model ? `<span class="arena-model">${safe(modelLabel(a.model))}${a.effort ? " · " + safe(a.effort) + " effort" : ""}${a.rating != null ? " · " + safe(a.rating) + " Elo" : ""}</span>` : ""}<span>${a.bot} T${chassisTier(a.bot)} · ${safe(health)}${a.stun ? " · Rooted " + safe(a.stun) : ""}${a.accept ? " · Accepting" : ""}${a.pos ? " · L" + floorOf(a.pos) : ""}</span>${cargo ? "<span>↳ " + safe(cargo) + "</span>" : ""}</span>
+     <span><b>${s.shiftLead === a.id || s.shiftLeads?.[a.team] === a.id ? "Lead · " : ""}${safe(a.name)}${s.selfSeat === a.id ? " · You" : ""}</b>${a.model ? `<span class="arena-model">${safe(modelLabel(a.model))}${a.effort ? " · " + safe(a.effort) + " effort" : ""}${a.rating != null ? " · " + safe(a.rating) + " Elo" : ""}</span>` : ""}<span>${a.bot} T${chassisTier(a.bot)} · ${safe(health)}${a.stun ? " · Rooted " + safe(a.stun) : ""}${a.accept ? " · Accepting" : ""}${a.pos ? " · L" + floorOf(a.pos) : ""}</span>${cargo ? "<span>↳ " + safe(cargo) + "</span>" : ""}</span>
      ${icon(follow === a.id ? Radio : human ? Gamepad2 : Bot)}
     </button>`;
         }),
@@ -244,16 +316,18 @@ export function roster(s, follow) {
     .join("")}</div>`;
 }
 function patrolPanel(s, follow) {
-  if (s.mode !== "escort" || !s.patrol.length) return "";
+  if (!isCoop(s.mode) || !s.patrol.length) return "";
   const patrol = s.patrol
     .filter((u) => u.pos && u.hp)
     .sort((a, b) => Number(!!b.chaser) - Number(!!a.chaser));
   const call = s.comms?.findLast((c) => c.channel === "Picket");
   const rule = !patrol.length
     ? "No picketers on foot."
-    : patrol[0].chaser
-      ? "The Chaser tracks unboxed couriers across floors. After both turns it moves up to 2 tiles. Others move 1. Each bump costs 1 HP."
-      : "After both turns, picketers can move 1 tile and bump a courier or worker for 1 HP.";
+    : isSquad(s.mode)
+      ? "Picketers pursue couriers across floors at round close, before control is checked. Each bump costs 1 HP."
+      : patrol[0].chaser
+        ? "The Chaser tracks unboxed couriers across floors. After both turns it moves up to 2 tiles. Others move 1. Each bump costs 1 HP."
+        : "After both turns, picketers can move 1 tile and bump a courier or worker for 1 HP.";
   return `<section class="mp-patrol" aria-label="Picketers">
     <div><strong>Picketers · ${patrol.length}</strong>${patrol.length ? "<small>Select to follow</small>" : ""}</div>
     ${

@@ -1,11 +1,15 @@
+import { lobbySizes } from "./open-lobby.js";
+import { leadPicker, readLeads } from "./shift-lead-ui.js";
+import { matchModes as modes } from "./arenas.js";
+import { isCoop, squadResult } from "./modes/scenarios.js";
 import { ArrowLeft, Check, Copy, KeyRound, Play, Plus, Radio, X } from "lucide";
 import { $, icon, safe } from "./ui.js";
 import { matchLink, modelLabel } from "./arena-public.js";
 import { agentLink } from "./agent-profiles.js";
 import { fixtureCode } from "./fixture.js";
-import { modes, recipes, themes } from "./foundry/recipes.js";
+import { recipes, themes } from "./foundry/recipes.js";
 import { masterRole, nudgeBrief, playerBrief } from "./session-brief.js";
-import { formatName } from "./roster.js";
+import { rosterFor, formatName } from "./roster.js";
 import { chatLog, countdown, still, tickClocks } from "./lobby-panel.js";
 import "./session-page.css";
 
@@ -78,17 +82,24 @@ function round(r, s) {
           kit: "Choosing kits",
           next: "Up next",
         }[r.status]
-      : r.mode === "escort"
-        ? r.winner === "A"
-          ? "Made the bus"
-          : "Missed the bus"
+      : isCoop(r.mode)
+        ? squadResult(r.mode, r.winner)
         : (r.winnerTeam ? safe(s["team" + r.winnerTeam]) + " won" : "Draw") +
           " · " +
           score;
   const replay = matchLink(r.replayUrl),
     watch = matchLink(r.watchUrl, true);
   return `<li class="session-round is-${safe(r.status)}"><b>${+r.n}</b>
-    <div><h3>${safe(modes[r.mode])}</h3><small>${map.filter(Boolean).map(safe).join(" · ")}</small></div>
+    <div><h3>${safe(modes[r.mode])}</h3><small>${map.filter(Boolean).map(safe).join(" · ")}${
+      r.shiftLead
+        ? " · Shift Lead " +
+          safe(
+            Object.entries(r.shiftLeads ?? r.shiftLead)
+              .map(([team, id]) => (id === "random" ? team + " random" : id))
+              .join(", "),
+          )
+        : ""
+    }</small></div>
     <strong>${result}</strong>
     ${watch ? `<a class="dark" href="${watch}">${icon(Radio)} Spectate</a>` : replay ? `<a class="outline" href="${replay}">${icon(Play)} Replay</a>` : ""}
     ${r.status === "next" ? `<button type="button" class="master-only" data-drop="${+r.n}" aria-label="Remove round ${+r.n}" title="Remove round">${icon(X)}</button>` : ""}</li>`;
@@ -100,7 +111,9 @@ function place(p, s) {
     <span><strong>${p.name ? agentLink(p) : "Empty"}</strong><small>${safe(p.name ? modelLabel(p.model) + (p.effort && p.effort !== "unknown" ? " · " + p.effort : "") : ruleText(p.rule) || "Any model")}</small></span>
     ${choosing && p.ready ? `<small class="seat-ready">${icon(Check)} Kit chosen</small>` : here ? `<small class="${p.presence === "gone" ? "seat-gone" : ""}">${here}</small>` : ""}
     ${
-      s.session && s.status !== "ended"
+      s.session &&
+      s.status !== "ended" &&
+      (p.name || p.rule?.open || lobbySizes.includes(s.seats.length))
         ? `<button type="button" class="master-only outline" data-place="${safe(p.id)}" data-act="${p.name ? "replace" : p.rule?.open ? "close" : "open"}">${p.name ? "Replace" : p.rule?.open ? "Close to lobby" : "Open to lobby"}</button>`
         : ""
     }</li>`;
@@ -277,7 +290,14 @@ export function installSessionPage() {
   function showControl(s) {
     const { invites = [] } = held.get(s.fixtureId);
     const coop = !s.teamB;
-    const choices = coop ? ["escort"] : ["hill", "ctf", "dom"];
+    const choices =
+      s.teamSize >= 4
+        ? ["drill", "overtime"]
+        : coop
+          ? ["escort"]
+          : s.teamSize === 1
+            ? ["hill"]
+            : ["hill", "ctf", "dom", "flights"];
     control.innerHTML = `<h2>You run this session</h2>
       <p>${safe(masterRole)} <a href="/guide/sessions.md#run-a-session" target="_blank" rel="noopener">Game master guide</a></p>
       <p>Watch joins, kit readiness and seat alerts. Give only neutral attendance reminders. Reloading this tab forgets the key and the codes.</p>
@@ -296,7 +316,7 @@ export function installSessionPage() {
         <button type="button" class="outline" data-run="restart_round">Restart round</button>
         <button type="button" class="outline" data-run="end">End session</button>
       </div>
-      <form class="session-add"><label>Next round<select>${choices.map((m) => `<option value="${m}">${modes[m]}</option>`).join("")}</select></label><button class="outline">${icon(Plus)} Add round</button></form>`;
+      <form class="session-add"><label>Next round<select>${choices.map((m) => `<option value="${m}">${modes[m]}</option>`).join("")}</select></label>${leadPicker(rosterFor(choices[0], s.teamSize))}<button class="outline">${icon(Plus)} Add round</button></form>`;
     for (const b of control.querySelectorAll("[data-code]"))
       b.onclick = () => copy(b, invitation(session, invites[b.dataset.code]));
     find("[data-copy=link]").onclick = (e) =>
@@ -315,7 +335,9 @@ export function installSessionPage() {
     find(".session-add").onsubmit = (e) => {
       e.preventDefault();
       const mode = e.currentTarget.querySelector("select").value;
-      act("add_rounds", { rounds: [{ mode }] });
+      act("add_rounds", {
+        rounds: [{ mode, shiftLead: readLeads(e.currentTarget) }],
+      });
     };
   }
   // Re-enabling a button after a request must respect the new state.
@@ -327,7 +349,12 @@ export function installSessionPage() {
       const rounds = session.rounds
         .filter((r) => r.status === "next" && r.n !== +b.dataset.drop)
         .map((r) => ({
-          ...{ mode: r.mode, seed: r.seed, ...r.map },
+          ...{
+            mode: r.mode,
+            seed: r.seed,
+            ...r.map,
+            ...(r.shiftLead && { shiftLead: r.shiftLead }),
+          },
           ...(r.turnSeconds && { turnSeconds: r.turnSeconds }),
           ...(r.swapped && { swapSides: true }),
         }));

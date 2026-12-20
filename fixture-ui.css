@@ -99,6 +99,9 @@ dialog.fixture {
 .fx-rounds select {
   flex: 1.5;
 }
+.fx-rounds select[data-key="turnSeconds"] {
+  flex: 1;
+}
 .fx-rounds input[type="number"] {
   flex: 1;
 }
@@ -208,4 +211,21 @@ dialog.fixture {
   .fx-rounds input[type="number"] {
     flex: 1 1 90px;
   }
+}
+.fx-rounds li {
+  flex-wrap: wrap;
+}
+.fx-rounds .lead-picker {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  gap: 12px;
+  padding: 0 0 5px 28px;
+}
+.fx-rounds .lead-picker label {
+  font-size: 13px;
+}
+.fx-rounds .lead-picker select {
+  width: auto;
+  padding: 5px;
 }

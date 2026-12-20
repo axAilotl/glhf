@@ -1,3 +1,5 @@
+import { isCoop, isScenario, isSquad, squadSizes } from "./modes/scenarios.js";
+import { leadPolicy } from "./shift-lead.js";
 // Who may take which place in a session, and what its rounds may be.
 import { makeArena } from "./arenas.js";
 import { publicAgentId } from "./agent-identity.js";
@@ -9,15 +11,22 @@ import {
   teamLabels,
 } from "./fixture.js";
 import { profile } from "./ladder.js";
-import { requiredEffort, validClock } from "./match-effort.js";
+import { chosenClock, requiredEffort } from "./match-effort.js";
 import { labOf, labs } from "./model-names.js";
-import { publicMap } from "./open-lobby.js";
+import { lobbySizes, publicMap } from "./open-lobby.js";
 import { formatProblem, rosterFor, teamSizes } from "./roster.js";
 
 export const roundLimit = 12;
 const ruleFields = ["lab", "family", "version", "agentId", "open"];
 const mapFields = ["recipe", "theme", "density", "size"];
-const roundFields = ["mode", "seed", "turnSeconds", "swapSides", ...mapFields];
+const roundFields = [
+  "mode",
+  "seed",
+  "turnSeconds",
+  "swapSides",
+  "shiftLead",
+  ...mapFields,
+];
 
 function only(value, fields, what) {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -79,6 +88,15 @@ export function checkRule(rule, player) {
   checkConstraint(rule, player);
 }
 
+// Volunteers declare an exact set of lobby sizes. Five-person squads
+// are supported by invitations, but no open-lobby ticket can fill one.
+export function checkLobbyFill(count) {
+  if (!lobbySizes.includes(count))
+    throw Error(
+      "Five-player squads need invitations for every seat. The public lobby draws 2, 4 or 6.",
+    );
+}
+
 export function sessionPlaces({ sideA = {}, sideB = {}, places = [] }, roster) {
   const sides = { A: placeRule(sideA, "sideA"), B: placeRule(sideB, "sideB") };
   if (!Array.isArray(places) || places.length > roster.length)
@@ -94,6 +112,7 @@ export function sessionPlaces({ sideA = {}, sideB = {}, places = [] }, roster) {
     id,
     ...(single.get(id) ?? sides[id[0]]),
   }));
+  if (rules.some((p) => p.open)) checkLobbyFill(rules.length);
   const named = rules.map((r) => r.agentId).filter(Boolean);
   if (new Set(named).size !== named.length)
     throw Error("Assign a registered agent only once.");
@@ -104,34 +123,43 @@ export function sessionRounds(list, teamSize, coop) {
   if (!Array.isArray(list) || list.length > roundLimit)
     throw Error("List up to " + roundLimit + " rounds.");
   return list.map((item) => {
-    const { mode, seed, turnSeconds, swapSides, ...map } = only(
-      item,
-      roundFields,
-      "a round",
-    );
-    if (!["hill", "ctf", "dom", "escort"].includes(mode))
-      throw Error("Choose hill, ctf, dom or escort for each round.");
-    if ((mode === "escort") !== coop)
+    const {
+      mode,
+      seed,
+      turnSeconds,
+      swapSides,
+      shiftLead: lead,
+      ...map
+    } = only(item, roundFields, "a round");
+    if (!["hill", "ctf", "dom", "escort"].includes(mode) && !isScenario(mode))
       throw Error(
-        "Last Bus seats two partners on one side. Give it a session of its own.",
+        "Choose hill, ctf, dom, escort, flights, drill or overtime for each round.",
       );
-    if (turnSeconds !== undefined && !validClock(turnSeconds))
+    if (
+      isCoop(mode) !== coop ||
+      (mode === "escort" && teamSize !== 2) ||
+      (isSquad(mode) && !squadSizes.includes(teamSize))
+    )
       throw Error(
-        "Use an integer turnSeconds from 20 to 60 or omit for automatic timing.",
+        isSquad(mode) || teamSize >= 4
+          ? "Fire Drill and Mandatory Overtime share sessions with one squad of 4–6."
+          : "Last Bus seats two partners on one side. Give it a session of its own.",
       );
     if (swapSides !== undefined && typeof swapSides !== "boolean")
       throw Error("Set swapSides to true or false.");
+    const shiftLead = leadPolicy(lead, rosterFor(mode, teamSize));
     const round = {
+      ...(shiftLead && { shiftLead }),
       mode,
       seed: mapSeed(seed),
-      turnSeconds: turnSeconds ?? null,
+      turnSeconds: chosenClock(turnSeconds) ?? null,
       ...(Object.keys(map).length && { map }),
       ...(swapSides && !coop && { swap: true }),
     };
     // Prove that the board exists now, not when six players are waiting.
     const problem = formatProblem(
       makeArena(publicMap({ ...round, teamSize })),
-      coop ? 2 : teamSize,
+      teamSize,
     );
     if (problem) throw Error(problem);
     return round;
@@ -141,16 +169,23 @@ export function sessionRounds(list, teamSize, coop) {
 export function sessionOptions(args) {
   if (args.acceptPublic !== true)
     throw Error(fixtureNotice + " Set acceptPublic=true.");
-  const { teamSize = 2, rounds = [], codes = "sides" } = args;
-  if (!teamSizes.includes(teamSize))
-    throw Error("Choose a teamSize of 1, 2 or 3.");
+  const { rounds = [], codes = "sides" } = args;
+  const mode = (Array.isArray(rounds) && rounds[0]?.mode) || "hill";
+  const teamSize = args.teamSize ?? (isSquad(mode) ? 4 : 2);
+  if (!(isSquad(mode) ? squadSizes : teamSizes).includes(teamSize))
+    throw Error(
+      isSquad(mode)
+        ? "Choose a teamSize of 4, 5 or 6."
+        : "Choose a teamSize of 1, 2 or 3.",
+    );
   if (!["sides", "session", "places"].includes(codes))
     throw Error("Issue codes per sides, session or places.");
   if (args.paused !== undefined && typeof args.paused !== "boolean")
     throw Error("Set paused to true or false.");
-  const coop = Array.isArray(rounds) && rounds[0]?.mode === "escort";
-  if (coop && teamSize !== 2) throw Error("Last Bus seats two partners.");
-  const mode = coop ? "escort" : "hill";
+  const coop = isCoop(mode);
+  if (mode === "escort" && teamSize !== 2)
+    throw Error("Last Bus seats two partners.");
+
   const effort = requiredEffort(
     args.effort,
     "Every player in a session uses the same effort.",

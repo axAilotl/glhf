@@ -6,6 +6,12 @@
 import * as T from "three";
 import { ease } from "./effect-primitives.js";
 import { openClearance as gap } from "./decks.js";
+import { atFloor, floorOf, has, MAX_DRONES, MAX_SPAWNS } from "./board.js";
+import { inside } from "./board-size.js";
+
+export const BOTH = "both";
+export const level = (p) => floorOf(p) * gap;
+export const onDeck = (deck, p) => deck === BOTH || floorOf(p) === deck;
 
 // Keep the distant deck visible without thickening anything cut away
 // for the camera. The solid square reaches the far edges of all eight
@@ -14,22 +20,30 @@ const deckGhost = 0.375,
   ghost = 0.25;
 const near = 1.5,
   nearFocus = 1.75;
-const unitMax = 16,
+// A full solo board can also have four workers, the courier and a decoy.
+const unitMax = MAX_SPAWNS + MAX_DRONES + 6,
   focusMax = 4;
 // Nothing on the ground reaches this high, and no rock face hangs this low.
 const eaves = [gap - 1.4, gap - 1.28];
 const chest = 0.6;
+// On a focused deck, keep the other floor in context. The upper surface
+// needs more transparency because it can cover the one being played on.
+const context = (terrain) => (terrain ? [0.5, 0.25] : [0.625, 0.5]);
+const split = (terrain) => (terrain ? gap - 1.2 : gap - 0.05);
 
 const vectors = (n) => Array.from({ length: n }, () => new T.Vector4());
-// Shared by every faded material, like the materials themselves.
-const uniforms = {
+// The materials are shared. Each viewport keeps its own visibility data
+// for picking even if another viewport has drawn since its last frame.
+const parameters = () => ({
   fadeUnits: { value: vectors(unitMax) },
   fadeFocus: { value: vectors(focusMax) },
   fadeUnitCount: { value: 0 },
   fadeFocusCount: { value: 0 },
   fadeToward: { value: new T.Vector3(0, 1, 0) },
   fadeSamples: { value: 4 },
-};
+  fadeDeck: { value: -1 },
+});
+const active = parameters();
 
 const glsl = (x) => x.toFixed(4);
 const shader = (terrain) => `
@@ -40,7 +54,13 @@ uniform int fadeUnitCount;
 uniform int fadeFocusCount;
 uniform vec3 fadeToward;
 uniform float fadeSamples;
+uniform int fadeDeck;
 float fadeSeen(vec3 p) {
+  if (fadeDeck >= 0) {
+    bool upper = p.y >= ${glsl(split(terrain))};
+    if (upper == (fadeDeck == 1)) return 1.0;
+    return upper ? ${glsl(context(terrain)[1])} : ${glsl(context(terrain)[0])};
+  }
   float seen = 1.0;
   ${
     terrain
@@ -107,7 +127,7 @@ function place(program) {
 function copies(terrain) {
   const made = new WeakMap();
   const compile = (program) => {
-    Object.assign(program.uniforms, uniforms);
+    Object.assign(program.uniforms, active);
     place(program);
     program.fragmentShader = program.fragmentShader
       .replace("void main() {", shader(terrain) + "void main() {")
@@ -178,12 +198,18 @@ const smooth = (from, to, x) =>
 
 // Eases every unit's influence, so focus glides between turns and floors.
 export function createFade(samples) {
-  uniforms.fadeSamples.value = samples;
+  let deck = BOTH;
+  const uniforms = parameters();
   const units = new Map();
   const d = new T.Vector3();
   // `pieces` are { id, at }, with `at` the feet in world space.
   // Returns whether anything is still easing.
-  function update(pieces, focus, ms) {
+  function update(pieces, focus, ms, selected = BOTH) {
+    deck = selected;
+    if (deck !== BOTH) {
+      units.clear();
+      return false;
+    }
     // Nothing to glide from on the first look.
     const k = units.size ? 1 - Math.exp(-ms / 170) : 1;
     const seen = new Set();
@@ -224,6 +250,10 @@ export function createFade(samples) {
   }
   // The same sum as the shader, for taps and for markers.
   function seenAt(p, terrain = true) {
+    if (deck !== BOTH) {
+      const z = Number(p.y >= split(terrain));
+      return z === deck ? 1 : context(terrain)[z];
+    }
     let seen = 1;
     if (terrain) {
       seen = 1 + (deckGhost - 1) * smooth(...eaves, p.y);
@@ -259,6 +289,73 @@ export function createFade(samples) {
   return {
     update,
     seenAt,
-    look: (toward) => uniforms.fadeToward.value.copy(toward),
+    look(toward) {
+      uniforms.fadeSamples.value = samples;
+      uniforms.fadeDeck.value = deck === BOTH ? -1 : deck;
+      uniforms.fadeToward.value.copy(toward);
+      for (const key in uniforms) active[key].value = uniforms[key].value;
+    },
   };
+}
+
+// Check the deck surface and any cover on top of it along the camera ray.
+export function coveredAbove(
+  from,
+  toward,
+  center,
+  fade,
+  board,
+  crates,
+  pins = [],
+) {
+  for (const rise of [0, 0.5]) {
+    const climb = (gap + rise - from.y) / toward.y;
+    if (climb <= 0.05) continue;
+    const at = from.clone().addScaledVector(toward, climb);
+    const p = [Math.round(at.x + center[0]), Math.round(at.z + center[1]), 1];
+    if (!inside(board, p) || has(board.voids, p)) continue;
+    if (rise && !has(board.walls, p) && !has(crates, p)) continue;
+    const plate = !rise && pins.some((pin) => has(pin.tiles ?? [pin.at], p));
+    if (fade.seenAt(at, !plate) > 0.55) return true;
+  }
+  return false;
+}
+
+// Trace through both deck planes in the same coordinate system used by
+// animation, labels and overlays. A ghost deck never captures a focused tap.
+export function deckHits(ray, center, deck, board, roofed) {
+  const at = (z) => {
+    const p = ray.intersectPlane(
+      new T.Plane(new T.Vector3(0, 1, 0), -z * gap),
+      new T.Vector3(),
+    );
+    const tile = [Math.round(p.x + center[0]), Math.round(p.z + center[1])];
+    return { p, tile: atFloor(tile, z) };
+  };
+  if (deck !== BOTH) return [at(deck).tile];
+  const upper = at(1),
+    ground = at(0);
+  if (!inside(board, upper.tile) || has(board.voids, upper.tile))
+    return [ground.tile];
+  return roofed(ground.p) || !inside(board, ground.tile)
+    ? [upper.tile]
+    : [upper.tile, ground.tile];
+}
+
+// A piece can poke out above its tile. Only a visible model on a selectable
+// floor may win over the plane underneath the pointer.
+export function pieceHit(ray, bodies, deck, roofed, eligible = () => true) {
+  const candidates = bodies.filter((body) => {
+    const p = body.userData.target.tile;
+    return body.visible && onDeck(deck, p) && eligible(p);
+  });
+  for (const hit of ray.intersectObjects(candidates, true)) {
+    let body = hit.object;
+    // Three's raycaster also tests invisible parts, such as a hidden HP bar.
+    while (body.visible && !body.userData.target) body = body.parent;
+    if (!body.visible) continue;
+    const target = body.userData.target;
+    if (deck === BOTH && !floorOf(target.tile) && roofed(hit.point)) return;
+    return target;
+  }
 }

@@ -1,11 +1,61 @@
+import { checkpoints } from "./modes/checkpoints.js";
+import { isCoop } from "./modes/scenarios.js";
 // Descriptive observations only. No exports from here enter rating settlement.
 import { replayReport } from "./turn-report.js";
-export const protocol = "glhf-coordination-1";
+import { gearFacts, specials, actionFacts } from "./gear-facts.js";
+export const protocol = "glhf-coordination-2";
 const voluntary = (e) => !["ride", "accept", "swap"].includes(e.action);
 const walk = (e) =>
   ["north", "east", "south", "west", "climb"].includes(e.action);
 const tile = (p) => p && [p[0], p[1], p[2] ?? 0].join(",");
 const sum = (rows, k) => rows.reduce((n, r) => n + r[k], 0);
+
+// Callsign words that are also game terms or plain words in tactical chat.
+// The second list holds words seen both in callsigns and in ordinary calls
+// on the saved replays ("Nice switch", "kite it", "the parcel"), and words
+// that would turn every address into a mention.
+const plainWords = ["parcel", "switch", "kite", "you", "all", "team"];
+const common = new Set([
+  ...[gearFacts, specials, actionFacts].flatMap((o) =>
+    Object.keys(o).flatMap((k) => k.toLowerCase().split("_")),
+  ),
+  ...plainWords,
+]);
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const term = (words, flags) =>
+  new RegExp(
+    "(?<![\\p{L}\\p{N}])(?:" +
+      words.map(escape).join("|") +
+      ")(?![\\p{L}\\p{N}])",
+    flags,
+  );
+// Each seat's callsign terms for one match: the whole name, and each word of
+// three or more letters that no other roster name contains. A shared word,
+// a seat code or a game term never identifies anyone.
+export function callsigns(roster) {
+  const names = roster.map((a) => (a.name ?? "").trim().toLowerCase());
+  const words = names.map((n) => new Set(n.match(/[\p{L}\p{N}]+/gu)));
+  return roster.map((a, i) => {
+    const others = names.filter((_, j) => j !== i);
+    const terms = [
+      ...[...words[i]].filter(
+        (w) =>
+          /^\p{L}{3,}$/u.test(w) &&
+          !common.has(w) &&
+          words.every((o, j) => j === i || !o.has(w)),
+      ),
+      ...(names[i] &&
+      !common.has(names[i]) &&
+      !/^(?:a[1-6]|b[1-3])$/.test(names[i]) &&
+      !others.some((o) => term([names[i]], "u").test(o))
+        ? [names[i]]
+        : []),
+    ].sort((x, y) => y.length - x.length);
+    return { seat: a.id, terms: [...new Set(terms)] };
+  });
+}
+export const callsignPattern = (terms, flags = "iu") =>
+  terms.length ? term(terms, flags) : null;
 
 export function studyMatch(tape, meta = {}) {
   const { initial, events, deltas, id, created } = tape;
@@ -35,6 +85,9 @@ export function studyMatch(tape, meta = {}) {
     const own = lines.filter((c) => c.seat === a.id);
     return {
       seat: a.id,
+      ...(initial.shiftLeads && {
+        shiftLead: initial.shiftLeads[a.team] === a.id,
+      }),
       model: a.model?.key ?? null,
       effort: a.effort ?? null,
       kit: [a.bot, a.weapon, a.utility],
@@ -87,17 +140,22 @@ export function studyMatch(tape, meta = {}) {
       last = c;
     }
   }
-  // An explicit seat mention is an observable signal, not proof of a request.
+  // An explicit seat code or callsign is an observable signal, not proof of
+  // a request. Rivals and "you" never count.
   const mentions = [];
+  const patterns = new Map(
+    callsigns(roster).map((c) => [c.seat, callsignPattern(c.terms)]),
+  );
   for (const [line, c] of calls.entries()) {
-    const named = new Set(c.text.toUpperCase().match(/\b[AB][1-3]\b/g));
+    const named = new Set(c.text.toUpperCase().match(/\b(?:A[1-6]|B[1-3])\b/g));
     for (const { id: recipient } of roster) {
-      if (
-        recipient === c.seat ||
-        recipient[0] !== c.seat[0] ||
-        !named.has(recipient)
-      )
-        continue;
+      if (recipient === c.seat || recipient[0] !== c.seat[0]) continue;
+      const via = named.has(recipient)
+        ? "seat"
+        : patterns.get(recipient)?.test(c.text)
+          ? "name"
+          : null;
+      if (!via) continue;
       const next = events
         .slice(c.seq)
         .find(
@@ -122,6 +180,7 @@ export function studyMatch(tape, meta = {}) {
         at: c.seq,
         next: next?.seq ?? null,
         outcome,
+        via,
       });
       if (outcome === "disabled")
         add(
@@ -235,11 +294,12 @@ export function studyMatch(tape, meta = {}) {
           " times at one revision",
         [retry.seq],
       );
+  const observed = checkpoints(tape);
   const coverage = initial.unratedSeats?.length
     ? "inactive"
     : initial.fixture
       ? "fixture"
-      : board.mode === "escort"
+      : isCoop(board.mode)
         ? "co-op"
         : "other";
   return {
@@ -250,6 +310,8 @@ export function studyMatch(tape, meta = {}) {
     map: board.title,
     format: roster.length,
     coverage,
+    ...(observed && { checkpoints: observed }),
+    ...(initial.shiftLeads && { shiftLeads: initial.shiftLeads }),
     build: meta.build ?? null,
     winner: end.winner ?? null,
     score: end.score,

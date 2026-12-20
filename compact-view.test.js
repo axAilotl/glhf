@@ -167,6 +167,10 @@ const evalPositions = JSON.parse(
     readFileSync(new URL("fixtures/eval-positions.json.gz", import.meta.url)),
   ),
 );
+const refused = ({ message }) =>
+  /available action|aimed by direction|Blocked tile|Wait for your turn|No action left|Stuck in slime/.test(
+    message,
+  );
 function* evalTurnStarts() {
   for (const { source, opener, board, seats, events } of evalPositions) {
     const ids = seats.map((a) => a.id);
@@ -195,12 +199,22 @@ function* evalTurnStarts() {
         yield { source, i, r };
       }
       const { action, target, sprint, accept } = events[i];
-      const frames = playMatch(r.state, {
-        action,
-        target,
-        allowSprint: sprint,
-        accept,
-      });
+      // The actions were recorded under older gear rules (Boinger's single
+      // 4 HP hit, tracks riding belts), so later positions drift from the
+      // recording while staying legal. Stop a match at the first recorded
+      // action the current rules refuse. Anything else is a real failure.
+      let frames;
+      try {
+        frames = playMatch(r.state, {
+          action,
+          target,
+          allowSprint: sprint,
+          accept,
+        });
+      } catch (error) {
+        if (!refused(error)) throw error;
+        break;
+      }
       r.state = frames.at(-1);
       r.revision += frames.length;
       i += frames.length;
@@ -696,4 +710,38 @@ test("a seat without an inbox cursor gets the latest lines, not the whole log", 
   assert.equal(all.commsOmitted, undefined);
   assert.equal(seatView(r, "A1", { compact: true, inbox: 28 }).comms.length, 2);
   assert.equal(seatView(r, "A1", { full: true }).comms.length, 30);
+});
+
+test("an off-turn inbox cursor behind returns the new lines, one ahead returns at once with the wait hint", async () => {
+  const { r, invoke } = makeRoom({ mode: "ctf", teamSize: 2 });
+  const start = (await invoke("A2", "observe", {})).payload;
+  await invoke("A1", "say", { channel: "Team", text: "Holding the ramp" });
+  const cursor = (inbox) => ({
+    revision: r.revision,
+    inbox,
+    boardHash: start.boardHash,
+  });
+  const behind = await invoke("A2", "observe", cursor(start.inbox), {
+    waitMs: 5000,
+  });
+  assert.equal(behind.waitTeam, undefined);
+  assert.equal(behind.payload.inbox, start.inbox + 1);
+  assert.deepEqual(
+    behind.payload.comms.map((c) => c.text),
+    ["Holding the ramp"],
+  );
+  assert.equal(behind.payload.waitHint, undefined);
+  const caughtUp = await invoke("A2", "observe", cursor(behind.payload.inbox), {
+    waitMs: 5000,
+  });
+  assert.equal(caughtUp.waitTeam, "A");
+  const ahead = await invoke(
+    "A2",
+    "observe",
+    cursor(behind.payload.inbox + 4),
+    { waitMs: 5000 },
+  );
+  assert.equal(ahead.waitTeam, undefined);
+  assert.equal(ahead.payload.inbox, behind.payload.inbox);
+  assert.match(ahead.payload.waitHint, /Send the current revision and inbox/);
 });

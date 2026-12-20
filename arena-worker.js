@@ -27,6 +27,7 @@ import { requestDirector } from "./director-worker.js";
 import { buildRoomPayload } from "./compact-view.js";
 import { rememberRejection } from "./escort-issues.js";
 import { matchTape } from "./match-tape.js";
+import { unratedReason } from "./ranked-participation.js";
 import { instructions, matchTools } from "./match-protocol.js";
 import { publicLobby, privateLobby, privateDetails } from "./agent-games.js";
 import { readUpload, publishAgentReplay } from "./share-worker.js";
@@ -112,6 +113,7 @@ async function settle(db, r, env) {
       startBuild: r.startBuild,
       finishBuild: buildInfo(env),
       unratedSeats: r.unratedSeats,
+      unratedReason: unratedReason(r),
       ...(tape && {
         performance,
         privateRejections: privateRejections(r),

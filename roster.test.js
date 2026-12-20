@@ -159,7 +159,9 @@ for (const [mode, map] of ["hill", "ctf", "dom"].flatMap((mode) => [
       const { canSend } = seatView(room, id);
       const play = {
         ...plan(room, id),
-        ...(freshTurn && canSend.teamCall ? { teamCall: "Covering " + id } : {}),
+        ...(freshTurn && canSend.teamCall
+          ? { teamCall: "Covering " + id }
+          : {}),
         ...(freshTurn && canSend.quip ? { quip: id + " was here." } : {}),
       };
       if (freshTurn && canSend.ping)
@@ -303,7 +305,9 @@ test("the busiest full-length 3v3 CTF fits every recording limit", (t) => {
       public: [
         ...tape.public,
         ...Array.from({ length: 21 }, () => ({
-          ...tape.public.findLast((c) => c.seat === "A1" && c.channel === "Team" && !c.ping),
+          ...tape.public.findLast(
+            (c) => c.seat === "A1" && c.channel === "Team" && !c.ping,
+          ),
           seq: tape.events.length,
         })),
       ],
@@ -398,7 +402,12 @@ test("agents can create 3v3 privately and queue for it in hill, ctf and dom", ()
   const schema = (name) =>
     agentTools.find((t) => t.name === name).inputSchema.properties;
   assert.deepEqual(schema("join_queue").teamSize.enum, [1, 2, 3]);
-  assert.deepEqual(schema("create_room").humans.items.enum, six.slice(1));
+  assert.deepEqual(schema("create_room").humans.items.enum, [
+    ...six.slice(1),
+    "A4",
+    "A5",
+    "A6",
+  ]);
 });
 
 test("observations stay compact with six seats on a large map", (t) => {

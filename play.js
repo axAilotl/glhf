@@ -20,15 +20,20 @@ import {
   Timer,
   Layers,
   Route,
-  Crosshair,
 } from "lucide";
-import { $, icon, safe, show, modal, textPrompt } from "./ui.js";
-import { kits, upgrades, kitStats } from "./catalog.js";
-import { rotate, zoom, setFloor, viewFloor } from "./scene.js";
+import { $, icon, safe, textPrompt } from "./ui.js";
+import {
+  kits,
+  upgrades,
+  kitStats,
+  landsSafely,
+  soloSpecials,
+} from "./catalog.js";
+import { rotate, zoom, setFloor, viewFloor, aimAt } from "./scene.js";
 import { dirs, distance } from "./game.js";
 import { has, floorOf, canRide } from "./board.js";
 import { crossing, stride } from "./mobility.js";
-import { surface, unitAt } from "./units.js";
+import { soloTargets } from "./interactions.js";
 import { areaText, roundsText } from "./blast.js";
 import { linkLabels } from "./decks.js";
 import { orderLabels } from "./director.js";
@@ -38,7 +43,7 @@ import { routeKey } from "./route-layer.js";
 
 function floors(s) {
   if (s.floors !== 2) return "";
-  return `<div class="deck-bar"><div class="deck-buttons">${[0, 1].map((z) => `<button data-floor-view="${z}" aria-pressed="${viewFloor() === z}" aria-label="View floor ${z}">${icon(Layers)} L${z}${floorOf(s.pos) === z ? " · You" : ""}${floorOf(s.parcel ?? s.dock) === z ? (s.parcel ? " · Parcel" : " · Dock") : ""}</button>`).join("")}</div>
+  return `<div class="deck-bar"><div class="deck-buttons"><button data-floor-view="both" aria-pressed="${viewFloor() === "both"}" aria-keyshortcuts="2" title="Show both floors [2]">Both</button>${[0, 1].map((z) => `<button data-floor-view="${z}" aria-pressed="${viewFloor() === z}" aria-label="View floor ${z}" aria-keyshortcuts="${z}" title="Focus L${z} [${z}]">${icon(Layers)} L${z}${floorOf(s.pos) === z ? " · You" : ""}${floorOf(s.parcel ?? s.dock) === z ? (s.parcel ? " · Parcel" : " · Dock") : ""}</button>`).join("")}</div>
  <div class="links-key">${Object.entries(linkLabels)
    .filter(([k]) => s[k]?.length)
    .map(
@@ -81,7 +86,15 @@ export function overlay(s, replaying = false) {
  <div class="space"></div>${!replaying && s.phase === "playing" ? '<div id="route-preview" aria-live="polite"></div>' : ""}${floors(s)}<div class="hint">Round ${s.turn}/${s.limit} · ${s.floors === 2 ? "L" + floorOf(s.pos) + " · " : ""}Tile ${s.pos.slice(0, 2)} · ${safe(actorLabel(s) || "Ready")}</div>`;
   document
     .querySelectorAll("[data-floor-view]")
-    .forEach((b) => (b.onclick = () => setFloor(Number(b.dataset.floorView))));
+    .forEach(
+      (b) =>
+        (b.onclick = () =>
+          setFloor(
+            b.dataset.floorView === "both"
+              ? "both"
+              : Number(b.dataset.floorView),
+          )),
+    );
   const controls = [
     () => rotate(-Math.PI / 4),
     () => rotate(Math.PI / 4),
@@ -123,7 +136,7 @@ function status(s, done) {
 }
 function equipment(s) {
   return `<div class="loadout">${[s.weapon, s.utility].map((v, i) => `<button class="outline" aria-pressed="${s.gear === v}" data-slot="${v}" title="${kits[v]}">${s.gear === v ? "" : icon(Repeat)}<span>${v}<small>${s.cooldowns[v] ? "Recharge " + s.cooldowns[v] : i ? (v === "Jetpack" ? s.jetCharges + "/3 charges" : "Utility") : s.maxAmmo ? s.ammo + "/" + s.maxAmmo + " ammo" : "Melee"}</small></span></button>`).join("")}</div>
- <p class="gear-hint">${s.carry && s.gear === "Forklift" ? "Drop next to you [E] or throw up to 3 tiles in a straight line [T]. A hit pushes the line." : kits[s.gear]}</p>
+ <p class="gear-hint">${s.carry && s.gear === "Forklift" ? `Drop beside you [E] or throw up to 3 tiles straight [T]. A hit pushes the line.${s.throwDamage ? ` The passenger and first unit hit each lose ${s.throwDamage} HP.` : ""}` : kits[s.gear]}</p>
  ${effects(s)}`;
 }
 function effects(s) {
@@ -155,7 +168,7 @@ function effects(s) {
 function tactical(s, btn) {
   const { kind } = s.connector ?? {};
   const allowed = kind && crossing(s).allowed;
-  const skill = upgrades[s.bot];
+  const skill = soloSpecials[s.bot];
   const shove = s.shoveTargets?.length ? btn("shove", "Shove [V]") : "";
   const toss =
     s.gear === "Forklift" && s.carry
@@ -225,9 +238,10 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
  <div class="route-tools">
    ${routeKey(s)}
    <button id="route-focus" aria-label="Preview route destinations">${icon(Route)}Routes</button>
-   <button id="aim" aria-pressed="false" hidden>${icon(Crosshair)}Aim</button>
+
    ${!s.movesLeft && s.sprintEnabled && !s.sprintReason && !s.sprintLeft ? '<button id="sprint-mod" aria-pressed="false" title="Enable Sprint for the next direction or climb">Sprint +2</button>' : ""}
  </div>
+ <div id="solo-aim" aria-live="polite"></div>
  ${equipment(s)}
  ${tactical(s, btn)}
  <div class="turn-controls"><div class="pad">${[
@@ -238,7 +252,7 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
  ]
    .map((a, i) => {
      const move = stride(s, dirs[a]);
-     const drop = move?.fall ? (upgrades[s.bot] ? " ↓" : " ↓−1") : "";
+     const drop = move?.fall ? (landsSafely(s.bot) ? " ↓" : " ↓−1") : "";
      return btn(
        a,
        icon([ArrowUp, ArrowLeft, ArrowDown, ArrowRight][i]) +
@@ -304,10 +318,12 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
         if (text) send("say", { text });
       },
     );
+  const targets = soloTargets(s);
   document.querySelectorAll("[data-slot]").forEach(
     (b) =>
       (b.onclick = () => {
         if (s.gear !== b.dataset.slot) send("play", { action: "swap" });
+        else aimAt("gear");
       }),
   );
   document.querySelectorAll("[data-action]").forEach(
@@ -324,69 +340,19 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
             steps: [action],
             allowSprint: true,
           });
-        const targets =
-          action === "throw"
-            ? s.throwTargets
-            : action === "shove"
-              ? s.shoveTargets
-              : action === "special"
-                ? s.specialExits
-                : action === "use"
-                  ? s.targets?.length
-                    ? s.targets
-                    : s.exits
-                  : null;
-        if (targets?.length > 1) {
-          const heading =
-            action === "throw"
-              ? "Throw"
-              : action === "shove"
-                ? "Shove"
-                : action === "special"
-                  ? upgrades[s.bot].title
-                  : s.gear;
-          show(
-            heading + " · Choose tile",
-            [0, 1]
-              .map((z) => {
-                const cells = targets
-                  .map((p, i) =>
-                    floorOf(p) === z
-                      ? `<button data-exit="${i}" class="outline">${p[0]}, ${p[1]}${targetLabel(s, p, action)}</button>`
-                      : "",
-                  )
-                  .join("");
-                return cells
-                  ? `<small>Floor ${z}</small><div class="landings">${cells}</div>`
-                  : "";
-              })
-              .join(""),
-          );
-          document.querySelectorAll("[data-exit]").forEach(
-            (x) =>
-              (x.onclick = () => {
-                modal.close();
-                if ($("#back")?.isConnected)
-                  send("play", { action, target: targets[x.dataset.exit] });
-              }),
-          );
-        } else send("play", { action });
+        const tiles = targets[action];
+        if (
+          tiles?.length &&
+          !(action === "help" && s.carry?.kind === "worker")
+        ) {
+          if (
+            tiles.length === 1 &&
+            ["shove", "ask", "help", "break"].includes(action)
+          )
+            return send("play", { action, target: tiles[0] });
+          return aimAt(action);
+        }
+        send("play", { action });
       }),
-  );
-}
-
-function targetLabel(s, p, action) {
-  const at = surface(s, p);
-  const unit = unitAt(s, at);
-  const name = {
-    picketer: "Picket",
-    worker: "Worker",
-    bot: "Bot",
-    double: "Double",
-  }[unit?.kind];
-  const drop = floorOf(at) !== floorOf(p);
-  const push = action === "throw" && name;
-  return (
-    (drop ? " · ↓ L0" : "") + (name ? " · " + (push ? "Push " : "") + name : "")
   );
 }

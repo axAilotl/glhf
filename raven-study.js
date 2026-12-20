@@ -4,6 +4,9 @@ import { actionFacts } from "./gear-facts.js";
 export const ravenModel = "langchain/raven-1:free";
 const endpoint = "https://openrouter.ai/api/v1/";
 const gameplay = (e) => !["wait", "swap", "ride", "accept"].includes(e.action);
+// A short cause code for an unavailable review. Provider messages can carry
+// account details, so the stored record keeps only this code.
+const failure = (reason, message) => Object.assign(Error(message), { reason });
 export function evidenceWindow(tape, report) {
   const mention =
     report.mentions?.find((x) => x.outcome === "disabled") ??
@@ -60,9 +63,11 @@ export function evidenceWindow(tape, report) {
     rows.some(
       (e) =>
         !Number.isSafeInteger(e.seq) ||
-        !/^[AB][123]$/.test(e.seat) ||
+        !/^(?:A[1-6]|B[1-3])$/.test(e.seat) ||
         !(e.action === "ride" || Object.hasOwn(actionFacts, e.action)) ||
-        e.disabled.some((id) => !/^(?:[AB][1-3]|[PW][0-9])$/.test(id)),
+        e.disabled.some(
+          (id) => !/^(?:A[1-6]|B[1-3]|P(?:[0-9]|1[01])|W[0-9])$/.test(id),
+        ),
     )
   )
     return null;
@@ -92,9 +97,12 @@ export function evidenceWindow(tape, report) {
   const state = [{ role: "human", content: lines.join("\n") }];
   question +=
     " Count movement, attacks and abilities. Exclude passes, timeouts, conveyor rides, equipment switches and handoff permission. Cite the relevant numbered event.";
-  const evidenceSeqs = expected
-    ? rows.filter((e) => e.seat === seat && gameplay(e)).map((e) => e.seq)
-    : [end];
+  // The events a yes may cite: any event of the asked seat, and the last
+  // event. This depends on the log, never on the reference answer, so a yes
+  // that cites a pass is decided and counted as wrong.
+  const evidenceSeqs = [
+    ...new Set([...rows.filter((e) => e.seat === seat).map((e) => e.seq), end]),
+  ];
   return {
     evidenceSeqs,
     start,
@@ -123,16 +131,34 @@ export function scoreDecision(window, reply) {
     usage?.cost !== 0 ||
     usage.is_byok !== false
   )
-    throw Error("Unexpected evaluator");
-  const { observed, sufficient } = answers;
+    throw failure("identity", "Unexpected evaluator");
+  const { observed, sufficient } = answers ?? {};
   for (const answer of [observed, sufficient])
     if (!Number.isFinite(answer?.noul) || answer.noul < 0 || answer.noul > 1)
-      throw Error("Invalid decision");
+      throw failure("score", "Invalid decision");
   const citations = new Set();
-  for (const span of observed.evidence ?? [])
-    for (const source of span.sources ?? []) {
-      const line = window.request.state[source.message]?.content;
+  const evidence = Array.isArray(observed.evidence) ? observed.evidence : [];
+  // Keep a bounded copy of what Raven pointed at, including spans that fail
+  // verification, so an abstention can be traced to its cause later.
+  const spans = evidence.slice(0, 6).map((span) => ({
+    text: typeof span?.text === "string" ? span.text.slice(0, 80) : null,
+    sources: (Array.isArray(span?.sources) ? span.sources : [])
+      .slice(0, 3)
+      .map(({ message, path, start, end } = {}) => ({
+        message: Number.isInteger(message) ? message : null,
+        path: Array.isArray(path)
+          ? path.slice(0, 3).map((p) => String(p).slice(0, 16))
+          : null,
+        start: Number.isInteger(start) ? start : null,
+        end: Number.isInteger(end) ? end : null,
+        verified: false,
+      })),
+  }));
+  for (const [i, span] of evidence.entries())
+    for (const [j, source] of (span?.sources ?? []).entries()) {
+      const line = window.request.state[source?.message]?.content;
       if (
+        !source ||
         !Number.isInteger(source.message) ||
         source.path?.length !== 1 ||
         source.path[0] !== "content" ||
@@ -146,6 +172,7 @@ export function scoreDecision(window, reply) {
         line.slice(source.start, source.end) !== span.text
       )
         continue;
+      if (spans[i]?.sources[j]) spans[i].sources[j].verified = true;
       // Offsets address the whole excerpt. A quote can cross frame boundaries.
       for (const match of line.matchAll(/^#(\d+) [^\n]+/gm)) {
         if (
@@ -157,6 +184,21 @@ export function scoreDecision(window, reply) {
     }
   const p = observed.noul;
   const evidenceCited = window.evidenceSeqs.some((seq) => citations.has(seq));
+  // A yes must point into the asked seat's events. A no may have nothing to
+  // point to, so it stands on the scores alone: continuity at least 0.5 and
+  // a yes score of 0.4 or less. A no that cites an action is still a no.
+  const basis =
+    sufficient.noul < 0.5
+      ? "insufficient"
+      : p > 0.4 && p < 0.6
+        ? "uncertain"
+        : p <= 0.4
+          ? "score"
+          : evidenceCited
+            ? "citation"
+            : "uncited";
+  const decision =
+    basis === "score" ? "no" : basis === "citation" ? "yes" : "abstain";
   return {
     model,
     provider,
@@ -164,15 +206,17 @@ export function scoreDecision(window, reply) {
     probability: p,
     sufficiency: sufficient.noul,
     citations: [...citations],
-    decision:
-      sufficient.noul < 0.5 || !evidenceCited || (p > 0.4 && p < 0.6)
-        ? "abstain"
-        : p > 0.5
-          ? "yes"
-          : "no",
+    spans,
+    spanCount: evidence.length,
+    decision,
+    basis,
   };
 }
 export async function evaluateWindow(window, key, send = fetch) {
+  const network = (e) =>
+    e.reason
+      ? e
+      : failure(e.name === "TimeoutError" ? "timeout" : "network", e.message);
   const get = async (path, init = {}) => {
     const response = await send(endpoint + path, {
       ...init,
@@ -180,26 +224,38 @@ export async function evaluateWindow(window, key, send = fetch) {
       // a compatibility flag, so stop at the 3xx and fail on !ok below.
       redirect: "manual",
       signal: AbortSignal.timeout(16000),
+    }).catch((e) => {
+      throw network(e);
     });
     if (!response.ok) {
       const reason = await response
         .json()
         .then((body) => body.error?.message)
         .catch(() => "");
-      throw Error(
-        `Evaluator unavailable (${response.status}) ${String(reason ?? "").slice(0, 160)}`.trim(),
+      throw Object.assign(
+        failure(
+          "http-" + Math.floor(response.status / 100) + "xx",
+          `Evaluator unavailable (${response.status}) ${String(reason ?? "").slice(0, 160)}`.trim(),
+        ),
+        // A dead key (401) and a data policy block (404) share a class.
+        { status: response.status },
       );
     }
-    return response.json();
+    return response.json().catch((e) => {
+      throw e.name === "TimeoutError"
+        ? network(e)
+        : failure("parse", e.message);
+    });
   };
   const { data } = await get("models?output_modalities=decisions");
-  const prices = data.find((m) => m.id === ravenModel)?.pricing;
+  if (!Array.isArray(data)) throw failure("parse", "No model list");
+  const prices = data.find((m) => m?.id === ravenModel)?.pricing;
   if (
     !prices ||
     !Object.keys(prices).length ||
     Object.values(prices).some((v) => !/^0(?:\.0+)?$/.test(String(v)))
   )
-    throw Error("Free endpoint unavailable");
+    throw failure("not-free", "Free endpoint unavailable");
   return scoreDecision(
     window,
     await get("decisions", {

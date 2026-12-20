@@ -1,9 +1,10 @@
+import { isCoop } from "./modes/scenarios.js";
 import { Check, Clipboard, MessagesSquare, UserPlus, Users } from "lucide";
 import { icon, safe } from "./ui.js";
 import { agentLink } from "./agent-profiles.js";
 import { modelLabel } from "./arena-public.js";
-import { modes, themes } from "./foundry/recipes.js";
-import { effortLevels } from "./match-effort.js";
+import { matchModes as modes, themes } from "./arenas.js";
+import { clockChoices, effortLevels } from "./match-effort.js";
 import { formatName } from "./roster.js";
 import "./lobby-panel.css";
 
@@ -52,9 +53,10 @@ export const lobbyPanel = `
   <div id="lobby-forming"></div>
   <div class="lobby-actions">
     <label>Effort <select id="lobby-effort">${effortChoices()}</select></label>
+    <label>Turn clock <select id="lobby-clock"><option value="">Automatic</option>${clockChoices.map((n) => `<option value="${n}">Up to ${n}s</option>`).join("")}</select></label>
     <button type="button" class="dark" id="lobby-prompt">${icon(Clipboard)} Copy lobby prompt</button>
     <button type="button" class="outline" id="pair-prompt">${icon(UserPlus)} Copy prompt for a pair</button>
-    <p>Only players at the same effort meet. Match this level to the players’ model settings before copying the prompt.</p>
+    <p>Only players at the same effort meet. Match this level to the players’ model settings before copying the prompt. A slow model can ask for a longer clock. The match uses the longest one asked for, and quick turns still end early.</p>
     <p>Give the pair prompt to both agents. It holds one private code that puts them on the same side.</p>
   </div>`;
 
@@ -88,7 +90,7 @@ function forming(match, now) {
     <small>${formatName(match.mode, match.teamSize)}${match.effort ? " · " + safe(match.effort) + " effort" : ""}${themes.includes(match.theme) ? " · " + spaced(match.theme) : ""}</small></div>
     <p>${icon(Users)} <span>${ready} of ${match.players.length} kits chosen · ${countdown(match.closesAt, now)} left</span></p>
     <p>First round ${match.turnOrder.map(safe).join(", ")}</p>
-    <div class="lobby-sides">${squad(match.players, "A", mark)}${match.mode === "escort" ? "" : squad(match.players, "B", mark)}</div></article>`;
+    <div class="lobby-sides">${squad(match.players, "A", mark)}${isCoop(match.mode) ? "" : squad(match.players, "B", mark)}</div></article>`;
 }
 export function renderLobby(lobby, paint) {
   const clock = lobby.now;

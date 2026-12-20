@@ -17,6 +17,19 @@ export function sprintReason(s) {
   if (!s.actionsLeft) return "Action spent";
   return null;
 }
+// Why a step bought now cannot come from Sprint.
+function noSprint(s) {
+  const reason = !s.sprintLeft && sprintReason(s);
+  if (!reason) return "";
+  return reason === "Sprint disabled"
+    ? " Sprint disabled."
+    : ` No Sprint: ${reason}.`;
+}
+export const noMoves = (s) => "No moves left." + noSprint(s);
+// A move_path also says when Sprint was available but not asked for.
+const pathNote = (s, allowSprint) =>
+  noSprint(s) ||
+  (allowSprint || s.sprintLeft ? "" : " Sprint needs allowSprint:true.");
 export function movementAllowance(s, allowSprint = false) {
   return (
     s.movesLeft + (s.sprintLeft || (allowSprint && !sprintReason(s) ? 2 : 0))
@@ -25,7 +38,7 @@ export function movementAllowance(s, allowSprint = false) {
 // Rubble can cost more than one. It is paid from regular moves and Sprint
 // together, or not at all.
 export function spendStep(s, allowSprint = false, cost = 1) {
-  if (cost > movementAllowance(s, allowSprint)) throw Error("No moves left.");
+  if (cost > movementAllowance(s, allowSprint)) throw Error(noMoves(s));
   let charged = false;
   for (let i = 0; i < cost; i++) charged = spend(s, allowSprint) || charged;
   return charged;
@@ -39,7 +52,7 @@ function spend(s, allowSprint) {
     s.sprintLeft--;
     return false;
   }
-  if (!allowSprint || sprintReason(s)) throw Error("No moves left.");
+  if (!allowSprint || sprintReason(s)) throw Error(noMoves(s));
   s.actionsLeft--;
   s.sprintLeft = 1;
   return true;
@@ -70,11 +83,13 @@ export function checkPath(
   const allowance = movementAllowance(s, allowSprint);
   if (steps.length > allowance)
     throw Error(
-      `Path exceeds the available movement budget. ${steps.length} steps requested, ${allowance} moves available.`,
+      `Path exceeds the available movement budget. ${steps.length} steps requested, ${allowance} moves available.` +
+        pathNote(s, allowSprint),
     );
   const cost = price(steps);
   if (cost > allowance)
     throw Error(
-      `Path costs ${cost} moves with rubble. ${allowance} available.`,
+      `Path costs ${cost} moves with rubble. ${allowance} available.` +
+        pathNote(s, allowSprint),
     );
 }

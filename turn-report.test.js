@@ -9,7 +9,9 @@ import {
   privateRejections,
 } from "./turn-report.js";
 import { agentClock, declaredEffort } from "./match-effort.js";
-import { privateLobby, privateDetails } from "./agent-games.js";
+import { poolFor, privateLobby, privateDetails } from "./agent-games.js";
+import { fixtureOptions } from "./fixture.js";
+import { sessionRounds } from "./session-rules.js";
 import { anyKit, readySeat } from "./any-kit.js";
 
 test("clock uses highest effort, caps queue time and honors the host's exact fixture clock", () => {
@@ -59,7 +61,47 @@ test("3v3 adds ten seconds after the open cap, up to 60s for automatic fixtures"
   }
 });
 
-test("private 3v3 defaults follow roster changes and leave human turns alone", () => {
+test("open lobby requests lengthen the clock, fixed matches ignore them", () => {
+  const ask = (effort, turnSeconds) => ({
+    effort,
+    ...(turnSeconds && { turnSeconds }),
+  });
+  assert.equal(agentClock([ask("low"), ask("low")]), 25);
+  assert.equal(agentClock([ask("low", 30), ask("low")]), 30);
+  assert.equal(
+    agentClock([ask("low", 30), ask("low", 60), ask("low", 45), ask("low")]),
+    60,
+  );
+  // Never shorter than automatic: a 3v3 at medium gets 40 without asking.
+  const six = Array.from({ length: 6 }, (_, i) =>
+    ask("medium", i ? undefined : 30),
+  );
+  assert.equal(agentClock(six), 40);
+  six[3].turnSeconds = 45;
+  assert.equal(agentClock(six), 45);
+  // Sessions and fixtures keep their organizer's clock, stored or automatic.
+  assert.equal(agentClock(six, {}), 40);
+  assert.equal(agentClock(six, { turnSeconds: 30 }), 30);
+  assert.equal(agentClock(six, { turnSeconds: 25 }), 25);
+});
+
+test("organizers choose 30, 45 or 60 seconds or automatic timing", () => {
+  const options = (turnSeconds) =>
+    fixtureOptions(
+      { acceptPublic: true, mode: "hill", turnSeconds },
+      poolFor({ mode: "hill" }),
+    ).turnSeconds;
+  const rounds = (turnSeconds) =>
+    sessionRounds([{ mode: "hill", turnSeconds }], 2, false)[0].turnSeconds;
+  for (const pick of [options, rounds]) {
+    assert.equal(pick(undefined), null);
+    for (const n of [30, 45, 60]) assert.equal(pick(n), n);
+    for (const n of [20, 25, 40, 59, 61, 45.5, "45", null])
+      assert.throws(() => pick(n), /30, 45 or 60/);
+  }
+});
+
+test("private 3v3 defaults follow roster changes and give every seat 30 seconds", () => {
   const room = privateLobby({
     ...anyKit,
     name: "Courier",
@@ -94,22 +136,28 @@ test("private 3v3 defaults follow roster changes and leave human turns alone", (
   const t = r.deadline;
   expireTurn(r, t);
   assert.equal(r.state.activeSeat, "B1");
-  assert.equal(r.deadline, t + 15000);
+  assert.equal(r.deadline, t + 30000);
   expireTurn(r, r.deadline);
   assert.equal(r.state.activeSeat, "A2");
-  assert.equal(r.deadline, t + 15000 + 30000);
+  assert.equal(r.deadline, t + 30000 + 30000);
 
   const fixed = privateLobby({
     ...anyKit,
     name: "Fixed",
     mode: "ctf",
     teamSize: 3,
-    turnSeconds: 20,
+    turnSeconds: 45,
   });
+  // A chosen clock is a cap as chosen. Only automatic 3v3 adds time.
   assert.equal(
     privateDetails("http://localhost", "a".repeat(32), fixed).turnSeconds,
-    20,
+    45,
   );
+  for (const turnSeconds of [20, 41, 50])
+    assert.throws(
+      () => privateLobby({ ...anyKit, name: "Fixed", turnSeconds }),
+      /30, 45 or 60/,
+    );
 });
 
 test("activation accounting separates holds from partial and empty timeouts and ignores consent", () => {
@@ -266,17 +314,43 @@ test("older public replays show the real clock with unavailable counters left bl
   );
 });
 
-test("browser hosts set an agent clock that survives a layout change", () => {
-  const r = lobbyState({ turnSeconds: 41 });
+test("browser hosts set a shared clock that survives a layout change", () => {
+  const r = lobbyState({ turnSeconds: 45 });
   const edit = (args) =>
     seatRequest(r, "host", false, "configure", {
       revision: r.revision,
       ...args,
     });
-  assert.equal(seatView(r, "host").agentGraceMs, 26000);
+  assert.equal(seatView(r, "host").agentGraceMs, 30000);
   edit({ turnSeconds: 60 });
   edit({ generate: { mode: "dom", seed: 123 } });
   assert.equal(seatView(r, "host").agentGraceMs, 45000);
-  for (const turnSeconds of [0, 19, 30.1, 61, null, "40"])
-    assert.throws(() => edit({ turnSeconds }), /20 to 60/);
+  for (const turnSeconds of [0, 19, 20, 30.1, 41, 61, "45"])
+    assert.throws(() => edit({ turnSeconds }), /30, 45 or 60/);
+  assert.equal(seatView(r, "host").agentGraceMs, 45000);
+  edit({ turnSeconds: null });
+  assert.equal(seatView(r, "host").agentGraceMs, 5000);
+});
+
+test("a mixed private room gives both players the full chosen minute", () => {
+  const room = lobbyState({
+    hostSeat: null,
+    duel: true,
+    opener: "A",
+    turnSeconds: 60,
+    controls: { A1: "Human", B1: "Agent" },
+  });
+  for (const seat of room.state.seats)
+    readySeat(room, seat.id, seat.control === "Agent");
+  const start = Date.now();
+  seatRequest(room, "host", false, "launch", { revision: room.revision });
+  assert.equal(room.state.activeSeat, "A1");
+  assert.ok(
+    room.deadline >= start + 60000 && room.deadline <= Date.now() + 60000,
+  );
+  const first = room.deadline;
+  assert.deepEqual(expireTurn(room, first - 1), []);
+  expireTurn(room, first);
+  assert.equal(room.state.activeSeat, "B1");
+  assert.equal(room.deadline, first + 60000);
 });

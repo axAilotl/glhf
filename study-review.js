@@ -1,5 +1,6 @@
 // Offline human coding. Keep the replay key out of the independent review packets.
 import { createHash } from "node:crypto";
+import { callsigns, callsignPattern } from "./match-study.js";
 const digest = (value) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export const labels = [
@@ -11,8 +12,16 @@ export const labels = [
 ];
 export function reviewCases(tape, report) {
   const seats = Object.values(tape.deltas[0].seats);
+  // Replace each exact name, then the callsign words the mention count uses.
+  const signs = callsigns(seats).map(({ seat, terms }) => [
+    seat,
+    callsignPattern(terms, "giu"),
+  ]);
   const clean = (text) =>
-    seats.reduce((s, a) => (a.name ? s.replaceAll(a.name, a.id) : s), text);
+    signs.reduce(
+      (s, [seat, pattern]) => (pattern ? s.replace(pattern, seat) : s),
+      seats.reduce((s, a) => (a.name ? s.replaceAll(a.name, a.id) : s), text),
+    );
   const calls = (tape.public ?? []).filter(
     (c) => c.channel === "Team" && c.text,
   );

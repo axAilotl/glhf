@@ -5,7 +5,6 @@ import { LAYERS, has } from "./board.js";
 import {
   bots,
   chassisTier,
-  soloBots,
   soloTools,
   soloUtilities,
   stats,
@@ -184,8 +183,11 @@ test("a thrown load slides the hover courier it lands on", () => {
     target: [11, 9],
   }).at(-1);
   assert.deepEqual(seats[1].pos, [13, 9]);
-  assert.deepEqual(patrol[0].pos, [11, 9]);
-  assert.match(lastEvent.message, /Air freight. B1 slid 2 tiles./);
+  assert.equal(seats[1].hp, 2);
+  assert.equal(patrol[0].pos, null);
+  assert.equal(patrol[0].hp, 0);
+  assert.deepEqual(lastEvent.disabled, ["P0"]);
+  assert.match(lastEvent.message, /Air freight.*B1 slid 2 tiles./);
 });
 
 test("every picketer bump in one patrol phase can slide a hover courier", () => {
@@ -345,9 +347,8 @@ test("the heal glow waits for the Hotfix patch to land", () => {
   assert.ok(heal.wait > 0 && heal.wait < lengthOf("Hotfix"));
 });
 
-test("solo keeps its own couriers, tools and speeds", () => {
+test("solo keeps its own tools and speeds", () => {
   const extra = (all, solo) => all.filter((x) => !solo.includes(x));
-  assert.deepEqual(extra(bots, soloBots), ["Overhead"]);
   assert.deepEqual(extra(utilities, soloUtilities), ["Hotfix"]);
   assert.deepEqual(extra(tools, soloTools), ["Hotfix"]);
   assert.equal(stats("Dusty").maxMoves, 4);
@@ -358,7 +359,8 @@ test("solo keeps its own couriers, tools and speeds", () => {
     assert.equal(maxMoves, quicker[bot] ?? stats(bot).maxMoves);
   }
   const run = launch({ bot: "Overhead", utility: "Hotfix" });
-  assert.ok(soloBots.includes(run.bot) && soloUtilities.includes(run.utility));
+  assert.equal(run.bot, "Overhead");
+  assert.ok(soloUtilities.includes(run.utility));
 });
 
 test("the stored clock of a generated board holds for every courier at its live speed", () => {

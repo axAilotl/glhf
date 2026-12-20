@@ -1,3 +1,4 @@
+import { leadView } from "./shift-lead.js";
 // Between seating and launch. Everyone sees the mode, map, sides and turn
 // order, then chooses a kit. Deadlines and choices are stored, so a restart
 // resumes the same step. Nothing here starts a room.
@@ -202,7 +203,11 @@ export class KitStep {
     const clash = !me.ready && me.bot && chassisProblem(me.bot, mates, limit);
     const board = this.board(lineup);
     return {
+      // Set by the open lobby when a missed deadline or a departure changed
+      // this draw. Shown once.
+      ...(me.drawChange && { drawChange: me.drawChange }),
       selfSeat: me.seat,
+      ...leadView(lineup.plan.shiftLead, me.seat[0]),
       closesAt: lineup.closes,
       now,
       ...(lineup.closes
