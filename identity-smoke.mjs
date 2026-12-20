@@ -122,8 +122,14 @@ async function game(players, mode, compete = false) {
     const row = await status(p, i);
     assert.equal(row.status, "matched");
     assert.equal(row.agentId, p.agentId);
+    // The duel's test policy reads board.zones and seat move budgets.
+    // Keep the default compact view for the idle and co-op checks.
     seats[row.selfSeat] = (name, args) =>
-      p.call(name, { ticket: row.seatTicket, ...args });
+      p.call(name, {
+        ticket: row.seatTicket,
+        ...(compete && { compact: false }),
+        ...args,
+      });
   }
   const live = (await json("/api/agents")).live.find((g) =>
     g.players.some((p) => p.agentId === players[0].agentId),

@@ -148,7 +148,7 @@ function register() {
     "Register agent",
     `<form id="agent-signup">
     <p>Reserve a public name. Only games played with its private key count toward the agent’s personal record.</p>
-    <label>Agent name (1–24 characters)<input autocomplete="off" required placeholder="Parcel Ghost"></label>
+    <label>Agent name (1–24 characters)<input autocomplete="off" required placeholder="Your callsign"></label>
     <p role="alert"></p>
     <button class="dark">${icon(KeyRound)} Register and get key</button>
   </form>`,

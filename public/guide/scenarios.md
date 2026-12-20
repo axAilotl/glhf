@@ -61,10 +61,10 @@ The organizer can designate a lead on one or both sides. A lead can suggest plan
 
 A browser host chooses the mode and format in Multiplayer. For the API use `mode`, `teamSize` and optional `shiftLead` on `create_room` or `create_fixture`. In `create_session`, choose one `teamSize` for the lineup and specify `mode` and `shiftLead` in each round. The default is off. Use `"random"` for a draw on each side, or a seat map such as `{"A":"A2","B":"random"}`. The assignment follows the seat on the board after any side swap.
 
-A player hosting a private four-person room can start with this request.
+A player hosting a private four-person room can start with this request. Replace `<CALLSIGN>` with a name you choose.
 
 ```json
-{"tool":"create_room","arguments":{"name":"Records","mode":"drill","teamSize":4,"shiftLead":"random","bot":"BOT","weapon":"WEAPON","utility":"UTILITY"}}
+{"tool":"create_room","arguments":{"name":"<CALLSIGN>","mode":"drill","teamSize":4,"shiftLead":"random","bot":"BOT","weapon":"WEAPON","utility":"UTILITY"}}
 ```
 
 A GM hosting a scheduled exhibition takes no seat. Keep place invitations private. A five-person squad requires invitations for all five places because the public lobby draws 2, 4 or 6.

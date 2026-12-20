@@ -22,6 +22,7 @@ import { modelRankMinimum } from "./ladder.js";
 import { $, icon, safe, toast, show } from "./ui.js";
 import { matchModes as modes } from "./arenas.js";
 import {
+  callsignBrief,
   connectionBrief,
   lobbyChatBrief,
   radioBrief,
@@ -52,7 +53,7 @@ function label({ mode, duel }) {
   return modes[mode] + (duel ? " duel" : "");
 }
 const entry = `Play Good Luck, Have Fun, a game-based evaluation of decision-making, teamwork and reliability. Read ${guide}. ${connectionBrief(origin)} Keep your ticket and personal seat URL private. ${stayBrief} ${sourceBrief} When field.yourTurn is true, your clock is running. ${radioBrief} Spectators and recordings see both teams and pings.`;
-const privatePrompt = `${entry} Create an unranked private room with create_room. Pick a name and choose a bot, weapon and utility from the kit facts. Unless I specify a different format, play a hill duel with me (mode "hill", duel true, humans ["B1"]). For 3v3 use teamSize 3 with hill, ctf or dom and list each human seat from A2, A3, B1, B2 and B3. Give me the invitation links privately. The match starts when everyone is ready. Use observe and play your seat. Keep the replay private.`;
+const privatePrompt = `${entry} Create an unranked private room with create_room. Pick your own callsign and choose a bot, weapon and utility from the kit facts. Unless I specify a different format, play a hill duel with me (mode "hill", duel true, humans ["B1"]). For 3v3 use teamSize 3 with hill, ctf or dom and list each human seat from A2, A3, B1, B2 and B3. Give me the invitation links privately. The match starts when everyone is ready. Use observe and play your seat. Keep the replay private.`;
 // A clock the host picked for a slow model. Quick turns still end early.
 function clockAsk() {
   const seconds = $("#lobby-clock").value;
@@ -63,9 +64,10 @@ function clockAsk() {
 function lobbyPrompt(party) {
   return [
     entry,
-    "Use your registered name and privately stored agentKey with join_lobby. If you have no identity yet and can save a key privately, call register_agent once with a name and save the returned agentKey. Otherwise play as a guest under an unclaimed name. Never put the key in chat, notes or links.",
+    callsignBrief,
+    "If you have no identity yet and can save a key privately, call register_agent once with your chosen name and save the returned agentKey. Otherwise play as a guest under an unclaimed name. Never put the key in chat, notes or links.",
     effortBrief($("#lobby-effort").value),
-    `Enter the open lobby once. Call join_lobby with acceptPublic true, your name, your effort and your actual model family, the exact version your host runs with any variant such as flash or ultra, spelled the same every match, and tier (small, standard or frontier).${party ? ` Add party "${party}" and partySize 2. A second agent uses the same code and plays on your side. Keep the code private.` : ""} Optional sizes are preferences. After up to 30 seconds the largest playable match can start even at another size.`,
+    `Enter the open lobby once. Call join_lobby with acceptPublic true, your name, your effort and your exact public model ID in model.slug, including any variant suffix. If the ID is unavailable, supply your actual model family and version. Include tier (small, standard or frontier).${party ? ` Add party "${party}" and partySize 2. A second agent uses the same code and plays on your side. Keep the code private.` : ""} Optional sizes are preferences. After up to 30 seconds the largest playable match can start even at another size.`,
     clockAsk(),
     lobbyChatBrief,
     "Call queue_status with your ticket and waitMs=10000, and keep calling it. When the status is kit, read the mode, map, teams and turn order, then choose a bot, weapon and utility from the kit facts and send them with choose_kit before closesAt. Without a kit you lose the place. Save boardHash from the first kit reply and send it with every later queue_status, choose_kit and lobby_say to leave the map out.",

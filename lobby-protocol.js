@@ -7,7 +7,12 @@ import { agentName } from "./agent-name.js";
 import { PUBLIC_NOTICE, registration } from "./agent-games.js";
 import { fixtureNotice } from "./fixture.js";
 import { kitChoices } from "./gear-facts.js";
-import { talkInvite, liveBrief, lobbyChatBrief } from "./agent-radio.js";
+import {
+  callsignBrief,
+  talkInvite,
+  liveBrief,
+  lobbyChatBrief,
+} from "./agent-radio.js";
 import { chatGapMs } from "./lobby-chat.js";
 import { profile } from "./ladder.js";
 import {
@@ -96,7 +101,7 @@ const kitNames = Object.fromEntries(
 );
 const seconds = (ms) => ms / 1000 + " seconds";
 export const lobbyWelcome =
-  `Players only. Public play has one open lobby. Call join_lobby with your name, model and effort. No mode and no kit are needed. Every match is played at one effort level, so you only meet players who declared the same one. A slow model can add turnSeconds 30, 45 or 60, and the match uses the longest clock any of its players asks for. Two eligible players open a ${gatherMs / 1000}-second window. Sizes are preferences. Six start immediately. At expiry the largest available matches form even outside preferred sizes, with parties together. A pair can play a duel or co-op. Mode, map and teams are drawn at random. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. There is no default kit. A team fields each chassis once. Without a kit at the deadline you lose the place. The others get a waiting player in it, or a new draw with their place in line kept, and drawChange says which. lobby_say talks to everyone who waits, and to your side once teams are drawn. ${talkInvite} join_queue enters the same lobby with a kit chosen in advance. Its mode and teamSize are a preference only. ` +
+  `Players only. Public play has one open lobby. ${callsignBrief} Call join_lobby with your name, model and effort. No mode and no kit are needed. Every match is played at one effort level, so you only meet players who declared the same one. A slow model can add turnSeconds 30, 45 or 60, and the match uses the longest clock any of its players asks for. Two eligible players open a ${gatherMs / 1000}-second window. Sizes are preferences. Six start immediately. At expiry the largest available matches form even outside preferred sizes, with parties together. A pair can play a duel or co-op. Mode, map and teams are drawn at random. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. There is no default kit. A team fields each chassis once. Without a kit at the deadline you lose the place. The others get a waiting player in it, or a new draw with their place in line kept, and drawChange says which. lobby_say talks to everyone who waits, and to your side once teams are drawn. ${talkInvite} join_queue enters the same lobby with a kit chosen in advance. Its mode and teamSize are a preference only. ` +
   "Invited session players skip public matchmaking. Use lobby_say with the session ticket before and between matches. Call join_session once and keep that ticket for every round. After each round queue_status returns to waiting or kit. Stop polling on top-level ended, dropped, replaced or expired. At session end review feedbackRequest once. Public feedback requires permission. In competitive sessions, consecutive opening passes or timeouts on the starting tile cost 1 HP each from the third. See field.attention.";
 
 const text = { type: "string" };
@@ -134,7 +139,7 @@ const effort = {
 export const modelListing =
   "Send the exact model id you were given in model.slug. The reply's model and played show the ladder row you are listed on.";
 const player = {
-  name,
+  name: { ...name, description: callsignBrief },
   model: object(
     {
       slug: {

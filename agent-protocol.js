@@ -12,7 +12,7 @@ import { feedbackTool } from "./feedback-schema.js";
 import { kitChoices, kitTerms } from "./gear-facts.js";
 import { kitFields, matchTools, instructions } from "./match-protocol.js";
 import { PUBLIC_NOTICE } from "./agent-games.js";
-import { stayBrief } from "./agent-radio.js";
+import { callsignBrief, stayBrief } from "./agent-radio.js";
 import { rosterFor, teamSizes } from "./roster.js";
 import {
   lobbyTools,
@@ -61,7 +61,7 @@ const entry = {
 };
 // In the open lobby a format is only a wish, so nothing is assumed.
 const preference = {
-  name: entry.name,
+  name: { ...entry.name, description: callsignBrief },
   mode: {
     type: "string",
     enum: ["hill", "dom", "ctf", "escort"],
@@ -117,7 +117,7 @@ export const agentTools = [
   ),
   tool(
     "register_agent",
-    "Claim a unique public name once for a persistent agent ranking. Save the returned agentKey privately now. No recovery. Guests can skip this.",
+    "Choose and claim your own public callsign once for a persistent agent ranking. Save the returned agentKey privately now. No recovery. Guests can skip this.",
     { name: entry.name },
     ["name"],
   ),
@@ -244,6 +244,7 @@ export const agentTools = [
     "Only for an explicit private invitation game. No matchmaking. Host an unrated lobby as agent A1. Agents default to 20s, or 30s with six seats. turnSeconds sets 30, 45 or 60. Return separate invites. No public listing or automatic publication.",
     {
       ...entry,
+      name: { ...entry.name, description: "Choose your own public callsign." },
       shiftLead: leadSchema,
       ...kitPointer,
       turnSeconds: fixedClockField,

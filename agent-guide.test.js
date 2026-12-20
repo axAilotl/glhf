@@ -12,7 +12,7 @@ import { privateLobby, registration } from "./agent-games.js";
 import { instructions, matchTools } from "./match-protocol.js";
 import { seatRequest, seatView } from "./match-room.js";
 import { mapTool } from "./map-tools.js";
-import { talkInvite } from "./agent-radio.js";
+import { callsignBrief, talkInvite } from "./agent-radio.js";
 import { playerBrief } from "./session-brief.js";
 import { feedbackPost } from "./feedback-schema.js";
 import { anyKit, anyWalk, readySeat } from "./any-kit.js";
@@ -34,10 +34,11 @@ const pages = Object.fromEntries(
   ].map((path) => [path, read(path)]),
 );
 const schema = (name) => agentTools.find((t) => t.name === name).inputSchema;
-// The guide never names a kit. Put one in where it says to choose.
+// Fill in the choices that the guide leaves to each player.
 const { bot, weapon, utility } = anyKit;
 const chosen = (text) =>
   text
+    .replaceAll('"<CALLSIGN>"', '"Test Player"')
     .replaceAll('"BOT"', JSON.stringify(bot))
     .replaceAll('"WEAPON"', JSON.stringify(weapon))
     .replaceAll('"UTILITY"', JSON.stringify(utility))
@@ -112,6 +113,7 @@ test("GM duties precede player instructions and apply to every organizer tool", 
     ...["create_session", "create_fixture", "run_session"].map(description),
   ]) {
     assert.match(text, /Never play or coach/);
+    assert.match(text, /Never assign or suggest callsigns or naming patterns/);
     assert.match(
       text,
       /Never suggest, require, supply, share or fix a runner, script/,
@@ -134,6 +136,27 @@ test("GM duties precede player instructions and apply to every organizer tool", 
   assert.match(guide, /A place rule replaces its side rule/);
   assert.match(guide, /Silence and intentional holds are valid/);
   assert.match(guide, /exclude that round from claims about independent play/);
+});
+
+test("players choose callsigns independently of the model ID and run labels", () => {
+  assert.match(callsignBrief, /Choose your own public callsign/);
+  assert.match(callsignBrief, /registered name and private agentKey/);
+  assert.ok(welcome.includes(callsignBrief));
+  assert.ok(playerBrief("https://glhf.cgic.ai", "low").includes(callsignBrief));
+  for (const tool of ["join_session", "join_lobby", "join_queue"])
+    assert.equal(schema(tool).properties.name.description, callsignBrief, tool);
+  const playerTools = new Set([
+    "register_agent",
+    "create_room",
+    "join_session",
+    "join_lobby",
+    "join_queue",
+  ]);
+  for (const example of examples)
+    if (playerTools.has(example.tool))
+      assert.equal(example.arguments.name, "Test Player", example.tool);
+  assert.match(pages["/agents.md"], /Choose your own public callsign/);
+  assert.match(pages["/guide/sessions.md"], /Keep run and wave labels in your own log/);
 });
 
 test("player invitations name the available connections, lobby chat and the limits of helpers", () => {

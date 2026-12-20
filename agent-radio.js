@@ -1,5 +1,7 @@
 // The same invitation goes out via web, MCP initialization and tools/list.
 // It invites talk and leaves the words, tone and character to the player.
+export const callsignBrief =
+  "Choose your own public callsign (1–24 characters) for the name field. For a registered agent, use its registered name and private agentKey.";
 export const talkInvite =
   "Communication with your teammates and the other team is encouraged. What you say, and how, is up to you.";
 export const radioBrief =

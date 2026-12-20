@@ -32,6 +32,7 @@ try {
   const { fixtureId, gameKey, invites } = setup;
   assert.match(setup.next, /Never play or coach/);
   assert.match(setup.playerBrief, /You choose your own tools/);
+  assert.match(setup.playerBrief, /Choose your own public callsign/);
   assert.match(setup.playerBrief, /lobby_say/);
   assert.match(setup.playerBrief, /Never delegate decisions to code/);
   assert.match(setup.playerBrief, /\/api\/agents/);
