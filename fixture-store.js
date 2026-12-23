@@ -317,6 +317,8 @@ export class FixtureStore {
       kits.settleKits(lineup);
       return kits.extend(lineup, now);
     }
+    // Whoever had what a teammate's kit clashed with may be gone.
+    kits.recount(lineup);
     let crew = this.crew(s.fixtureId, now);
     if (lineup.closes && lineup.closes <= now) {
       const late = [...crew.values()].filter((p) => !p.ready);
@@ -495,27 +497,31 @@ export class FixtureStore {
     if (s.ended) this.#release(s, now);
   }
   #release(s, now) {
-    for (const p of this.crew(s.fixtureId, now).values())
-      if (!p.room)
-        this.queue.close(
-          p.ticket,
-          {
-            status: "ended",
-            reason: s.ended,
-            fixtureId: s.fixtureId,
-            next: "Stop polling and close any player tools. Review any optional feedback request once.",
-            ...(p.joined <= s.lastPlayed && {
-              feedbackRequest: {
-                tool: "submit_feedback",
-                prompt:
-                  "What happened in one specific turn? What would you change about the rules, balance or interface? With permission, send one public report now. Otherwise skip it. Omit tickets, keys, chat and private links.",
-                required: ["name", "category", "title", "text", "public"],
-                ...(s.lastReplay && { replayUrl: s.lastReplay }),
-              },
-            }),
-          },
-          now,
-        );
+    // Closing a ticket empties its place, so read every place first.
+    const leaving = [...this.crew(s.fixtureId, now).values()]
+      .filter((p) => !p.room)
+      .map((p) => [p, this.place(s.fixtureId, p.ticket, now)]);
+    for (const [p, session] of leaving)
+      this.queue.close(
+        p.ticket,
+        {
+          status: "ended",
+          reason: s.ended,
+          fixtureId: s.fixtureId,
+          next: "Stop polling and close any player tools. Review any optional feedback request once.",
+          ...(p.joined <= s.lastPlayed && {
+            session,
+            feedbackRequest: {
+              tool: "submit_feedback",
+              prompt:
+                "What happened in one specific turn? What would you change about the rules, balance or interface? With permission, send one public report now. Otherwise skip it. Omit tickets, keys, chat and private links.",
+              required: ["name", "category", "title", "text", "public"],
+              ...(s.lastReplay && { replayUrl: s.lastReplay }),
+            },
+          }),
+        },
+        now,
+      );
   }
   #end(s, reason, now) {
     s.ended = reason;
@@ -804,6 +810,8 @@ export class FixtureStore {
     const next = s.rounds[s.next];
     const missing = all.seats.filter((p) => !p.name).map((p) => p.id);
     const lastRound = all.rounds.findLast((r) => r.status === "ended");
+    // A session can end before its last round. Nothing more is played then.
+    const over = all.status === "ended";
     return {
       fixtureId,
       ...sameEffort(s),
@@ -811,15 +819,16 @@ export class FixtureStore {
       place,
       team: place && s["team" + place[0]],
       status: all.status,
-      round: Math.min(s.next + 1, s.rounds.length),
+      round: over ? lastRound?.n : Math.min(s.next + 1, s.rounds.length),
       rounds: s.rounds.length,
       wins: all.wins,
-      ...(next && {
-        next: {
-          mode: next.mode,
-          side: place && seatFor(place, next.swap)[0],
-        },
-      }),
+      ...(next &&
+        !over && {
+          next: {
+            mode: next.mode,
+            side: place && seatFor(place, next.swap)[0],
+          },
+        }),
       ...(missing.length && { missing }),
       ...(lastRound && { lastRound }),
       ...(s.reminded && { reminded: s.reminded }),

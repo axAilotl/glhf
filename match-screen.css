@@ -181,6 +181,8 @@ main.match-screen {
   overflow: hidden;
 }
 #mp-board canvas {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
@@ -232,6 +234,20 @@ main.match-screen {
   border: 1px solid #fff;
   padding: 2px 4px;
   font-size: 10px;
+}
+.mp-labels .mp-name {
+  display: inline-block;
+  max-width: 13ch;
+  overflow: hidden;
+  margin-left: 3px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #151b24;
+  color: white;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
 }
 .mp-labels .mp-current .seat-badge {
   outline: 2px solid #161818;
@@ -287,6 +303,17 @@ main.match-screen {
 .mp-shell {
   background: #a8122f;
   border: 1px solid #ffd27a;
+}
+/* What just happened, for whoever asked for no motion. */
+.mp-moment {
+  padding: 4px 9px;
+  border: 2px solid #fff;
+  border-radius: 5px;
+  font:
+    italic 800 26px / 1 "Barlow Condensed",
+    sans-serif;
+  color: white;
+  background: var(--team, #151b24);
 }
 .mp-camera,
 #mp-floors {
@@ -757,6 +784,9 @@ main.match-screen {
   .mp-labels > div {
     font-size: 9px;
   }
+  .mp-labels .mp-moment {
+    font-size: 22px;
+  }
   .mp-labels .seat-badge {
     padding: 2px;
   }
@@ -943,6 +973,17 @@ main.match-screen {
   color: #64655e;
 }
 
+/* The hall around the arena in venue.js, for the holes in a floor and for a
+   machine that has to leave the stands out. */
+.watching .board-frame {
+  background: #141a27;
+}
+/* Ink on a dark hall is no sign of anything. The chosen button is lit. */
+.watching .board-frame :is(#mp-floors, .mp-camera) button[aria-pressed="true"] {
+  background: #ffcf54;
+  border-color: #ffcf54;
+  color: var(--ink);
+}
 /* While watching, keep the radio next to transport controls, above the
    roster, and let a courier's note travel with every step of its move. */
 .watching .match-moments {

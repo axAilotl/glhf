@@ -1,5 +1,6 @@
 // Hosted scenarios. Private rooms and automatic test replays on local Wrangler only.
-import { crew, kit, pause, read } from "./lobby-agents.mjs";
+import { seatKit } from "./any-kit.js";
+import { crew, pause, read } from "./lobby-agents.mjs";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -216,13 +217,12 @@ async function session(modes, size) {
         assert.equal(id, invites[j].id);
         assert.ok(status.shiftLead?.startsWith(id[0]));
         if (!i && id[0] === "A") assert.equal(status.shiftLead, "A" + size);
-        await q.choose(
-          kit(
-            ["Dusty", "Otto", "Biscuit", "Faxwell", "Overhead", "Reboot"][
-              Number(id[1]) - 1
-            ],
-          ),
-        );
+        await q.choose({
+          ...seatKit(id),
+          bot: ["Dusty", "Otto", "Biscuit", "Faxwell", "Overhead", "Reboot"][
+            id[1] - 1
+          ],
+        });
       }
       const live = await Promise.all(
         players.map((q) => q.until("matched", 12000)),

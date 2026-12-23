@@ -87,5 +87,24 @@ export function formatName(mode, teamSize = 2) {
   return mode === "escort" ? "Co-op" : teamSize + "v" + teamSize;
 }
 
+// Who plays whom, short enough for a title.
+export function matchUp(s) {
+  const clip = (value, length) =>
+    value.length > length
+      ? value.slice(0, length - 1).replace(/[\uD800-\uDBFF]$/, "") + "…"
+      : value;
+  // Six names leave four characters each. Lead with one and count the rest.
+  const team = (t) => {
+    if (s.fixture) return clip(s.fixture["team" + t], 17);
+    const names = s.seats
+      .filter((a) => a.team === t)
+      .map((a) => a.model?.family || a.name);
+    if (names.length > 2) return clip(names[0], 14) + " +" + (names.length - 1);
+    const cap = s.seats.length === 4 ? 8 : 15;
+    return names.map((name) => clip(name, cap)).join(" + ");
+  };
+  return isCoop(s.mode) ? team("A") : team("A") + " vs " + team("B");
+}
+
 export const hostedSeats = [...rosterFor("hill", 3), "A4", "A5", "A6"];
 export const hostedSizes = [...teamSizes, ...squadSizes];

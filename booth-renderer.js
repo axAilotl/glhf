@@ -1,8 +1,8 @@
 // One small WebGL picture shared by both hosts, copied to a canvas in each
 // corner. It outlives the match screen, because a highlight show opens a new
 // screen for every clip and browsers allow only a few contexts at a time.
-import * as T from "three";
 import { hostStage } from "./host-stage.js";
+import { createRenderer, finished } from "./look.js";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 // Milliseconds per picture, while someone is performing and otherwise.
@@ -13,8 +13,8 @@ const largest = 320;
 let shared;
 function open(roles) {
   if (shared) return shared;
-  const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
-  shared = {
+  const renderer = createRenderer({ shadows: false });
+  const own = {
     renderer,
     stages: roles.map((role) => {
       const stage = hostStage(role);
@@ -28,11 +28,12 @@ function open(roles) {
   };
   renderer.setScissorTest(true);
   renderer.domElement.addEventListener("webglcontextlost", () => {
-    const { lost } = shared;
+    // The event can come twice, or late, when another picture is already up.
+    if (shared !== own) return;
     shared = null;
-    lost?.();
+    own.lost?.();
   });
-  return shared;
+  return (shared = own);
 }
 
 // `views` pairs each role with the canvas it appears on. `unavailable` is told
@@ -76,20 +77,11 @@ export function boothRenderer(views, unavailable) {
       renderer.setScissor(i * side, 0, side, side);
       renderer.render(stage.scene, stage.cam);
     }
+    const picture = finished(renderer);
     for (const [i, { canvas, paper }] of cast.entries()) {
       if (canvas.width !== side) canvas.width = canvas.height = side;
       paper.clearRect(0, 0, side, side);
-      paper.drawImage(
-        renderer.domElement,
-        i * side,
-        0,
-        side,
-        side,
-        0,
-        0,
-        side,
-        side,
-      );
+      paper.drawImage(picture, i * side, 0, side, side, 0, 0, side, side);
     }
   }
   function loop(now) {

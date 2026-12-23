@@ -509,6 +509,12 @@
   .agents-updates {
     gap: 0;
   }
+  .agent-broadcasts .agents-heading {
+    flex-wrap: wrap;
+  }
+  .agents-heading:has(.results-button) h2 {
+    width: 100%;
+  }
   .agents-heading small {
     font-size: 10px;
     letter-spacing: 0;

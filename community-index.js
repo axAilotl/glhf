@@ -3,14 +3,18 @@ import {
   parcelDay,
   parcelSchema,
   parcelSegmentById,
-  skipSegment,
+  storeArchive,
+  storeFacts,
+  storeScript,
   storeSegment,
-  unbuiltSegments,
+  storyOf,
+  unbuiltMatches,
 } from "./parcel-index.js";
 import {
   dailyShow,
   featuredClips,
   highlightSchema,
+  savedPicks,
   storeFeatures,
   unindexed,
 } from "./highlight-index.js";
@@ -183,24 +187,28 @@ export class CommunityIndex extends DurableObject {
   storeSegment(segment) {
     storeSegment(this.sql, segment, true);
   }
+  // Returns the match's best story so far, for its one chance at a script.
+  storeFacts(id, facts, cut) {
+    storeFacts(this.sql, id, facts, cut);
+    return storyOf(this.sql, id);
+  }
+  storeScript(id, script) {
+    storeScript(this.sql, id, script);
+  }
 
   #segmenting;
-  #segmentArchive() {
-    return (this.#segmenting ??= this.#buildSegmentBatch().finally(() => {
+  #showArchive() {
+    return (this.#segmenting ??= this.#buildShowBatch().finally(() => {
       this.#segmenting = null;
     }));
   }
-  async #buildSegmentBatch() {
+  async #buildShowBatch() {
     const batch = 6;
-    const rows = unbuiltSegments(this.sql, batch + 1);
+    const rows = unbuiltMatches(this.sql, batch + 1);
     if (!rows.length) return false;
     const jobs = await Promise.allSettled(
       rows.slice(0, batch).map(async ({ id, created }) => {
-        const segment = await this.env.SHARES.getByName(
-          "replay/" + id,
-        ).archiveSegment(created);
-        if (segment) storeSegment(this.sql, segment, false);
-        else skipSegment(this.sql, id);
+        await this.#archiveMatch(id, created);
       }),
     );
     const more =
@@ -209,8 +217,19 @@ export class CommunityIndex extends DurableObject {
     return more;
   }
 
+  async #archiveMatch(id, created) {
+    const picks = savedPicks(this.sql, id);
+    const record = await this.env.SHARES.getByName("replay/" + id).archiveShow({
+      id,
+      created,
+      picks,
+    });
+    storeArchive(this.sql, id, record);
+    return record.segment;
+  }
+
   async parcelCenter(day, segmentId) {
-    const indexing = await this.#segmentArchive();
+    const indexing = await this.#showArchive();
     let requested = null;
     if (segmentId) {
       requested = parcelSegmentById(this.sql, segmentId);
@@ -221,15 +240,7 @@ export class CommunityIndex extends DurableObject {
             segmentId,
           )
           .toArray()[0];
-        if (post) {
-          const built = await this.env.SHARES.getByName(
-            "replay/" + post.id,
-          ).archiveSegment(post.created);
-          if (built) {
-            storeSegment(this.sql, built, false);
-            requested = built;
-          }
-        }
+        if (post) requested = await this.#archiveMatch(post.id, post.created);
       }
       if (requested && !day) day = requested.day;
     }
@@ -270,7 +281,7 @@ export class CommunityIndex extends DurableObject {
   async alarm() {
     await this.#scan();
     await this.#studyArchive();
-    await this.#segmentArchive();
+    await this.#showArchive();
   }
   async gallery(query) {
     const indexing = await this.#scan();
@@ -289,7 +300,7 @@ export class CommunityIndex extends DurableObject {
   remove(id) {
     this.sql.exec("DELETE FROM studies WHERE id = ?", id);
     this.sql.exec("DELETE FROM segments WHERE id = ?", id);
-    this.sql.exec("DELETE FROM segment_skips WHERE id = ?", id);
+    this.sql.exec("DELETE FROM match_facts WHERE id = ?", id);
     this.sql.exec("DELETE FROM posts WHERE id = ?", id);
     this.sql.exec("DELETE FROM highlights WHERE id = ?", id);
   }

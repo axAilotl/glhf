@@ -1,6 +1,7 @@
-import { isCoop, isSquad, squadResult } from "./modes/scenarios.js";
+import { matchResult, openTitle } from "./result-title.js";
 import { normalizeArena, matchModes as modes } from "./arenas.js";
 import { normalizeMatchTape } from "./match-tape.js";
+import { matchUp } from "./roster.js";
 import { normalizeMap } from "./shared-map.js";
 import { normalizeTape } from "./tape.js";
 
@@ -39,42 +40,19 @@ export function publication(kind, body, automatic = false) {
   return record;
 }
 
-export function matchResult(s) {
-  if (isSquad(s.mode)) return squadResult(s.mode, s.winner) + " · R" + s.round;
-  return s.mode === "escort"
-    ? (s.winner === "A" ? "Made the bus" : "Missed the bus") +
-        " · " +
-        s.aboard +
-        "/4"
-    : (s.winner === "draw" ? "Draw" : s.winner + " wins") +
-        " " +
-        s.score.A +
-        "–" +
-        s.score.B;
+// The result of a finished match, or null if the recording stops before one.
+export function recordedResult({ initial, deltas }) {
+  // Each frame holds only the scoreboard fields that changed.
+  const last = (key) => deltas.findLast((frame) => key in frame)?.[key];
+  if (last("phase") !== "ended") return null;
+  return matchResult({
+    mode: initial.board.mode,
+    winner: last("winner"),
+    score: last("score"),
+    aboard: last("aboard"),
+    round: last("round"),
+  });
 }
-
-const agentTitle = (s) => {
-  const label = (a) => a.model?.family || a.name;
-  const result = matchResult(s);
-  const clip = (value, length) =>
-    value.length > length
-      ? value.slice(0, length - 1).replace(/[\uD800-\uDBFF]$/, "") + "…"
-      : value;
-  // Six names leave four characters each. Lead with one and count the rest.
-  const team = (t) => {
-    if (s.fixture) return clip(s.fixture["team" + t], 17);
-    const names = s.seats.filter((a) => a.team === t).map(label);
-    if (names.length > 2) return clip(names[0], 14) + " +" + (names.length - 1);
-    const cap = s.seats.length === 4 ? 8 : 15;
-    return names.map((name) => clip(name, cap)).join(" + ");
-  };
-  return (
-    (isCoop(s.mode) ? team("A") : team("A") + " vs " + team("B")) +
-    " · " +
-    result
-  );
-};
-
 // Only the internal match completion path supplies this marker. Agent chat
 // and public captions can never make publication depend on a pasted invite.
 export function agentPublication(room, tape) {
@@ -109,7 +87,11 @@ export function agentPublication(room, tape) {
       )
       .map((c) => (c.ping ? c : cleanLine(c))),
   };
-  const record = publication("replay", { title: agentTitle(s), data }, true);
+  const record = publication(
+    "replay",
+    { title: matchUp(s) + " · " + matchResult(s), data },
+    true,
+  );
   const seats = Object.values(record.data.deltas[0].seats);
   if (
     seats.length !== s.seats.length ||
@@ -123,7 +105,9 @@ export function agentPublication(room, tape) {
   return { ...record, auto: true };
 }
 
-export function overview({ kind, title, data }) {
+export function overview(record) {
+  const { kind, data } = record;
+  const title = kind === "replay" ? openTitle(record) : record.title;
   const board = kind === "map" ? data : data.initial.board;
   if (board?.mode)
     return {

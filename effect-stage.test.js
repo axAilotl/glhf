@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Group, Vector3 } from "three";
+import { Group, Matrix4, OrthographicCamera, Vector3 } from "three";
 import { createStage, stageActor } from "./effect-stage.js";
 import { effectKinds, lengthOf } from "./effect-timing.js";
 
@@ -12,6 +12,7 @@ const sample = (kind, a = from, b = to) => ({
   wait: 40,
   id: "A1",
   other: "B1",
+  team: "B",
   from: a,
   to: b,
   at: b,
@@ -221,4 +222,95 @@ test("with both floors up, one piece makes the whole trip between them", () => {
     assert.ok(node.position.distanceTo(home) < 1e-9, kind + " end");
     stage.dispose();
   }
+});
+
+test("a knock-out and the point it earns are both readable, at any edge", () => {
+  const cam = new OrthographicCamera(-6, 6, 4, -4, 0.1, 100);
+  const [w, h] = [900, 600];
+  cam.position.set(14, 10, 14);
+  cam.lookAt(4, 0, 4);
+  cam.updateMatrixWorld();
+  for (const [ko, point] of [
+    [
+      [4, 4],
+      [4, 4],
+    ],
+    [
+      [4, 4],
+      [5, 4],
+    ],
+    [
+      [1, 1],
+      [1, 2],
+    ],
+    [
+      [9, 2],
+      [9, 3],
+    ],
+  ]) {
+    const stage = createStage();
+    const { world, options } = setup(0);
+    stage.play(
+      [
+        { ...sample("ko"), at: ko, by: "A", team: "B", wait: 0 },
+        { ...sample("score"), at: point, tiles: [point], points: 1, wait: 0 },
+      ],
+      world,
+      { ...options, facing: (node) => node.quaternion.copy(cam.quaternion) },
+    );
+    for (let ms = 60; stage.tick(ms); ms += 60) {
+      const boxes = stage.letters(cam, w, h);
+      // Where the cubes really are once the layout has moved them.
+      world.updateMatrixWorld(true);
+      const drawn = [];
+      world.traverseVisible((o) => {
+        if (!o.isInstancedMesh || o.renderOrder !== 2) return;
+        const at = { left: w, right: 0, top: h, bottom: 0 };
+        for (let i = 0; i < o.count; i++) {
+          const m = new Matrix4();
+          o.getMatrixAt(i, m);
+          const p = new Vector3().setFromMatrixPosition(m);
+          o.localToWorld(p).project(cam);
+          const [x, y] = [((p.x + 1) * w) / 2, ((1 - p.y) * h) / 2];
+          at.left = Math.min(at.left, x);
+          at.right = Math.max(at.right, x);
+          at.top = Math.min(at.top, y);
+          at.bottom = Math.max(at.bottom, y);
+        }
+        drawn.push(at);
+      });
+      for (const { left, right, top, bottom } of drawn)
+        assert.ok(left > 0 && right < w && top > 0 && bottom < h, ko + " cut");
+      // Two layers of cubes for each word.
+      if (drawn.length === 4) {
+        const [a, , b] = drawn;
+        assert.ok(
+          a.right < b.left ||
+            b.right < a.left ||
+            a.bottom < b.top ||
+            b.bottom < a.top,
+          ko + " and " + point + " overlap",
+        );
+      }
+      assert.equal(boxes.length, drawn.length / 2);
+    }
+    stage.dispose();
+  }
+  // The camera has gone on to somewhere else. The word doesn't follow it.
+  const stage = createStage();
+  const { world, options } = setup(0);
+  const ko = { ...sample("ko"), at: [4, 4], by: "A", team: "B", wait: 0 };
+  stage.play([ko], world, options);
+  stage.tick(400);
+  assert.equal(stage.letters(cam, w, h).length, 1);
+  cam.position.x += 12;
+  cam.updateMatrixWorld();
+  assert.equal(stage.letters(cam, w, h).length, 0);
+  world.updateMatrixWorld(true);
+  world.traverse((o) => {
+    if (!o.isInstancedMesh || o.renderOrder !== 2) return;
+    const p = o.getWorldPosition(new Vector3());
+    assert.ok(Math.abs(p.x - 4) < 1e-9 && Math.abs(p.z - 4) < 1e-9);
+  });
+  stage.dispose();
 });

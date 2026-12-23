@@ -3,8 +3,6 @@ import { clearance } from "./decks.js";
 
 const initial = Math.PI / 4;
 const elevation = Math.PI * 0.228;
-const sinE = Math.sin(elevation);
-const cosE = Math.cos(elevation);
 const tau = Math.PI * 2;
 const clamp = (x, bound) => Math.max(-bound, Math.min(bound, x));
 
@@ -17,12 +15,18 @@ export function boardOrbit(
     inspect,
     active,
     spinPreview,
+    // Called before a drag, pinch or wheel moves the view.
+    grabbed = () => {},
     width: cols = WIDTH,
     height: rows = HEIGHT,
     maxZoom = 3.25,
   },
 ) {
   let yaw = initial,
+    tilt = elevation,
+    // A lens taken over from someone else, until the next frame fits it in.
+    taken = null,
+    limit = maxZoom,
     scale = 1,
     panX = 0,
     panY = 0,
@@ -31,23 +35,33 @@ export function boardOrbit(
   let dragged = false;
 
   // `above` makes room for a second floor over the first, and `playerY` says
-  // how far up it to look.
+  // how far up it to look. The lowest `below` pixels show what is around the
+  // board, and the board is fitted into the rest.
   function frame(
     width,
-    height,
+    full,
     playerX,
     playerZ,
-    { deck = 0, above = 0, playerY = above / 2 } = {},
+    { deck = 0, above = 0, playerY = above / 2, below = 0 } = {},
   ) {
+    const height = full - below;
+    if (taken) [, , yaw, tilt] = taken;
     const s = Math.sin(yaw),
-      c = Math.cos(yaw);
+      c = Math.cos(yaw),
+      sinE = Math.sin(tilt),
+      cosE = Math.cos(tilt);
     const span = cols * Math.abs(c) + rows * Math.abs(s) + 0.65;
     const depth = cols * Math.abs(s) + rows * Math.abs(c);
     // Headroom for the health bars and the underside of perimeter tiles.
     const extra = above || (deck ? clearance - 0.24 : 0);
     const center = 0.74 + (above ? extra : -extra) * 0.5;
     const rise = depth * sinE + (2.55 + extra) * cosE + 0.3;
-    const size = Math.max(rise, (span * height) / width) / scale;
+    const whole = Math.max(rise, (span * height) / width);
+    if (taken) {
+      scale = Math.max(1, whole / taken[4]);
+      limit = Math.max(maxZoom, scale);
+    }
+    const size = whole / scale;
     unitsPerPx = size / height;
     const dx = Math.max(0, (span - (size * width) / height) / 2);
     const dy = Math.max(0, (rise - size) / 2);
@@ -56,12 +70,21 @@ export function boardOrbit(
       (playerX * s + playerZ * c) * sinE - (playerY - above / 2) * cosE,
       dy,
     );
+    if (taken) {
+      // The same spot in the picture, at the height this view looks at.
+      const slide = ((center - taken[5]) * cosE) / sinE;
+      const [tx, tz] = [taken[0] + slide * s, taken[1] + slide * c];
+      panX = tx * c - tz * s - x;
+      panY = (tx * s + tz * c) * sinE - y;
+      taken = null;
+    }
     panX = clamp(x + panX, dx) - x;
     panY = clamp(y + panY, dy) - y;
-    const cx = (x + panX) * c + ((y + panY) * s) / sinE;
-    const cz = -(x + panX) * s + ((y + panY) * c) / sinE;
+    const middle = y + panY + (below / 2) * unitsPerPx;
+    const cx = (x + panX) * c + (middle * s) / sinE;
+    const cz = -(x + panX) * s + (middle * c) / sinE;
     return {
-      size,
+      size: full * unitsPerPx,
       at: [cx, center, cz],
       from: [cx + 28 * s * cosE, center + 28 * sinE, cz + 28 * c * cosE],
     };
@@ -69,6 +92,8 @@ export function boardOrbit(
 
   function reset() {
     yaw = initial;
+    tilt = elevation;
+    limit = maxZoom;
     scale = 1;
     panX = panY = 0;
     document.documentElement.style.setProperty("--orbit", "0deg");
@@ -85,7 +110,7 @@ export function boardOrbit(
     refresh();
   }
   function zoom(factor) {
-    scale = factor ? Math.min(maxZoom, Math.max(1, scale * factor)) : 1;
+    scale = factor ? Math.min(limit, Math.max(1, scale * factor)) : 1;
     if (scale === 1) panX = panY = 0;
     refresh();
   }
@@ -93,6 +118,10 @@ export function boardOrbit(
     scale = Math.max(scale, factor);
     panX = panY = 0;
     refresh();
+  }
+  // Carry on from a lens, given from the middle of the board.
+  function adopt([x, y, ...rest], [midX, midY]) {
+    taken = [x - midX, y - midY, ...rest];
   }
   function pan(dx, dy) {
     panX -= dx * unitsPerPx;
@@ -104,6 +133,7 @@ export function boardOrbit(
   };
   canvas.onwheel = (e) => {
     if (!active() || !e.deltaY) return;
+    grabbed();
     if (scale === 1 && e.deltaY > 0) return;
     e.preventDefault();
     zoom(Math.exp(-clamp(e.deltaY * (e.deltaMode === 1 ? 16 : 1), 160) / 520));
@@ -125,6 +155,7 @@ export function boardOrbit(
     const dx = e.clientX - p.x,
       dy = e.clientY - p.y;
     if (!dragged && Math.hypot(dx, dy) < 5) return;
+    grabbed();
     dragged = true;
     if (!active()) spinPreview(dx * 0.013);
     else if (fingers.size === 2) {
@@ -153,5 +184,5 @@ export function boardOrbit(
   };
   canvas.onlostpointercapture = canvas.onpointercancel = (e) =>
     fingers.delete(e.pointerId);
-  return { frame, rotate, zoom, reset, focus };
+  return { frame, rotate, zoom, reset, focus, adopt };
 }

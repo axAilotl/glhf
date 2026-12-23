@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeArena, normalizeArena } from "./arenas.js";
+import { generator, makeArena, normalizeArena } from "./arenas.js";
 import { LAYERS, atFloor, has } from "./board.js";
 import {
   arenaGraph,
@@ -16,7 +16,9 @@ import { convertMode } from "./foundry/convert.js";
 import { cellsFor, paint, palette } from "./foundry/paint.js";
 import { roomId } from "./foundry/recipes.js";
 import { createMatch, matchOptions, playMatch } from "./match.js";
-import { courier } from "./match-movement.js";
+import { copyMatch, courier, directions, walkMatch } from "./match-movement.js";
+import { open as free } from "./match-world.js";
+import { matchPathSteps, movementAllowance } from "./movement-budget.js";
 import { expireTurn, lobbyState, seatRequest, seatView } from "./match-room.js";
 import { matchFrames, matchTape, normalizeMatchTape } from "./match-tape.js";
 import { matchGear } from "./match-effects.js";
@@ -25,6 +27,7 @@ import { highlights } from "./highlight-picks.js";
 import { turnReport } from "./turn-report.js";
 import { random } from "./seed.js";
 import { readySeat } from "./any-kit.js";
+import { buildRoomPayload, compactRoute } from "./compact-view.js";
 
 // An open floor on both decks with a few lifts, so each test paints only what
 // it is about.
@@ -341,6 +344,32 @@ test("a belt carries the next courier two tiles before its turn", () => {
   assert.equal(walked.seats[1].movesLeft, 5);
 });
 
+test("a route that ends on a belt names the way it carries you next turn", () => {
+  const board = open({ belts: east(8, 12, 3) });
+  const listed = (bot) => {
+    const s = match(board, { A1: bot }, { A1: [8, 13] });
+    return [s, matchOptions(s).routes];
+  };
+  const [s, routes] = listed("Dusty");
+  const on = routes.filter((r) => r.belt);
+  assert.deepEqual(on.map((r) => String(r.to)).sort(), [
+    "10,12",
+    "8,12",
+    "9,12",
+  ]);
+  for (const { to, steps, allowSprint, belt } of on) {
+    assert.equal(belt, "east");
+    // Ending the turn there is what starts the ride.
+    let frames = path(s, steps, allowSprint);
+    do frames = wait(frames.at(-1));
+    while (frames.at(-1).activeSeat !== "A1");
+    assert.ok(rides(frames).length);
+    assert.ok(courier(frames.at(-1)).pos[0] > to[0]);
+  }
+  assert.equal(compactRoute(on[0]).belt, "east");
+  assert.ok(listed("Tread")[1].every((r) => !r.belt));
+});
+
 test("a belt delivers off its end, turns corners and stops at what is in the way", () => {
   const corner = [
     { at: [8, 12], dir: "east" },
@@ -598,4 +627,319 @@ test("converting keeps the ground except in Last Bus, and locks keep rooms", () 
   assert.deepEqual(next.rubble, board.rubble);
   const kept = board.belts.filter((b) => roomId(board, b.at) === lock);
   assert.ok((next.belts?.length ?? 0) >= kept.length);
+});
+
+test("a play before a belt ride is told in its own reply", async () => {
+  const { r } = room(open({ belts: east(8, 12, 4) }), {
+    B2: [20, 16],
+  });
+  while (r.state.activeSeat !== "B2")
+    seatRequest(r, r.state.activeSeat, true, "play", {
+      revision: r.revision,
+      action: "wait",
+    });
+  // B opens the second round, so this wait puts B1 on the belt.
+  courier(r.state, "B1").pos = [8, 12];
+  Object.assign(courier(r.state, "B2"), { shield: 2, shieldHP: 2 });
+  r.state.fires = [{ at: [20, 16], remaining: 2, burned: 0 }];
+  const args = { revision: r.revision, action: "wait", compact: true };
+  const result = seatRequest(r, "B2", true, "play", args);
+  const { payload } = await buildRoomPayload({
+    r,
+    who: "B2",
+    mcp: true,
+    name: "play",
+    args,
+    result,
+    seatView,
+  });
+  assert.equal(payload.lastEvent.action, "ride");
+  const [play, ...ride] = payload.events;
+  assert.deepEqual(
+    [play.seat, play.action, play.shieldHits],
+    ["B2", "wait", [{ id: "B2", remaining: 1 }]],
+  );
+  assert.ok(ride.length && ride.every((e) => e.action === "ride"));
+});
+
+// Every tile a walk without a drop reaches, tried step by step, with the
+// number of steps. Going on from a tile again only matters with more moves left
+// or with the workers in other places.
+function walks(s) {
+  const { id, pos } = courier(s);
+  const reached = new Map([[String(pos), 0]]);
+  const most = new Map();
+  const longest = matchPathSteps(s.board);
+  let row = [s];
+  for (let n = 1; n <= longest; n++) {
+    const further = [];
+    for (const at of row)
+      for (const step of directions) {
+        const next = copyMatch(at);
+        try {
+          if (walkMatch(next, step, true)) continue;
+        } catch {
+          continue; // No moves left for it.
+        }
+        const { stop, to } = next.lastEvent;
+        const left = movementAllowance(courier(next, id), true);
+        if (stop === "fall") continue;
+        if (!reached.has(String(to))) reached.set(String(to), n);
+        const place = [to, ...next.workers.map((w) => w.pos)].join(" ");
+        if (stop || most.get(place) >= left) continue;
+        most.set(place, left);
+        further.push(next);
+      }
+    row = further;
+  }
+  reached.delete(String(pos));
+  return reached;
+}
+
+test("a drop never hides a walk, and stands beside it only when shorter or cheaper", () => {
+  const rng = random(5);
+  const names = Object.keys(chassis);
+  let both = 0;
+  for (let round = 0; round < 40; round++) {
+    const mode = ["hill", "ctf", "dom"][round % 3];
+    const size = round % 8 === 7 ? "grand" : "compact";
+    const board = makeArena({
+      mode,
+      seed: 100 + round,
+      size,
+      generatorVersion: generator,
+    });
+    const s = match(board, { A1: names[round % names.length], B1: "Otto" });
+    const ledges = [];
+    for (let x = 0; x < board.width; x++)
+      for (let y = 0; y < board.height; y++)
+        if (free(s, [x, y, 1])) ledges.push([x, y, 1]);
+    const a = courier(s);
+    a.pos = ledges[Math.floor(rng() * ledges.length)];
+    const where = [round, a.bot, a.pos].join(" ");
+    const { routes } = matchOptions(s);
+    const walk = new Map(),
+      drop = new Map();
+    for (const r of routes)
+      (r.stop === "fall" ? drop : walk).set(String(r.to), r);
+    assert.equal(walk.size + drop.size, routes.length, where);
+    const reached = walks(s);
+    assert.deepEqual(
+      [...walk.keys()].sort(),
+      [...reached.keys()].sort(),
+      where,
+    );
+    for (const [to, r] of drop) {
+      if (!walk.has(to)) continue;
+      both++;
+      const { steps, cost } = walk.get(to);
+      assert.ok(r.steps.length < steps.length || r.cost < cost, where);
+    }
+  }
+  assert.ok(both > 20, both + " tiles with a walk and a drop");
+});
+
+test("a drop that costs as much as a walk and is no shorter is not listed", () => {
+  // The drop is found before the walk here.
+  const board = open({
+    rubble: [
+      [11, 1, 1],
+      [11, 2],
+      [11, 3],
+      [12, 0, 1],
+      [12, 2],
+      [12, 3],
+    ],
+    voids: [[11, 0, 1]],
+  });
+  const { routes } = matchOptions(match(board, {}, { A1: [12, 4] }));
+  const there = routes.filter((r) => String(r.to) === "11,0");
+  assert.deepEqual(
+    there.map((r) => [r.stop === "fall", r.steps.length, r.cost]),
+    [[false, 5, 7]],
+  );
+});
+
+test("a line of workers hides no walk and no shorter one", () => {
+  const rng = random(9);
+  let led = 0,
+    seen = 0;
+  for (let round = 0; round < 24; round++) {
+    const mode = round % 3 ? "escort" : "overtime";
+    const board = makeArena({ mode, seed: 1 + round });
+    const crew = mode === "escort" ? ["A1", "A2"] : ["A1", "A2", "A3", "A4"];
+    const s = createMatch(
+      board,
+      crew.map((id, i) => ({
+        id,
+        team: "A",
+        name: id,
+        bot: ["Otto", "Biscuit", "Reboot", "Tread"][i],
+        control: "Agent",
+        weapon: "Glock",
+        utility: "Bubble",
+      })),
+      "A",
+    );
+    const a = courier(s);
+    const tiles = [];
+    for (let x = 1; x < board.width - 1; x++)
+      for (let y = 1; y < board.height - 1; y++)
+        if (free(s, [x, y])) tiles.push([x, y]);
+    const pick = (list) => list[Math.floor(rng() * list.length)];
+    const beside = ([x, y]) =>
+      [
+        [x + 1, y],
+        [x - 1, y],
+        [x, y + 1],
+        [x, y - 1],
+      ].filter((p) => free(s, p));
+    a.pos = pick(tiles);
+    let end = a.pos;
+    for (const w of s.workers.slice(0, round % 5)) {
+      const next = beside(end);
+      if (!next.length) break;
+      Object.assign(w, { pos: pick(next), leader: "A1", order: ++led });
+      end = w.pos;
+    }
+    const near = tiles.filter(
+      ([x, y]) =>
+        free(s, [x, y]) && Math.abs(x - a.pos[0]) + Math.abs(y - a.pos[1]) < 5,
+    );
+    if (s.patrol[0]) s.patrol[0].pos = pick(near);
+    const { routes } = matchOptions(s);
+    seen += routes.some((r) => r.stop === "threat");
+    // No rubble here, so every step costs one move.
+    assert.deepEqual(
+      routes
+        .filter((r) => r.stop !== "fall")
+        .map((r) => [String(r.to), r.cost])
+        .sort(),
+      [...walks(s)].sort(),
+      [mode, round, a.pos].join(" "),
+    );
+  }
+  assert.ok(led > 20 && seen > 5, [led, seen].join());
+});
+
+test("a walk that a picketer stops does not hide the way past it", () => {
+  const board = {
+    ...makeArena({ mode: "overtime", seed: 1 }),
+    ...Object.fromEntries(LAYERS.map((k) => [k, []])),
+  };
+  const s = createMatch(
+    board,
+    ["A1", "A2", "A3", "A4"].map((id, i) => ({
+      id,
+      team: "A",
+      name: id,
+      bot: ["Otto", "Biscuit", "Reboot", "Tread"][i],
+      control: "Agent",
+      weapon: "Glock",
+      utility: "Bubble",
+    })),
+    "A",
+  );
+  const [a, ...others] = s.seats;
+  Object.assign(a, { pos: [8, 8], movesLeft: 3, actionsLeft: 0 });
+  others.forEach((u, i) => (u.pos = [1, 1 + i]));
+  const at = [
+    [8, 9],
+    [9, 9],
+    [10, 7],
+  ];
+  s.patrol = at.map((pos, i) => ({
+    ...{ id: "P" + i, kind: "picketer", name: "Intern", tier: 1 },
+    ...{ hp: 1, stun: 0, pos },
+  }));
+  s.crates = [[8, 6]];
+  s.crateHP = [3];
+  // North, then east comes into reach of P2 and stops. East, then north was in
+  // reach of one of them all along, and only it goes on.
+  const { routes } = matchOptions(s);
+  const to = (p) => routes.find((r) => String(r.to) === String(p));
+  assert.equal(to([9, 7]).stop, "threat");
+  assert.deepEqual(to([9, 6]).steps, ["east", "north", "north"]);
+  assert.deepEqual(
+    routes.map((r) => String(r.to)).sort(),
+    [...walks(s).keys()].sort(),
+  );
+});
+
+test("a blocked step names what is in the way", () => {
+  const board = open({
+    walls: [[9, 11]],
+    voids: [
+      [8, 12],
+      [20, 9, 1],
+    ],
+    teamRamps: { A: [], B: [[4, 4]] },
+  });
+  const { r } = room(board, { A1: [9, 12], A2: [11, 12] });
+  const play = (steps) =>
+    seatRequest(r, "A1", true, "play", {
+      revision: r.revision,
+      action: "move_path",
+      steps,
+    });
+  const refused = (step, text) =>
+    assert.throws(() => play([step]), {
+      message: `Blocked tile or connector. ${text}.`,
+    });
+  refused("north", "north to 9,11: wall");
+  refused("west", "west to 8,12: gap");
+  refused("climb", "climb at 9,12: no connector you can use");
+  r.state.crates = [[9, 13]];
+  r.state.crateHP = [3];
+  refused("south", "south to 9,13: crate");
+  const { moveResult } = play(["east", "east"]);
+  assert.equal(moveResult.executed, 1);
+  assert.equal(moveResult.stop, "blocked");
+  assert.equal(moveResult.blocker, "east to 11,12: A2");
+  refused("east", "east to 11,12: A2");
+  assert.equal(play(["north"]).moveResult.blocker, undefined);
+  const me = courier(r.state, "A1");
+  me.pos = [0, 9];
+  refused("west", "west: map edge");
+  // The ramp of the other side, and a drop onto a robot under the ledge.
+  me.pos = [4, 4];
+  refused("climb", "climb at 4,4: no connector you can use");
+  me.pos = [19, 9, 1];
+  courier(r.state, "B1").pos = [20, 9];
+  refused("east", "east to 20,9: B1");
+  // A connector that can be used, with somebody at the other end.
+  me.pos = [12, 4];
+  courier(r.state, "B1").pos = [12, 4, 1];
+  refused("climb", "climb to 12,4,1: B1");
+  const vault = makeArena({ mode: "drill", seed: 1 });
+  const s = createMatch(
+    vault,
+    ["A1", "A2", "A3", "A4"].map((id, i) => ({
+      id,
+      team: "A",
+      name: id,
+      bot: Object.keys(chassis)[i],
+      control: "Agent",
+      weapon: "Glock",
+      utility: "Bubble",
+    })),
+  );
+  const steps = [
+    ["east", -1, 0],
+    ["west", 1, 0],
+    ["south", 0, -1],
+    ["north", 0, 1],
+  ];
+  // Stands beside a tile and walks into it.
+  const into = ([x, y]) => {
+    for (const [step, dx, dy] of steps) {
+      const from = [x + dx, y + dy];
+      if (!free(s, from)) continue;
+      courier(s).pos = from;
+      return () => path(s, [step]);
+    }
+  };
+  assert.throws(into(vault.gate), /: locked gate\.$/);
+  const fence = vault.fence.find((p) => into(p));
+  assert.throws(into(fence), /: fence\.$/);
 });

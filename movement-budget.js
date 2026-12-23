@@ -1,3 +1,21 @@
+// The rules of movement a board was made for. A board keeps its version for
+// good, so a room, a saved map or a recording plays at the pace it began with.
+// Version 2 is for grand boards, which are mostly walking. Every other board
+// plays the same in both and stays on 1.
+export const movementVersion = 2;
+export function movementOf({ size, movementVersion: version = 1 }) {
+  if (!Number.isInteger(version) || version < 1 || version > movementVersion)
+    throw Error("Choose a movement version from 1 to " + movementVersion + ".");
+  return size === "grand" ? version : 1;
+}
+export const fasterGrand = (board) => board?.movementVersion >= 2;
+// Extra moves for every robot on every turn. Set it to 0 to undo it alone.
+export const grandPace = 1;
+export const extraMoves = (board) => (fasterGrand(board) ? grandPace : 0);
+
+// A robot back from a knock-out has its walk but no action that turn.
+export const noAction = (a) =>
+  a.respawned ? "No action on a respawn turn" : "No action left this turn";
 // Ordinary steps and the one-off action exchange use separate balances.
 // A step already bought needs no second opt-in.
 export function sprintReason(s) {
@@ -12,9 +30,8 @@ export function sprintReason(s) {
       "Carrying " +
       (s.carry.unit?.name || s.carry.name || s.carry.kind || "passenger")
     );
-  if (s.flag) return "Flag aboard";
-  if (s.parcel === null || s.parcel === true) return "Parcel aboard";
-  if (!s.actionsLeft) return "Action spent";
+  if (s.flag || s.parcel === null || s.parcel === true) return "Parcel aboard";
+  if (!s.actionsLeft) return s.respawned ? noAction(s) : "Action spent";
   return null;
 }
 // Why a step bought now cannot come from Sprint.
@@ -60,7 +77,13 @@ function spend(s, allowSprint) {
 // The longest move_path. Solo keeps the original six. A match fits the fastest
 // courier's whole walk and its Sprint.
 export const soloPathSteps = 6;
-export const matchPathSteps = 8;
+export const matchPathSteps = (board) => 8 + extraMoves(board);
+// For schemas and guides, which speak for every board at once.
+export const longestPath = matchPathSteps() + grandPace;
+// For a player who sends Sprint as if it were an action of its own.
+export const sprintForm =
+  "Sprint is not an action. Send move_path with steps and allowSprint:true.";
+export const paceFact = `On a grand board with movementVersion ${movementVersion} every robot gets ${grandPace} more move each turn than its listed walk, and a path can have up to ${longestPath} steps.`;
 export function checkPath(
   s,
   { steps, allowSprint = false, target },

@@ -343,7 +343,7 @@ test("handoff pre-accept is off turn, once per parcel per round and scoring is d
   s.seats[2].pos = [2, 2];
   s = command(s, "east");
   assert.equal(matchOptions(s).targets.handoff, undefined);
-  assert.equal(matchOptions(s).sprintReason, "Flag aboard");
+  assert.equal(matchOptions(s).sprintReason, "Parcel aboard");
   s = playMatch(s, { seat: "A2", action: "accept", accept: true })[0];
   assert.equal(s.activeSeat, "A1");
   s = command(s, "handoff", [2, 2]);
@@ -581,7 +581,7 @@ test("large board geometry is local to each map, including jets, portals and lin
     assert.throws(() => command(s, "use", [24, 20]));
     s.seats[1].pos = [22, 21];
     const hit = command(s, "use", [22, 21]);
-    assert.equal(hit.seats[1].hp, 3);
+    assert.equal(hit.seats[1].hp, 2);
     s = command(s, "swap");
     if (utility === "Portal")
       assert.deepEqual(
@@ -791,7 +791,7 @@ test("a tied zone score at the cap goes to final control, with contests counting
   assert.match(branches.reason, /branches/i);
 });
 
-test("CTF at equal captures rewards active carriers, then the shorter legal route, with exact ties drawn", () => {
+test("CTF at equal captures rewards the closest carry over a legal route, with exact ties drawn", () => {
   const options = {
     roundCap: 1,
     flags: { A: [27, 1], B: [2, 1] },
@@ -801,10 +801,17 @@ test("CTF at equal captures rewards active carriers, then the shorter legal rout
   assert.equal(pass(game, 4).winner, "draw");
   const one = command(game, "east");
   assert.equal(pass(one, 4).winner, "A");
+  assert.equal(
+    pass(one, 4).reason,
+    "No capture. Only Team A ended a turn carrying the parcel, 2 steps from the chute.",
+  );
   const both = command(pass(one, 1), "west");
   const outcome = pass(both, 3);
   assert.equal(outcome.winner, "A");
-  assert.match(outcome.reason, /chute/i);
+  assert.equal(
+    outcome.reason,
+    "No capture. Team A carried the parcel closer: 2 steps from the chute, Team B 3.",
+  );
   assert.deepEqual(outcome.score, { A: 0, B: 0 });
   const symmetric = fixture("ctf", {
     ...options,
@@ -812,6 +819,10 @@ test("CTF at equal captures rewards active carriers, then the shorter legal rout
   });
   const tie = command(pass(command(symmetric, "east"), 1), "west");
   assert.equal(pass(tie, 3).winner, "draw");
+  assert.equal(
+    pass(tie, 3).reason,
+    "No capture. Both teams carried the parcel to 2 steps from the chute.",
+  );
   const wall = fixture("ctf", { ...options, walls: [[3, 1]] });
   const longer = command(pass(command(wall, "east"), 1), "west");
   assert.equal(pass(longer, 3).winner, "B");
@@ -974,7 +985,7 @@ test("a walk longer than the budget says why Sprint is not in it", () => {
   });
   a.flag = "B";
   assert.throws(walk(true), {
-    message: budget(a.maxMoves) + " No Sprint: Flag aboard.",
+    message: budget(a.maxMoves) + " No Sprint: Parcel aboard.",
   });
   a.flag = null;
   a.actionsLeft = 0;

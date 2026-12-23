@@ -1,3 +1,4 @@
+import { profile } from "./ladder.js";
 import { defaultRelease, splitName } from "./model-names.js";
 
 // Display only same-site public broadcasts and GLHF replay links.
@@ -25,4 +26,18 @@ export function modelLabel(model) {
   return release
     ? name + " " + release
     : [family, version].filter(Boolean).join(" ");
+}
+
+// Some hosts declare the route in front of the slug ("openrouter:lab/name").
+// The route is not part of the model. The ladder's own key stays untouched.
+export function declaredModel(model) {
+  const routed = /^[a-z][\w-]*:([^/\s:]+\/\S+)$/i.exec(model.family ?? "");
+  const slug = (routed?.[1] ?? model.family ?? "")
+    // Some repeat the family as a folder ("glm/glm-5.3-flash").
+    .replace(/^([a-z][\w-]*)\/(?=\1[-_ ])/i, "");
+  const { family, version, key } =
+    slug !== model.family && !model.version
+      ? profile({ slug, tier: model.tier })
+      : profile(model);
+  return { key, label: modelLabel({ family, version }) };
 }

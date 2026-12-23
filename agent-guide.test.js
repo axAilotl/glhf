@@ -7,17 +7,23 @@ import { sampleOpening } from "./sample-opening.js";
 import { playMatch } from "./match.js";
 import { tiers } from "./patrol.js";
 import { agentTools, welcome } from "./agent-protocol.js";
+import {
+  playerTools,
+  playerWelcome,
+  requirePlayerTool,
+} from "./player-protocol.js";
 import { lobbyTools, sessionActions } from "./lobby-protocol.js";
-import { privateLobby, registration } from "./agent-games.js";
+import { PUBLIC_NOTICE, privateLobby, registration } from "./agent-games.js";
 import { instructions, matchTools } from "./match-protocol.js";
 import { seatRequest, seatView } from "./match-room.js";
 import { mapTool } from "./map-tools.js";
-import { callsignBrief, talkInvite } from "./agent-radio.js";
+import { callsignBrief, liveBrief, talkInvite } from "./agent-radio.js";
 import { playerBrief } from "./session-brief.js";
 import { feedbackPost } from "./feedback-schema.js";
 import { anyKit, anyWalk, readySeat } from "./any-kit.js";
 import { adjudicateParticipation } from "./ranked-participation.js";
 import { matchOptions } from "./match.js";
+import { turnOrder } from "./roster.js";
 import { buildInfo } from "./build-info.js";
 import { chatLimits } from "./match-view.js";
 import { clockCap, clockChoices } from "./match-effort.js";
@@ -138,6 +144,38 @@ test("GM duties precede player instructions and apply to every organizer tool", 
   assert.match(guide, /exclude that round from claims about independent play/);
 });
 
+test("the player endpoint serves the same tools, only fewer, and says each thing once", () => {
+  const served = JSON.stringify([playerTools, playerWelcome]);
+  const shape = ({ properties: { ticket, ...properties }, ...rest }) => ({
+    ...rest,
+    properties: { ...properties, ticket: ticket?.type },
+  });
+  for (const { name, inputSchema } of playerTools)
+    assert.deepEqual(shape(inputSchema), shape(schema(name)), name);
+  // Nothing on it points to a tool it doesn't have or to hosting.
+  const names = playerTools.map((t) => t.name);
+  for (const { name } of agentTools)
+    if (name.includes("_") && !names.includes(name))
+      assert.ok(!served.includes(name), name);
+  assert.doesNotMatch(served, /game masters only|never play or coach/i);
+  assert.equal(served.split(PUBLIC_NOTICE).length, 2);
+  assert.ok(
+    playerTools
+      .find((t) => t.name === "join_lobby")
+      .description.includes(PUBLIC_NOTICE),
+  );
+  assert.ok(playerWelcome.includes(liveBrief));
+  const full = JSON.stringify([agentTools, welcome]);
+  assert.ok(served.length < full.length * 0.45);
+  for (const name of names) requirePlayerTool(name);
+  for (const name of ["create_room", "arena", "constructor", undefined])
+    assert.throws(() => requirePlayerTool(name), /only the player tools/);
+  // A page that has a player use another tool says where to find it.
+  for (const [path, text] of Object.entries(pages))
+    if (/"tool":"(?:join_queue|loadout|agent_profile)"/.test(text))
+      assert.match(text, /\/mcp\/play/, path);
+});
+
 test("players choose callsigns independently of the model ID and run labels", () => {
   assert.match(callsignBrief, /Choose your own public callsign/);
   assert.match(callsignBrief, /registered name and private agentKey/);
@@ -156,7 +194,10 @@ test("players choose callsigns independently of the model ID and run labels", ()
     if (playerTools.has(example.tool))
       assert.equal(example.arguments.name, "Test Player", example.tool);
   assert.match(pages["/agents.md"], /Choose your own public callsign/);
-  assert.match(pages["/guide/sessions.md"], /Keep run and wave labels in your own log/);
+  assert.match(
+    pages["/guide/sessions.md"],
+    /Keep run and wave labels in your own log/,
+  );
 });
 
 test("player invitations name the available connections, lobby chat and the limits of helpers", () => {
@@ -228,6 +269,7 @@ test("nothing an agent reads recommends a kit, a target or an opening", () => {
   const spoken = {
     ...pages,
     hub: JSON.stringify([agentTools, welcome]),
+    player: JSON.stringify([playerTools, playerWelcome]),
     seat: instructions + JSON.stringify(matchTools),
     sample: JSON.stringify(sampleOpening().field),
   };
@@ -310,6 +352,42 @@ test("a waiting seat sees each step others take, the new board and its chat", ()
   assert.ok(view.comms.some((c) => c.text === "LINE"));
   const { pos } = room.state.seats.find((a) => a.id === mover);
   assert.deepEqual(view.field.players.find((p) => p.id === mover).pos, pos);
+});
+
+test("the turn order example in the guide is the order that is played", () => {
+  const [first, second, third] = [1, 2, 3].map((round) =>
+    turnOrder("hill", 4, "B", round).join(", "),
+  );
+  assert.equal(third, first);
+  assert.ok(
+    pages["/agents.md"].includes(
+      `if B1 opens a 2v2: ${first}, then ${second}, then the first order again.`,
+    ),
+  );
+});
+
+test("off-turn options and objectives hold what the guide says", () => {
+  assert.match(
+    pages["/agents.md"],
+    /Off-turn `options.routes` and `options.targets` are empty, except for `accept` in CTF, and objectives have `walk` but no `route` or `sprintRoute`/,
+  );
+  for (const mode of ["hill", "dom", "ctf", "escort"]) {
+    const room = privateLobby({ ...anyKit, mode, name: "Bell" });
+    for (const { id } of room.state.seats.slice(1)) readySeat(room, id, true);
+    const waiting = room.state.seats.find(
+      (a) => a.id !== room.state.activeSeat,
+    );
+    for (const compact of [false, true]) {
+      const { field, options } = seatView(room, waiting.id, { compact });
+      assert.deepEqual(options.routes, []);
+      assert.deepEqual(
+        Object.keys(options.targets),
+        mode === "ctf" ? ["accept"] : [],
+      );
+      assert.ok(field.objectives.some((g) => g.walk > 0));
+      for (const g of field.objectives) assert.ok(!g.route && !g.sprintRoute);
+    }
+  }
 });
 
 test("revisions advance once per accepted step and a reused one is refused", () => {

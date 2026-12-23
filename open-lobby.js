@@ -7,6 +7,7 @@ import {
   defaultRecipe,
   generator,
   modes,
+  newMap,
   recipes,
   themes,
 } from "./foundry/recipes.js";
@@ -86,6 +87,17 @@ export function bestGroup(units) {
   }
   return null;
 }
+// The fewest more players, each on their own, that bring a waiting one into the
+// next match, and its size. Undefined if no number of them would.
+export function wayIn(units, ticket) {
+  const more = [];
+  while (more.length < Math.max(...lobbySizes)) {
+    more.push([{ ticket: more.length }]);
+    const group = bestGroup([...units, ...more]);
+    if (group?.players.some((p) => p.ticket === ticket))
+      return { missing: more.length, size: group.size };
+  }
+}
 // Size preferences can shorten the window, never veto a playable group.
 export const groupIsFull = ({ size, players }) =>
   size === 6 ||
@@ -158,7 +170,7 @@ export function drawTeams({ size, units }, mode, random) {
 // What a public room generates. The kit step shows this same board, so every
 // choice is spelled out here. A format keeps its size on every recipe.
 export function publicMap({ mode, teamSize, seed, map }) {
-  return {
+  return newMap({
     mode,
     seed,
     size: isScenario(mode)
@@ -166,9 +178,8 @@ export function publicMap({ mode, teamSize, seed, map }) {
       : teamSize === 3
         ? "grand"
         : recipes[defaultRecipe[mode]].size,
-    generatorVersion: generator,
     ...map,
-  };
+  });
 }
 export function drawMap(mode, teamSize, random) {
   const names = Object.keys(recipes).filter((name) =>

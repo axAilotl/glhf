@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { chromium } from "playwright";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { seatKit } from "./any-kit.js";
 import { matchFrames, normalizeMatchTape } from "./match-tape.js";
 import { priceArena } from "./route-budget.js";
 import { makeArena } from "./arenas.js";
@@ -435,6 +436,27 @@ async function leaveResult(p, action) {
   }
 }
 
+// A teammate got ready with the same kit while this form was open. The form says
+// so itself, where a person can see it.
+async function refusedForm(p) {
+  for (const width of [390, 1440]) {
+    await p.setViewportSize({ width, height: 940 });
+    await p.click("#kit-form button");
+    const reason = p.locator("#kit-form [role=alert]");
+    await reason
+      .getByText(/A2 already has Dusty\..*A2 already has Mortar\./)
+      .waitFor();
+    const seen = await reason.evaluate((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      const top = document.elementFromPoint(x + width / 2, y + height / 2);
+      return el.contains(top);
+    });
+    assert.ok(seen, "the reason is on screen at width " + width);
+    await screenshot(p, "refused-" + width);
+  }
+  await p.click("#close");
+}
+
 async function mixed() {
   await host.goto(base + "/multiplayer");
   await host.locator("#create-arena").waitFor();
@@ -458,6 +480,9 @@ async function mixed() {
   await host.click("#close");
   await blue.goto(join);
   await blue.locator("#ready-seat").waitFor();
+  await host.click("#loadout-seat");
+  await host.selectOption("#mp-bot", "Dusty");
+  await host.selectOption("#mp-weapon", "Mortar");
   for (const [seat, client] of Object.entries(agents)) {
     v = check(await client("observe"));
     assert.equal(v.selfSeat, seat);
@@ -499,6 +524,7 @@ async function mixed() {
   // Wait for the final ready revision, which follows the name change.
   await host.locator(".ready-dot.checked").nth(1).waitFor();
   await host.getByText("Courier B2").first().waitFor();
+  await refusedForm(host);
   await host.click("#loadout-seat");
   await host.fill("#player-name", "Mailroom Supervisor");
   await host.click("#kit-form button");
@@ -779,9 +805,8 @@ async function sixes() {
     v = check(
       await client("loadout", {
         revision: v.revision,
+        ...seatKit(seat),
         bot: bots[seat],
-        weapon: "Glock",
-        utility: "Bubble",
       }),
     );
     check(await client("ready", { revision: v.revision, ready: true }));
@@ -969,7 +994,7 @@ async function automated(board, commands = []) {
       bot: (commands.length ? ["Tread", "Stampede"] : ["Dusty", "Biscuit"])[
         id[1] - 1
       ],
-      weapon: "Chainsword",
+      weapon: ["Chainsword", "Glock"][id[1] - 1],
       utility: "Bubble",
     };
     v = check(await c("loadout", { revision: v.revision, ...kit }));

@@ -1,6 +1,8 @@
 import { atFloor, same, LAYERS, CONNECTORS } from "../board.js";
 import { inside } from "../board-size.js";
 import { headings } from "../ground.js";
+import { returnSpots } from "../match-return.js";
+import { chuteName, parcelName } from "../modes/scenarios.js";
 import { roomId, lockAt } from "./recipes.js";
 import { twin } from "./symmetry.js";
 
@@ -46,8 +48,8 @@ export function palette(b) {
           side + (i === 2 ? " reserve" : " seat " + (i + 1))),
     );
     if (b.mode === "ctf") {
-      tools["flag" + side] = side + " flag";
-      tools["chute" + side] = side + " chute";
+      tools["flag" + side] = parcelName(side);
+      tools["chute" + side] = chuteName(side);
     }
   }
   b.zones.forEach(
@@ -151,6 +153,9 @@ export function cellsFor(b, floor) {
   const stamp = (p, label, mark, color) => {
     if ((p[2] ?? 0) === floor) cells.set(String(p), { label, mark, color });
   };
+  // First, so anything painted there since shows on top.
+  for (const { team, at } of returnSpots(b))
+    stamp(at, team + " return", "↩", sides[team]);
   for (const [k, [label, mark, color]] of Object.entries(brushes))
     for (const p of b[k] ?? [])
       stamp(CONNECTORS.includes(k) ? atFloor(p, floor) : p, label, mark, color);
@@ -174,8 +179,8 @@ export function cellsFor(b, floor) {
       stamp(p, side + " home", side + (i === 2 ? "+" : i + 1), color),
     );
     if (b.mode === "ctf") {
-      stamp(b.flags[side], side + " flag", "⚑", color);
-      stamp(b.chutes[side], side + " chute", "◎", color);
+      stamp(b.flags[side], parcelName(side), "⚑", color);
+      stamp(b.chutes[side], chuteName(side), "◎", color);
     }
   }
   for (const p of b.bus) stamp(p, "Bus stripe", "=", "#eed732");

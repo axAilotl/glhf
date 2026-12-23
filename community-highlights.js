@@ -8,10 +8,14 @@ import {
 } from "lucide";
 import { icon, safe } from "./ui.js";
 import { clipLink, dailyPath } from "./clip-link.js";
+import { clipLabel, openClipTitle } from "./highlight-picks.js";
+import { openTitle } from "./result-title.js";
+import { spoiler } from "./spoilers.js";
 import { previewBoard } from "./community-board.js";
 import { likeButton } from "./reaction.js";
 import { share } from "./sharing.js";
 
+const clipName = (clip) => spoiler(clip.title, openClipTitle(clip));
 const matchLabel = (goal, layout) =>
   safe(layout && layout !== goal ? goal + " · " + layout : goal);
 
@@ -30,18 +34,18 @@ export function highlightCard(item) {
       <div class="post-art post-film" data-theme="${board.theme}">
         <canvas width="520" height="284"></canvas>
         ${lead.bot ? `<img loading="lazy" src="/community-art/${safe(lead.bot)}.webp" alt="">` : ""}
-        <small>${safe(lead.category)}</small>
+        <small>${safe(clipLabel(lead))}</small>
         <span class="feature-play">${icon(Play)} Watch clip</span>
         <small>Round ${lead.round}</small>
       </div>
       <div class="post-caption">
         <div class="feature-kicker">${matchLabel(item.goal, item.layout)}</div>
-        <h2>${safe(lead.title)}</h2>
-        <p>${safe(item.title)}</p>
+        <h2>${clipName(lead)}</h2>
+        <p>${spoiler(item.title, openTitle(item))}</p>
         <div class="feature-roster">${safe(models?.join(" · ") || item.agentName)}</div>
       </div>
     </a>
-    ${more.length ? `<div class="feature-list">${more.map((clip) => `<a href="${clipLink(path, clip)}" title="${safe(clip.category)}">${icon(Play)} <span>${safe(clip.title)}</span><b>R${clip.round}</b></a>`).join("")}</div>` : ""}
+    ${more.length ? `<div class="feature-list">${more.map((clip) => `<a href="${clipLink(path, clip)}" title="${safe(clipLabel(clip))}">${icon(Play)} <span>${clipName(clip)}</span><b>R${clip.round}</b></a>`).join("")}</div>` : ""}
     <div class="feature-foot">
       <time datetime="${date.toISOString()}">${date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</time>
       <div class="feature-links">
@@ -51,7 +55,7 @@ export function highlightCard(item) {
     </div>`;
   previewBoard(node.querySelector("canvas"), board);
   node.querySelector("button").onclick = () =>
-    share("replay", null, { title: lead.title, url });
+    share("replay", null, { title: openClipTitle(lead), url });
   node.querySelector(".feature-links").prepend(likeButton(path, item.likes));
   return node;
 }
@@ -83,14 +87,15 @@ export function dailyPicks(root, featured) {
         ? `<ol class="daily-row">${clips
             .map(
               ({ id, clip, goal, layout }, i) => `
-      <li><a href="${clipLink("/replay/" + id, clip)}" data-clip="${i}" title="${safe(clip.title).replaceAll('"', "&quot;")}">
+      <li><a href="${clipLink("/replay/" + id, clip)}" data-clip="${i}" title="${safe(openClipTitle(clip)).replaceAll('"', "&quot;")}">
         <div class="daily-art">
           <b>0${i + 1}</b>
           ${clip.bot ? `<img src="/community-art/${encodeURIComponent(clip.bot)}.webp" alt="">` : ""}
           ${icon(Play)}
         </div>
-        <div class="daily-name"><small>${safe(clip.category)} · R${clip.round}</small>
-          <strong>${safe(clip.title)}</strong>
+        <div class="daily-name"><small>${safe(clipLabel(clip))} · R${clip.round}</small>
+          <strong>${clipName(clip)}</strong>
+          ${clip.reason ? `<p>${spoiler(clip.reason)}</p>` : ""}
           <span>${matchLabel(goal, layout)}</span>
         </div>
       </a></li>`,

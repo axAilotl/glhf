@@ -81,7 +81,13 @@ export function studyPage(sql, after = 0, id = null) {
     const report = JSON.parse(row.report);
     if (report.seats)
       report.seats = report.seats.map((s) => studyIdentity(report.id, s));
-    return { ...report, trial: row.trial, shadow: JSON.parse(row.shadow) };
+    // Reports saved before interface versions were recorded are version 1.
+    return {
+      interface: 1,
+      ...report,
+      trial: row.trial,
+      shadow: JSON.parse(row.shadow),
+    };
   });
   const total = sql
     .exec(

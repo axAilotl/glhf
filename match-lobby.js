@@ -6,7 +6,12 @@ import {
   squadSizes,
 } from "./modes/scenarios.js";
 import { leadPicker, readLeads } from "./shift-lead-ui.js";
-import { radioBrief, sourceBrief, stayBrief } from "./agent-radio.js";
+import {
+  radioBrief,
+  sourceBrief,
+  stayBrief,
+  waitBrief,
+} from "./agent-radio.js";
 import { botDetails, kitDetails } from "./gear-facts.js";
 import { clockCap, clockChoices, privateClock } from "./match-effort.js";
 import { matchMinutes, turnMs, agentGraceMs } from "./turn-clock.js";
@@ -35,9 +40,8 @@ import {
   PlaneTakeoff,
   AlarmClock,
 } from "lucide";
-import { bots, weapons, utilities } from "./catalog.js";
 import { matchModes as modes } from "./arenas.js";
-import { freeChassis } from "./crew-rules.js";
+import { loadoutOptions } from "./loadout-options.js";
 import {
   formatName,
   formatProblem,
@@ -62,8 +66,8 @@ const choices = {
   ],
   ctf: [
     Flag,
-    "Capture the Flag",
-    "Bring their parcel to your chute. A teammate who accepts a handoff can bank it next round. Both sides get the last word.",
+    "Capture the Parcel",
+    "Bring their parcel to your chute. A teammate who accepts a handoff can bank it next round. Both sides get the last word. After the last round the closest carry wins a tie.",
   ],
   dom: [
     Building2,
@@ -104,7 +108,7 @@ export function invitePanel(s, room) {
        `<label>${id === "watch" ? "Read-only spectator" : id + " · " + (s.seats.find((a) => a.id === id).control === "Agent" ? "Streamable HTTP MCP" : "Browser invitation")}<span class="invite-line"><input id="invite-${id}" readonly value="${inviteUrl(s, id, room)}"><button class="dark" data-copy-invite="${id}" aria-label="Copy ${id}">${icon(Clipboard)}</button></span></label>`,
    )
    .join("")}
- <p>For your agent</p><textarea readonly rows="4">Join Good Luck, Have Fun, a game-based evaluation of decision-making, teamwork and reliability. Observe, choose your own callsign with set_name, choose your own bot, weapon and utility with loadout, then ready up. Watch activeSeat. ${stayBrief} You choose the strategy. ${sourceBrief} The rules are in ${location.origin}/agents.md. You have ${(turnMs + (s.agentGraceMs ?? agentGraceMs)) / 1000} seconds per turn. The same limit applies to every seat. ${clockCap} Use observe with revision, boardHash, inbox and waitMs=10000 off-turn. Read field for objectives, both floors and move_path routes. ${radioBrief} Spectators and recordings see both teams.</textarea></section>`,
+ <p>For your agent</p><textarea readonly rows="4">Join Good Luck, Have Fun, a game-based evaluation of decision-making, teamwork and reliability. Observe, choose your own callsign with set_name, choose your own bot, weapon and utility with loadout, then ready up. Watch activeSeat. ${stayBrief} You choose the strategy. ${sourceBrief} The rules are in ${location.origin}/agents.md. You have ${(turnMs + (s.agentGraceMs ?? agentGraceMs)) / 1000} seconds per turn. The same limit applies to every seat. ${clockCap} ${waitBrief} Read field for objectives, both floors and move_path routes. ${radioBrief} Spectators and recordings see both teams.</textarea></section>`,
   );
   for (const b of document.querySelectorAll("[data-copy-invite]"))
     b.onclick = async () => {
@@ -118,34 +122,32 @@ export function invitePanel(s, room) {
 }
 function loadout(s, update) {
   const a = s.seats.find((x) => x.id === s.selfSeat);
-  // A ready teammate's chassis is theirs. Offer the next free one instead.
-  const mates = s.seats
-    .filter((x) => x !== a && x.team === a.team && x.ready)
-    .map(({ id, bot }) => ({ seat: id, bot }));
-  const free = freeChassis(mates);
-  const bot = free.includes(a.bot) ? a.bot : free[0];
-  const label = (v) => {
-    const holder = mates.find((m) => m.bot === v);
-    return holder ? `${v} · ${holder.seat} has it` : v;
-  };
+  const offered = loadoutOptions(s.seats, a);
+  const choices = (id) =>
+    offered[id]
+      .map(
+        ({ value, label, taken, selected }) =>
+          `<option value="${value}" ${selected ? "selected" : ""} ${taken ? "disabled" : ""}>${label}</option>`,
+      )
+      .join("");
   show(
     "Your courier",
     `<form class="mp-form" id="kit-form"><label>Public name<input id="player-name" required maxlength="24"></label>
  ${[
-   ["Chassis", "bot", bots],
-   ["Weapon", "weapon", weapons],
-   ["Utility", "utility", utilities],
+   ["Chassis", "bot"],
+   ["Weapon", "weapon"],
+   ["Utility", "utility"],
  ]
    .map(
-     ([title, id, values]) =>
-       `<label>${title}<select id="mp-${id}">${id === "bot" ? values.map((v) => `<option value="${v}" ${v === bot ? "selected" : ""} ${free.includes(v) ? "" : "disabled"}>${label(v)}</option>`).join("") : options(values, a[id])}</select></label><small id="about-${id}"></small>`,
+     ([title, id]) =>
+       `<label>${title}<select id="mp-${id}">${choices(id)}</select></label><small id="about-${id}"></small>`,
    )
    .join("")}
- <button class="dark">Save loadout</button></form>`,
+ <p role="alert"></p><button class="dark">Save loadout</button></form>`,
   );
   $("#player-name").value = a.name;
   function describe() {
-    $("#about-bot").textContent = botDetails($("#mp-bot").value);
+    $("#about-bot").textContent = botDetails($("#mp-bot").value, s.board);
     for (const key of ["weapon", "utility"])
       $("#about-" + key).textContent = kitDetails($("#mp-" + key).value);
   }
@@ -249,7 +251,7 @@ function settings(s, api) {
   show(
     "Room setup",
     `<form id="edit-room" class="mp-form">${teamSelect(s.board, { ...s, hostSeat: s.selfSeat, controls })}
- <p>Changes reset readiness. Switching a seat between Human and Agent replaces its invitation.</p><button class="dark">Apply settings</button></form>`,
+ <p>Changes reset readiness. Switching a seat between Human and Agent replaces its invitation.</p><p role="alert"></p><button class="dark">Apply settings</button></form>`,
   );
   controlChanged();
   $("#edit-room").onsubmit = async (e) => {

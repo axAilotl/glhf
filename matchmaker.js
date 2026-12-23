@@ -3,6 +3,7 @@ import { DurableObject } from "cloudflare:workers";
 import { QueueStore } from "./matchmaking-store.js";
 
 const cleanupMs = 3600000;
+const statusWaitMs = 10_000;
 
 export class Matchmaker extends DurableObject {
   constructor(ctx, env) {
@@ -158,9 +159,11 @@ export class Matchmaker extends DurableObject {
     const unread = cursor.inbox == null ? false : row.inbox > cursor.inbox;
     const undecided = row.status === "kit" && !row.ready;
     if (unread || undecided || row.drawChange) return row;
+    // The lease of a waiting ticket counts from the start of the call, so the
+    // answer comes while most of it is left.
     await this.waiters.wait(
       ticket,
-      row.status === "starting" ? Math.min(ms, row.pollAfterMs) : ms,
+      Math.min(ms, row.status === "starting" ? row.pollAfterMs : statusWaitMs),
     );
     // Deadlines can pass while waiting. A failed start can also retry.
     await this.sync();

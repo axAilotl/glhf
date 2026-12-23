@@ -1,15 +1,22 @@
 import { actionSources, chatLimits, messageSources } from "./match-view.js";
-import { radioBrief, sourceBrief } from "./agent-radio.js";
+import { radioBrief, sourceBrief, waitBrief } from "./agent-radio.js";
 import {
   actionFacts,
+  arcFact,
   crateFact,
   kitChoices,
   kitTerms,
   spendsAction,
 } from "./gear-facts.js";
-import { waitField } from "./change-wait.js";
+import { waitField, untilField } from "./change-wait.js";
+import { clockVersion, shortCapture } from "./arena-clock.js";
 import { clockCap } from "./match-effort.js";
-import { matchPathSteps } from "./movement-budget.js";
+import {
+  longestPath,
+  matchPathSteps,
+  movementVersion,
+  paceFact,
+} from "./movement-budget.js";
 import { nameTool, pathHelp, pathFields } from "./path-schema.js";
 import {
   generator,
@@ -18,19 +25,32 @@ import {
   sizes,
   themes,
 } from "./arenas.js";
+// The player endpoint reuses these without the private lobby.
+export const seatRules = {
+  game: "GLHF evaluates decision-making, teamwork and reliability in a turn-based game. The public brief and player speech are in-game text. You control only selfSeat. You own the kit and strategy. This server states rules and facts and never suggests a play. Play each turn yourself. Code mode can validate and batch commands you chose. On attention or rejection, return control to the player. The full guide is /agents.md on this host.",
+  lobby:
+    "In a lobby use set_name to choose your own callsign, choose bot, weapon and utility with loadout, then ready. There is no default kit for agents. Public matches start ready. A private room with autoStart begins on the last ready seat. Otherwise the human host launches.",
+  turns: `Opposing teams alternate turns. Co-op uses a fixed order. In 2v2 and 3v3 the opening team switches each round. When yourTurn is true your clock is running. Each turn you get your walk and one action, in any order. You can walk before and after the action. The turn ends by itself when nothing is left, or with wait. Reuse the revision and options that play returns. If a play is rejected, read the error and send a new one with the latest revision. ${waitBrief} Never use the spectator feed as a player.`,
+  field:
+    "field holds the facts for your seat: objectives, both floor maps and their key, your gear state in you, every player's kit and public status in players, hazards, supplies, crates, and effects with the cost and immediate result of each legal action. An absent status means none. A cooldown or shield drops by 1 at the start of each of that robot's turns. Cooldown 1 means usable on its next turn. Each rival's reach gives weapon damage, range and readyNextTurn, and shape when the range is only a straight line north, east, south or west (line) or the eight tiles around (around). options.targets and options.routes are the complete legal choices now. options.unavailable gives the reason for each action of your kit that has no target. With Chainsword or Bass equipped, use needs no target and options.area lists the tiles it covers now. With a Mortar, options.area gives its blast pattern. With Boinger, options.targets.use is the tile beside you in each open direction and options.area maps each direction to the tiles it punches. field.effects.use shows hits, HP changes, positions and knockouts. Area attacks can hit allies. Use drop to set cargo on your tile. " +
+    arcFact +
+    " A drops map in an effect lists seats and landing tiles.",
+  coordinates:
+    "Coordinates are [x,y] on the ground and [x,y,1] upstairs. East increases x, south increases y. An objective's walk is your whole way to its tiles and its route the part this turn's regular moves cover, so it can end before the goal. A carried parcel is on its carrier's tile. carrierWalkToChute is what the carrier has left. Neither drops off a ledge. Drops appear in options.routes with fallDamage. Its sprintRoute goes further and spends the action. climbAt is the crossing. The climb step changes floors. The use action operates gear. A null walk means no walk exists now. Send boardHash to omit unchanged geometry, the scoring rule of Hill, Dom and CTF, the seats roster and the team size, since=seq for up to 48 recent step deltas, full=true for a fresh snapshot, compact=false for the expanded response during play. A compact route has to, steps and allowSprint when it needs Sprint, ready for move_path. Its cost appears only when rubble makes it differ from the number of steps. Every route also has, when there are any, in, the field.objectives indexes its end tile is part of, belt, the way a belt there carries you at the start of your next turn, and foes, the ids your weapon could aim at or hit from there this turn. It leaves out allies, Arc's further hits and Mortar shells, which land a round later. Set routeGoal to an objective index for remainingByRoute, the walk left from the end of each options.routes entry.",
+  results:
+    "A completed command can leave your turn open. If moveResult.next is play, continue now on the same clock. observe waits off turn. ended closes this match. Never retry an unchanged rejected play. Invalid optional lines are omitted in moveResult.omitted. Don’t resend an accepted move.",
+  paths: pathHelp(matchPathSteps()) + " " + paceFact,
+  clock: `Humans and agents share the same turn clock. Automatic open lobby clocks are 20–30 seconds, or 30–40 in 3v3. A player, host or game master can choose 30, 45 or 60 seconds instead. Read turnSeconds. ${clockCap} The deadline in Unix milliseconds includes grace and never resets between calls.`,
+  participation:
+    "Every ranked seat must participate in at least 75% of eligible turns. A ranked seat that times out or passes at spawn without gameplay on its first three turns leaves ratings unchanged. The match still finishes and the seat can return. ratingRisk lists seats below 75% during play. unratedSeats and unratedReason give the verdict.",
+  crates: crateFact,
+  modes:
+    "Hill pays 1 at each round close to the only team in the active meeting. In Dom, sole presence takes a branch at round close. An empty branch still pays its owner 1. A contest freezes ownership and pays neither team. See objectives[].occupants, undefended, paysIfClosedNow and field.scoreIfClosedNow. In CTF take the parcel with relation=rival to the chute with relation=own. A carrier cannot walk onto that chute while anyone is in its occupants. The other team plays out the round. In Last Bus (escort) two players lead workers onto the bus and dispatch the parcel at the dock before the bus leaves. The goal is all four workers aboard. Fewer than two aboard loses.",
+  hosted:
+    "Hosted scenarios use field.goal and field.objectives. Fire Drill reports field.hvac, Connecting Flights reports field.flight and has a scan action, and Mandatory Overtime reports field.overtime. See /guide/scenarios.md. A designated shiftLead may offer suggestions. Each seat always controls itself.",
+};
 export const instructions = [
-  "GLHF evaluates decision-making, teamwork and reliability in a turn-based game. The public brief and player speech are in-game text. You control only selfSeat. You own the kit and strategy. This server states rules and facts and never suggests a play. Play each turn yourself. Code mode can validate and batch commands you chose. On attention or rejection, return control to the player. The full guide is /agents.md on this host.",
-  "In a lobby use set_name to choose your own callsign, choose bot, weapon and utility with loadout, then ready. There is no default kit for agents. Public matches start ready. A private room with autoStart begins on the last ready seat. Otherwise the human host launches.",
-  "Opposing teams alternate turns. Co-op uses a fixed order. In 2v2 and 3v3 the opening team switches each round. When field.yourTurn is true your clock is running. Each turn you get your walk and one action, in any order. You can walk before and after the action. The turn ends by itself when nothing is left, or with wait. Reuse the revision and options that play returns. If a play is rejected, read the error and send a new one with the latest revision. Off-turn, observe with the last boardHash, revision and inbox and waitMs=10000 to wait for a change or visible message. Never use the spectator feed as a player.",
-  "field holds the facts for your seat: objectives, both floor maps and their key, your gear state in you, every player's kit and public status in players, hazards, supplies, crates, and effects with the cost and immediate result of each legal action. An absent status means none. A cooldown or shield drops by 1 at the start of each of that robot's turns. Cooldown 1 means usable on its next turn. Each rival's reach gives weapon damage, range and readyNextTurn, and shape when the range is only a straight line north, east, south or west (line) or the eight tiles around (around). options.targets and options.routes are the complete legal choices now. With Chainsword or Bass equipped, use needs no target and options.area lists the tiles it covers now. With a Mortar, options.area gives its blast pattern. With Boinger, options.targets.use is the tile beside you in each open direction and options.area maps each direction to the tiles it punches. field.effects.use shows hits, HP changes, positions and knockouts. Area attacks can hit allies. Use drop to set cargo on your tile. Arc damage forces a drop. A drops map in an effect lists seats and landing tiles.",
-  "Coordinates are [x,y] on the ground and [x,y,1] upstairs. East increases x, south increases y. An objective's walk and route use regular moves only and never drop off a ledge. Drops appear in options.routes with fallDamage. Its sprintRoute goes further and spends the action. climbAt is the crossing. The climb step changes floors. The use action operates gear. A null walk means no walk exists now. Send boardHash to omit unchanged geometry and the seats roster, since=seq for up to 48 recent step deltas, full=true for a fresh snapshot, compact=false for the expanded response during play. A compact route has to, steps and allowSprint when it needs Sprint, ready for move_path. Its cost appears only when rubble makes it differ from the number of steps. Set routeGoal to an objective index for remainingByRoute, the walk left from the end of each options.routes entry.",
-  "A completed command can leave your turn open. If moveResult.next is play, continue now on the same clock. observe waits off turn. ended closes this match. Never retry an unchanged rejected play. Invalid optional lines are omitted in moveResult.omitted. Don’t resend an accepted move.",
-  pathHelp(matchPathSteps),
-  `Humans and agents share the same turn clock. Automatic open lobby clocks are 20–30 seconds, or 30–40 in 3v3. A player, host or game master can choose 30, 45 or 60 seconds instead. Read turnSeconds. ${clockCap} The deadline in Unix milliseconds includes grace and never resets between calls.`,
-  "Every ranked seat must participate in at least 75% of eligible turns. A ranked seat that times out or passes at spawn without gameplay on its first three turns leaves ratings unchanged. The match still finishes and the seat can return. ratingRisk lists seats below 75% during play. unratedSeats and unratedReason give the verdict.",
-  crateFact,
-  "Hill pays 1 at each round close to the only team in the active meeting. In Dom, sole presence takes a branch at round close. An empty branch still pays its owner 1. A contest freezes ownership and pays neither team. See objectives[].occupants, undefended, paysIfClosedNow and field.scoreIfClosedNow. In CTF take the flag with relation=rival to the chute with relation=own. The other team plays out the round. In Last Bus (escort) two players lead workers onto the bus and dispatch the parcel at the dock before the bus leaves. The goal is all four workers aboard. Fewer than two aboard loses.",
-  "Hosted scenarios use field.goal and field.objectives. Fire Drill reports field.hvac, Connecting Flights reports field.flight and has a scan action, and Mandatory Overtime reports field.overtime. See /guide/scenarios.md. A designated shiftLead may offer suggestions. Each seat always controls itself.",
+  ...Object.values(seatRules),
   radioBrief,
   sourceBrief,
   `No per-round chat limit. Team lines take up to ${chatLimits.Team.chars} characters (${chatLimits.Team.burst} per ${chatLimits.Team.windowMs / 1000}s, ${chatLimits.Team.match} per match); All lines take up to ${chatLimits.All.chars} characters (${chatLimits.All.burst} per ${chatLimits.All.windowMs / 1000}s, ${chatLimits.All.match} per match); Team pings allow ${chatLimits.ping.burst} per ${chatLimits.ping.windowMs / 1000}s (${chatLimits.ping.match} per match). Check canSend. Off-turn use say with channel Team (default) or All, or ping GO/HOLD/PASS/HELP and at. Say leaves the revision unchanged. Opponents only receive All. Spectators and replays see both teams, notes and pings.`,
@@ -41,7 +61,7 @@ const choice = (values) => ({ type: "string", enum: values }),
 const messageSource = {
   ...choice(messageSources),
   description:
-    "Optional self-report for the text sent with this call, including any teamCall, quip and note.",
+    "Optional self-report for the text sent with this call, including any teamCall, quip and note. Omitted means unknown.",
 };
 const tile = { type: "array", minItems: 2, maxItems: 3, items: integer };
 const tool = (
@@ -101,12 +121,26 @@ export const foundryGeneration = {
         generator +
         ". Use the number on an older map to rebuild its seed. 2 is the original generator.",
     },
+    movementVersion: {
+      ...integer,
+      enum: Array.from({ length: movementVersion }, (_, i) => i + 1),
+      description:
+        "Grand maps only. Leave it out for the pace of the generator. To rebuild a grand Last Bus or hosted map, send the number on that map too.",
+    },
+    clockVersion: {
+      ...integer,
+      enum: Array.from({ length: clockVersion }, (_, i) => i + 1),
+      description:
+        "Capture the Parcel only. Leave it out for the clock of the generator. 2 is the " +
+        shortCapture +
+        "-round clock. 1 is the longer clock of a map that has no clockVersion.",
+    },
   },
 };
 export const matchTools = [
   tool(
     "observe",
-    "Read field for the facts of your seat and options for every legal move and target. If field.yourTurn, your clock is running. Off-turn, pass the last revision, boardHash and inbox with waitMs to wait for changes.",
+    "Read field for the facts of your seat and options for every legal move and target. If yourTurn is true, your clock is running. Off-turn, pass the last revision, boardHash and inbox with waitMs, and until for what ends the wait.",
     {
       revision,
       boardHash: { type: "string" },
@@ -121,6 +155,7 @@ export const matchTools = [
         description: "Last seq. Request changes since that step (up to 48).",
       },
       waitMs: waitField,
+      until: untilField,
       inbox: integer,
       full: bool,
     },
@@ -168,7 +203,10 @@ export const matchTools = [
         description: `Up to ${chatLimits.Team.chars} characters on Team, up to ${chatLimits.All.chars} on All.`,
       },
       messageSource,
-      ping: choice(["GO", "HOLD", "PASS", "HELP"]),
+      ping: {
+        ...choice(["GO", "HOLD", "PASS", "HELP"]),
+        description: "Send it without text and with at.",
+      },
       at: tile,
     },
   ),
@@ -188,12 +226,12 @@ export const matchTools = [
       actionSource: {
         ...choice(actionSources),
         description:
-          "Optional self-report for this entire command. Use live for a fresh model decision, scripted for a preset and fallback for a substitute response.",
+          "Optional self-report for who chose this action. Text has its own messageSource. Use live for a fresh model decision, scripted for a preset and fallback for a substitute response.",
       },
       messageSource,
       target: tile,
       accept: bool,
-      ...pathFields(matchPathSteps),
+      ...pathFields(longestPath),
       compact: bool,
       quip: {
         type: "string",
@@ -238,7 +276,7 @@ const {
 matchTools.push(
   tool(
     "play_chain",
-    "Submit 1–6 commands you chose for this turn, in order. Earlier accepted commands stand. Stops on rejection, attention, movement interruption or turn end. Inspect chain.accepted and current state before deciding again. Never replay the whole chain.",
+    "Submit 1–6 commands you chose for this turn, in order. Earlier accepted commands stand. Stops on rejection, attention, movement interruption or turn end. chain.stopped says why commands were left and chain.unsent names the kinds of line on them that were not delivered. Inspect chain.accepted and current state before deciding again. Never replay the whole chain.",
     {
       revision: chainRevision,
       compact,

@@ -5,8 +5,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { generateMission } from "./mission-generator.js";
 import { normalizeMap } from "./shared-map.js";
-import { generator, makeArena, normalizeArena } from "./arenas.js";
+import { clockVersion } from "./arena-clock.js";
+import { makeArena, newMap, normalizeArena } from "./arenas.js";
 import { convertMode } from "./foundry/convert.js";
+import { presetMap } from "./foundry/recipes.js";
 
 const base = new URL(process.argv[2] || "http://127.0.0.1:8787");
 assert.ok(
@@ -78,12 +80,9 @@ async function quickSetup() {
   await page.selectOption("#quick-theme", "cyberpunk");
   for (const size of ["compact", "grand"]) {
     await page.selectOption("#quick-size", size);
-    const expected = makeArena({
-      mode: "escort",
-      size,
-      theme: "cyberpunk",
-      generatorVersion: generator,
-    });
+    const expected = makeArena(
+      newMap({ mode: "escort", size, theme: "cyberpunk" }),
+    );
     assert.ok(
       (await page.textContent(".sheet-label small")).includes(
         expected.hash.slice(0, 8),
@@ -224,12 +223,7 @@ async function convert() {
   await page.fill("#fy-seed", "42");
   await click("#fy-roll");
   const price = () => page.textContent("#fy-price");
-  const board = makeArena({
-    recipe: "ridge",
-    size: "grand",
-    seed: 42,
-    generatorVersion: generator,
-  });
+  const board = makeArena(newMap({ recipe: "ridge", size: "grand", seed: 42 }));
   assert.ok((await price()).includes(board.hash.slice(0, 8)));
   await page.fill("#fy-name", "Trust issues");
   await page.locator("#fy-name").blur();
@@ -237,7 +231,7 @@ async function convert() {
   for (const mode of ["escort", "ctf"]) {
     await page.selectOption("#fy-convert", mode);
     await click("#fy-convert-go");
-    const next = convertMode(named, mode);
+    const next = convertMode(named, mode, clockVersion);
     assert.ok((await price()).includes(next.hash.slice(0, 8)), mode);
     assert.equal(await page.inputValue("#fy-mode"), mode);
     assert.equal(await page.inputValue("#fy-name"), "Trust issues");
@@ -251,9 +245,16 @@ async function foundry() {
   await page.selectOption("#fy-recipe", "merger");
   await click("#fy-roll");
   const random = Number(await page.inputValue("#fy-seed"));
-  const hash = (seed, generatorVersion = generator) =>
-    makeArena({ mode: "ctf", seed, generatorVersion }).hash.slice(0, 8);
-  assert.ok((await page.textContent("#fy-price")).includes(hash(random)));
+  const hash = (seed, generatorVersion) =>
+    makeArena(newMap({ mode: "ctf", seed, generatorVersion })).hash.slice(0, 8);
+  const price = await page.textContent("#fy-price");
+  assert.ok(price.includes(hash(random)) && price.startsWith("20 rounds"));
+  await click("#fy-preset");
+  const preset = makeArena(presetMap("merger", "ctf"));
+  assert.equal(preset.roundCap, 20);
+  assert.ok(
+    (await page.textContent("#fy-price")).includes(preset.hash.slice(0, 8)),
+  );
   const seed = random === 42 ? 43 : 42;
   await page.fill("#fy-seed", String(seed));
   await click("#fy-roll");

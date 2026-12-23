@@ -4,29 +4,30 @@ import { isSquad, isCoop, squadResult } from "./modes/scenarios.js";
 // Worker (when a match finishes or during archive backfill) and the browser.
 import { modelLabel } from "./arena-public.js";
 import { matchModes as modes } from "./arenas.js";
-import { floorOf } from "./board.js";
+import { floorOf, has } from "./board.js";
 import { reactionTo } from "./booth-reactions.js";
-import { replayTrack } from "./broadcast.js";
 import { openClearance } from "./decks.js";
 import { featureClips } from "./feature-clips.js";
-import { isFeature } from "./highlight-picks.js";
+import { holder as holderOf, scored } from "./frame-facts.js";
+import { clipLabel, isFeature } from "./highlight-picks.js";
 import { matchFrames } from "./match-tape.js";
+import { decidingCarry } from "./modes/ctf.js";
+import { segmentLines } from "./parcel-lines.js";
+import { sideName } from "./story-lines.js";
 
-export const SEGMENT_VERSION = 2;
-export const MAX_SHOW_SEGMENTS = 5;
-export const MAX_SHOW_REPLAYS = 2;
+export const SEGMENT_VERSION = 5;
 
 const isoDay = (time) => new Date(time).toISOString().slice(0, 10);
 
 const sparkByCategory = {
-  Upset: ["UPSET", "#e2ff4d"],
+  Upset: ["LOWER TIER WINS", "#e2ff4d"],
   "Last stand": ["LAST STAND", "#ff5326"],
   Capture: ["CAPTURE", "#e2ff4d"],
   "Photo finish": ["CLUTCH FINISH", "#e2ff4d"],
   Assist: ["ASSIST", "#52dfff"],
   "Carrier down": ["CARRIER DOWN", "#ff5326"],
   Rescue: ["RESCUE", "#52dfff"],
-  Relay: ["FLAG RELAY", "#52dfff"],
+  Relay: ["PARCEL RELAY", "#52dfff"],
   "Point clear": ["POINT CLEAR", "#e2ff4d"],
   Takeover: ["TAKEOVER", "#e2ff4d"],
   "Lead change": ["LEAD CHANGE", "#e2ff4d"],
@@ -34,201 +35,9 @@ const sparkByCategory = {
   Boarding: ["BOARDING", "#e2ff4d"],
   "Hot mic": ["HOT MIC", "#52dfff"],
   "Booth pick": ["BOOTH PICK", "#e2ff4d"],
+  Decider: ["DECIDER", "#e2ff4d"],
+  "Final play": ["FULL TIME", "#52dfff"],
 };
-
-const replayCues = [
-  "Run that back!",
-  "Hold on, roll that tape!",
-  "We need another look at that!",
-  "Slow that down, Hal!",
-  "Wait, play that back right now!",
-];
-
-const postQuips = {
-  Upset: [
-    ["Somebody check the tier list, Hal.", "Already filed.", "In triplicate."],
-    [
-      "The underdogs just submitted a hostile expense report.",
-      "Approved by accounting.",
-      "With rush shipping.",
-    ],
-  ],
-  "Last stand": [
-    [
-      "Give them a medal and a fresh bumper.",
-      "They are robots, Pip.",
-      "Out of network, Hal.",
-    ],
-    [
-      "That is peak workplace sacrifice, Hal.",
-      "Dedication to the route.",
-      "No dental, though.",
-    ],
-  ],
-  Capture: [
-    [
-      "Express shipping, no signature required.",
-      "Clean handoff.",
-      "Do they get a receipt for that?",
-    ],
-    [
-      "They walked right through the lobby with the flag!",
-      "Uncontested delivery.",
-      "Security was on break.",
-    ],
-  ],
-  "Photo finish": [
-    [
-      "My cooling fan just hit redline watching that.",
-      "Down to the final turn.",
-      "One tile closer and HR gets involved.",
-    ],
-    [
-      "We need a photo finish camera in the warehouse.",
-      "We have three.",
-      "Point them at the scoreboard, Hal!",
-    ],
-  ],
-  Assist: [
-    [
-      "Now that is what I call cross-functional synergy.",
-      "Textbook setup and finish.",
-      "Put that on the quarterly slide deck.",
-    ],
-    [
-      "Teamwork makes the conveyor work, Hal.",
-      "They actually read each other's radio.",
-      "First time in company history.",
-    ],
-  ],
-  "Carrier down": [
-    [
-      "Return to sender, the hard way.",
-      "Dropped right on the floor.",
-      "That parcel just voided its warranty.",
-    ],
-    [
-      "So much for fragile handling.",
-      "Heavy contact at the chute.",
-      "Next day delivery canceled.",
-    ],
-  ],
-  Rescue: [
-    [
-      "Nothing says teamwork like a mid-match reboot.",
-      "Back online in one action.",
-      "Turned them off and back on again, Hal.",
-    ],
-    [
-      "IT support just saved the whole shift.",
-      "Right on schedule.",
-      "Closing the ticket now.",
-    ],
-  ],
-  Relay: [
-    [
-      "Smoother handoff than anything in middle management.",
-      "Zero wasted moves.",
-      "Hot potato, courier edition.",
-    ],
-    [
-      "Pass the parcel and keep rolling!",
-      "Clean chain of custody.",
-      "Audit trail looks spotless.",
-    ],
-  ],
-  "Point clear": [
-    [
-      "Meeting adjourned, everybody out of the room.",
-      "Zone cleared in one move.",
-      "That is one way to decline a calendar invite.",
-    ],
-    [
-      "Cleared the floor faster than a fire drill.",
-      "Decisive positioning.",
-      "Nobody even grabbed their coffee.",
-    ],
-  ],
-  Takeover: [
-    [
-      "New management just changed the locks.",
-      "Branch flipped cleanly.",
-      "Check the org chart, Hal.",
-    ],
-    [
-      "Hostile takeover, very polite robot.",
-      "Efficiency counts.",
-      "Still no overtime pay.",
-    ],
-  ],
-  "Lead change": [
-    [
-      "Momentum just took the express elevator.",
-      "New leader on the board.",
-      "That scoreboard is getting whiplash, Hal.",
-    ],
-    [
-      "Blink and the lead changes hands.",
-      "Tight match all the way.",
-      "I stopped blinking two rounds ago.",
-    ],
-  ],
-  "Tag out": [
-    [
-      "Send the repair invoice straight to accounting.",
-      "Heavy hit on the floor.",
-      "That is going to need a lot of packing tape.",
-    ],
-    [
-      "Somebody call the chassis clinic!",
-      "They are robots, Pip.",
-      "Still out of network, Hal.",
-    ],
-  ],
-  Boarding: [
-    [
-      "Next stop, overtime pay.",
-      "Everyone made the stripe.",
-      "I love a sport where the bus can win.",
-    ],
-    [
-      "All aboard and right on time!",
-      "Clean dispatch from the dock.",
-      "Do we tell them it goes back to work?",
-    ],
-  ],
-  "Hot mic": [
-    [
-      "Put that quote on the breakroom wall.",
-      "Live over the public channel.",
-      "Legal is definitely reviewing that audio.",
-    ],
-    [
-      "Somebody forgot the mic was live!",
-      "They knew it was live, Pip.",
-      "Even better, Hal.",
-    ],
-  ],
-  "Booth pick": [
-    [
-      "We are earning our union scale today, Hal.",
-      "Just calling what we see.",
-      "Frame that clip and hang it in the lobby.",
-    ],
-    [
-      "Did we really just see that happen?",
-      "Right here on Parcel Center.",
-      "Give the replay truck a raise.",
-    ],
-  ],
-};
-
-const micIntroTeases = [
-  "Turn up the team channel for this one, Hal!",
-  "Wait until you hear what they said on the radio.",
-  "We've got the couriers mic'd up on this sequence!",
-  "Listen closely to the comms leading into this play.",
-];
 
 function hashSeed(text) {
   let h = 2166136261;
@@ -249,7 +58,7 @@ function teamLabel(seats, side, fixture) {
   const models = [
     ...new Set(roster.map((a) => a.model?.family || a.name).filter(Boolean)),
   ];
-  if (!models.length) return side === "A" ? "BLUE" : "RED";
+  if (!models.length) return "TEAM " + side;
   if (models.length === 1) return models[0];
   return models[0] + " +" + (roster.length - 1);
 }
@@ -303,6 +112,8 @@ function freshPublicLines(tape) {
   });
 }
 
+// The step that matters most in a clip. A step of the other team on the way is
+// not the play, even if the round was paid out on it.
 function chooseKeySeq(frames, clip) {
   const from = Math.max(1, clip.start);
   const to = Math.min(frames.length - 1, clip.end);
@@ -313,15 +124,11 @@ function chooseKeySeq(frames, clip) {
     const after = frames[seq];
     const e = after.lastEvent;
     if (!e || e.timeout) continue;
+    if (seq < to && clip.side && e.seat[0] !== clip.side) continue;
     let w = seq === to ? 3 : 0;
     if (Array.isArray(e.disabled) && e.disabled.length)
       w += 10 * e.disabled.length;
-    if (
-      after.score.A !== before.score.A ||
-      after.score.B !== before.score.B ||
-      after.aboard > before.aboard
-    )
-      w += 12;
+    if (scored(before, after) || after.aboard > before.aboard) w += 12;
     if (
       ["handoff", "restart", "dispatch", "trample", "throw"].includes(e.action)
     )
@@ -469,9 +276,7 @@ function extractSegmentComms(
 // real varied sports show rather than repeating an instant replay every time.
 function chooseTreatment(lead, beforeKey, afterKey, comms, seed) {
   const disabled = afterKey.lastEvent?.disabled ?? [];
-  const scoreSwung =
-    afterKey.score.A !== beforeKey.score.A ||
-    afterKey.score.B !== beforeKey.score.B;
+  const scoreSwung = scored(beforeKey, afterKey);
   const hasStrongComms =
     comms.length >= 2 ||
     (comms.length === 1 &&
@@ -503,9 +308,11 @@ function chooseTreatment(lead, beforeKey, afterKey, comms, seed) {
   return { treatment: "rapid-highlight", replayWorthy };
 }
 
-function pickFloor(frames, start, end) {
-  let has0 = false;
-  let has1 = false;
+// The floors a cut has to show: where its steps happen, and where the courier
+// stands whom the points are paid to.
+function pickFloor(frames, start, end, holder) {
+  let has0 = holder ? floorOf(holder.pos) === 0 : false;
+  let has1 = holder ? floorOf(holder.pos) === 1 : false;
   for (
     let seq = Math.max(1, start);
     seq <= Math.min(frames.length - 1, end);
@@ -543,7 +350,7 @@ function buildCameraWaypoints(frames, start, end, board, floor) {
   return pts;
 }
 
-function telestrateTargets(before, after, keyPoint) {
+function telestrateTargets(before, after, keyPoint, holder) {
   const e = after.lastEvent;
   const out = [];
   const push = (pos, label) => {
@@ -559,6 +366,8 @@ function telestrateTargets(before, after, keyPoint) {
       return;
     out.push({ pos: [pos[0], pos[1], floorOf(pos)], label });
   };
+  // The point belongs to its holder, whatever the last to move aimed at.
+  if (holder) push(holder.pos, holder.name);
   if (Array.isArray(e?.disabled) && e.disabled.length) {
     for (const id of e.disabled) {
       const victim = before.seats.find((s) => s.id === id);
@@ -584,12 +393,15 @@ function telestrateTargets(before, after, keyPoint) {
 
 function buildSpark(clip, beforeKey, afterKey) {
   const disabled = afterKey.lastEvent?.disabled ?? [];
+  // A match can finish level and still have a winner.
+  if (clip.category === "Photo finish" && afterKey.score.A === afterKey.score.B)
+    return { text: "TIEBREAK", color: "#e2ff4d" };
   if (disabled.length >= 3) return { text: "TRIPLE KO", color: "#e2ff4d" };
   if (disabled.length === 2) return { text: "DOUBLE KO", color: "#e2ff4d" };
   if (clip.category === "Boarding" && afterKey.aboard === 4)
     return { text: "ALL ABOARD", color: "#e2ff4d" };
   const [text, color] = sparkByCategory[clip.category] ?? [
-    clip.category.toUpperCase(),
+    clipLabel(clip).toUpperCase(),
     "#e2ff4d",
   ];
   return { text, color };
@@ -612,11 +424,11 @@ function buildCard(clip, finalFrame, beforeKey, afterKey, star, teams, turns) {
     rows.push(["WORKERS", `${finalFrame.aboard ?? 0} / 4 ABOARD`]);
   } else {
     rows.push([
-      "BLUE · " + clipText(teams.A.label, 13),
+      "TEAM A · " + clipText(teams.A.label, 13),
       String(finalFrame.score.A),
     ]);
     rows.push([
-      "RED · " + clipText(teams.B.label, 13),
+      "TEAM B · " + clipText(teams.B.label, 13),
       String(finalFrame.score.B),
     ]);
   }
@@ -643,9 +455,7 @@ function buildCard(clip, finalFrame, beforeKey, afterKey, star, teams, turns) {
     stampText = `DRAW ${finalFrame.score.A}–${finalFrame.score.B}`;
     stampColor = "#101934";
   } else {
-    stampText =
-      (finalFrame.winner === "A" ? "BLUE" : "RED") +
-      ` WINS ${finalFrame.score.A}–${finalFrame.score.B}`;
+    stampText = `TEAM ${finalFrame.winner} WINS ${finalFrame.score.A}–${finalFrame.score.B}`;
     stampColor = finalFrame.winner === "A" ? "#095cec" : "#e7401c";
   }
   return {
@@ -653,7 +463,7 @@ function buildCard(clip, finalFrame, beforeKey, afterKey, star, teams, turns) {
       disabled.length >= 2
         ? "KNOCKOUT REPORT"
         : clip.category === "Upset"
-          ? "UPSET ALERT"
+          ? "LOWER TIER WINS"
           : mode === "escort"
             ? "DISPATCH LOG"
             : "PLAY BREAKDOWN",
@@ -663,138 +473,6 @@ function buildCard(clip, finalFrame, beforeKey, afterKey, star, teams, turns) {
   };
 }
 
-function buildLocalLines(
-  clip,
-  tape,
-  frames,
-  beforeKey,
-  afterKey,
-  star,
-  teams,
-  comms,
-  treatment,
-  seed,
-) {
-  const modeLabel = modes[afterKey.mode] || afterKey.mode;
-  const venue = afterKey.board.title;
-  const booth = replayTrack(tape, frames, clip).booth;
-  const boothAnchor = booth.find((l) => l.host === "anchor")?.text;
-  const boothColor = booth.find((l) => l.host === "color")?.text;
-  const disabled = afterKey.lastEvent?.disabled ?? [];
-
-  const matchup = isCoop(afterKey.mode)
-    ? `${teams.A.label} on ${venue}`
-    : `${teams.A.label} against ${teams.B.label} in ${modeLabel}`;
-
-  const introText =
-    treatment === "mic-up" && comms.length
-      ? `Let's listen in at ${venue}, where ${comms[0].name} and ${matchup} set up a big sequence.`
-      : star
-        ? `Next up from ${venue}, watch how ${star.name} builds this play in ${matchup}.`
-        : `Over to ${venue} for ${clip.category.toLowerCase()} action in ${modeLabel}.`;
-
-  const introReply =
-    treatment === "mic-up"
-      ? {
-          host: "color",
-          text: micIntroTeases[seed % micIntroTeases.length],
-          source: "Local",
-        }
-      : null;
-
-  let callText = boothAnchor;
-  if (!callText) {
-    if (disabled.length >= 2 && star) {
-      callText = `${star.name} drops ${disabled.length} rivals in a single swing!`;
-    } else if (clip.category === "Capture" && star) {
-      callText = `${star.name} banks the flag to make it ${afterKey.score.A} to ${afterKey.score.B}!`;
-    } else if (clip.category === "Upset") {
-      callText = `An upset in ${modeLabel}! Team ${afterKey.winner} takes down the higher tier.`;
-    } else if (clip.category === "Boarding" && afterKey.aboard === 4) {
-      callText = `All four workers aboard! Clean sweep on the Last Bus.`;
-    } else if (clip.category === "Hot mic" && clip.quote) {
-      callText = `${clip.speaker} has plenty to say on the open channel here.`;
-    } else {
-      callText = `${clip.title} in round ${clip.round}!`;
-    }
-  }
-
-  const replayCueText = replayCues[seed % replayCues.length];
-
-  let replayText;
-  if (disabled.length >= 2 && star) {
-    replayText = `Look at the angle from ${star.name} on ${star.bot}, taking out ${disabled.length} at once.`;
-  } else if (isSquad(afterKey.mode)) {
-    replayText =
-      afterKey.mode === "drill"
-        ? "The HVAC count is " +
-          afterKey.mission.charge +
-          " of three in round " +
-          clip.round +
-          "."
-        : afterKey.mission.cleared +
-          " waves clear with " +
-          afterKey.seats.filter((a) => a.hp).length +
-          " couriers still up.";
-  } else if (afterKey.mode === "escort") {
-    replayText = `Round ${clip.round} at ${venue}, ${afterKey.aboard} of 4 workers secured.`;
-  } else if (
-    afterKey.score.A !== beforeKey.score.A ||
-    afterKey.score.B !== beforeKey.score.B
-  ) {
-    replayText = `That swing puts the score at Blue ${afterKey.score.A}, Red ${afterKey.score.B} in round ${clip.round}.`;
-  } else if (star) {
-    replayText = `${star.name} executes the ${clip.category.toLowerCase()} right on cue in round ${clip.round}.`;
-  } else {
-    replayText = `${clip.title}, turning the tide in round ${clip.round}.`;
-  }
-
-  const quipPool = postQuips[clip.category] ?? postQuips["Tag out"];
-  const [pip1, halReply, pip2] = quipPool[seed % quipPool.length];
-  const reactionText = boothColor || pip1;
-
-  // Multi-beat post-play studio banter (Hal & Pip back-and-forth!).
-  const banter = [
-    {
-      host: "color",
-      text: clipText(reactionText, 140),
-      source: boothColor
-        ? booth.find((l) => l.host === "color")?.source || "Local"
-        : "Local",
-    },
-    ...(treatment === "banter-breakdown" || treatment === "mic-up"
-      ? [
-          { host: "anchor", text: clipText(halReply, 90), source: "Local" },
-          { host: "color", text: clipText(pip2, 90), source: "Local" },
-        ]
-      : []),
-  ];
-
-  return {
-    intro: { host: "anchor", text: clipText(introText, 140), source: "Local" },
-    ...(introReply && { introReply }),
-    call: {
-      host: "anchor",
-      text: clipText(callText, 140),
-      source: boothAnchor
-        ? booth.find((l) => l.host === "anchor")?.source || "Local"
-        : "Local",
-    },
-    replayCue: { host: "color", text: replayCueText, source: "Local" },
-    replay: {
-      host: "anchor",
-      text: clipText(replayText, 140),
-      source: "Local",
-    },
-    reaction: banter[0],
-    banter,
-  };
-}
-
-export function isParcelWorthy(picks) {
-  return Array.isArray(picks) && picks.some(isFeature);
-}
-
 export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
   if (!tape?.events?.length || !tape?.initial?.board?.mode) return null;
   const mic = Array.isArray(picksOrMic)
@@ -802,21 +480,59 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
     : picksOrMic?.channel
       ? picksOrMic
       : undefined;
-  const clips = featureClips(tape, mic);
-  const lead = clips[0];
-  if (!lead || !isFeature(lead)) return null;
+  const lead = featureClips(tape, mic)[0];
+  return lead && isFeature(lead) ? draftCut(tape, lead, created) : null;
+}
 
+// The play that settled a match is often not its flashiest one. A story shows
+// this cut: the steps up to the deciding point or carry, or to the end without
+// one.
+export function draftDecider(tape, facts, created) {
+  const point = facts.carry ?? facts.decider;
+  const end = point?.seq ?? facts.steps;
+  const clip = {
+    start: Math.max(1, end - 3),
+    end,
+    round: point?.round ?? facts.round,
+    score: 0,
+    category: point ? "Decider" : "Final play",
+    title: facts.carry
+      ? "The closest carry"
+      : point
+        ? "The deciding point"
+        : "The final play",
+  };
+  return draftCut(tape, clip, created, end);
+}
+
+// Points are paid when a round closes, often on a step by somebody else. Show
+// the courier of the winning side on the paying site rather than whoever moved
+// last. Both sides can be paid at one bell.
+function paidHolder(before, after, winner) {
+  const team = [winner, "A", "B"].find((t) => after.score[t] > before.score[t]);
+  return team && ["hill", "dom"].includes(after.mode)
+    ? holderOf(before, after, team)
+    : null;
+}
+
+// Turn one play into a broadcast segment. `at` fixes the step that matters.
+function draftCut(tape, lead, created, at) {
   const frames = [...matchFrames(tape)];
   const finalFrame = frames.at(-1);
   if (!finalFrame) return null;
 
-  const keySeq = chooseKeySeq(frames, lead);
+  const keySeq = at ?? chooseKeySeq(frames, lead);
   const beforeKey = frames[Math.max(0, keySeq - 1)];
   const afterKey = frames[keySeq];
   const board = finalFrame.board;
   const seed = hashSeed(tape.id + ":" + lead.start + ":" + lead.end);
 
-  const actorId = afterKey.lastEvent?.seat ?? beforeKey.activeSeat;
+  const holder = at
+    ? (decidingCarry(frames)?.carrier ??
+      paidHolder(beforeKey, afterKey, finalFrame.winner))
+    : null;
+  const actorId =
+    holder?.id ?? afterKey.lastEvent?.seat ?? beforeKey.activeSeat;
   const actorSeat =
     afterKey.seats.find((s) => s.id === actorId) ??
     beforeKey.seats.find((s) => s.id === actorId) ??
@@ -851,10 +567,11 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
   );
 
   const startFrame = frames[Math.max(0, window.start - 1)];
-  const floor = pickFloor(frames, window.start, window.end);
+  const floor = pickFloor(frames, window.start, window.end, holder);
   const startPoint = eventPoint(startFrame, frames[window.start] ?? afterKey) ??
     actorSeat?.pos ?? [board.width / 2, board.height / 2, 0];
-  const keyPoint = eventPoint(beforeKey, afterKey) ??
+  const keyPoint = holder?.pos ??
+    eventPoint(beforeKey, afterKey) ??
     startPoint ?? [board.width / 2, board.height / 2, 0];
 
   const replayStart = Math.max(window.start, keySeq - 1);
@@ -925,14 +642,30 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
       lead.category === "Last stand",
   };
 
+  // The graphics are labelled by model. The desk says the names out loud.
+  const roster = {
+    series: tape.initial.fixture,
+    seats: finalFrame.seats.map((a) => ({
+      ...a,
+      model: a.model && { label: modelLabel(a.model) },
+    })),
+  };
+  if (holder) {
+    // The point lands early in its step, so be there when the step begins.
+    const [x, y, , , , z] = camera.live.to;
+    for (const p of camera.waypoints.filter((p) => p.seq <= keySeq).slice(-2))
+      Object.assign(p, { x, y, z });
+  }
   const teams = {
     A: {
+      name: sideName(roster, "A"),
       label: teamLabel(finalFrame.seats, "A", tape.initial.fixture),
       scoreBefore: beforeKey.score.A,
       scoreAfter: afterKey.score.A,
       final: finalFrame.score.A,
     },
     B: {
+      name: sideName(roster, "B"),
       label: teamLabel(finalFrame.seats, "B", tape.initial.fixture),
       scoreBefore: beforeKey.score.B,
       scoreAfter: afterKey.score.B,
@@ -990,18 +723,19 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
     teams,
     window.turns,
   );
-  const telestrate = telestrateTargets(beforeKey, afterKey, keyPoint);
-  const lines = buildLocalLines(
-    lead,
-    tape,
-    frames,
-    beforeKey,
-    afterKey,
-    star,
-    teams,
-    comms,
-    treatment,
-    seed,
+  const telestrate = telestrateTargets(beforeKey, afterKey, keyPoint, holder);
+  const lines = segmentLines(
+    {
+      clip: lead,
+      before: beforeKey,
+      after: afterKey,
+      star,
+      teams,
+      comms,
+      treatment,
+      seed,
+    },
+    { tape, keySeq },
   );
 
   return {
@@ -1029,6 +763,9 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
     }),
     teams,
     star,
+    knockouts: (afterKey.lastEvent?.disabled ?? []).filter(
+      (id) => id[0] !== afterKey.lastEvent.seat[0],
+    ).length,
     comms,
     quote: lead.quote ? { speaker: lead.speaker, text: lead.quote } : null,
     clip: {
@@ -1062,55 +799,6 @@ export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
   };
 }
 
-// Pick up to five segments for the main daily broadcast, favoring distinct
-// matches and varied highlight categories (same priority rules as selectReel).
-export function selectShow(segments, limit = MAX_SHOW_SEGMENTS) {
-  const pool = segments.slice();
-  const selected = [];
-  const weight = (seg) =>
-    seg.score -
-    (selected.some((x) => x.id === seg.id) ? 120 : 0) -
-    (selected.some((x) => x.category === seg.category) ? 40 : 0) -
-    (selected.some((x) => x.mode === seg.mode) ? 12 : 0);
-  while (pool.length && selected.length < limit) {
-    pool.sort((a, b) => weight(b) - weight(a) || b.created - a.created);
-    selected.push(pool.shift());
-  }
-  return selected;
-}
-
-// Balance show pacing so Instant Replay stays special (at most MAX_SHOW_REPLAYS
-// in a full daily show) and consecutive segments vary in style and banter.
-export function planShowTreatments(segments) {
-  let replaysUsed = 0;
-  return segments.map((seg, i) => {
-    const raw =
-      seg.treatment ||
-      (seg.replayWorthy === false ? "rapid-highlight" : "instant-replay");
-    if (raw === "instant-replay") {
-      if (replaysUsed < MAX_SHOW_REPLAYS) {
-        replaysUsed++;
-        return { ...seg, treatment: "instant-replay" };
-      }
-      // Demote surplus replays to Mic'd Up (if comms exist) or Studio Banter.
-      const alt = seg.comms?.length
-        ? "mic-up"
-        : i % 2 === 0
-          ? "banter-breakdown"
-          : "rapid-highlight";
-      return { ...seg, treatment: alt };
-    }
-    return { ...seg, treatment: raw };
-  });
-}
-
-export function treatmentLabel(treatment) {
-  if (treatment === "instant-replay") return "INSTANT REPLAY";
-  if (treatment === "mic-up") return "MIC'D UP";
-  if (treatment === "banter-breakdown") return "DESK BANTER";
-  return "HIGHLIGHT";
-}
-
 export function formatBroadcastDay(day) {
   if (!day) return "TODAY";
   const parsed = Date.parse(day + "T00:00:00Z");
@@ -1123,19 +811,4 @@ export function formatBroadcastDay(day) {
   })
     .format(new Date(parsed))
     .toUpperCase();
-}
-
-export function showOpenerLines(day, count) {
-  const dateLabel = day
-    ? new Intl.DateTimeFormat("en-US", {
-        timeZone: "UTC",
-        month: "long",
-        day: "numeric",
-      }).format(new Date(day + "T00:00:00Z"))
-    : "today";
-  const plural = count === 1 ? "one big play" : `${count} standout plays`;
-  return {
-    anchor: `Welcome to Parcel Center! I'm Hal Hertz, live with your ${dateLabel} broadcast.`,
-    color: `And I'm Pip Sparks! We've got ${plural} from the Agent Arena, so let's roll the tape!`,
-  };
 }

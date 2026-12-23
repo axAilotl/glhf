@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { makeArena } from "./arenas.js";
 import { CONNECTORS, atFloor, distance, floorOf, has, same } from "./board.js";
 import {
   bots,
@@ -32,9 +33,10 @@ import {
   spendsAction,
 } from "./gear-facts.js";
 import { createMatch, matchOptions, playMatch } from "./match.js";
-import { kitStats } from "./match-kit.js";
+import { kitStats, shieldUp, stopsAtShield } from "./match-kit.js";
 import { courier } from "./match-movement.js";
 import { matchTools } from "./match-protocol.js";
+import { longestPath, matchPathSteps, paceFact } from "./movement-budget.js";
 import { pushPlan } from "./match-world.js";
 import { actionEffects } from "./action-effects.js";
 import { legsOf, matchStep } from "./match-pace.js";
@@ -107,6 +109,7 @@ function stage(
   );
   const a = courier(s, "A1");
   a.pos = me;
+  a.cooldowns = {};
   if (a.utility === "Double") a.trail = [[1, 0]];
   for (const [id, patch] of Object.entries(place))
     Object.assign(
@@ -191,7 +194,9 @@ test("every chassis, item and action in the game has facts", () => {
   const { action, steps } = matchTools.find((t) => t.name === "play")
     .inputSchema.properties;
   assert.deepEqual(action.enum, Object.keys(actionFacts));
-  assert.ok(actionFacts.move_path.includes(`1–${steps.maxItems} steps`));
+  assert.ok(actionFacts.move_path.includes(`1–${matchPathSteps()} steps`));
+  assert.equal(steps.maxItems, longestPath);
+  assert.ok(paceFact.includes(`${longestPath} steps`));
 });
 
 test("a new number on an item or a drive has to be put into words", () => {
@@ -204,6 +209,9 @@ test("a new number on an item or a drive has to be put into words", () => {
     "splash",
     "stun",
     "heal",
+    "tier",
+    "warmup",
+    "melee",
   ];
   for (const name of gear)
     for (const key of Object.keys(kitStats[name]))
@@ -318,12 +326,13 @@ test("damage, who else it hurts and what a shield stops", () => {
     let s = stage(holder(name), {
       place: aimed ? { A2: south(2) } : { A2: [11, 9], B1: south(1) },
     });
-    courier(s, "B1").shield = 2;
+    Object.assign(courier(s, "B1"), shieldUp);
     const target = has(aims(s, name), south(2)) ? south(2) : south(1);
     s = play(s, "use", { target });
     if (!aimed) {
-      assert.equal(hp(s, "B1"), 5 - damage, name + " ignores a shield");
-      assert.equal(courier(s, "B1").stun, stun ?? 0, name);
+      const lost = stopsAtShield(name) ? Number(damage > 2) : damage;
+      assert.equal(hp(s, "B1"), 5 - lost, name);
+      assert.equal(courier(s, "B1").stun, lost ? (stun ?? 0) : 0, name);
       assert.deepEqual(courier(s, "B1").pos, south(1), name + " never pushes");
     } else s = play(s, "south");
     if (splash) s = until(s, 3);
@@ -627,7 +636,7 @@ test("only adjacent Trample recharges, with ledge and Jetpack combos still legal
   assert.equal(matchOptions(next).targets.trample, undefined);
   assert.throws(
     () => play(next, "trample", { target: east(3) }),
-    /available action/,
+    /No trample target\. Trample cooldown 1\./,
   );
   const fly = play(next, "use_utility", { target: east(4) });
   assert.equal(hp(fly, "A2"), 0);
@@ -684,7 +693,7 @@ test("a blocked survivor goes sideways or prevents landing, while a wounded one 
   assert.ok(!has(matchOptions(s).targets.use_utility, east(1)));
   assert.throws(
     () => play(s, "use_utility", { target: east(1) }),
-    /available action/,
+    /options\.targets\.use_utility lists the legal tiles/,
   );
   assert.equal(courier(s).jetCharges, 3);
   courier(s, "B1").hp = 4;
@@ -802,7 +811,7 @@ test("slime, shields, decoys and Transpose last and act as stated", () => {
 
   s = stage(
     { utility: "Transpose" },
-    { mode: "ctf", place: { B1: { pos: east(2), shield: 2 } } },
+    { mode: "ctf", place: { B1: { pos: east(2), ...shieldUp } } },
   );
   courier(s, "B1").flag = "A";
   s.flags.A = { ...s.flags.A, at: null, carrier: "B1" };
@@ -810,7 +819,8 @@ test("slime, shields, decoys and Transpose last and act as stated", () => {
   s = play(s, "use_utility", { target: east(2) });
   assert.deepEqual([courier(s, "A1").pos, courier(s, "B1").pos], [east(2), me]);
   assert.equal(courier(s, "B1").flag, "A");
-  assert.equal(hp(s, "B1"), 4, "contact with the new tile");
+  // Its shield takes the fire on the new tile.
+  assert.deepEqual([hp(s, "B1"), courier(s, "B1").shieldHP], [5, 1]);
 });
 
 test("fire burns a unit once a round through the close two rounds on", () => {
@@ -853,7 +863,7 @@ test("a respawn and the supplies give exactly what is stated", () => {
   assert.equal(step("boosts")[0].movesLeft, 3);
   assert.equal(step("repairs", { hp: 2 })[0].hp, 4);
   assert.equal(step("repairs")[1], 1, "left at full HP");
-  assert.equal(step("ammoPacks", { ammo: 1 })[0].ammo, 8);
+  assert.equal(step("ammoPacks", { ammo: 1 })[0].ammo, kitStats.Glock.ammo);
   assert.equal(step("ammoPacks")[1], 1, "left at full ammo");
   assert.equal(step("pickups")[0].boxes, 1);
   assert.equal(step("pickups", { boxes: 2 })[1], 1);
@@ -1030,13 +1040,253 @@ test("a shove moves a line, drops cargo and can send a unit over a ledge", () =>
   assert.deepEqual(courier(done, "B1").pos, east(2));
   assert.deepEqual(courier(done, "A2").pos, east(3));
   assert.deepEqual(done.flags.A.at, east(1));
-  courier(s, "A2").shield = 1;
+  Object.assign(courier(s, "A2"), shieldUp);
   assert.equal(matchOptions(s).targets.shove, undefined);
   s = stage({}, { map: { voids: [east(2, 1)] }, place: { B1: east(1, 1) } });
   courier(s).pos = east(0, 1);
   s = play(s, "shove", { target: east(1, 1) });
   assert.deepEqual(courier(s, "B1").pos, east(2));
   assert.equal(hp(s, "B1"), 4);
+});
+
+test("a refused shove names what stands in the way", () => {
+  const refused = (s, target, reason) => {
+    assert.ok(!has(matchOptions(s).targets.shove ?? [], target ?? me), reason);
+    const at = target ? ` at ${JSON.stringify(target)}` : "";
+    assert.throws(() => playMatch(s, { action: "shove", target }), {
+      message: `No shove target${at}. ${reason}`,
+    });
+  };
+  const beside = (setup) => stage({}, { place: { B1: east(1) }, ...setup });
+  for (const [layer, what] of [
+    ["walls", "wall"],
+    ["voids", "gap"],
+    ["crates", "crate"],
+  ]) {
+    const s = beside({ map: { [layer]: [east(2)] } });
+    refused(s, east(1), `There is a ${what} behind B1.`);
+    // The only unit around needs no target.
+    refused(s, undefined, `There is a ${what} behind B1.`);
+  }
+  let s = beside();
+  Object.assign(courier(s, "B1"), shieldUp);
+  refused(s, east(1), "B1 has its shield up.");
+  refused(
+    beside({ others: { B1: { bot: "Stampede" } } }),
+    east(1),
+    "B1 is Stampede and holds its ground.",
+  );
+  // Further down the line the unit that is stuck is the one named, also when
+  // another unit can be shoved.
+  s = stage(
+    {},
+    {
+      map: { walls: [east(3)] },
+      place: { B1: east(1), A2: east(2), B2: south(1) },
+    },
+  );
+  refused(s, east(1), "There is a wall behind A2.");
+  assert.deepEqual(matchOptions(s).targets.shove, [south(1)]);
+  s = stage({}, { place: { A1: [22, 8], B1: [23, 8] } });
+  refused(s, [23, 8], "There is a map edge behind B1.");
+  // Over a ledge the tile below decides.
+  const ledge = (extra) => {
+    const up = stage(
+      {},
+      {
+        map: { voids: [east(2, 1)], ...extra },
+        place: { B1: east(1, 1) },
+      },
+    );
+    courier(up).pos = east(0, 1);
+    return up;
+  };
+  refused(
+    ledge({ crates: [east(2)] }),
+    east(1, 1),
+    "There is a crate below the gap behind B1.",
+  );
+  s = ledge();
+  courier(s, "B2").pos = east(2);
+  refused(s, east(1, 1), "B2 is below the gap behind B1.");
+  // A downed Last Bus partner stays on its tile.
+  s = stage({}, { mode: "escort", place: { A2: { pos: east(1), hp: 0 } } });
+  refused(s, east(1), "A2 is knocked out.");
+  // Diagonal neighbours and empty tiles are not beside you.
+  s = stage({}, { place: { B1: [me[0] + 1, me[1] + 1] } });
+  for (const target of [courier(s, "B1").pos, east(1)])
+    refused(s, target, "No unit beside you stands there.");
+  refused(s, undefined, "No unit is beside you.");
+  // A name is no tile, so nothing is said about the unit.
+  assert.throws(() => playMatch(s, { action: "shove", target: "B1" }), {
+    message: "Choose an available action and highlighted target.",
+  });
+});
+
+test("a refused aim says what keeps the weapon from the tile it names", () => {
+  const refused = (weapon, setup, target, reason) => {
+    const s = stage({ weapon }, setup);
+    courier(s).cooldowns = {};
+    assert.ok(!has(matchOptions(s).targets.use, target), weapon + reason);
+    assert.throws(() => playMatch(s, { action: "use", target }), {
+      message: `No use target at ${JSON.stringify(target)}. ${reason}.`,
+    });
+  };
+  const north = [me[0], me[1] - 1];
+  for (const weapon of weapons) {
+    // Boinger names a direction and has its own refusal.
+    if (weapon === "Boinger") continue;
+    const { range } = kitStats[weapon];
+    const { sight, shape, target } = gearFacts[weapon];
+    const near = { place: { B1: east(1) } };
+    refused(weapon, near, [me[0], 17], "It is not a tile of this map");
+    if (target[0] === "self") {
+      const reason = `${weapon} is used from your own tile. Leave target out`;
+      refused(weapon, {}, east(9), reason);
+      continue;
+    }
+    // Somebody is always in reach, so the action itself is open.
+    const open = { place: { B1: east(-1) } };
+    const cover = (layer, at) => ({ ...open, map: { [layer]: [at] } });
+    refused(weapon, open, me, "It is your own tile");
+    refused(
+      weapon,
+      open,
+      east(range + 1),
+      `It is ${range + 1} away. ${weapon} reaches ${range}`,
+    );
+    refused(weapon, cover("walls", east(2)), east(2), "There is a wall");
+    refused(weapon, cover("voids", east(2)), east(2), "There is a gap");
+    if (sight)
+      for (const [layer, what] of [
+        ["walls", "wall"],
+        ["voids", "gap"],
+        ["crates", "crate"],
+      ])
+        refused(
+          weapon,
+          cover(layer, east(1)),
+          east(2),
+          `A ${what} at ${JSON.stringify(east(1))} blocks the line`,
+        );
+    if (shape === "line")
+      refused(
+        weapon,
+        open,
+        [me[0] + 1, me[1] + 1],
+        `${weapon} reaches only straight north, east, south or west`,
+      );
+    if (!target.includes("rival")) continue;
+    refused(weapon, open, north, "Nobody stands there");
+    const mate = { place: { ...open.place, A2: north } };
+    refused(weapon, mate, north, `A2 is no target for ${weapon}`);
+    refused(
+      weapon,
+      open,
+      atFloor(north, 1),
+      `It is on L1. You are on L0, and ${weapon} stays on your floor`,
+    );
+  }
+  const mortar = stage({ weapon: "Mortar" });
+  assert.throws(() => playMatch(mortar, { action: "use" }), {
+    message: "Name one tile as target. options.targets.use lists them.",
+  });
+});
+
+test("a loaded Forklift is told what is below the gap, not that there is one", () => {
+  const upstairs = (extra, place) => {
+    const s = stage(
+      { utility: "Forklift" },
+      { mode: "escort", map: { voids: [east(1, 1)], ...extra }, place },
+    );
+    const a = courier(s);
+    const { id, name, kind, hp } = s.workers[0];
+    Object.assign(a, { pos: east(0, 1), carry: { id, name, kind, hp } });
+    s.workers[0].pos = null;
+    return s;
+  };
+  const target = east(1, 1);
+  const down = play(upstairs(), "use_utility", { target });
+  assert.deepEqual(down.workers[0].pos, east(1));
+  for (const [s, reason] of [
+    [upstairs({}, { A2: east(1) }), "A2 is below the gap"],
+    [upstairs({ crates: [east(1)] }), "There is a crate below the gap"],
+  ])
+    assert.throws(() => play(s, "use_utility", { target }), {
+      message: `No use_utility target at ${JSON.stringify(target)}. ${reason}.`,
+    });
+});
+
+test("a rival in range behind cover is named with the cover, before and after a refused shot", () => {
+  const s = stage(
+    { weapon: "Gauss" },
+    { map: { crates: [east(2)], walls: [south(1)] }, place: { B1: east(4) } },
+  );
+  courier(s).cooldowns = {};
+  const said = () => matchOptions(s).unavailable.use;
+  const none = "No foe in sight within 10";
+  const crate = `${none}. A crate at ${JSON.stringify(east(2))} blocks the line to B1`;
+  assert.equal(said(), crate);
+  assert.throws(() => playMatch(s, { action: "use", target: east(4) }), {
+    message: `No use target. ${crate}.`,
+  });
+  courier(s, "B2").pos = south(3);
+  assert.equal(
+    said(),
+    `${crate}. A wall at ${JSON.stringify(south(1))} blocks the line to B2`,
+  );
+  // Out of range, on the other floor or while recharging, cover is no reason.
+  courier(s, "B1").pos = east(13);
+  courier(s, "B2").pos = atFloor(south(3), 1);
+  assert.equal(said(), none);
+  courier(s, "B1").pos = east(4);
+  courier(s).cooldowns = { Gauss: 2 };
+  assert.equal(said(), "Gauss cooldown 2");
+  // Of two on one line, the nearer. With the utility in hand, the utility.
+  courier(s).cooldowns = {};
+  for (const [near, far] of [
+    ["walls", "crates"],
+    ["crates", "walls"],
+  ]) {
+    const both = stage(
+      { weapon: "Gauss", utility: "Magnet" },
+      {
+        map: { [near]: [east(1)], [far]: [east(2)] },
+        place: { B1: east(4) },
+      },
+    );
+    courier(both).cooldowns = {};
+    const what = { walls: "wall", crates: "crate" }[near];
+    assert.equal(
+      matchOptions(both).unavailable.use,
+      `${none}. A ${what} at ${JSON.stringify(east(1))} blocks the line to B1`,
+    );
+    courier(both).gear = "Magnet";
+    assert.doesNotMatch(matchOptions(both).unavailable.use, /blocks the line/);
+  }
+});
+
+test("Sprint sent as an action is answered with how to Sprint", () => {
+  assert.throws(() => playMatch(stage({}), { action: "sprint" }), {
+    message:
+      "Sprint is not an action. Send move_path with steps and allowSprint:true.",
+  });
+});
+
+test("a ground tile with its floor written out is refused with the way to write it", () => {
+  const s = stage({}, { place: { B1: east(1) } });
+  const { targets } = matchOptions(s);
+  assert.deepEqual(targets.shove, [east(1)]);
+  const others = Object.keys(targets).filter(
+    (action) => action !== "shove" && targets[action].some((p) => !p[2]),
+  );
+  assert.ok(others.length);
+  for (const action of ["shove", ...others]) {
+    const [x, y] = targets[action].find((p) => !p[2]);
+    assert.throws(() => playMatch(s, { action, target: [x, y, 0] }), {
+      message: `No ${action} target at [${x},${y},0]. Ground tiles are written [x,y], here [${x},${y}].`,
+    });
+  }
 });
 
 test("the kit check names what is missing with facts and fills nothing in", () => {
@@ -1049,8 +1299,14 @@ test("the kit check names what is missing with facts and fills nothing in", () =
       return true;
     },
   );
+  const map = makeArena();
   for (const { values, facts } of Object.values(kitChoices))
-    assert.equal(facts().split("\n").length, values.length);
+    assert.equal(facts(map).split("\n").length, values.length);
+  // Without a board the walk is the usual one, so the exception is named.
+  assert.equal(
+    kitChoices.bot.facts(),
+    kitChoices.bot.facts(map) + "\n" + paceFact,
+  );
   const kit = { bot: "Otto", weapon: "Arc", utility: "Portal" };
   assert.deepEqual(requireKit({ ...kit, name: "x" }), kit);
 });
@@ -1144,6 +1400,13 @@ test("a Boinger push over a ledge drops with fall damage and can knock out", () 
   assert.ok(
     matchStep(s, down).effects.some((e) => e.kind === "fall" && e.id === "B1"),
   );
+  // One HP is left after the fall, and fire on the landing tile takes it.
+  courier(s, "B1").hp = 4;
+  s.fires = [{ at: east(2), remaining: 2, burned: 0 }];
+  const burnt = play(s, "use", { target: east(1, 1) });
+  assert.match(burnt.lastEvent.message, /B1 lost 4 HP and was knocked out\./);
+  s.fires = [];
+  courier(s, "B1").hp = 5;
   // The tile below is taken, so the push is held. The damage still lands.
   courier(s, "B2").pos = east(2);
   const held = play(s, "use", { target: east(1, 1) });
@@ -1182,7 +1445,7 @@ test("a Boinger push is held by what is behind, a shield or Stampede, never the 
   assert.ok(!has(matchOptions(s).targets.use, east(1)));
   // A shield and Stampede stand firm and still lose HP.
   s = stage(boinger(), {
-    place: { B1: { pos: east(1), shield: 2 }, B2: south(1) },
+    place: { B1: { pos: east(1), ...shieldUp }, B2: south(1) },
     others: { B2: { bot: "Stampede" } },
   });
   assert.deepEqual(preview(s, east(1)), { at: east(1), hp: { B1: -2 } });
@@ -1287,7 +1550,7 @@ test("a shield stops every Stampede stomp and nothing is spent", () => {
   for (const action of ["trample", "use_utility", "east"]) {
     const drop = action === "east";
     let s = stage(big, {
-      place: { B1: { pos: east(1), shield: 1 } },
+      place: { B1: { pos: east(1), ...shieldUp } },
       others: { B1: { bot: "Dusty" } },
       map: drop ? { voids: [east(1, 1)] } : {},
     });
@@ -1300,15 +1563,31 @@ test("a shield stops every Stampede stomp and nothing is spent", () => {
     assert.deepEqual(courier(s), before);
     assert.deepEqual(courier(s, "B1").pos, east(1));
     // The same unit without its shield is stomped all three ways.
-    courier(s, "B1").shield = 0;
+    Object.assign(courier(s, "B1"), { shield: 0, shieldHP: 0 });
     s = play(s, action, drop ? {} : { target: east(1) });
     assert.equal(hp(s, "B1"), 0, action);
   }
-  // Other damage still goes through a shield.
+  // A shot meets the shield instead.
   let s = stage(
     { weapon: "Glock" },
-    { place: { B1: { pos: east(1), shield: 2 } } },
+    { place: { B1: { pos: east(1), ...shieldUp } } },
   );
   s = play(s, "use", { target: east(1) });
-  assert.equal(hp(s, "B1"), 4);
+  assert.deepEqual([hp(s, "B1"), courier(s, "B1").shieldHP], [5, 0]);
+});
+
+test("a wait in turns is worded for any number", () => {
+  const texts = [0, 1, 2, 3, 4, 5].map((cooldown) => readyText({ cooldown }));
+  assert.deepEqual(texts, [
+    "next turn",
+    "1st turn",
+    "2nd turn",
+    "3rd turn",
+    "4th turn",
+    "5th turn",
+  ]);
+  assert.match(
+    gearFacts.Gauss.effect,
+    new RegExp(readyText({ cooldown: kitStats.Gauss.warmup })),
+  );
 });

@@ -10,15 +10,25 @@ import {
 } from "./modes/ctf.js";
 import { has, same, distance, floorOf, offset, atFloor } from "./board.js";
 import { inside } from "./board-size.js";
+import { noAction } from "./movement-budget.js";
 import { throwDamage } from "./catalog.js";
 import { cardinal } from "./units.js";
 import { airRoutes } from "./air-paths.js";
 import { clearLine } from "./patrol.js";
-import { isRadial, areaHits, punchLine } from "./match-area.js";
+import { isRadial, areaHits, areaTiles, punchLine } from "./match-area.js";
 import { headings } from "./ground.js";
-import { jump as hop, kitStats, trampleCooldown } from "./match-kit.js";
+import {
+  jump as hop,
+  kitStats,
+  shieldLocks,
+  shieldUp,
+  stopsAtShield,
+  trampleCooldown,
+} from "./match-kit.js";
 import { shell } from "./blast.js";
 import { cargoNames } from "./modes/scenarios.js";
+import { noBreak, noTarget, noGearTarget } from "./gear-facts.js";
+import { coverNote } from "./match-aim.js";
 import {
   hitAt,
   burn,
@@ -30,10 +40,12 @@ import {
   floorTile,
   contact,
   sever,
+  pushLine,
   pushPlan,
   push,
   load,
   unload,
+  wound,
 } from "./match-world.js";
 
 const gearFlights = ["Jetpack", "Portal", "Grapple"];
@@ -72,9 +84,104 @@ export function actionTargets(s, a) {
   return t;
 }
 
+const cooldown = (a, key) =>
+  a.cooldowns[key] &&
+  `${key[0].toUpperCase() + key.slice(1)} cooldown ${a.cooldowns[key]}`;
+// What keeps gear from being used wherever its owner stands, or nothing.
+function gearBlock(s, a, gear) {
+  if (a.cooldowns[gear]) return cooldown(a, gear);
+  if (kitStats[gear].ammo && !a.ammo) return "No ammo";
+  if (shieldLocks(a, gear)) return "Locked while your shield is up";
+  if (gear === "Jetpack" && !a.jetCharges) return "No charges";
+  if (gear === "Double") {
+    if (!a.trail.length) return "No step walked or climbed yet";
+    if (s.doubles.some((d) => d.owner === a.id && d.pos))
+      return "Your decoy is still out";
+  }
+}
+// The gear an action would use right now, or nothing while it is blocked.
+export function readyGear(s, a, action) {
+  const gear = { use: a.gear, use_utility: a.utility }[action];
+  return gear && !gearBlock(s, a, gear) ? gear : undefined;
+}
+// Why an action of this kit has no entry in targets. Every such action is
+// either there or here. gearTargets applies the same gearBlock.
+export function unavailableActions(s, a, targets) {
+  const gears = [a.gear, a.utility];
+  const facts = {
+    mode: s.mode,
+    loaded: !!a.carry,
+    alone: !s.seats.some((u) => u !== a && u.team === a.team),
+  };
+  const why = (gear, reason) =>
+    gearBlock(s, a, gear) ?? noGearTarget(gear, facts, reason);
+  const reasons = {
+    use: () =>
+      why(a.gear) +
+      (readyGear(s, a, "use") === a.weapon
+        ? coverNote(s, a, a.weapon, foesOf(s, a))
+        : ""),
+    use_utility: () => why(a.utility),
+    break: () =>
+      kitStats[a.gear].breakage
+        ? (gearBlock(s, a, a.gear) ?? noTarget.break)
+        : noBreak(a.gear),
+    ...(gears.includes("Forklift") && {
+      throw: () => why("Forklift", a.carry ? noTarget.throw : noTarget.empty),
+    }),
+    ...(a.bot === "Reboot" && { special: () => noTarget.special }),
+    ...(a.bot === "Faxwell" && { grapple: () => noGearTarget("Grapple") }),
+    ...(a.bot === "Stampede" && {
+      trample: () => cooldown(a, "trample") ?? noTarget.trample,
+    }),
+    ...(a.bot === hop.bot && {
+      jump: () => cooldown(a, "jump") ?? noGearTarget(hop.path),
+    }),
+  };
+  return Object.fromEntries(
+    Object.entries(reasons)
+      .filter(([action]) => !targets[action])
+      .map(([action, reason]) => [
+        action,
+        a.actionsLeft ? reason() : noAction(a),
+      ]),
+  );
+}
+// Why the unit on a tile cannot be shoved. Without a tile, why nobody can.
+export function shoveRefusal(s, a, target) {
+  const blocked = cardinal.flatMap((d) => {
+    const p = offset(a.pos, d);
+    return unitAt(s, p) && (!target || same(p, target))
+      ? [pushLine(s, p, d).blocked + "."]
+      : [];
+  });
+  if (!target)
+    return `No shove target. ${blocked.join(" ") || "No unit is beside you."}`;
+  return `No shove target at ${JSON.stringify(target)}. ${blocked[0] ?? "No unit beside you stands there."}`;
+}
+// Everyone a one-target weapon can aim at. A decoy belongs to nobody.
+const isFoe = (a, u) => u.hp && u.team !== a.team && u.kind !== "worker";
+const foesOf = (s, a) => occupied(s).filter((u) => isFoe(a, u));
+// The ids of those the courier's weapon could aim at or hit from its tile now.
+// A shell lands a round later, so a Mortar names nobody.
+export function weaponFoes(s, a) {
+  const gear = a.weapon;
+  if (!a.actionsLeft || kitStats[gear].splash) return [];
+  const uses = [];
+  gearTargets(s, a, gear, (key, p) => key === "use" && uses.push(p));
+  if (!uses.length) return [];
+  let tiles = uses;
+  if (isRadial(gear)) tiles = areaTiles(s, { gear, pos: a.pos });
+  if (gear === "Boinger")
+    tiles = cardinal.flatMap((d) => punchLine(s, a.pos, d));
+  return foesOf(s, a)
+    .filter((u) => has(tiles, u.pos))
+    .map((u) => u.id);
+}
+
 function gearTargets(s, a, gear, add) {
+  if (gearBlock(s, a, gear)) return;
   const kit = kitStats[gear];
-  if (a.cooldowns[gear] || (kit.ammo && !a.ammo)) return;
   if (kit.breakage)
     for (const p of s.crates) if (adjacent(a.pos, p)) add("break", p);
   if (gear === "Bubble" || isRadial(gear)) add("use", a.pos);
@@ -89,7 +196,6 @@ function flights(s, a, gear) {
       ...cardinal.map(([x, y]) => offset(a.pos, [x * 2, y * 2])),
       atFloor(a.pos, 1 - floorOf(a.pos)),
     ].filter((p) => open(s, p));
-  if (gear === "Jetpack" && !a.jetCharges) return [];
   return airLandings(s, a, gear);
 }
 function airLandings(s, a, gear) {
@@ -179,11 +285,6 @@ function throughSight(s, a, gear, add) {
     return;
   }
   if (gear === "Double" || gear === "Mortar") {
-    if (
-      gear === "Double" &&
-      (!a.trail.length || s.doubles.some((d) => d.owner === a.id && d.pos))
-    )
-      return;
     for (let x = -range; x <= range; x++)
       for (let y = -range; y <= range; y++) {
         if ((!x && !y) || Math.abs(x) + Math.abs(y) > range) continue;
@@ -201,7 +302,7 @@ function throughSight(s, a, gear, add) {
     if (!u.hp || u === a || !visible(u.pos)) continue;
     if (gear === "Transpose") {
       if (u.bot !== "Stampede") add("use", u.pos);
-    } else if (u.team !== a.team && u.kind !== "worker") add("use", u.pos);
+    } else if (isFoe(a, u)) add("use", u.pos);
   }
 }
 export function interact(s, a, action, p) {
@@ -237,14 +338,15 @@ export function interact(s, a, action, p) {
       return target.name + " is confused.";
     case "special":
       a.hp = Math.min(a.maxHP, a.hp + 3);
-      a.shield = 2;
+      Object.assign(a, shieldUp);
       a.resetReady = false;
       return "Factory reset.";
     case "shove":
     case "throw": {
       const d = [Math.sign(p[0] - a.pos[0]), Math.sign(p[1] - a.pos[1])];
       const moves = pushPlan(s, surface(s, p), d);
-      let message = "Moved the line.";
+      const from = moves.map(({ u }) => u.pos);
+      let message;
       if (action === "throw") {
         // The push plan keeps references to the units, farthest first. Claim
         // the landing before a disabled carrier looks for a free drop tile.
@@ -257,9 +359,12 @@ export function interact(s, a, action, p) {
         unload(s, a, p, throwDamage);
       }
       push(s, moves);
+      if (action === "shove")
+        message = moves
+          .map((m, i) => m.u.id + " " + landed(m.u, from[i], m.fatalFall))
+          .join(" ");
       const slid = s.lastEvent.slides?.map(
-        ({ id, path }) =>
-          ` ${s.seats.find((u) => u.id === id).name} slid ${path.length} tiles.`,
+        ({ id, path }) => ` ${id} slid ${path.length} tiles.`,
       );
       return message + (slid?.join("") ?? "");
     }
@@ -272,6 +377,7 @@ export function interact(s, a, action, p) {
   }
   const gear = action === "use_utility" ? a.utility : a.gear,
     kit = kitStats[gear];
+  const strike = stopsAtShield(gear) ? damage : wound;
   if (kit.ammo) a.ammo--;
   if (kit.cooldown) a.cooldowns[gear] = kit.cooldown;
   if (action === "break") {
@@ -281,7 +387,7 @@ export function interact(s, a, action, p) {
   if (gearFlights.includes(gear)) {
     if (gear === "Jetpack") a.jetCharges--;
     return gear + " at " + p + "." + jump(s, a, p, gear);
-  } else if (gear === "Bubble") a.shield = 2;
+  } else if (gear === "Bubble") Object.assign(a, shieldUp);
   else if (gear === "Hotfix") {
     const healed = Math.min(kit.heal, target.maxHP - target.hp);
     target.hp += healed;
@@ -328,60 +434,62 @@ export function interact(s, a, action, p) {
         if ((v.team || v.kind === "double") && adjacent(u.pos, v.pos))
           circuit.add(v);
     for (const v of circuit) {
-      const hp = v.hp;
       const cargo = (v.flag || v.parcel) && cargoNames[s.mode];
-      damage(s, v, kit.damage);
-      // Knockouts already drop cargo before the unit leaves its tile.
-      if (cargo && v.hp < hp) {
+      // Knockouts already drop cargo before the unit leaves its tile. A shield
+      // that took it all keeps the cargo in hand.
+      if (strike(s, v, kit.damage) && cargo) {
         if (v.hp) dropCargo(s, v);
         drops.push(v.id + " dropped the " + cargo + ".");
       }
     }
     if (drops.length) return "Arc at " + p + ". " + drops.join(" ");
-  } else if (gear === "Boinger") return punch(s, a, p, kit.damage);
+  } else if (gear === "Boinger") return punch(s, a, p, kit.damage, strike);
   else if (isRadial(gear)) {
     const hits = areaHits(s, a, occupied(s));
-    for (const u of hits) damage(s, u, kit.damage);
+    for (const u of hits) strike(s, u, kit.damage);
     return (
       gear + " · " + (hits.length === 1 ? "1 hit." : hits.length + " hits.")
     );
   } else {
-    damage(s, target, kit.damage);
-    if (kit.stun && target.hp)
+    if (strike(s, target, kit.damage) && kit.stun && target.hp)
       target.stun = Math.max(target.stun ?? 0, kit.stun);
   }
   return gear + " at " + p + ".";
 }
+// Where a push left a unit.
+const landed = (u, from, fatalFall) =>
+  !u.hp
+    ? fatalFall
+      ? "was knocked out by the fall."
+      : "was knocked out."
+    : same(u.pos, from)
+      ? "held its ground."
+      : u.aboard
+        ? "boarded the bus."
+        : floorOf(u.pos) !== floorOf(from)
+          ? `fell to ${u.pos}.`
+          : `was pushed to ${u.pos}.`;
 // Every unit on the line takes the hit. Then each survivor is pushed one tile
 // on, the far one first so the near one has room. Each push is a shove of that
 // unit alone: a shield, Stampede or anything behind it holds it in place, and
 // a ledge drops it with its fall damage.
-function punch(s, a, p, n) {
+function punch(s, a, p, n, strike) {
   const d = [Math.sign(p[0] - a.pos[0]), Math.sign(p[1] - a.pos[1])];
   const struck = punchLine(s, a.pos, d).flatMap((at) => {
     const u = unitAt(s, at);
     return u?.hp ? [{ u, from: at, hp: u.hp }] : [];
   });
-  for (const { u } of struck) damage(s, u, n);
+  for (const { u } of struck) strike(s, u, n);
   for (const hit of [...struck].reverse()) {
     const plan = hit.u.hp && pushPlan(s, hit.u.pos, d);
     if (plan?.length !== 1) continue;
-    hit.fall = plan[0].fall;
     push(s, plan);
+    hit.fatalFall = plan[0].fatalFall;
   }
   // The loss counts the fall and anything on the landing tile too.
   const hits = struck.map(
-    ({ u, from, hp, fall }) =>
-      `${u.id} lost ${hp - u.hp} HP and ` +
-      (!u.hp
-        ? fall
-          ? "was knocked out by the fall."
-          : "was knocked out."
-        : same(u.pos, from)
-          ? "held its ground."
-          : floorOf(u.pos) !== floorOf(from)
-            ? `fell to ${u.pos}.`
-            : `was pushed to ${u.pos}.`),
+    ({ u, from, hp, fatalFall }) =>
+      `${u.id} lost ${hp - u.hp} HP and ` + landed(u, from, fatalFall),
   );
   const dir = headings[cardinal.findIndex((c) => same(c, d))];
   return `Boinger ${dir} · ${hits.join(" ") || "Nobody there."}`;
@@ -396,6 +504,6 @@ function jump(s, a, p, kind) {
   park(s, line(s, a));
   const impact = victim ? stomp(s, stompPlan(s, a, victim, path)) : "";
   a.pos = p;
-  contact(s, a);
-  return impact;
+  const effect = contact(s, a);
+  return impact + (effect ? " " + effect + "." : "");
 }

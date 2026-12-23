@@ -1,3 +1,4 @@
+import { genres } from "./foundry/recipes.js";
 import { scenarios, isCoop } from "./modes/scenarios.js";
 import { $, safe, icon } from "./ui.js";
 import { ArrowUpRight, Download, Microscope } from "lucide";
@@ -8,7 +9,7 @@ const modes = {
   ...scenarios,
   hill: "Hill",
   dom: "Domination",
-  ctf: "Capture the Flag",
+  ctf: genres.ctf,
   escort: "Last Bus",
 };
 const format = (g) =>
@@ -67,7 +68,7 @@ function detail(g) {
     r = g.shadow;
   return `<a href="/community?research">← All matches</a>
  <h2>${modes[g.mode]} · ${safe(g.map)}</h2>
- <p>${stamp(g)} · ${format(g)} · ${g.coverage} · ${g.rounds} rounds · ${replay(g)}</p>
+ <p>${stamp(g)} · ${format(g)} · ${g.coverage} · ${g.rounds} rounds · interface ${g.interface} · ${replay(g)}</p>
  <h3>Replay highlights</h3><div class="lab-moments">${g.moments.map((m) => `<div><small>${m.kind}</small><b>${safe(m.title)}</b><span>${m.seqs.map((n) => replay(g, n)).join(" ")}</span></div>`).join("") || "No matching events."}</div>
  ${
    g.checkpoints?.length
@@ -158,6 +159,7 @@ async function start() {
     Map: (g) => g.map,
     Source: (g) => g.source,
     Group: (g) => g.coverage,
+    Interface: (g) => "Interface " + g.interface,
     Build: (g) =>
       g.build?.start
         ? !g.build.finish

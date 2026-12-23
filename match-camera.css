@@ -1,0 +1,16 @@
+/* The coordinates along the edge are for playing. They only slide about under
+   a camera that moves by itself. */
+.on-air .board-guide {
+  display: none;
+}
+/* A picture that fills the frame has no edge to stop at. The hosts and lines
+   lie on top, and the camera keeps the play clear of them. It stays that size
+   when the viewer takes over, or the picture would jump. */
+.watching.has-pilot .board-frame:has(#mp-booth:not([hidden])) #mp-board {
+  padding-bottom: 0;
+}
+.match-screen:not(.on-air) #mp-on-air {
+  background: #111b2c;
+  color: white;
+  border-color: #111b2c;
+}

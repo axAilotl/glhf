@@ -1,13 +1,18 @@
 import { clipLink } from "./clip-link.js";
-import { highlights } from "./highlight-picks.js";
+import { highlights, playOfMatch, rankedPlays } from "./highlight-picks.js";
 import { replayLog } from "./match-log.js";
-import { spokenLine } from "./match-radio.js";
 import { music } from "./mixer.js";
 import { matchStep } from "./match-pace.js";
-import { coatFrames, coatMatch } from "./slime-coat.js";
+import { replayCards } from "./replay-cards.js";
+import { replayClock } from "./replay-clock.js";
+import { replayMoments } from "./replay-moments.js";
+import { directReplay, pace } from "./replay-plan.js";
+import { traceFrames } from "./battle-marks.js";
 import { History, Download, Trash2, Play, Link2 } from "lucide";
 import { show, icon, toast, safe, modal, $ } from "./ui.js";
 import { matchFrames, normalizeMatchTape } from "./match-tape.js";
+import { spokenLine } from "./match-view.js";
+import { voiceRate } from "./speech-time.js";
 import { share, openLinks } from "./sharing.js";
 import { matchModes as modes } from "./arenas.js";
 import { renderMatch, closeMatch } from "./match-screen.js";
@@ -102,25 +107,6 @@ export async function matchLibrary(watch) {
     }
   };
 }
-function moments(frames) {
-  return frames.flatMap((s, index) => {
-    const before = frames[index - 1],
-      e = s.lastEvent;
-    let label;
-    if (!e) label = "Start";
-    else if (e.timeout) label = e.seat + " timeout";
-    else if (e.action === "dispatch") label = "Dispatch";
-    else if (e.action === "handoff") label = "Handoff";
-    else if (e.action === "drop") label = "Drop cargo";
-    else if (s.aboard !== before.aboard) label = s.aboard + "/4 aboard";
-    else if (s.score.A !== before.score.A || s.score.B !== before.score.B)
-      label = s.score.A + " – " + s.score.B;
-    else if (e.announcement) label = e.announcement;
-    else if (e.note) label = e.note;
-    else if (s.phase === "ended") label = "Finish";
-    return label ? [{ index, label }] : [];
-  });
-}
 // Show the whole play, then leave a beat after anything but a footstep.
 function frameMs(before, frame) {
   const e = frame.lastEvent;
@@ -131,10 +117,31 @@ function frameMs(before, frame) {
   );
 }
 
+// Broadcast is the way to watch. Every turn is there for study.
+const viewKey = "glhf-replay-view";
+function savedView() {
+  try {
+    return localStorage.getItem(viewKey) === "every" ? "every" : "broadcast";
+  } catch {
+    return "broadcast";
+  }
+}
+function saveView(view) {
+  try {
+    localStorage.setItem(viewKey, view);
+  } catch {
+    // Private browsing may refuse. The choice still holds for this recording.
+  }
+}
+const minutes = (ms) =>
+  Math.floor(ms / 60000) +
+  ":" +
+  String(Math.floor(ms / 1000) % 60).padStart(2, "0");
+
 export function watchMatch(
   tape,
   exit,
-  { url, step = 0, reel, position = 0, speed = 1 } = {},
+  { url, step = 0, reel, position = 0, speed = 1, view = savedView() } = {},
 ) {
   const clip = reel?.[position].clip;
   const clips = reel ?? highlights(tape).map((clip) => ({ tape, url, clip }));
@@ -148,31 +155,45 @@ export function watchMatch(
       reel: clips,
       position: index,
       speed: replay.speed,
+      view: replay.view,
     });
   }
   function full(step) {
     cancelTimer();
-    watchMatch(tape, exit, { url, step, speed: replay.speed });
+    watchMatch(tape, exit, {
+      url,
+      step,
+      speed: replay.speed,
+      view: replay.view,
+    });
   }
-  const frames = coatFrames(matchFrames(tape), coatMatch);
+  const frames = traceFrames(matchFrames(tape));
   const { theme } = tape.initial.board;
-  let timer;
+  const jumps = clip ? [] : replayMoments(frames);
+  let timer, plan, clock, stay, cards;
+  // Whether this viewer has watched to the result.
+  let seen = false;
   function cancelTimer() {
     clearTimeout(timer);
     timer = undefined;
   }
-  function autoCut() {
-    const done = replay.waitForBooth();
-    if (!done) return playClip(position + 1);
-    // The voice rate caps at 1.2× even on a 4× reel. Allow the reply to
-    // finish, with a timeout in case the browser stalls decoding audio.
-    const fallback = setTimeout(() => playClip(position + 1), 20000);
-    timer = fallback;
-    done.then(() => {
-      if (timer === fallback) playClip(position + 1);
+  // Go on once a voice is done, or at the latest after `ms`, in case the
+  // browser stalls decoding audio.
+  function after(voice, ms, next) {
+    if (!voice) return next();
+    const fallback = (timer = setTimeout(next, ms));
+    voice.then(() => {
+      if (timer !== fallback) return;
+      cancelTimer();
+      next();
     });
   }
+  // The voice rate caps at 1.2× even on a 4× reel. Allow the reply to finish.
+  const heardOut = (next) => after(replay.waitForBooth(), 20000, next);
+  const autoCut = () => heardOut(() => playClip(position + 1));
+  const plays = rankedPlays(tape);
   const replay = {
+    frames,
     index: 0,
     start,
     clip,
@@ -180,13 +201,106 @@ export function watchMatch(
     position,
     total: clip?.end ?? frames.length - 1,
     speed,
+    view,
     radioMs: 0,
     boothMs: 0,
+    // The last play counts as playing until all of it has been seen. Only then
+    // is the replay `finished`. Paused in between, it is `held` there.
     playing: !!clip,
-    moments: clip ? [] : moments(frames),
+    finished: false,
+    held: false,
+    // While the best play of the match is shown a second time.
+    again: false,
+    // The list beside a broadcast must not give the result away.
+    get moments() {
+      const told = seen || this.view === "every";
+      return jumps.map(({ index, label, blind }) => ({
+        index,
+        label: told ? label : blind,
+      }));
+    },
     ...replayLog(tape, frames, clip),
     get before() {
       return frames[this.index - 1];
+    },
+    // This frame's part of the plan. Nothing in Every turn.
+    get cue() {
+      return plan?.entries[this.index];
+    },
+    // Fast or slow motion belongs to playing. A single step has its own pace.
+    get moving() {
+      return this.playing || this.finished ? this.cue : undefined;
+    },
+    get hurry() {
+      return !!this.moving?.hurry;
+    },
+    // The stretch of this step that runs in slow motion. The second look at the
+    // best play has its own.
+    get slow() {
+      return this.again ? this.cue.replay : this.moving?.slow;
+    },
+    get tempo() {
+      return this.moving ? stay.tempo : this.speed;
+    },
+    get progress() {
+      if (!plan) return this.index + "/" + this.total;
+      const { starts, total } = plan;
+      const at = this.playing
+        ? clock.position(this.index, performance.now())
+        : this.finished
+          ? total
+          : starts[this.index];
+      return minutes(at) + " / " + minutes(total);
+    },
+    // How long the words of the hosts can stay, before a big play or the next of
+    // their words takes them down.
+    get untilNext() {
+      if (!plan) return Infinity;
+      const { entries, starts } = plan;
+      const next = entries.findIndex(
+        ({ size, say, captions }, i) =>
+          i > this.index &&
+          i <= this.total &&
+          (size > 1 || [...say, ...captions].some((c) => c.host)),
+      );
+      const now = clock.position(this.index, performance.now());
+      return next < 0 ? Infinity : (starts[next] - now) / this.speed;
+    },
+    // The radio says which voices can be heard. Plan again when that changes.
+    channels: [],
+    // Without a radio there is nobody to wait for.
+    waitForBooth() {},
+    hears(channels) {
+      if (channels.join() === this.channels.join()) return;
+      this.channels = channels;
+      this.direct();
+    },
+    direct() {
+      const { channels } = this;
+      plan =
+        this.view === "broadcast"
+          ? directReplay(frames, {
+              plays,
+              log: this.log,
+              channels,
+              clip,
+              speed: this.speed,
+              calm: matchMedia("(prefers-reduced-motion: reduce)").matches,
+            })
+          : undefined;
+      clock =
+        plan &&
+        replayClock(plan, {
+          last: this.total,
+          speed: this.speed,
+          voiced: voiceFrames,
+        });
+    },
+    watchAs(next) {
+      this.view = next;
+      saveView(next);
+      this.direct();
+      draw(this.index);
     },
     seek(i, id) {
       if (clip && (i < start || i > this.total)) return full(i);
@@ -202,17 +316,24 @@ export function watchMatch(
       draw(next, next === this.index + 1);
     },
     toggle() {
+      const { index, held } = this;
+      const last = index === this.total;
       this.playing = !this.playing;
-      draw(this.playing && this.index === this.total ? start : this.index);
+      if (this.playing) return draw(last && !held ? start : index, held);
+      draw(index);
+      this.held = last;
     },
     rate(speed) {
       this.speed = speed;
+      this.direct();
       draw(this.index);
     },
   };
   const voiceFrames = new Set(replay.log.filter(spokenLine).map((c) => c.seq));
   const controls = {
     replay,
+    best: playOfMatch(frames, plays),
+    start: () => replay.toggle(),
     highlights: () => playClip(0),
     ...(frames[0].seats.every((s) => s.model) && {
       turnReport: async () => {
@@ -246,19 +367,35 @@ export function watchMatch(
   };
   function draw(i, advance = false) {
     cancelTimer();
-    replay.index = Math.max(
+    const from = Math.max(
       start,
       Math.min(replay.total, Number.isInteger(i) ? i : 0),
     );
+    const now = performance.now();
+    const goesOn = plan && advance && replay.playing;
+    if (!goesOn) clock?.stop();
+    replay.again = replay.held = false;
+    const was = replay.index;
+    replay.index = goesOn ? clock.through(from, now) : from;
+    stay = clock?.stay(from, replay.index, now);
     const frame = frames[replay.index];
-    replay.finished =
-      advance && replay.playing && replay.index === replay.total;
-    const cut =
-      replay.index === replay.total && clip && position + 1 < clips.length;
-    if (replay.index === replay.total && !cut) replay.playing = false;
+    // The board is past a step that is played again. Take it back first.
+    controls.frames =
+      replay.index > from
+        ? frames.slice(from, replay.index + 1)
+        : advance && from === was
+          ? [replay.before, frame]
+          : undefined;
+    const last = replay.index === replay.total;
+    const cut = last && clip && position + 1 < clips.length;
+    // Without a plan the result only waits for the board.
+    replay.finished = last && !cut && !plan && replay.playing;
+    if (last && !cut && !plan) replay.playing = false;
     replay.animated = advance || replay.playing;
     music(replay.playing, theme);
-    renderMatch(frame, controls);
+    show(frame);
+    const next = cut ? autoCut : () => draw(replay.index + 1, true);
+    if (plan) return perform(from, now, frame, cut, next);
     if (!replay.playing) return;
     // Let the action run under commentary. Hold only the time the hosts
     // still need before the next voice cue. Paused frames show both lines.
@@ -268,7 +405,7 @@ export function watchMatch(
       hold = Math.max(1200, hold - frameMs(frames[j - 1], frames[j]));
     }
     timer = setTimeout(
-      cut ? autoCut : () => draw(replay.index + 1, true),
+      next,
       Math.max(
         clip && replay.index === start
           ? 650
@@ -278,6 +415,53 @@ export function watchMatch(
       ) / replay.speed,
     );
   }
+  // Keep to the plan. Before a big play, hear the last call out.
+  function perform(from, began, frame, cut, next) {
+    // Drawing may have told the director which voices can be heard.
+    if (!clock.counting) stay = clock.stay(from, replay.index, began);
+    const ms = Math.max(0, began + stay.ms - performance.now());
+    if (!replay.playing) return;
+    const wait = replay.cue.gate && !cut;
+    // The last play has landed and the hosts have had their say. Now the result
+    // may cover the board.
+    const finish = () => {
+      replay.again = replay.playing = replay.animated = false;
+      replay.finished = true;
+      controls.frames = undefined;
+      music(false, theme);
+      show(frame);
+    };
+    const done = () => {
+      if (replay.index === replay.total && !cut) return heardOut(finish);
+      after(
+        wait && replay.waitForCall(),
+        pace.hold / voiceRate(replay.speed),
+        () => {
+          if (wait) clock.stop();
+          next();
+        },
+      );
+    };
+    timer = setTimeout(
+      replay.cue.replay ? () => lookAgain(frame, done) : done,
+      cut ? Math.max(ms, 1900 / replay.speed) : ms,
+    );
+  }
+  // An instant replay runs the step on the board once more.
+  function lookAgain(frame, done) {
+    const ends = performance.now() + replay.cue.replay.ms / replay.speed;
+    replay.again = true;
+    controls.frames = [replay.before, frame];
+    show(frame);
+    timer = setTimeout(done, ends - performance.now());
+  }
+  function show(frame) {
+    seen ||= replay.finished;
+    renderMatch(frame, controls);
+    cards ??= replayCards(document.querySelector(".board-frame"));
+    cards.update(frame, replay.cue, replay);
+  }
   closeMatch();
+  replay.direct();
   draw(clip ? start : step);
 }

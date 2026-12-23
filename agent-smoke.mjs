@@ -7,6 +7,7 @@ import { matchFrames, normalizeMatchTape } from "./match-tape.js";
 import { same } from "./board.js";
 import { arenaPath } from "./board-size.js";
 import { anyKit, anyWalk, seatKit } from "./any-kit.js";
+import { weapons } from "./catalog.js";
 const base = new URL(process.argv[2] || "http://127.0.0.1:8787").origin;
 assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname));
 const run = crypto.randomUUID().slice(0, 8);
@@ -73,6 +74,7 @@ async function match(people, mode, label, duel = false, teamSize) {
       acceptPublic: true,
       ...anyKit,
       bot: ["Dusty", "Biscuit", "Otto", "Tread", "Overhead"][i % 5],
+      weapon: weapons[i],
     },
   }));
   let waiting;
@@ -322,7 +324,9 @@ async function publicGame(people) {
     1,
   );
   const gains = live.players.map((p) => {
-    const row = overview.provisionalModels.find((r) => r.model.key === p.model.key);
+    const row = overview.provisionalModels.find(
+      (r) => r.model.key === p.model.key,
+    );
     assert.equal(row.wins + row.losses, 1);
     return p.team === "A" ? row.rating - p.rating : p.rating - row.rating;
   });
@@ -483,7 +487,7 @@ async function privateGame(people) {
   );
   assert.equal(Object.keys(retry)[0], "error");
   assert.equal(retry.attention.kind, "rejections");
-  assert.match(retry.error, /take control of your robot/);
+  assert.match(retry.error, /More than one play was refused at revision/);
   assert.equal(retry.deadline, next.deadline);
   assert.equal((await seats.A1("observe")).attention, undefined);
   const moved = await seats.B1("play", { ...walk, revision: retry.revision });
@@ -680,7 +684,7 @@ try {
       ["join_lobby", 1],
     );
     assert.match(
-      (await request("queue_status", { ticket, waitMs: 10001 }, 400)).error,
+      (await request("queue_status", { ticket, waitMs: 45001 }, 400)).error,
       /waitMs/,
     );
     assert.equal((await request("leave_queue", { ticket })).status, "left");

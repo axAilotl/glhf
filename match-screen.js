@@ -31,6 +31,7 @@ import {
   titleBar,
   mission,
   activeLabel,
+  showProgress,
   syncPlayback,
   endControls,
   caption,
@@ -38,8 +39,12 @@ import {
   badge,
 } from "./match-hud.js";
 import { single, controls, createChat, actionName } from "./match-controls.js";
+import { noTargets } from "./gear-status.js";
 import { createResults } from "./match-result.js";
+import { matchCamera } from "./match-camera.js";
 import { matchEffects } from "./match-sound.js";
+import { asShown } from "./match-vitals.js";
+import { returnNote } from "./match-return.js";
 import "./match-screen.css";
 
 // Spectators and replays open on both floors. A player opens on their own floor
@@ -141,6 +146,7 @@ function createScreen(initial) {
     point,
     cancelSweep,
     press,
+    health,
     manualDeck = false;
   let floor =
     initial.board.floors > 1 && (!initial.selfSeat || savedFloors() === BOTH)
@@ -151,18 +157,33 @@ function createScreen(initial) {
     if (floor !== BOTH) floor = floorOf(p);
   };
   const results = createResults();
-  const viewport = createViewport($("#mp-board"), initial.board, {
-    inspect,
-    hover,
-    focusChanged: (id) => {
-      follow = id;
+  const viewport = createViewport(
+    $("#mp-board"),
+    initial.board,
+    {
+      inspect,
+      hover,
+      focusChanged: (id) => {
+        follow = id;
+      },
+      stepped(before, after) {
+        const { hurry, tempo, slow } = api.replay ?? {};
+        // Footsteps would rattle. Every play worth hearing has its full time.
+        if (!hurry) matchEffects(before, after, 0, tempo, slow);
+        if (!after.selfSeat) chat.stepped(before, after);
+      },
+      // Watching a broadcast, the panel pays out a hit when the board does. An
+      // instant replay doesn't take it back.
+      showed(run, clock) {
+        const { cue, again } = api.replay ?? {};
+        if (cue && !again) panel(asShown(state, run, clock, cue.at));
+      },
+      settled: () => results.settled(state, api),
+      grabbed: () => broadcast.release(),
     },
-    stepped(before, after) {
-      matchEffects(before, after);
-      if (!after.selfSeat) chat.stepped(before, after);
-    },
-    settled: () => results.settled(state, api),
-  });
+    { watching: !initial.selfSeat },
+  );
+  const broadcast = matchCamera(viewport, main);
   const chat = createChat({
     send: (args) => api.say(args),
     ping: (p) => {
@@ -173,7 +194,10 @@ function createScreen(initial) {
     mute: refreshMessages,
     focus: (at) => center(at),
   });
-  const interval = setInterval(() => clock(state), 210);
+  const interval = setInterval(() => {
+    clock(state);
+    if (api.replay) showProgress($("#mp-playback"), api.replay);
+  }, 210);
   const routes = () => (canMove && !aim && !ping ? state.options.routes : []);
   const choicesFor = (key) =>
     boardTargets(me, state.options, occupied(state), key);
@@ -213,6 +237,7 @@ function createScreen(initial) {
   }
   function center(at, id) {
     if (!at) return;
+    broadcast.release();
     if (id || api.replay) manualDeck = !id;
     goTo(at);
     viewport.lookAt(at, id);
@@ -403,7 +428,10 @@ function createScreen(initial) {
     )
       return submit({ action: key, target: t[0] });
     const options = choicesFor(key);
-    if (!options.length) return toast("No targets in range.");
+    if (!options.length)
+      return toast(
+        noTargets(state.options, key === "gear" ? "use" : key) + ".",
+      );
     ping = null;
     aim = aim === key ? null : key;
     if (aim) focusTargets(options);
@@ -455,8 +483,27 @@ function createScreen(initial) {
     return `${canMove ? routeKey({ ...me, sprintEnabled: true, sprintReason: state.options.sprintReason }) + '<button id="mp-route" aria-label="Preview routes">' + icon(Route) + "Routes</button>" : "<span>Drag to rotate · Shift-drag to pan · Pinch to zoom</span>"}${focus}`;
   }
   function report() {
-    const e = state.lastEvent;
-    return `<small>Match feed</small><p>${safe(caption(state))}</p>${me && e?.note ? "<p>" + safe(e.note) + "</p>" : ""}${e?.announcement ? "<b>" + safe(e.announcement) + "</b>" : ""}`;
+    const e = state.lastEvent,
+      back = returnNote(state, tileName);
+    return `<small>Match feed</small><p>${safe(caption(state))}</p>${back ? "<p>" + safe(back) + "</p>" : ""}${me && e?.note ? "<p>" + safe(e.note) + "</p>" : ""}${e?.announcement ? "<b>" + safe(e.announcement) + "</b>" : ""}`;
+  }
+  // Everything on the page that tells who is still up, and who has won.
+  function panel(s) {
+    const now = [...s.seats, ...s.patrol].map((u) => [u.hp, u.shieldHP]);
+    const known = now.join() + s.phase;
+    if (known === health) return;
+    if (!health?.endsWith(s.phase)) goals(s);
+    health = known;
+    $("#mp-head").innerHTML = titleBar(s, api.replay);
+    $("#mp-roster").innerHTML = activeLabel(s, follow);
+  }
+  function goals(s) {
+    const briefOpen = $("#mp-objectives details")?.open;
+    $("#mp-objectives").innerHTML =
+      mission(s, pins) +
+      (s.brief
+        ? `<details ${briefOpen ? "open" : ""}><summary>Public brief</summary><p>${safe(s.brief)}</p></details>`
+        : "");
   }
   function paint(frames) {
     const replay = api.replay;
@@ -475,15 +522,9 @@ function createScreen(initial) {
     pins = objectives(state);
     selected = null;
     offered = false;
-    $("#mp-head").innerHTML = titleBar(state, replay);
+    health = null;
+    panel(state);
     clock(state);
-    const briefOpen = $("#mp-objectives details")?.open;
-    $("#mp-objectives").innerHTML =
-      mission(state, pins) +
-      (state.brief
-        ? `<details ${briefOpen ? "open" : ""}><summary>Public brief</summary><p>${safe(state.brief)}</p></details>`
-        : "");
-    $("#mp-roster").innerHTML = activeLabel(state, follow);
     $("#mp-command").innerHTML = controls(state, {
       canMove,
       sprint,
@@ -527,7 +568,8 @@ function createScreen(initial) {
       routes: routes(),
       targets: targets(),
       frames,
-      speed: replay?.speed ?? 1,
+      speed: replay?.tempo ?? 1,
+      slow: replay?.slow,
     });
     if (aim || ping) hover([]);
   }
@@ -535,6 +577,8 @@ function createScreen(initial) {
     const b = e.target.closest("button");
     if (!b || b.disabled) return;
     const d = b.dataset;
+    if (d.camera != null || d.deck != null || d.follow || b.id === "mp-follow")
+      broadcast.release();
     if (d.matchTool === "results") return results.show(state, api);
     if (d.matchTool) return api[d.matchTool]();
     if (d.camera != null) {
@@ -575,6 +619,7 @@ function createScreen(initial) {
     if (r) {
       if (d.step) return r.step(Number(d.step));
       if (d.seek != null) return r.seek(Number(d.seek));
+      if (d.view) return r.watchAs(d.view);
       if (b.id === "mp-toggle") return r.toggle();
       if (b.id === "mp-rate") return r.rate(r.speed >= 4 ? 0.5 : r.speed * 2);
     }
@@ -707,7 +752,7 @@ function createScreen(initial) {
     const { replay } = callbacks;
     point =
       replay && playPoint(next, replay.clip && replay.index === replay.start);
-    if (!state && replay?.clip && point) {
+    if (!state && replay?.clip && point && !replay.cue) {
       viewport.lookAt(point, "active");
       cancelSweep = cameraSweep(viewport.rotate);
     }
@@ -747,6 +792,7 @@ function createScreen(initial) {
       aim = options.length ? "gear" : null;
       focusTargets(options);
     }
+    broadcast.direct(replay);
     paint(callbacks.frames ?? (callbacks.replay?.animated ? [next] : []));
   }
   const stopSweep = () => cancelSweep?.();

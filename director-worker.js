@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { clef, direct, localPlan, situation } from "./director.js";
 import { announce, deepseek } from "./broadcast-ai.js";
 import { scriptParcelSegment } from "./parcel-ai.js";
+import { scriptStory } from "./story-ai.js";
 import { cost, metered } from "./allowance.js";
 import { playEvent } from "./run.js";
 
@@ -59,6 +60,22 @@ export class PicketDirector extends DurableObject {
         "Parcel Center scripted segment, estimated USD",
         estimate / 1e9,
       );
+    return script;
+  }
+  async parcelStory(card) {
+    if (!this.env.AI) return null;
+    let estimate = 0;
+    const script = await scriptStory(card, async (model, input) => {
+      const result = await this.#run(
+        model,
+        input,
+        model === deepseek ? 3500 : 7000,
+      );
+      if (result) estimate += cost(model, result.usage);
+      return result;
+    });
+    if (estimate)
+      console.info("Parcel Center told a story, estimated USD", estimate / 1e9);
     return script;
   }
   async escort(input) {

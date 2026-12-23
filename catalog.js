@@ -155,6 +155,16 @@ export const kitStats = {
     breakage: 1,
     description: "Arc caster. Jumps through adjacent robots, including you.",
   },
+  Gauss: {
+    ammo: 3,
+    damage: 3,
+    range: 10,
+    breakage: 3,
+    cooldown: 4,
+    warmup: 2,
+    tier: 2,
+    description: "One slug down a long line of sight.",
+  },
   Transpose: {
     damage: 0,
     range: 4,
@@ -238,7 +248,8 @@ export const bots = Object.keys(chassis),
 export const weapons = tools.filter((t) => kitStats[t].damage);
 export const utilities = tools.filter((t) => !kitStats[t].damage);
 
-// Solo has no teammate to repair.
-const inSolo = (name) => name !== "Hotfix";
+export const weaponTier = (name) => kitStats[name].tier ?? 1;
+const inSolo = (name) => !["Hotfix", "Gauss"].includes(name);
+export const soloWeapons = weapons.filter(inSolo);
 export const soloUtilities = utilities.filter(inSolo);
 export const soloTools = tools.filter(inSolo);

@@ -247,6 +247,30 @@ async function communityHighlights() {
   await page.close();
 }
 
+// One choice for every list. With recordings, no result is on the page before.
+async function hiddenResults() {
+  const page = await open("/agents", 1440);
+  const button = page.locator("#show-results");
+  const told = page.locator('main [data-result="shown"]');
+  const visible = () =>
+    told.evaluateAll((all) => all.filter((el) => el.checkVisibility()).length);
+  await button.filter({ hasText: "Show results" }).waitFor();
+  assert.equal(await visible(), 0);
+  await button.click();
+  await button.filter({ hasText: "Hide results" }).waitFor();
+  assert.equal(await visible(), await told.count());
+  await go(page, "/community");
+  await button.filter({ hasText: "Hide results" }).waitFor();
+  await button.click();
+  assert.equal(await visible(), 0);
+  await page.click("main [data-kind=map]");
+  await button.waitFor({ state: "hidden" });
+  await page.reload();
+  await page.click("main [data-kind=highlight]");
+  await button.filter({ hasText: "Show results" }).waitFor();
+  await page.close();
+}
+
 async function replayFilters(page) {
   await page.selectOption("#players", "multi");
   await page.selectOption("#mode", "hill");
@@ -308,6 +332,7 @@ try {
   await coldNavigation();
   await returnToLobby();
   await communityHighlights();
+  await hiddenResults();
   await mobile();
   assert.deepEqual(errors, []);
   console.log(

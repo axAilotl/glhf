@@ -32,8 +32,9 @@ test("every recorded step lasts as long as its walk and its effects", () => {
       const before = frames[i];
       assert.ok(follows(before, after));
       const step = matchStep(before, after);
+      assert.ok(step.end >= step.length);
       for (const e of step.effects)
-        assert.ok(step.length >= e.wait + lengthOf(e.kind), e.kind);
+        assert.ok(step.end >= e.wait + lengthOf(e.kind), e.kind);
       for (const u of [...after.seats, ...after.patrol]) {
         const legs = legsOf(step, u.id);
         if (legs.length) assert.deepEqual(legs.at(-1).b ?? null, u.pos);

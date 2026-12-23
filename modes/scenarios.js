@@ -9,8 +9,11 @@ export const cargoNames = {
   drill: "glass case",
   flights: "flight case",
   escort: "parcel",
-  ctf: "flag",
+  ctf: "parcel",
 };
+// What people read for the two pieces of a CTF side.
+export const parcelName = (team) => "Team " + team + " parcel";
+export const chuteName = (team) => team + " chute";
 export const scenarioGoals = {
   drill:
     "Hold both HVAC plates at three consecutive round closes after the picketers move. The archive stays unlocked. Collect the glass records case at the terminal and reach the loading dock by R18. Carrying costs one move per turn and prevents Sprint.",

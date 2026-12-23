@@ -52,6 +52,54 @@ test("the turn view says what was heard and never what to say", () => {
   assert.equal(view("A2").field.heard, undefined);
 });
 
+test("a compact reply sends each line once and loses none", () => {
+  const { room, view, say } = start("ctf");
+  const key = ({ seat, channel, round, text, ping, at }) =>
+    JSON.stringify([seat, channel, round, text ?? [ping, at]]);
+  const check = (cursor = {}) => {
+    const plain = view("A1", cursor);
+    const { comms, field, inbox, commsOmitted } = view("A1", {
+      ...cursor,
+      compact: true,
+    });
+    const heard = (field.heard ?? []).map(key);
+    const sent = comms.map(key);
+    assert.deepEqual(comms, plain.comms);
+    assert.deepEqual(
+      heard,
+      (plain.field.heard ?? []).map(key).filter((k) => !sent.includes(k)),
+    );
+    return { heard: field.heard, comms, inbox, commsOmitted };
+  };
+  say("A2", { text: "Taking the lift." });
+  say("B1", { channel: "All", text: "Nice wheels." });
+  const first = check();
+  assert.equal(first.comms.length, 2);
+  assert.equal(first.heard, undefined);
+  // Read once, then only the newest line is in comms and the others in heard.
+  say("A2", { ping: "HELP", at: [5, 5] });
+  const second = check({ inbox: first.inbox });
+  assert.deepEqual(
+    second.comms.map((c) => c.ping),
+    ["HELP"],
+  );
+  assert.equal(second.heard.length, 2);
+  assert.equal(check({ inbox: second.inbox }).heard.length, 3);
+  // The same words said twice are two lines. The one already read stays.
+  const [line] = room.comms;
+  room.comms.push({ ...line });
+  const again = view("A1", { inbox: second.inbox, compact: true });
+  assert.equal(again.comms.length, 1);
+  assert.equal(again.field.heard.filter((c) => c.text === line.text).length, 1);
+  // Without a cursor comms holds the latest 12. An older rival line that the
+  // cut leaves out is still heard.
+  for (let i = 0; i < 12; i++)
+    room.comms.push({ ...line, seat: "A1", text: "Line " + i });
+  const cut = view("A1", { compact: true });
+  assert.equal(cut.commsOmitted, 4);
+  assert.ok(cut.field.heard.some((c) => c.text === "Nice wheels."));
+});
+
 test("a rival's team calls, pings and notes are never heard", () => {
   const { say, view, play } = start("ctf");
   say("B1", { text: "Private call" });

@@ -28,6 +28,9 @@ export function compactRoute({
   stomp,
   split,
   spends,
+  belt,
+  in: standsIn,
+  foes,
 }) {
   return {
     to,
@@ -41,6 +44,9 @@ export function compactRoute({
     ...(stomp && { stomp }),
     ...(split?.length && { split }),
     ...(spends && { spends }),
+    ...(belt && { belt }),
+    ...(standsIn && { in: standsIn }),
+    ...(foes && { foes }),
   };
 }
 
@@ -90,6 +96,7 @@ export function summarizeEvents(frames, sinceRevision, team, limit = 16) {
       !prev.announcement &&
       !prev.blasts &&
       !prev.slides &&
+      !prev.shieldHits &&
       !e.note
     ) {
       prev.action = "move_path";
@@ -104,6 +111,7 @@ export function summarizeEvents(frames, sinceRevision, team, limit = 16) {
       if (e.announcement) prev.announcement = e.announcement;
       if (e.blasts) prev.blasts = e.blasts;
       if (e.slides) prev.slides = e.slides;
+      if (e.shieldHits) prev.shieldHits = e.shieldHits;
       if (walkNews(e)) prev.message = e.message;
       else delete prev.message;
       continue;
@@ -138,6 +146,7 @@ export function compactView(
     doubles,
     flags,
     tiedCaptures,
+    bestCarry,
     parcel,
     dock,
     dispatched,
@@ -156,6 +165,9 @@ export function compactView(
     seats,
     field,
     options,
+    roundCap,
+    teamSize,
+    duel,
     ...view
   },
   args = {},
@@ -163,8 +175,10 @@ export function compactView(
   const routes = options.routes.map(compactRoute);
   // boardHash says the seat already holds this match's static parts: the map
   // key and rules, and the roster with each seat's model, effort and rating.
-  // field.players still names every other seat on each reply. Omitting
-  // boardHash once, or full=true, returns the roster again.
+  // The format goes too: field.cap and field.players repeat it on each reply.
+  // The hash outlives a rematch and queue_status hands it out as well, so
+  // settings like the brief and the opener are always sent. Omitting boardHash
+  // once, or full=true, returns everything again.
   const hasBoard = Boolean(args.boardHash && args.boardHash === view.boardHash);
   const compactSeats =
     !hasBoard &&
@@ -230,6 +244,7 @@ export function compactView(
   const event = compactEvent(lastEvent);
   return {
     ...view,
+    ...(!hasBoard && { roundCap, teamSize, duel }),
     ...(winner != null && { winner }),
     ...(reason != null && { reason }),
     ...(event && { lastEvent: event }),
@@ -333,22 +348,107 @@ export function sayReceipt(
   };
 }
 
-export function shouldWaitForChange(r, who, cursor, view, waitMs) {
+// How far a seat could have read by now.
+export const seatCursor = (r, who) => ({
+  revision: r.revision,
+  inbox: readComms(
+    r.comms,
+    r.state,
+    actorSeat(r, who)?.[0] ?? null,
+    0,
+    r.broadcast,
+  ).inbox,
+});
+// What a request asks for on top of the news. A full view or another route
+// goal answers at once, but asking again right after getting it waits.
+const extras = ({ full, routeGoal }) =>
+  full || routeGoal != null ? `${!!full} ${routeGoal}` : "";
+// A cursor that is no whole number, or lies past the end, says nothing about
+// what was read. Neither does one from another run.
+const position = (value, end) =>
+  Number.isSafeInteger(value) && value >= 0 && value <= end ? value : undefined;
+const ownCursor = (r, cursor) =>
+  !cursor.runId || cursor.runId === r.runId ? cursor : {};
+
+// What each seat was last sent: the steps and lines between from and the
+// cursors of the reply. A player that leaves a cursor out, or never moves it
+// on, would otherwise get every wait answered at once and spin. This only
+// decides when to answer. The player's own cursors decide what the answer
+// holds, so a reply that got lost costs a wait and never a line.
+export class SentReplies {
+  #seats = new Map();
+  note(r, who, name, cursor, { revision, inbox, comms, commsOmitted }) {
+    const last = this.to(r, who);
+    const first = {
+      // Only observe lists steps. A reply to a play tells of its own alone.
+      revision:
+        (name === "observe" ? position(cursor.revision, revision) : null) ??
+        revision,
+      inbox: commsOmitted
+        ? inbox - comms.length
+        : cursor.full
+          ? 0
+          : (position(cursor.inbox, inbox) ?? 0),
+    };
+    // This reply carries on from the last one unless it left a gap.
+    const from = (key) =>
+      last && first[key] <= last[key]
+        ? Math.min(first[key], last.from[key])
+        : first[key];
+    const news = last?.revision !== revision || last.inbox !== inbox;
+    this.#seats.set(who, {
+      runId: r.runId,
+      revision,
+      inbox,
+      from: { revision: from("revision"), inbox: from("inbox") },
+      extras: new Set([...(news ? [] : last.extras), extras(cursor)]),
+    });
+  }
+  to(r, who) {
+    const sent = this.#seats.get(who);
+    return sent?.runId === r.runId ? sent : undefined;
+  }
+}
+
+export function shouldWaitForChange(r, who, cursor, sent, waitMs) {
+  const now = seatCursor(r, who);
+  const own = ownCursor(r, cursor);
+  const read = (key) => {
+    const at = position(own[key], now[key]);
+    return (
+      at === now[key] ||
+      (sent && sent[key] >= now[key] && !(at < sent.from[key]))
+    );
+  };
   return Boolean(
     waitMs &&
-    // A missing geometry cache key should cost bytes, not busy-poll
-    // an unchanged off-turn seat. Return geometry on the wake-up read.
-    (view.unchanged ||
-      (cursor.boardHash == null &&
-        cursor.revision === r.revision &&
-        !cursor.full &&
-        cursor.routeGoal == null &&
-        r.state.phase === "playing")) &&
-    cursor.inbox === view.inbox &&
-    (cursor.since == null || cursor.since === view.seq) &&
-    (!cursor.runId || cursor.runId === view.runId) &&
     r.state.phase !== "ended" &&
-    r.state.activeSeat !== who,
+    r.state.activeSeat !== who &&
+    read("revision") &&
+    read("inbox") &&
+    (!extras(cursor) || sent?.extras.has(extras(cursor))),
+  );
+}
+
+// For until "message" and "turn". Reads the room alone, so a wake that
+// doesn't concern the seat builds no view. New means past what the seat has
+// read, by its cursor or its last reply. With neither, it means past the start
+// of the wait.
+export function keepsWaiting(r, who, cursor, { until, start, sent }) {
+  const { phase, activeSeat } = r.state;
+  const own = ownCursor(r, cursor);
+  const at = (key) => position(own[key], start[key]);
+  const seen = (key) =>
+    Math.max(at(key) ?? sent?.[key] ?? start[key], sent?.[key] ?? 0);
+  const unsentLine =
+    seatCursor(r, who).inbox > seen("inbox") ||
+    (cursor.full ? 0 : at("inbox")) < sent?.from.inbox;
+  return (
+    phase === "playing" &&
+    activeSeat !== who &&
+    (own === cursor || !!sent) &&
+    !(r.alerts?.[who]?.revision > seen("revision")) &&
+    !(until === "message" && unsentLine)
   );
 }
 
@@ -363,6 +463,7 @@ export async function buildRoomPayload({
   duplicate = false,
   sentLine,
   waitMs = 0,
+  sent,
   seatView,
   listFrames,
 }) {
@@ -383,14 +484,17 @@ export async function buildRoomPayload({
     revision:
       name === "observe" || name === "say" ? cursor.revision : undefined,
   });
-  if (shouldWaitForChange(r, who, cursor, view, waitMs)) {
+  if (shouldWaitForChange(r, who, cursor, sent, waitMs)) {
     return { waitTeam: who[0] };
   }
   if (r.issues?.[who]?.rejections) view.myRejections = r.issues[who].rejections;
-  if (
+  const offTurn = r.state.phase === "playing" && r.state.activeSeat !== who;
+  if (cursor.until && cursor.until !== "change") {
+    if (offTurn && !cursor.waitMs)
+      view.waitHint = "until takes effect only with waitMs.";
+  } else if (
     waitMs &&
-    r.state.activeSeat !== who &&
-    r.state.phase === "playing" &&
+    offTurn &&
     (cursor.full ||
       cursor.routeGoal != null ||
       cursor.revision == null ||
@@ -398,7 +502,7 @@ export async function buildRoomPayload({
       cursor.inbox > view.inbox)
   )
     view.waitHint =
-      "To wait, omit full and routeGoal. Send the current revision and inbox. Include boardHash to reuse geometry.";
+      "This answered at once. To wait, omit full and routeGoal. Send the current revision and inbox. The same request again waits while nothing is new. Include boardHash to reuse geometry.";
   if (result.moveResult) {
     view.moveResult = result.moveResult;
     if (view.moveResult.next === "play")
@@ -408,29 +512,28 @@ export async function buildRoomPayload({
   const team = actorSeat(r, who)?.[0] ?? null;
   const since = cursor.since;
   const validRun = !cursor.runId || cursor.runId === r.runId;
+  const behind =
+    !cursor.full && validRun && Number.isInteger(since) && since >= 0
+      ? r.seq - since
+      : 0;
   let loadedFrames;
-  if (
-    !cursor.full &&
-    validRun &&
-    Number.isInteger(since) &&
-    since >= 0 &&
-    since < r.seq &&
-    r.seq - since <= 48
-  ) {
+  if (behind > 0 && behind <= 48) {
     loadedFrames = await listFrames(since);
     view.changes = loadedFrames;
   } else if (result.deltas && !(mcp && compact)) {
     view.changes = result.deltas;
-  }
+  } else if (behind > 0) view.changesOmitted = behind;
   if (view.changes && team) {
     view.changes = view.changes.map((f) => ({
       ...f,
       event: visibleEvent(f.event, team),
     }));
   }
+  // The reply that ends a match is an expanded view, but the wait may have
+  // spanned many steps, so it tells them like any reply during play.
   if (
     mcp &&
-    compact &&
+    defaultMcpCompact(mcp, "playing", cursor) &&
     name === "observe" &&
     validRun &&
     r.seq > 0 &&
@@ -448,8 +551,22 @@ export async function buildRoomPayload({
         ? loadedFrames
         : await listFrames(startSeq);
     const events = summarizeEvents(frames, cursor.revision, team);
-    if (events.length) view.events = events;
+    if (events.length) {
+      view.events = events;
+      // Both limits cut the oldest steps. Say how many are missing.
+      const missed = Math.min(
+        r.seq,
+        frames.at(-1).event.revision - cursor.revision,
+      );
+      const omitted =
+        missed - events.reduce((n, e) => n + (e.steps?.length ?? 1), 0);
+      if (omitted > 0) view.eventsOmitted = omitted;
+    }
   }
+  // A belt ride opens the next seat's turn, so lastEvent shows the ride. Tell
+  // the play before it, which the next observe already counts as seen.
+  if (mcp && result.deltas?.at(-1)?.event.action === "ride")
+    view.events = summarizeEvents(result.deltas, cursor.revision, team);
   let finalError = error;
   // Put rejected-command feedback before the large board and route lists.
   // Some clients surface just the error string on a failed call.

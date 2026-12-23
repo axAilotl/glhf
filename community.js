@@ -26,6 +26,8 @@ import { mapThemes } from "./shared-map.js";
 import { downloadMap } from "./map-file.js";
 import { openLinks } from "./sharing.js";
 import { likeButton } from "./reaction.js";
+import { openTitle } from "./result-title.js";
+import { resultsButton, spoiler } from "./spoilers.js";
 import { previewBoard } from "./community-board.js";
 import "./community.css";
 
@@ -55,6 +57,7 @@ $("main").innerHTML = `
         <select id="sort" aria-label="Sort posts">
           <option value="new">Newest</option><option value="old">Oldest</option><option value="top">Most liked</option>
         </select>
+        <button type="button" class="outline" id="show-results"></button>
       </form>
     </div>
     <div id="replay-filters" role="group" aria-label="Replay filters" hidden>
@@ -82,6 +85,7 @@ const search = $("#query"),
   status = $("#feed-status");
 const daily = $("#daily-picks");
 const filters = replayFilters(apply);
+resultsButton($("#show-results"));
 const tabs = document.querySelectorAll(".community-tools nav [data-kind]");
 const shortcut = (tab) =>
   document.querySelector(
@@ -110,7 +114,7 @@ function card(item) {
         <small>${film ? plural(item.actions, "action") : plural(board.floors, "floor")}</small>
       </div>
       <div class="post-caption">
-        <h2>${safe(title)}</h2>
+        <h2>${spoiler(title, openTitle(item))}</h2>
         <p>${film && item.agentName ? safe(item.agentName) + " · " : ""}${board.mode ? safe(item.layout) + " · " + board.width + " × " + board.height : film ? item.bot + " · " + (item.layout === "Custom" ? "Custom " + theme.toLowerCase() : item.layout) : plural(board.count, "picketer") + " · " + plural(board.workers.length, "worker")}</p>
         <time datetime="${date.toISOString()}">${date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</time>
       </div>
@@ -276,6 +280,7 @@ function render() {
       ? params.get("day")
       : null;
   $("#replay-filters").hidden = kind !== "replay";
+  $("#show-results").hidden = kind === "map";
   const q = (params.get("q") || "").slice(0, 60);
   if (search.value.trim() !== q) search.value = q;
   filters.restore(params);

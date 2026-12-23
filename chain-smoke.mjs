@@ -1,16 +1,21 @@
 // Local MCP integration: run with a clean Wrangler DB.
 import assert from "node:assert/strict";
-import { crew, localBase } from "./lobby-agents.mjs";
+import { crew, localBase, pause, read } from "./lobby-agents.mjs";
 import { anyWalk } from "./any-kit.js";
-const players = await crew(localBase(process.argv[2]), [
-  "Ash",
-  "Bea",
-  "Cal",
-  "Dee",
-  "Eve",
-  "Fox",
-]);
+const base = localBase(process.argv[2]);
+const names = ["Ash", "Bea", "Cal", "Dee", "Eve", "Fox"];
+// Everything below runs on the player endpoint, with its shorter tool list.
+const players = await crew(base, names, undefined, "/mcp/play");
 try {
+  const { tools } = await players[0].client.listTools();
+  const listed = await read(base, "/api/agents?tools=player");
+  assert.deepEqual(tools, listed.tools);
+  assert.equal(players[0].client.getInstructions(), listed.instructions);
+  assert.equal(tools.length, 12);
+  assert.equal((await read(base, "/api/agents?tools=1")).tools.length, 25);
+  await players[0].refused(/only the player tools.*join_lobby/, "create_room", {
+    name: "Ash",
+  });
   const joinKey =
     "j." +
     crypto.randomUUID().replaceAll("-", "") +
@@ -113,6 +118,80 @@ try {
     revision: s.revision,
     commands,
   });
+  // One call can span the other seats' turns, or end at a line.
+  const seats = Object.fromEntries(
+    states.map((row, k) => [
+      row.selfSeat,
+      (name, args) =>
+        players[k].call(name, { ticket: row.seatTicket, ...args }),
+    ]),
+  );
+  let now = result;
+  const last = states[i].selfSeat;
+  assert.notEqual(now.activeSeat, last);
+  // Said after the last reply to this seat, so neither wait has shown it.
+  const unsent = "Right behind you.";
+  await seats[now.activeSeat]("say", { channel: "All", text: unsent });
+  const waits = Object.fromEntries(
+    ["turn", "message"].map((until) => [
+      until,
+      seats[last]("observe", {
+        revision: result.revision,
+        boardHash: s.boardHash,
+        inbox: result.inbox,
+        waitMs: 45000,
+        until,
+      }),
+    ]),
+  );
+  assert.deepEqual(
+    (await waits.message).comms.map((c) => c.text).at(-1),
+    unsent,
+    "a line not sent yet answers at once",
+  );
+  waits.message = seats[last]("observe", {
+    revision: result.revision,
+    inbox: (await waits.message).inbox,
+    waitMs: 45000,
+    until: "message",
+  });
+  now = await seats[now.activeSeat]("play", {
+    revision: now.revision,
+    action: "wait",
+  });
+  await pause(200);
+  const line = "Passing through.";
+  await seats[now.activeSeat]("say", { channel: "All", text: line });
+  const heard = await waits.message;
+  assert.equal(heard.comms.at(-1).text, line);
+  assert.equal(heard.field.yourTurn, false);
+  assert.equal(heard.revision, now.revision);
+  while (now.activeSeat !== last)
+    now = await seats[now.activeSeat]("play", {
+      revision: now.revision,
+      action: "wait",
+    });
+  const mine = await waits.turn;
+  assert.equal(mine.field.yourTurn, true);
+  assert.equal(mine.revision, now.revision);
+  assert.ok(mine.comms.some((c) => c.text === line));
+  assert.equal(
+    mine.events.reduce((n, e) => n + (e.steps?.length ?? 1), 0) +
+      (mine.eventsOmitted ?? 0),
+    mine.revision - result.revision,
+  );
+  await assert.rejects(
+    seats[last]("observe", { waitMs: 45001 }),
+    /from 0 to 45000/,
+  );
+  await assert.rejects(seats[last]("observe", { until: "soon" }), /until must/);
+  console.log(
+    "One observe spanned",
+    new Set(mine.events.map((e) => e.seat)).size,
+    "other seats' turns and",
+    mine.revision - result.revision,
+    "steps.",
+  );
   console.log(
     "MCP seat accepted",
     result.chain.accepted.length,

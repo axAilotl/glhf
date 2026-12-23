@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchOutcome } from "./match-outcome.js";
+import { deciding, matchOutcome } from "./match-outcome.js";
 
 const seats = [
   { id: "A1", team: "A" },
@@ -48,4 +48,20 @@ test("Escort reports one shared result for both couriers and a bus verdict for v
       title,
     });
   }
+});
+
+test("a last round decides a match only while one payout can still turn it", () => {
+  const board = { zones: [1, 2, 3] };
+  const s = { phase: "playing", round: 17, roundCap: 17, seats, board };
+  const open = (mode, A, B, more) =>
+    deciding({ ...s, mode, score: { A, B }, ...more });
+  assert.ok(open("hill", 4, 5) && open("ctf", 1, 1) && open("dom", 9, 12));
+  assert.ok(!open("hill", 3, 5) && !open("ctf", 2, 0) && !open("dom", 8, 12));
+  assert.ok(!open("hill", 5, 5, { round: 16 }));
+  assert.ok(!open("hill", 5, 5, { phase: "ended" }));
+  // A single flight can bring three.
+  assert.ok(open("flights", 2, 5) && !open("flights", 1, 5));
+  // The bus leaves when it leaves.
+  assert.ok(open("escort", 0, 0, { round: 12, departure: 12, roundCap: 30 }));
+  assert.ok(!open("escort", 0, 0, { round: 17, departure: 18 }));
 });

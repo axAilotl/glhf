@@ -20,8 +20,9 @@ import { drawLeads, leadPolicy } from "./shift-lead.js";
 import { localBooth } from "./broadcast.js";
 import { boothLine } from "./match-booth.js";
 import { matchOutcome } from "./match-outcome.js";
-import { matchResult } from "./publication.js";
+import { matchResult } from "./result-title.js";
 import { studyMatch } from "./match-study.js";
+import { cardDetails } from "./card-layout.js";
 import { pools, privateLobby, registration } from "./agent-games.js";
 
 const setup = (
@@ -332,6 +333,20 @@ test("Fire Drill picketers pass a free hit or a decoy for a reachable, uncovered
   assert.equal(through(s).patrol[0].pursuit, carrier.id);
   carrier.cover = 3;
   assert.equal(through(s).patrol[0].pursuit, "DA1");
+});
+
+test("a share card names each scenario's kind of game", () => {
+  for (const [mode, n, kicker] of [
+    ["drill", 4, "Extraction"],
+    ["overtime", 4, "Wave survival"],
+    ["flights", 3, "Scheduled deliveries"],
+  ]) {
+    const { room, entries, act } = launch(mode, n);
+    act();
+    const data = matchTape(room, entries);
+    const details = cardDetails({ kind: "replay", title: "Shift", data }, {});
+    assert.equal(details.kicker.split("  /  ")[1], kicker);
+  }
 });
 
 test("Fire Drill requires three simultaneous closes, accepts relief and latches once", () => {
@@ -876,7 +891,7 @@ test("Four starting couriers can finish Fire Drill with live patrols, and replay
     { A: "A1" },
     ["Dusty", "Faxwell", "Reboot", "Overhead"].map((bot, i) => ({
       bot,
-      weapon: "Boinger",
+      weapon: ["Boinger", "Glock", "Slime", "Arc"][i],
       utility: i === 2 ? "Jetpack" : "Bubble",
     })),
   );
@@ -956,36 +971,37 @@ test("Four couriers can survive all five live waves and complete the replay with
     "overtime",
     4,
     { A: "A4" },
-    ["Stampede", "Reboot", "Faxwell", "Overhead"].map((bot) => ({
-      bot,
-      weapon: "Chainsword",
-      utility: "Bubble",
-    })),
+    [
+      ["Stampede", "Slime"],
+      ["Reboot", "Glock"],
+      ["Faxwell", "Chainsword"],
+      ["Overhead", "Arc"],
+    ].map(([bot, weapon]) => ({ bot, weapon, utility: "Bubble" })),
   );
   // Seed 1, no patrol or position overrides. Lower case walks or climbs.
-  // B raises Bubble, F swings the Chainsword and H uses Reboot's special.
+  // B raises Bubble, F uses the weapon on its first target and H uses Reboot's
+  // special.
   const rounds = {
     1: ["neee", "nwwB", "eeecs", "wwcws"],
-    2: ["eeB", "wwF", "ess", "wss"],
-    3: ["F", "F", "", ""],
+    2: ["eeB", "ww", "ess", "wss"],
+    3: ["", "F", "", ""],
     4: ["F", "F", "", ""],
     7: ["", "", "B", ""],
     8: ["F", "", "F", "B"],
-    9: ["", "", "", "F"],
     10: ["", "", "", "F"],
     11: ["", "", "e", "n"],
     13: ["", "", "F", ""],
     14: ["F", "", "", ""],
     15: ["", "", "B", "B"],
-    16: ["", "", "F", "F"],
+    16: ["", "", "F", ""],
     19: ["B", "B", "B", "B"],
-    20: ["F", "F", "F", "F"],
+    20: ["", "", "F", ""],
     21: ["F", "F", "F", "F"],
     22: ["B", "B", "B", "B"],
-    23: ["", "ssee", "nwwc"],
+    23: ["", "ssee", "nww"],
     24: ["", "cwwss", "nee"],
     25: ["B", "B", "B", "B"],
-    26: ["F", "F", "F", "F"],
+    26: ["", "", "F", ""],
     27: ["F", "H", "F", "F"],
     28: ["B", "B", "B", "B"],
   };
@@ -1017,7 +1033,10 @@ test("Four couriers can survive all five live waves and complete the replay with
       assert.equal(room.state.activeSeat, id);
       if (moves[cmd])
         act("move_path", { steps: [moves[cmd]], allowSprint: true });
-      else act(actions[cmd], { target: courier(room.state).pos });
+      else {
+        const [target] = matchOptions(room.state).targets[actions[cmd]];
+        act(actions[cmd], { target });
+      }
     }
     if (room.state.phase === "playing" && room.state.turnIndex === turnIndex)
       act();
@@ -1049,7 +1068,12 @@ test("a 2v2 Flight scan, correct gate and Customs delivery survive a full public
     "flights",
     2,
     { A: "A2" },
-    ["Dusty", "Dusty", "Faxwell", "Faxwell"].map((bot) => ({ ...anyKit, bot })),
+    [
+      ["Dusty", "Glock"],
+      ["Dusty", "Glock"],
+      ["Faxwell", "Slime"],
+      ["Faxwell", "Slime"],
+    ].map(([bot, weapon]) => ({ ...anyKit, bot, weapon })),
   );
   // Pin the lottery only. Participants must still reach the display and gate on foot.
   room.state.flightPlan[0] = { gate: 0, other: 2 };

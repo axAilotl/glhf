@@ -18,14 +18,22 @@ import {
   makeArena,
   normalizeArena,
   generator,
+  newMap,
   recipes,
   themes,
   modes,
 } from "./arenas.js";
+import { clockVersion } from "./arena-clock.js";
 import { atFloor, floorOf, same } from "./board.js";
 import { groundTiles } from "./ground.js";
 import { priceArena } from "./route-budget.js";
-import { roomId, lockAt, lockedRooms, sizeTitles } from "./foundry/recipes.js";
+import {
+  lockAt,
+  lockedRooms,
+  presetMap,
+  roomId,
+  sizeTitles,
+} from "./foundry/recipes.js";
 import { convertMode } from "./foundry/convert.js";
 import { palette, paint, toggleRoom, cellsFor } from "./foundry/paint.js";
 import { downloadMap, readMapFile } from "./map-file.js";
@@ -65,7 +73,12 @@ const recipeList = Object.fromEntries(
   Object.entries(recipes).map(([k, v]) => [k, v.title]),
 );
 // Seeds from before the current generator still rebuild the same map.
-const generators = { [generator]: "Current", 3: "Version 3", 2: "Original" };
+const generators = {
+  [generator]: "Current",
+  4: "Version 4",
+  3: "Version 3",
+  2: "Original",
+};
 
 export function openFoundry(initial, onUse, onShare) {
   let b = initial ? normalizeArena(initial) : makeArena(),
@@ -215,8 +228,8 @@ export function openFoundry(initial, onUse, onShare) {
     const recipe = value("recipe"),
       mode = value("mode");
     const opts = preset
-      ? { recipe, mode, seed: 1 }
-      : {
+      ? presetMap(recipe, mode)
+      : newMap({
           recipe,
           mode,
           size: value("size"),
@@ -231,7 +244,7 @@ export function openFoundry(initial, onUse, onShare) {
               : crypto.getRandomValues(new Uint32Array(1))[0],
           locks: keep ? b.locks : [],
           base: keep ? b : undefined,
-        };
+        });
     let next;
     try {
       next = makeArena(opts);
@@ -254,7 +267,7 @@ export function openFoundry(initial, onUse, onShare) {
   }
   function convert() {
     const cleared = groundTiles(b).length;
-    replace(convertMode(b, value("convert")));
+    replace(convertMode(b, value("convert"), clockVersion));
     status(
       "Converted to " +
         modes[b.mode] +

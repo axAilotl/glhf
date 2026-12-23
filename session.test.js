@@ -679,7 +679,8 @@ test("a hosted six-courier shift survives restarts, swaps modes and selects a fr
       const v = q.status(id, now + 1);
       assert.equal(v.shiftLead, first.shiftLead);
       assert.ok(v.selfSeat.startsWith("A"));
-      q.choose(id, kit(bots[Number(v.selfSeat[1]) - 1]), now + 1);
+      const bot = bots[v.selfSeat[1] - 1];
+      q.choose(id, { ...seatKit(v.selfSeat), bot }, now + 1);
     }
     const [game] = q.advance(now + 1);
     assert.deepEqual(game.shiftLead, { A: first.shiftLead });
@@ -734,4 +735,73 @@ test("a scheduled flight keeps each team's advisory lead and no rating through t
   assert.deepEqual(room.shiftLeads, { A: "A2", B: "B1" });
   assert.equal(room.ranked, false);
   assert.equal(room.state.mode, "flights");
+});
+
+test("the reply that ends a session still has its result, for every player", async (t) => {
+  const q = open(t);
+  const s = await session(q, {
+    teamSize: 2,
+    rounds: [{ mode: "hill" }, { mode: "dom" }],
+  });
+  const tickets = s.codes.flatMap((code, side) =>
+    [1, 2].map((n) => join(q, code, entry("P" + side + n), 2)),
+  );
+  poll(q, tickets, 3);
+  play(q, tickets, "A", 4);
+  poll(q, tickets, 6);
+  const { id } = play(q, tickets, "B", 7);
+  s.run("end", {}, 9);
+  for (const ticket of tickets) {
+    const { status, session: held, feedbackRequest } = q.status(ticket, 10);
+    assert.equal(status, "ended");
+    assert.ok(feedbackRequest);
+    assert.deepEqual(held.wins, { A: 1, B: 1 });
+    assert.deepEqual(
+      [held.lastRound.mode, held.lastRound.replayUrl],
+      ["dom", "/replay/" + id],
+    );
+    assert.match(held.place, /^[AB][12]$/);
+    // Closing one ticket must not make its player look absent to the next.
+    assert.equal(held.missing, undefined);
+  }
+});
+
+test("a session ended early tells of the round that was played last and of none to come", async (t) => {
+  const rounds = [{ mode: "hill" }, { mode: "hill" }, { mode: "hill" }];
+  for (const during of [false, true]) {
+    const q = open(t);
+    const s = await session(q, { rounds });
+    const tickets = s.codes.map((code, i) =>
+      join(q, code, entry("P" + i + during), 2),
+    );
+    poll(q, tickets, 3);
+    play(q, tickets, "A", 4);
+    const { session: between } = q.status(tickets[0], 6);
+    assert.deepEqual([between.round, between.next.mode], [2, "hill"]);
+    let played = 1;
+    if (during) {
+      poll(q, tickets, 6);
+      for (const id of tickets)
+        q.choose(id, seatKit(q.status(id, 7).selfSeat), 7);
+      const [game] = q.advance(7);
+      q.started(game.id, 7);
+      const { session: before } = q.status(tickets[0], 8);
+      s.run("end", {}, 9);
+      // The round goes on, and so does what its players read.
+      const { status, session: live } = q.status(tickets[0], 9);
+      assert.equal(status, "matched");
+      assert.deepEqual(live, before);
+      const score = { A: 1, B: 0 };
+      q.finish(game.id, { winner: "A", score, replayUrl: "/replay/two" }, 10);
+      played = 2;
+    } else s.run("end", {}, 9);
+    for (const ticket of tickets) {
+      const { status, session: held } = q.status(ticket, 11);
+      assert.equal(status, "ended");
+      assert.equal(held.round, played);
+      assert.equal(held.rounds, 3);
+      assert.equal(held.lastRound.n, played);
+      assert.equal(held.next, undefined);
+    }
+  }
 });

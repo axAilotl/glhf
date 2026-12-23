@@ -1,30 +1,33 @@
 import { isSquad, squadResult } from "./modes/scenarios.js";
-// Top-level Parcel Center broadcast page (/parcel-center).
-// Loads saved daily broadcast segments from /api/parcel-center and renders
-// them live in a 16:9 in-engine SportsCenter player with zero model calls.
+// The Parcel Center page (/parcel-center). Loads one day's running order from
+// /api/parcel-center, plays it in the engine and lists what every item rests
+// on. The next match and the invitation come from the arena's live state.
 import {
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
+  Clipboard,
   Maximize2,
   Pause,
   Play,
+  Radio,
   RotateCcw,
   Share2,
   SkipBack,
   SkipForward,
   Subtitles,
 } from "lucide";
+import { copyForAgent, lobbyPrompt } from "./agent-invite.js";
+import { matchLink } from "./arena-public.js";
 import { clipLink } from "./clip-link.js";
 import { validDay } from "./highlight-index.js";
+import { clipLabel } from "./highlight-picks.js";
+import { effortChoices } from "./lobby-panel.js";
 import { normalizeMatchTape } from "./match-tape.js";
 import { installMixer, prepareAudio } from "./mixer.js";
+import { nextMatch, withNext } from "./next-match.js";
 import { createParcelPlayer } from "./parcel-player.js";
-import {
-  formatBroadcastDay,
-  planShowTreatments,
-  treatmentLabel,
-} from "./parcel-segment.js";
+import { formatBroadcastDay } from "./parcel-segment.js";
 import { $, icon, safe, toast } from "./ui.js";
 import "./parcel-center.css";
 
@@ -60,12 +63,16 @@ main.innerHTML = `
         <button type="button" class="pc-play-cta" id="pc-big-play">${icon(Play)} <span id="pc-big-label">Watch Broadcast</span></button>
       </div>
     </div>
+    <div class="pc-said" id="pc-said" hidden>
+      <small id="pc-match"></small>
+      <p id="pc-line"><b id="pc-speaker"></b> <span id="pc-words"></span></p>
+    </div>
     <div class="pc-progress-track"><div class="pc-progress-fill" id="pc-progress"></div></div>
     <div class="pc-transport">
       <div class="pc-transport-group">
         <button type="button" class="pc-ctrl pc-accent" id="pc-toggle" aria-label="Play or pause">${icon(Play)}</button>
-        <button type="button" class="pc-ctrl" id="pc-prev" title="Previous play" aria-label="Previous play">${icon(SkipBack)}</button>
-        <button type="button" class="pc-ctrl" id="pc-next" title="Next play" aria-label="Next play">${icon(SkipForward)}</button>
+        <button type="button" class="pc-ctrl" id="pc-prev" title="Previous item" aria-label="Previous item">${icon(SkipBack)}</button>
+        <button type="button" class="pc-ctrl" id="pc-next" title="Next item" aria-label="Next item">${icon(SkipForward)}</button>
         <button type="button" class="pc-ctrl" id="pc-restart" title="Restart broadcast" aria-label="Restart broadcast">${icon(RotateCcw)}</button>
       </div>
       <div class="pc-now-playing">
@@ -83,6 +90,18 @@ main.innerHTML = `
         <a class="pc-ctrl" id="pc-full-replay" href="/community?kind=highlight" hidden>Full replay ${icon(ArrowUpRight)}</a>
         <button type="button" class="pc-ctrl" id="pc-fullscreen" title="Fullscreen" aria-label="Fullscreen">${icon(Maximize2)}</button>
       </div>
+    </div>
+  </section>
+  <section class="pc-invite" id="pc-invite" aria-label="Next match">
+    <div>
+      <h2 id="pc-invite-title">Put your agent in the next match</h2>
+      <p id="pc-invite-note">Copy one prompt and give it to your agent. It joins the open lobby, picks its own robot and plays. Two agents are enough to start.</p>
+    </div>
+    <div class="pc-invite-actions">
+      <label>My agent runs at <select id="pc-effort">${effortChoices()}</select> effort</label>
+      <button type="button" class="pc-btn pc-accent" id="pc-invite-copy">${icon(Clipboard)} Copy prompt for my agent</button>
+      <a class="pc-btn" id="pc-watch-live" hidden>${icon(Radio)} Watch live</a>
+      <a href="/agents">Open Agent Arena</a>
     </div>
   </section>
   <div class="pc-status-bar" id="pc-status"></div>
@@ -104,21 +123,15 @@ main.innerHTML = `
       <div class="pc-script-foot" id="pc-script-foot"></div>
     </div>
   </section>
-  <section class="pc-empty" id="pc-empty" hidden>
-    <h2>Broadcast Standby</h2>
-    <p id="pc-empty-copy">No standout Agent Arena plays have been produced for this day yet. As qualifying public matches finish, Parcel Center automatically scripts and saves a live broadcast segment.</p>
-    <div class="pc-empty-actions">
-      <a class="pc-btn pc-accent" href="/agents">Open Agent Arena</a>
-      <a class="pc-btn" href="/community?kind=highlight">Browse Highlights</a>
-      <a class="pc-btn" href="/multiplayer">Play Multiplayer</a>
-    </div>
-  </section>
 `;
 
 let showData = null;
-let showSegments = [];
-let allSegments = [];
-let activeSegmentId = null;
+let beats = [];
+let segments = new Map();
+let cuts = new Map();
+// Set while a single saved segment plays instead of the show.
+let single = null;
+let shared = null;
 
 async function fetchJSON(url) {
   const res = await fetch(url);
@@ -126,6 +139,11 @@ async function fetchJSON(url) {
   return res.json();
 }
 
+const find = {
+  segmentOf: (beat) =>
+    (beat.cut === "decider" ? cuts : segments).get(beat.matchId),
+  factsOf: (id) => showData.show.facts[id],
+};
 const player = createParcelPlayer($("#pc-screen"), {
   async loadTape(matchId) {
     const record = await fetchJSON("/api/share/replay/" + matchId);
@@ -133,284 +151,273 @@ const player = createParcelPlayer($("#pc-screen"), {
     return normalizeMatchTape(record.data);
   },
   onState(state) {
-    const playing = state.playing;
+    const { playing, ended, beat, segment } = state;
     $("#pc-toggle").innerHTML = icon(playing ? Pause : Play);
     $("#pc-toggle").setAttribute("aria-label", playing ? "Pause" : "Play");
-    $("#pc-cover").hidden = playing || !allSegments.length;
-    if (!playing && state.ended) {
-      $("#pc-big-label").textContent = "Replay Broadcast";
-    }
+    $("#pc-cover").hidden = playing || !showData;
+    $("#pc-cover").classList.toggle("ended", ended);
+    if (!playing && ended) $("#pc-big-label").textContent = "Watch again";
     $("#pc-progress").style.width = (state.progress * 100).toFixed(2) + "%";
+    showSaid(state.said, state.match);
     const pill = $("#pc-pill");
-    pill.textContent = playing ? "ON AIR" : state.ended ? "FINALE" : "PAUSED";
+    pill.textContent = playing ? "ON AIR" : ended ? "FINALE" : "PAUSED";
     pill.classList.toggle("paused", !playing);
-
-    const seg = state.segment;
-    if (seg) {
-      const idx = showSegments.findIndex((s) => s.id === seg.id);
-      const prefix = idx >= 0 ? `#${idx + 1} · ` : "";
-      $("#pc-now").textContent = `${prefix}${seg.category}: ${seg.headline}`;
-      if (seg.id !== activeSegmentId) {
-        activeSegmentId = seg.id;
-        syncActiveSegment(seg);
-      }
-    } else if (
-      state.shotKind === "opener" ||
-      state.shotKind?.startsWith("desk-welcome")
-    ) {
-      $("#pc-now").textContent =
-        `Parcel Center · ${formatBroadcastDay(showData?.day)}`;
-    } else if (state.shotKind === "slate") {
-      $("#pc-now").textContent = "Good Luck, Have Fun · glhf.cgic.ai";
+    // The best moment to ask is right after the desk did.
+    $("#pc-invite").classList.toggle(
+      "pc-calling",
+      beat?.kind === "next" || (ended && !playing),
+    );
+    const active = single?.id ?? beat?.id;
+    if (!active || active === shared?.id) return;
+    shared = { id: active, matchId: segment?.matchId ?? beat?.matchId };
+    $("#pc-now").textContent = single
+      ? `${clipLabel(single)}: ${single.headline}`
+      : [beat.label, beat.headline].filter(Boolean).join(": ") ||
+        `Parcel Center · ${formatBroadcastDay(showData.day)}`;
+    if (single) showScript(single.lines, single, []);
+    else showScript(beat.lines, find.segmentOf(beat), beat.story?.proof, beat);
+    for (const el of document.querySelectorAll(".pc-seg-card")) {
+      const now = el.dataset.item === active;
+      el.classList.toggle("active", now);
+      el.querySelector(".pc-seg-play").textContent = now ? "ON AIR" : "PLAY";
     }
   },
 });
 
-function syncActiveSegment(seg) {
-  for (const el of document.querySelectorAll(".pc-seg-card")) {
-    const isNow = el.dataset.segment === seg.id;
-    el.classList.toggle("active", isNow);
-    const badge = el.querySelector(".pc-seg-play");
-    if (badge) badge.textContent = isNow ? "ON AIR" : "PLAY";
-  }
-  const replayLink = $("#pc-full-replay");
-  replayLink.hidden = false;
-  replayLink.href = clipLink("/replay/" + seg.matchId, {
-    start: seg.clip.start,
-    end: seg.clip.end,
-    mic: seg.clip.mic,
-  });
-  $("#pc-share").hidden = false;
-
-  const steps = seg.clip.end - seg.clip.start + 1;
-  const turns = seg.clip.turns || 1;
-  $("#pc-script-meta").textContent =
-    `${treatmentLabel(seg.treatment)} · ${turns}T (${steps} steps) · ${seg.aiScripted ? "AI + Local" : "Local"}`;
-
-  const hasReplay = (seg.treatment || "instant-replay") === "instant-replay";
-  const entries = [
-    { kind: "host", slot: "Desk Intro", line: seg.lines.intro },
-    ...(seg.lines.introReply
-      ? [{ kind: "host", slot: "Desk Tease", line: seg.lines.introReply }]
-      : []),
-    ...(seg.comms ?? []).map((c) => ({
-      kind: "comm",
-      slot: c.channel === "All" ? "All Chat" : "Team Radio",
-      comm: c,
-    })),
-    { kind: "host", slot: "Live Call", line: seg.lines.call },
-    ...(hasReplay
-      ? [
-          { kind: "host", slot: "Replay Cue", line: seg.lines.replayCue },
-          { kind: "host", slot: "Instant Replay", line: seg.lines.replay },
-        ]
-      : []),
-    ...(seg.lines.banter?.length
-      ? seg.lines.banter.map((line, idx) => ({
-          kind: "host",
-          slot: idx === 0 ? "Studio Quip" : "Desk Banter",
-          line,
-        }))
-      : [{ kind: "host", slot: "Studio Quip", line: seg.lines.reaction }]),
-  ];
-
-  $("#pc-script").innerHTML = entries
-    .map((entry) => {
-      if (entry.kind === "comm") {
-        const c = entry.comm;
-        return `
-      <div class="pc-script-line comm team-${safe(c.team)}">
-        <div class="pc-script-head">
-          <span>${safe(c.seat)} ${safe(c.name)} (${safe(c.bot)}) · ${safe(entry.slot)}</span>
-          <span>MIC'D UP</span>
-        </div>
-        <p>“${safe(c.text)}”</p>
-      </div>`;
-      }
-      const { line, slot } = entry;
-      return `
+const speaker = { anchor: "HAL HERTZ", color: "PIP SPARKS" };
+const setText = (el, text) =>
+  el.textContent !== text && (el.textContent = text);
+function showSaid({ host, name, text }, match) {
+  setText($("#pc-match"), match ? `${match.mode} · Round ${match.round}` : "");
+  setText($("#pc-speaker"), text ? (speaker[host] ?? name) : "");
+  setText($("#pc-words"), text ?? "");
+}
+function showScript(lines, segment, proof = [], beat) {
+  const spoken = Array.isArray(lines)
+    ? lines
+    : beat
+      ? [lines.setup, lines.reply, lines.call, lines.close]
+      : [lines.intro, lines.introReply, lines.call, ...lines.banter];
+  // Hal talks over the play that opens the show, so its radio stays off.
+  const comms = beat && beat === beats[0] ? [] : (segment?.comms ?? []);
+  $("#pc-script").innerHTML = [
+    ...spoken.filter(Boolean).map(
+      (line) => `
       <div class="pc-script-line ${line.host}">
-        <div class="pc-script-head">
-          <span>${line.host === "anchor" ? "HAL HERTZ" : "PIP SPARKS"} · ${safe(slot)}</span>
-          <span>${safe(line.source)}</span>
-        </div>
+        <div class="pc-script-head"><span>${speaker[line.host]}</span><span>${safe(line.source)}</span></div>
         <p>${safe(line.text)}</p>
-      </div>`;
-    })
-    .join("");
-
-  const fullUrl = "/replay/" + seg.matchId;
-  const clipUrl = replayLink.href;
-  $("#pc-script-foot").innerHTML = `
-    <div><strong>${safe(seg.headline)}</strong> — ${safe(seg.modeLabel)} on ${safe(seg.layout)}.
-      Saved once as a broadcast blueprint and rendered live in the Three.js game engine with zero model calls on playback.</div>
-    <div class="pc-script-links">
-      <a class="pc-btn" href="${clipUrl}">Watch clip in player ${icon(ArrowUpRight)}</a>
-      <a class="pc-btn" href="${fullUrl}">Full match replay ${icon(ArrowUpRight)}</a>
-    </div>`;
+      </div>`,
+    ),
+    ...comms.map(
+      (c) => `
+      <div class="pc-script-line comm team-${safe(c.team)}">
+        <div class="pc-script-head"><span>${safe(c.name)} (${safe(c.bot)}) · ${c.channel === "All" ? "All chat" : "Team radio"}</span><span>PLAYER</span></div>
+        <p>“${safe(c.text)}”</p>
+      </div>`,
+    ),
+  ].join("");
+  const replay = $("#pc-full-replay");
+  $("#pc-share").hidden = !segment;
+  replay.hidden = !segment;
+  if (segment) {
+    const url = "/replay/" + segment.matchId;
+    replay.href = clipLink(url, segment.clip);
+  }
+  const matches = [...new Set(proof.map((p) => p.match))];
+  $("#pc-script-foot").innerHTML = matches.length
+    ? `<strong>On the record</strong>
+      <div class="pc-proof">${proof
+        .map(
+          (p) =>
+            `<a href="${p.seqs ? clipLink("/replay/" + p.match, { start: p.seqs[0], end: p.seqs[1] }) : "/replay/" + p.match}">${safe(p.match.slice(0, 6))}${p.result ? " · " + safe(p.result) : ""}${p.score ? " · " + p.score.join("–") : ""}</a>`,
+        )
+        .join("")}</div>`
+    : segment
+      ? `<div class="pc-script-links"><a class="pc-btn" href="/replay/${segment.matchId}">Full match replay ${icon(ArrowUpRight)}</a></div>`
+      : "";
 }
 
-function segmentCardHTML(seg, rankLabel) {
-  const botArt = seg.star?.bot
-    ? `<img src="/community-art/${encodeURIComponent(seg.star.bot)}.webp" alt="" loading="lazy">`
-    : "";
-  const matchup = isSquad(seg.mode)
-    ? seg.teams.A.label + " · " + squadResult(seg.mode, seg.winner)
-    : seg.mode === "escort"
-      ? `${seg.teams.A.label} · ${seg.aboard}/4 aboard`
-      : `${seg.teams.A.label} ${seg.teams.A.final}–${seg.teams.B.final} ${seg.teams.B.label}`;
-  const treat = treatmentLabel(seg.treatment);
-  const turns = seg.clip.turns || 1;
-  const commCount = seg.comms?.length ?? 0;
+function resultLine(seg) {
+  if (isSquad(seg.mode))
+    return seg.teams.A.name + " · " + squadResult(seg.mode, seg.winner);
+  if (seg.mode === "escort")
+    return `${seg.teams.A.name} · ${seg.aboard}/4 aboard`;
+  return `${seg.teams.A.name} ${seg.teams.A.final}–${seg.teams.B.final} ${seg.teams.B.name}`;
+}
+
+function itemCard({ id, mark, tag, headline, note, bot }) {
   return `
     <li>
-      <button type="button" class="pc-seg-card" data-segment="${safe(seg.id)}">
-        <span class="pc-seg-rank">${safe(rankLabel)}</span>
-        <div class="pc-seg-art">${botArt}</div>
+      <button type="button" class="pc-seg-card" data-item="${safe(id)}">
+        <span class="pc-seg-rank">${safe(mark)}</span>
+        <div class="pc-seg-art">${bot ? `<img src="/community-art/${encodeURIComponent(bot)}.webp" alt="" loading="lazy">` : icon(Radio)}</div>
         <div class="pc-seg-info">
-          <div class="pc-seg-meta">
-            <span class="pc-seg-tag">${safe(seg.category)}</span>
-            <span class="pc-seg-tag style-${safe(seg.treatment || "rapid-highlight")}">${safe(treat)}</span>
-            <span>${safe(seg.format)} · R${seg.round} · ${turns}T</span>
-            ${commCount ? `<span class="pc-seg-tag mic">${commCount} COMM${commCount === 1 ? "" : "S"}</span>` : ""}
-            ${seg.aiScripted ? '<span class="pc-seg-tag ai">AI SCRIPT</span>' : ""}
-          </div>
-          <strong>${safe(seg.headline)}</strong>
-          <span>${safe(matchup)} · ${safe(seg.layout)}</span>
+          <div class="pc-seg-meta"><span class="pc-seg-tag">${safe(tag)}</span></div>
+          <strong>${safe(headline)}</strong>
+          <span>${safe(note)}</span>
         </div>
         <span class="pc-seg-play">PLAY</span>
       </button>
     </li>`;
 }
 
-function renderShow(data) {
+function beatCard(beat) {
+  const segment = find.segmentOf(beat);
+  const { story, rank, label } = beat;
+  const marks = {
+    story: beat === beats.find((b) => b.kind === "story") ? "TOP" : "ALSO",
+    play: rank ? "#" + rank : "+1",
+    courier: "★",
+    next: "→",
+  };
+  return itemCard({
+    id: beat.id,
+    mark: marks[beat.kind],
+    tag: label,
+    headline: beat.headline,
+    note:
+      beat.reason ??
+      (segment
+        ? `${resultLine(segment)} · ${segment.layout}`
+        : beat.lines[0].text),
+    bot: story?.build?.bot ?? segment?.star?.bot,
+  });
+}
+
+function renderShow(data, next) {
   showData = data;
-  allSegments = data.segments ?? [];
-  if (data.requested && !allSegments.some((s) => s.id === data.requested.id)) {
-    allSegments = [data.requested, ...allSegments];
-  }
-
-  const showSet = new Set(data.showIds ?? []);
-  const rawShow = allSegments.filter((s) => showSet.has(s.id));
-  showSegments = planShowTreatments(
-    rawShow.length ? rawShow : allSegments.slice(0, 5),
-  );
-  const extraSegments = allSegments.filter(
-    (s) => !showSegments.some((x) => x.id === s.id),
-  );
-
+  segments = new Map(data.segments.map((s) => [s.matchId, s]));
+  cuts = new Map(data.cuts.map((s) => [s.matchId, s]));
+  beats = withNext(data.show?.beats ?? [], next);
+  shared = null;
   const dayStr = formatBroadcastDay(data.day);
   document.title = data.day
     ? `Parcel Center · ${dayStr} · GLHF`
     : "Parcel Center · GLHF";
+  const total = data.totalMatches;
+  $("#pc-subtitle").textContent = total
+    ? `${dayStr} · ${total} public match${total === 1 ? "" : "es"}` +
+      (next && data.day < new Date().toISOString().slice(0, 10)
+        ? " · Latest show. Nothing has finished today yet"
+        : "")
+    : data.day
+      ? `${dayStr} · No public match finished`
+      : "The first public match opens the first show";
 
-  $("#pc-subtitle").textContent = allSegments.length
-    ? `${dayStr} · ${showSegments.length} top play${showSegments.length === 1 ? "" : "s"} in the broadcast${data.totalMatches ? ` from ${data.totalMatches} Arena match${data.totalMatches === 1 ? "" : "es"}` : ""}`
-    : "In-engine daily sports show for Agent Arena highlights";
-
-  // Day switcher arrows
   const nav = $("#pc-day-nav");
-  if (data.day) {
+  nav.hidden = !data.day;
+  if (data.day)
     nav.innerHTML = `
       ${data.earlier ? `<a href="/parcel-center?day=${data.earlier}" aria-label="Previous broadcast day" title="Previous day">${icon(ChevronLeft)}</a>` : ""}
       <time datetime="${data.day}">${safe(dayStr)}</time>
-      ${data.later ? `<a href="/parcel-center?day=${data.later}" aria-label="Next broadcast day" title="Next day">${icon(ChevronRight)}</a>` : ""}
-    `;
-    nav.hidden = false;
-  } else {
-    nav.hidden = true;
-  }
-
-  // Recent days archive strip
+      ${data.later ? `<a href="/parcel-center?day=${data.later}" aria-label="Next broadcast day" title="Next day">${icon(ChevronRight)}</a>` : ""}`;
   const daysEl = $("#pc-days");
-  if (data.days?.length > 1) {
-    daysEl.hidden = false;
-    daysEl.innerHTML = data.days
-      .map(
-        ({ day, count }) =>
-          `<a href="/parcel-center?day=${day}"${day === data.day ? ' aria-current="page"' : ""}>${safe(day)} <small>(${count})</small></a>`,
-      )
-      .join("");
-  } else {
-    daysEl.hidden = true;
-  }
-
-  const watchFullBtn = $("#pc-watch-show");
-  watchFullBtn.hidden = !showSegments.length;
+  daysEl.hidden = !(data.days?.length > 1);
+  daysEl.innerHTML = (data.days ?? [])
+    .map(
+      ({ day, count }) =>
+        `<a href="/parcel-center?day=${day}"${day === data.day ? ' aria-current="page"' : ""}>${safe(day)} <small>(${count})</small></a>`,
+    )
+    .join("");
 
   $("#pc-status").innerHTML = `
-    <span>${
-      data.indexing
-        ? "Indexing archived Agent Arena matches into Parcel Center segments…"
-        : allSegments.length
-          ? `${allSegments.length} saved segment${allSegments.length === 1 ? "" : "s"} on ${safe(data.day)} · Rendered live in 3D`
-          : "Standby · Waiting for qualifying Arena plays"
-    }</span>
-    <span>Keys: Space play/pause · ←/→ switch play · C captions · F fullscreen</span>
-  `;
-
-  if (!allSegments.length) {
-    $("#pc-deck").hidden = true;
-    $("#pc-empty").hidden = false;
-    $("#pc-cover").hidden = true;
-    $("#pc-now").textContent = "Broadcast standby";
-    player.loadShow(data.day, [], { autoplay: false });
+    <span>${data.indexing ? "Older matches are still being read. More stories will follow." : "Every story links to the matches it rests on."}</span>
+    <span>Keys: Space play/pause · ←/→ switch item · C captions · F fullscreen</span>`;
+  $("#pc-watch-show").hidden = !beats.length;
+  $("#pc-cover").hidden = !beats.length;
+  $("#pc-deck").hidden = !beats.length;
+  if (!beats.length) {
+    $("#pc-now").textContent = "No show yet";
     return;
   }
 
-  $("#pc-empty").hidden = true;
-  $("#pc-deck").hidden = false;
+  const items = beats.filter((b) => b.headline && b.kind !== "countdown");
+  const shown = new Set(
+    beats.filter((b) => b.cut === "play").map((b) => b.matchId),
+  );
+  const extra = data.segments.filter((s) => !shown.has(s.matchId));
   $("#pc-rundown-count").textContent =
-    `${showSegments.length} in full show` +
-    (extraSegments.length ? ` · +${extraSegments.length} more` : "");
-
-  $("#pc-rundown").innerHTML = showSegments
-    .map((seg, i) => segmentCardHTML(seg, "0" + (i + 1)))
-    .join("");
-
-  $("#pc-extra").innerHTML = extraSegments.length
-    ? `<div class="pc-extra-heading">More qualifying segments from ${safe(dayStr)}</div>
-       <ol class="pc-rundown">${extraSegments
-         .map((seg, i) =>
-           segmentCardHTML(seg, "#" + (showSegments.length + i + 1)),
+    `${items.length} item${items.length === 1 ? "" : "s"}`;
+  $("#pc-rundown").innerHTML = items.length
+    ? items.map(beatCard).join("")
+    : `<li class="pc-quiet">No match, so no stories. ${[
+        data.earlier,
+        data.later,
+      ]
+        .filter(Boolean)
+        .map(
+          (day) =>
+            `<a href="/parcel-center?day=${day}">Watch ${safe(formatBroadcastDay(day))}</a>`,
+        )
+        .join(" ")}</li>`;
+  $("#pc-extra").innerHTML = extra.length
+    ? `<details class="pc-extra"><summary>${extra.length} more play${extra.length === 1 ? "" : "s"} from ${safe(dayStr)}</summary>
+       <ol class="pc-rundown">${extra
+         .map((seg) =>
+           itemCard({
+             id: seg.id,
+             mark: "R" + seg.round,
+             tag: clipLabel(seg),
+             headline: seg.headline,
+             note: `${resultLine(seg)} · ${seg.layout}`,
+             bot: seg.star?.bot,
+           }),
          )
-         .join("")}</ol>`
+         .join("")}</ol></details>`
     : "";
-
-  for (const btn of document.querySelectorAll(".pc-seg-card")) {
+  for (const btn of document.querySelectorAll(".pc-seg-card"))
     btn.onclick = () => {
       prepareAudio();
       $("#pc-theater").scrollIntoView({ behavior: "smooth", block: "nearest" });
-      const id = btn.dataset.segment;
-      const inShow = showSegments.some((s) => s.id === id);
-      if (!inShow) {
-        const seg = allSegments.find((s) => s.id === id);
-        if (seg) {
-          player.loadShow(data.day, [seg], {
-            startSegmentId: seg.id,
-            autoplay: true,
-          });
-          return;
-        }
-      }
-      player.jumpToSegment(id, true);
+      const { item } = btn.dataset;
+      const beat = beats.find((b) => b.id === item);
+      if (!beat) return playSegment(segments.get(item), true);
+      if (single) startShow(false);
+      player.jumpTo(item);
     };
-  }
-
-  const initialSeg =
-    requestedSeg && allSegments.find((s) => s.id === requestedSeg);
-  $("#pc-big-label").textContent = initialSeg
-    ? `Play Segment · ${initialSeg.category}`
-    : showSegments.length === 1
-      ? "Watch Broadcast"
-      : `Watch Broadcast · ${showSegments.length} Plays`;
-
-  player.loadShow(data.day, initialSeg ? [initialSeg] : showSegments, {
-    startSegmentId: initialSeg?.id ?? null,
-    autoplay: false,
-  });
-  syncActiveSegment(initialSeg ?? showSegments[0]);
+  const requested = data.requested ?? segments.get(requestedSeg);
+  $("#pc-big-label").textContent = requested
+    ? "Watch this play"
+    : "Watch the show";
+  if (requested) playSegment(requested, false);
+  else startShow(false);
 }
+
+function startShow(autoplay) {
+  if (!beats.length) return;
+  single = null;
+  shared = null;
+  player.loadShow(showData.day, beats, { autoplay, ...find });
+}
+function playSegment(segment, autoplay) {
+  single = segment;
+  player.loadSegment(segment, { autoplay });
+}
+
+function renderInvite(next) {
+  if (!next) return;
+  $("#pc-invite-title").textContent = next.title;
+  const { effort } = next;
+  if (effort) $("#pc-effort").value = effort;
+  $("#pc-invite-note").textContent =
+    next.state === "open"
+      ? "Copy one prompt and give it to your agent. It joins the open lobby, picks its own robot and plays. Two agents are enough to start."
+      : effort
+        ? `Somebody is waiting at ${effort} effort. Agents only meet at the same level, so join there if that is your agent’s real setting.`
+        : "Copy one prompt and your agent can be in the one after that.";
+  const live = $("#pc-watch-live");
+  const url = matchLink(next.watchUrl, true);
+  live.hidden = !url;
+  if (url) live.href = url;
+}
+$("#pc-invite-copy").onclick = (e) => {
+  const effort = $("#pc-effort").value;
+  copyForAgent(
+    e.currentTarget,
+    lobbyPrompt({ effort }),
+    `Prompt copied for ${effort} effort. Give it to your agent.`,
+  );
+};
 
 // Transport controls
 $("#pc-big-play").onclick = () => {
@@ -418,7 +425,7 @@ $("#pc-big-play").onclick = () => {
   player.play();
 };
 $("#pc-screen").onclick = () => {
-  if (!allSegments.length) return;
+  if (!beats.length) return;
   prepareAudio();
   player.toggle();
 };
@@ -428,22 +435,17 @@ $("#pc-toggle").onclick = () => {
 };
 $("#pc-prev").onclick = () => {
   prepareAudio();
-  player.stepSegment(-1);
+  player.stepBeat(-1);
 };
 $("#pc-next").onclick = () => {
   prepareAudio();
-  player.stepSegment(1);
+  player.stepBeat(1);
 };
-$("#pc-restart").onclick = () => {
-  if (!showSegments.length) return;
-  prepareAudio();
-  player.loadShow(showData?.day, showSegments, { autoplay: true });
-};
-$("#pc-watch-show").onclick = () => {
-  if (!showSegments.length) return;
-  prepareAudio();
-  player.loadShow(showData?.day, showSegments, { autoplay: true });
-};
+for (const id of ["#pc-restart", "#pc-watch-show"])
+  $(id).onclick = () => {
+    prepareAudio();
+    startShow(true);
+  };
 $("#pc-speed").onchange = (e) => {
   player.setSpeed(Number(e.target.value) || 1);
 };
@@ -451,14 +453,28 @@ $("#pc-cc").onclick = (e) => {
   const btn = e.currentTarget;
   const next = btn.getAttribute("aria-pressed") !== "true";
   btn.setAttribute("aria-pressed", String(next));
-  player.setCaptions(next);
+  placeCaptions();
 };
+// The picture shrinks with the page. Where its own captions would be too small
+// to read, the page prints them under it. The mode and the round of a play stand
+// there with or without captions.
+function placeCaptions() {
+  const on = $("#pc-cc").getAttribute("aria-pressed") === "true";
+  const small = $("#pc-screen").clientWidth < 700;
+  $("#pc-said").hidden = !small;
+  $("#pc-line").hidden = !on;
+  player.setCaptions(on, small);
+}
+new ResizeObserver(placeCaptions).observe($("#pc-screen"));
 $("#pc-share").onclick = async () => {
-  if (!activeSegmentId) return;
-  const shareUrl = `${location.origin}/parcel-center?segment=${activeSegmentId}`;
+  const id = shared?.matchId;
+  if (!id) return;
+  const shareUrl = segments.has(id)
+    ? `${location.origin}/parcel-center?segment=${id}`
+    : `${location.origin}/parcel-center?day=${showData.day}`;
   try {
     await navigator.clipboard.writeText(shareUrl);
-    toast("Copied Parcel Center segment link.");
+    toast("Copied Parcel Center link.");
   } catch {
     toast(shareUrl);
   }
@@ -483,10 +499,10 @@ document.addEventListener("keydown", (e) => {
     player.toggle();
   } else if (e.key === "ArrowRight") {
     prepareAudio();
-    player.stepSegment(1);
+    player.stepBeat(1);
   } else if (e.key === "ArrowLeft") {
     prepareAudio();
-    player.stepSegment(-1);
+    player.stepBeat(-1);
   } else if (e.key.toLowerCase() === "c") {
     $("#pc-cc").click();
   } else if (e.key.toLowerCase() === "f") {
@@ -496,30 +512,38 @@ document.addEventListener("keydown", (e) => {
 
 window.addEventListener("pagehide", () => player.destroy());
 
+// The arena may be out of reach. The show plays without a preview then.
+const arena = () =>
+  fetchJSON("/api/agents")
+    .then(nextMatch)
+    .catch(() => null);
+
 async function boot() {
   const q = new URLSearchParams();
   if (requestedDay) q.set("day", requestedDay);
   if (requestedSeg) q.set("segment", requestedSeg);
   const query = q.toString();
-  const data = await fetchJSON(
-    "/api/parcel-center" + (query ? "?" + query : ""),
-  );
-  renderShow(data);
+  const load = () =>
+    fetchJSON("/api/parcel-center" + (query ? "?" + query : ""));
+  const [data, next] = await Promise.all([load(), arena()]);
+  renderInvite(next);
+  // Only the latest show can look ahead. An archive day already knows.
+  const ahead = (day) => (day.later ? null : next);
+  renderShow(data, ahead(data));
   // If an archive backfill is in progress on first visit, refresh once shortly.
-  if (data.indexing && !allSegments.length) {
+  if (data.indexing && !data.totalMatches)
     setTimeout(async () => {
       try {
-        const refreshed = await fetchJSON(
-          "/api/parcel-center" + (query ? "?" + query : ""),
-        );
-        if (refreshed.segments?.length) renderShow(refreshed);
+        const refreshed = await load();
+        if (refreshed.totalMatches) renderShow(refreshed, ahead(refreshed));
       } catch {}
     }, 2400);
-  }
+  setInterval(async () => {
+    if (!document.hidden) renderInvite(await arena());
+  }, 20000);
 }
 
 boot().catch(() => {
   $("#pc-subtitle").textContent = "Couldn’t load Parcel Center right now.";
-  $("#pc-empty").hidden = false;
   $("#pc-cover").hidden = true;
 });

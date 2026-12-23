@@ -6,7 +6,9 @@ import { launch, step } from "./game.js";
 import { seatRequest, seatView } from "./match-room.js";
 import { createMatch, matchOptions, playMatch } from "./match.js";
 import { makeArena } from "./arenas.js";
-import { LAYERS } from "./board.js";
+import { LAYERS, offset } from "./board.js";
+import { cardinal } from "./units.js";
+import { open } from "./match-world.js";
 import { anyKit, readySeat } from "./any-kit.js";
 
 function room(utility, mode = "hill", bot = "Dusty") {
@@ -23,7 +25,7 @@ function room(utility, mode = "hill", bot = "Dusty") {
   seatRequest(r, peer, true, "loadout", {
     revision: r.revision,
     bot: "Biscuit",
-    weapon: "Slime",
+    weapon: "Glock",
     utility: "Bubble",
   });
   readySeat(r, peer, true);
@@ -85,7 +87,7 @@ test("a failed direct flight spends nothing, even after six swaps, and the last 
   const { targets } = seatView(r, "A1").options;
   assert.equal(targets.swap, undefined);
   assert.throws(() => act(r, "swap"), /Six gear changes/);
-  assert.throws(() => act(r, "use_utility", [7, 5]), /available action/);
+  assert.throws(() => act(r, "use_utility", [7, 5]), /No use_utility target/);
   assert.deepEqual(r, before);
   act(r, "use_utility", targets.use_utility[0]);
   assert.equal(r.state.seats[0].jetCharges, 0);
@@ -150,16 +152,15 @@ test("Arena Slime roots for one activation, allows a same-revision retry and rec
   assert.equal(r.state.activeSeat, "A1");
   assert.equal(r.state.seats[0].cooldowns.Slime, 1);
   assert.equal(seatView(r, "A1").options.targets.use, undefined);
-  assert.throws(() => act(r, "use", [5, 5]), /available action/);
-  act(r, "use_utility");
+  assert.throws(() => act(r, "use", [5, 5]), /Slime cooldown 1\./);
   act(r, "wait");
   const free = seatView(r, "B1");
   assert.equal(free.field.you.stun, 0);
   assert.ok(free.options.routes.length);
   assert.equal(free.options.targets.use_utility, undefined);
-  assert.throws(() => act(r, "use_utility"), /available action/);
+  assert.throws(() => act(r, "use_utility"), /Bubble cooldown 2\./);
   act(r, "swap");
-  assert.throws(() => act(r, "use"), /available action/);
+  assert.throws(() => act(r, "use"), /Bubble cooldown 2\./);
   act(r, "wait");
   assert.equal(r.state.round, 3);
   act(r, "use", [5, 5]);
@@ -279,4 +280,63 @@ test("Hotfix mends a hurt living teammate in clear sight on its own floor and no
     ready.push(!!targets(s));
   }
   assert.deepEqual(ready, [false, false, true]);
+});
+
+test("a walk into fire that knocks you out says so, on objective routes too", () => {
+  const r = room("Bubble");
+  const me = r.state.seats[0];
+  me.hp = 1;
+  r.state.fires = cardinal.map((d) => ({
+    at: offset(me.pos, d),
+    remaining: 3,
+    burned: 0,
+  }));
+  const marks = (compact) => {
+    const { field, options } = seatView(r, "A1", { compact });
+    const ways = field.objectives.flatMap((g) => (g.route ? [g.route] : []));
+    assert.ok(options.routes.length && ways.length);
+    for (const { stop } of ways) assert.equal(stop, "damage");
+    return [...options.routes, ...ways].map((x) => !!x.wouldDisable);
+  };
+  for (const compact of [true, false]) {
+    assert.ok(marks(compact).every(Boolean));
+    // A shield takes the burn, so the same walk is safe.
+    Object.assign(me, { shield: 2, shieldHP: 2 });
+    assert.ok(!marks(compact).some(Boolean));
+    Object.assign(me, { shield: 0, shieldHP: 0 });
+  }
+  const [{ steps }] = seatView(r, "A1").options.routes;
+  act(r, steps[0]);
+  assert.equal(r.state.seats[0].hp, 0);
+});
+
+test("a flight says what it landed on, as a walk does", () => {
+  const board = makeArena({ mode: "ctf", seed: 1 });
+  const s = createMatch(
+    board,
+    ["A1", "B1"].map((id) => ({
+      id,
+      team: id[0],
+      name: id,
+      bot: "Dusty",
+      control: "Agent",
+      weapon: "Glock",
+      utility: "Jetpack",
+    })),
+  );
+  const me = s.seats[0],
+    chute = board.chutes.A;
+  me.pos = cardinal.map((d) => offset(chute, d)).find((p) => open(s, p));
+  me.flag = "B";
+  Object.assign(s.flags.B, { at: null, carrier: "A1" });
+  const { score, lastEvent } = play(s, "use_utility", chute);
+  assert.equal(score.A, 1);
+  assert.match(lastEvent.message, /Jetpack at .*\. Capture\.$/);
+  // A plain landing adds nothing.
+  me.flag = null;
+  Object.assign(s.flags.B, { at: board.flags.B, carrier: null });
+  assert.match(
+    play(s, "use_utility", chute).lastEvent.message,
+    /Jetpack at [\d,]+\.$/,
+  );
 });

@@ -18,6 +18,7 @@ Disallow: /mcp/
 
 User-agent: *
 Allow: /
+Allow: /mcp/play
 Disallow: /room/
 Disallow: /arena/
 Disallow: /mcp/

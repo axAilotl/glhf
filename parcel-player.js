@@ -3,11 +3,9 @@
 // Mic'd Up agent radio voices, selective slow-mo instant replays with
 // telestration, varied Hal & Pip studio banter, ESPN overlays, game SFX,
 // and the "Sign Here" sports theme live in the browser.
-import {
-  createBroadcastAudio,
-  estimateCourierSpeechMs,
-  estimateSpeechMs,
-} from "./parcel-audio.js";
+import { jolt, mixLens, waypointTarget } from "./camera-lens.js";
+import { scored } from "./frame-facts.js";
+import { createBroadcastAudio } from "./parcel-audio.js";
 import { createStudioDesk } from "./parcel-desk.js";
 import {
   COLORS,
@@ -19,10 +17,11 @@ import {
   cl,
   commsBubble,
   ease,
-  mix,
   network,
   opener,
   playerCallout,
+  scoreBox,
+  roundShown,
   scoreBug,
   slate,
   sm,
@@ -33,81 +32,20 @@ import {
   wipe,
 } from "./parcel-graphics.js";
 import {
-  formatBroadcastDay,
-  planShowTreatments,
-  showOpenerLines,
-} from "./parcel-segment.js";
-import { matchStep } from "./match-pace.js";
+  liveCues,
+  segmentShots,
+  showShots,
+  stepSchedule,
+} from "./parcel-shots.js";
+import { rankBadge, storyGraphic } from "./parcel-story-graphics.js";
+import { createStrain } from "./frame-strain.js";
 import { matchEffects } from "./match-sound.js";
 import { matchFrames } from "./match-tape.js";
 import { createViewport } from "./match-viewport.js";
-import { coatFrames, coatMatch } from "./slime-coat.js";
+import { lineMs } from "./speech-time.js";
+import { traceFrames } from "./battle-marks.js";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)");
-
-function lerpLens(a, b, u) {
-  return a.map((v, i) => mix(v, b[i], u));
-}
-
-function buildStepSchedule(
-  frames,
-  fromSeq,
-  toSeq,
-  speedScale = 1,
-  commsBySeq = null,
-) {
-  const start = Math.max(1, fromSeq);
-  const end = Math.min(frames.length - 1, toSeq);
-  const count = Math.max(1, end - start + 1);
-  // Keep longer multi-turn sequences brisk and exciting while giving climax
-  // beats and Mic'd Up agent radio lines room to land.
-  const paceBoost = count > 8 && speedScale >= 1 ? 1.25 : 1;
-  const steps = [];
-  let cursor = 0;
-  for (let seq = start; seq <= end; seq++) {
-    const before = frames[seq - 1];
-    const after = frames[seq];
-    const baseMs = Math.max(240, matchStep(before, after).length);
-    const isClimax =
-      seq === end ||
-      (after.lastEvent?.disabled?.length ?? 0) > 0 ||
-      after.score.A !== before.score.A ||
-      after.score.B !== before.score.B ||
-      after.aboard > before.aboard;
-    const comm = commsBySeq?.get(seq);
-    let duration =
-      (baseMs + (isClimax ? 380 : 45)) / (speedScale * paceBoost) / 1000;
-    if (comm) {
-      // Give the robot's radio line a comfortable beat without stalling the play.
-      const voiceSec = estimateCourierSpeechMs(comm.text) / 1000;
-      duration = Math.max(duration, Math.min(2.3, voiceSec * 0.72));
-    }
-    steps.push({
-      seq,
-      before,
-      after,
-      start: cursor,
-      duration,
-      comm: comm || null,
-    });
-    cursor += duration;
-  }
-  return { steps, total: Math.max(1.4, cursor) };
-}
-
-function waypointTarget(waypoints, seq, progress, fallback) {
-  if (!waypoints?.length) return fallback;
-  let idx = waypoints.findIndex((w) => w.seq >= seq);
-  if (idx < 0) {
-    const last = waypoints.at(-1);
-    return [last.x, last.y, last.z];
-  }
-  const cur = waypoints[idx];
-  const prev = waypoints[Math.max(0, idx - 1)];
-  if (cur.seq === prev.seq) return [cur.x, cur.y, cur.z];
-  const u = sm(progress);
-  return [mix(prev.x, cur.x, u), mix(prev.y, cur.y, u), mix(prev.z, cur.z, u)];
-}
 
 export function createParcelPlayer(canvas, { loadTape, onState }) {
   canvas.width = W;
@@ -124,9 +62,6 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
   let boardViewport = null;
   let boardMatchId = null;
 
-  let day = null;
-  let segments = [];
-  let fullShow = true;
   let shots = [];
   let shotIndex = 0;
   let shotElapsed = 0;
@@ -134,12 +69,16 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
   let playing = false;
   let speed = 1;
   let captions = true;
+  let small = false;
 
   let activeSpeech = null;
   let activeSpeaker = null;
   let activeCaption = "";
+  // The recorded frame that is on the screen, while a play is.
+  let onScreen = null;
   let activeComm = null;
   let activeCommUntil = 0;
+  let voiceUntil = 0;
   let spokenCueIdx = -1;
   let wipeTriggered = false;
   let lastStepHeard = -1;
@@ -150,12 +89,15 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
 
   let raf = 0;
   let lastTick = 0;
+  // Once this machine has proved slow, the show goes on without the stadium.
+  const strain = createStrain();
+  let slow = false;
   let loadSeq = 0;
 
   async function ensureTape(matchId) {
     if (tapeCache.has(matchId)) return tapeCache.get(matchId);
     const job = loadTape(matchId).then((tape) => {
-      const frames = coatFrames(matchFrames(tape), coatMatch);
+      const frames = traceFrames(matchFrames(tape));
       return { tape, frames };
     });
     tapeCache.set(matchId, job);
@@ -180,7 +122,7 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
           stepped: noop,
           settled: noop,
         },
-        { broadcast: true, width: 1280, height: 720 },
+        { broadcast: true, watching: !slow, free: { taken: [scoreBox] } },
       );
       boardMatchId = matchId;
     } catch {
@@ -189,268 +131,15 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
     return boardViewport;
   }
 
-  function buildShots(dayVal, rawList, isFull) {
-    const list = isFull ? planShowTreatments(rawList) : rawList;
-    const out = [];
-    const dayLabel = formatBroadcastDay(dayVal);
-
-    if (isFull) {
-      out.push({
-        kind: "opener",
-        duration: 1.15,
-        dayLabel,
-        segmentIndex: -1,
-        cues: [],
-      });
-      const open = showOpenerLines(dayVal, list.length);
-      out.push({
-        kind: "desk-welcome",
-        shot: "both",
-        duration: Math.max(
-          2.9,
-          estimateSpeechMs("anchor", open.anchor) / 1000 + 0.35,
-        ),
-        segmentIndex: -1,
-        top: "PLAY-BY-PLAY",
-        main: "HAL HERTZ",
-        accent: COLORS.sky,
-        reactions: { anchor: "tie", color: "perk" },
-        cues: [{ at: 0.15, host: "anchor", text: open.anchor }],
-      });
-      out.push({
-        kind: "desk-welcome-pip",
-        shot: "color",
-        duration: Math.max(
-          2.8,
-          estimateSpeechMs("color", open.color) / 1000 + 0.35,
-        ),
-        segmentIndex: -1,
-        top: "COLOR COMMENTARY",
-        main: "PIP SPARKS",
-        accent: COLORS.yellow,
-        reactions: { anchor: "nod", color: "cheer" },
-        wipeAfter: "normal",
-        cues: [{ at: 0.1, host: "color", text: open.color }],
-      });
-    }
-
-    for (const [i, seg] of list.entries()) {
-      const treatment = seg.treatment || "rapid-highlight";
-      const hasReplay = treatment === "instant-replay";
-      const isMicUp = treatment === "mic-up";
-      const numLabel = isFull
-        ? `PLAY #${i + 1} OF ${list.length}  ·  ${isMicUp ? "MIC'D UP" : seg.category.toUpperCase()}`
-        : `${seg.format}  ·  ${isMicUp ? "MIC'D UP" : seg.category.toUpperCase()}`;
-
-      // 1. Desk Intro (Mic'd Up gets a two-host tease; others alternate two-shot / Hal close-up).
-      const introMs = estimateSpeechMs("anchor", seg.lines.intro.text) / 1000;
-      const introCues = [
-        { at: 0.12, host: "anchor", text: seg.lines.intro.text },
-      ];
-      let introDur = Math.max(2.6, introMs + 0.35);
-      if (isMicUp && seg.lines.introReply?.text) {
-        const replyMs =
-          estimateSpeechMs("color", seg.lines.introReply.text) / 1000;
-        introCues.push({
-          at: introMs + 0.25,
-          host: "color",
-          text: seg.lines.introReply.text,
-        });
-        introDur = Math.max(introDur, introMs + replyMs + 0.65);
-      }
-
-      out.push({
-        kind: "desk-intro",
-        shot: isMicUp || i % 2 === 0 ? "both" : "anchor",
-        segmentIndex: i,
-        segment: seg,
-        duration: introDur,
-        top: numLabel,
-        main: seg.headline.toUpperCase(),
-        accent: isMicUp ? COLORS.yellow : COLORS.sky,
-        reactions: seg.reactions.intro,
-        wipeAfter: "normal",
-        cues: introCues,
-      });
-
-      // 2. Multi-turn Live Play (with Mic'd Up agent radio cues built dynamically once tape loads).
-      const callDur = estimateSpeechMs("anchor", seg.lines.call.text) / 1000;
-      const cueDur = hasReplay
-        ? estimateSpeechMs("color", seg.lines.replayCue.text) / 1000
-        : 0;
-      out.push({
-        kind: "live-play",
-        segmentIndex: i,
-        segment: seg,
-        hasReplay,
-        isMicUp,
-        minDuration: Math.max(4.0, callDur + cueDur + 0.7),
-        duration: Math.max(4.8, callDur + cueDur + 0.7),
-        wipeAfter: hasReplay ? "replay" : "normal",
-        cues: [], // Populated in enterShot once step timing + agent comms align!
-      });
-
-      // 3. Selective Slow-Mo Instant Replay (ONLY for replay-worthy showcase plays!).
-      if (hasReplay) {
-        const replayDur =
-          estimateSpeechMs("anchor", seg.lines.replay.text) / 1000;
-        out.push({
-          kind: "instant-replay",
-          segmentIndex: i,
-          segment: seg,
-          minDuration: Math.max(3.4, replayDur + 0.65),
-          duration: Math.max(3.8, replayDur + 0.65),
-          wipeAfter: "normal",
-          cues: [{ at: 0.25, host: "anchor", text: seg.lines.replay.text }],
-        });
-      }
-
-      // 4. Post-Play Studio Reaction & Banter (Pip always gets a quip; banter
-      // treatments add snappy multi-camera Hal <-> Pip back-and-forth!).
-      const banter = seg.lines.banter?.length
-        ? seg.lines.banter
-        : [seg.lines.reaction];
-      const hasBanterReply = !hasReplay && banter.length >= 2;
-      const isLastSeg = i >= list.length - 1;
-
-      const pip1Dur = estimateSpeechMs("color", banter[0].text) / 1000;
-      out.push({
-        kind: "desk-post",
-        shot: "color",
-        segmentIndex: i,
-        segment: seg,
-        duration: Math.max(3.0, pip1Dur + 0.55),
-        reactions: seg.reactions.post,
-        wipeAfter: !hasBanterReply && (!isLastSeg || isFull) ? "normal" : null,
-        cues: [{ at: 0.14, host: "color", text: banter[0].text }],
-      });
-
-      if (hasBanterReply) {
-        // Hard studio camera cut to Hal deadpan reply (just like "They're robots." in the video!).
-        const halDur = estimateSpeechMs("anchor", banter[1].text) / 1000;
-        const hasThird = banter.length >= 3;
-        out.push({
-          kind: "desk-banter-hal",
-          shot: "anchor",
-          segmentIndex: i,
-          segment: seg,
-          duration: Math.max(1.6, halDur + 0.35),
-          reactions: { anchor: "appalled", color: "perk" },
-          wipeAfter: !hasThird && (!isLastSeg || isFull) ? "normal" : null,
-          cues: [{ at: 0.1, host: "anchor", text: banter[1].text }],
-        });
-
-        if (hasThird) {
-          // Cut to wide two-shot for Pip's button closer!
-          const pip2Dur = estimateSpeechMs("color", banter[2].text) / 1000;
-          out.push({
-            kind: "desk-banter-close",
-            shot: "both",
-            segmentIndex: i,
-            segment: seg,
-            duration: Math.max(1.8, pip2Dur + 0.45),
-            reactions: { anchor: "tie", color: "laugh" },
-            wipeAfter: !isLastSeg || isFull ? "normal" : null,
-            cues: [{ at: 0.1, host: "color", text: banter[2].text }],
-          });
-        }
-      }
-    }
-
-    if (isFull) {
-      out.push({
-        kind: "desk-outro",
-        shot: "both",
-        segmentIndex: list.length - 1,
-        duration: 2.6,
-        reactions: { anchor: "nod", color: "cheer" },
-        wipeAfter: "normal",
-        cues: [
-          { at: 0.15, host: "anchor", text: "Good luck." },
-          { at: 1.25, host: "color", text: "Have fun!" },
-        ],
-      });
-      out.push({
-        kind: "slate",
-        segmentIndex: list.length - 1,
-        duration: 2.8,
-        dayLabel,
-        count: list.length,
-        cues: [],
-      });
-    }
-
-    return out;
-  }
-
-  function buildLiveCues(shot) {
-    const seg = shot.segment;
-    const steps = shot.schedule?.steps ?? [];
-    const cues = [];
-    let audioCursor = 0.15;
-
-    // Schedule each featured Mic'd Up agent radio line right as its step lands.
-    for (const step of steps) {
-      if (!step.comm) continue;
-      const at = Math.max(step.start, audioCursor);
-      const dur = estimateCourierSpeechMs(step.comm.text) / 1000;
-      cues.push({
-        at,
-        kind: "courier",
-        comm: step.comm,
-        text: step.comm.text,
-      });
-      audioCursor = at + dur + 0.16;
-    }
-
-    // Schedule Hal's live play-by-play call timed to land on/after the climax
-    // without trampling a robot's Mic'd Up line.
-    const keyStep = steps.find((s) => s.seq === seg.clip.keySeq);
-    const climaxAt = keyStep
-      ? Math.max(0.2, keyStep.start - 0.35)
-      : Math.max(0.2, (shot.schedule?.total ?? 3) * 0.55);
-    const callAt = Math.max(climaxAt, audioCursor);
-    const callDur = estimateSpeechMs("anchor", seg.lines.call.text) / 1000;
-    cues.push({
-      at: callAt,
-      kind: "host",
-      host: "anchor",
-      text: seg.lines.call.text,
-    });
-    audioCursor = callAt + callDur + 0.18;
-
-    // Only cue Pip's "Run that back!" if this play actually cuts to Instant Replay.
-    if (shot.hasReplay && seg.lines.replayCue?.text) {
-      const cueDur = estimateSpeechMs("color", seg.lines.replayCue.text) / 1000;
-      cues.push({
-        at: audioCursor,
-        kind: "host",
-        host: "color",
-        text: seg.lines.replayCue.text,
-      });
-      audioCursor += cueDur + 0.28;
-    }
-
-    shot.cues = cues;
-    shot.duration = Math.max(
-      shot.minDuration,
-      (shot.schedule?.total ?? 3.5) + 0.55,
-      audioCursor + 0.25,
-    );
-  }
-
   function prefetchAround(idx) {
     const upcoming = shots.slice(idx, idx + 5);
     for (const s of upcoming) {
       if (s.segment) {
         ensureTape(s.segment.matchId).catch(() => {});
-        for (const c of s.segment.comms ?? []) {
+        for (const c of s.comms ?? [])
           audio.prefetchCourier(c.bot, c.twin ?? 0, c.text);
-        }
-        audio.prefetch("anchor", s.segment.lines.call.text);
-        if (s.hasReplay && s.segment.lines.replayCue?.text) {
-          audio.prefetch("color", s.segment.lines.replayCue.text);
-        }
+        for (const line of Object.values(s.lines ?? {}))
+          audio.prefetch(line.host, line.text);
       }
       for (const c of s.cues ?? []) {
         if (c.kind === "courier") {
@@ -469,6 +158,7 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
     activeCaption = "";
     activeComm = null;
     activeCommUntil = 0;
+    voiceUntil = 0;
     spokenCueIdx = -1;
     wipeTriggered = false;
     lastStepHeard = -1;
@@ -477,6 +167,7 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
     stampPlayed = false;
     smoothCamPos = null;
     shotElapsed = 0;
+    onScreen = null;
   }
 
   function emitState() {
@@ -489,12 +180,16 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
       playing,
       speed,
       captions,
+      said: activeComm ?? { host: activeSpeaker, text: activeCaption },
+      match: onScreen && {
+        mode: shot.segment.modeLabel,
+        round: roundShown(shot.segment, onScreen),
+      },
       shotIndex,
       shotCount: shots.length,
       shotKind: shot?.kind ?? "idle",
-      segmentIndex: shot?.segmentIndex ?? -1,
-      segment:
-        shot?.segment ?? segments[Math.max(0, shot?.segmentIndex ?? 0)] ?? null,
+      beat: shot?.beat ?? null,
+      segment: shot?.segment ?? null,
       progress: cl((beforeDur + shotElapsed) / totalDur),
       ended:
         !playing &&
@@ -525,23 +220,16 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
         shot.loaded = loaded;
         const { clip } = shot.segment;
         if (shot.kind === "live-play") {
-          const commsBySeq = new Map(
-            (shot.segment.comms ?? []).map((c) => [c.seq, c]),
-          );
-          shot.schedule = buildStepSchedule(
-            loaded.frames,
-            clip.start,
-            clip.end,
-            1,
-            commsBySeq,
-          );
-          buildLiveCues(shot);
+          shot.schedule = stepSchedule(loaded.frames, clip.start, clip.end, {
+            comms: shot.comms,
+          });
+          Object.assign(shot, liveCues(shot));
         } else {
-          shot.schedule = buildStepSchedule(
+          shot.schedule = stepSchedule(
             loaded.frames,
             clip.replayStart,
             clip.replayEnd,
-            0.44,
+            { speed: 0.44 },
           );
           shot.duration = Math.max(shot.minDuration, shot.schedule.total + 0.5);
         }
@@ -558,49 +246,32 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
     if (!playing || !shot?.cues?.length) return;
     const nextIdx = spokenCueIdx + 1;
     const cue = shot.cues[nextIdx];
-    if (!cue || shotElapsed < cue.at) return;
+    // A voice that runs past its estimate is heard out before the next one.
+    if (!cue || shotElapsed < Math.max(cue.at, voiceUntil)) return;
     spokenCueIdx = nextIdx;
 
-    if (cue.kind === "courier" && cue.comm) {
-      activeSpeaker = null;
-      activeCaption = "";
-      activeComm = cue.comm;
-      const estSec = estimateCourierSpeechMs(cue.text) / 1000;
-      activeCommUntil = cue.at + estSec + 0.35;
-      if (cue.comm.channel === "Team") audio.stinger("radio");
-      audio
-        .speakCourier(
-          cue.comm.bot,
-          cue.comm.twin ?? 0,
-          cue.comm.team,
-          cue.text,
-          speed,
-        )
-        .then((handle) => {
-          if (shots[shotIndex] !== shot || spokenCueIdx !== nextIdx) {
-            handle.stop();
-            return;
-          }
-          activeSpeech = handle;
-          activeCommUntil = cue.at + handle.durationMs / 1000 + 0.3;
-          const needed = activeCommUntil + 0.2;
-          if (needed > shot.duration) shot.duration = Math.min(needed, 18);
-        });
-      return;
-    }
-
-    activeComm = null;
-    activeSpeaker = cue.host;
-    activeCaption = cue.text;
-    audio.speak(cue.host, cue.text, speed).then((handle) => {
+    activeComm = cue.comm ?? null;
+    activeSpeaker = activeComm ? null : cue.host;
+    activeCaption = activeComm ? "" : cue.text;
+    const talkFor = (ms) => {
+      voiceUntil = shotElapsed + ms / 1000;
+      if (activeComm) activeCommUntil = voiceUntil + 0.3;
+      shot.duration = Math.max(shot.duration, voiceUntil + 0.28);
+    };
+    talkFor(lineMs(cue, cue.bot));
+    if (activeComm?.channel === "Team") audio.stinger("radio");
+    const { bot, twin = 0, team } = activeComm ?? {};
+    const voice = activeComm
+      ? audio.speakCourier(bot, twin, team, cue.text, speed)
+      : audio.speak(cue.host, cue.text, speed);
+    voice.then((handle) => {
       if (shots[shotIndex] !== shot || spokenCueIdx !== nextIdx) {
         handle.stop();
         return;
       }
       activeSpeech = handle;
-      // Extend the shot slightly if the actual voice clip runs past the estimate.
-      const needed = cue.at + handle.durationMs / 1000 + 0.28;
-      if (needed > shot.duration) shot.duration = Math.min(needed, 18);
+      // The show's clock runs at the viewer's speed, and so does the voice.
+      talkFor(handle.durationMs * speed);
     });
   }
 
@@ -640,7 +311,7 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
     const u = sm(shotElapsed / totalPlay);
 
     const camSpec = isReplay ? seg.camera.replay : seg.camera.live;
-    const lens = lerpLens(camSpec.from, camSpec.to, u);
+    const lens = mixLens(camSpec.from, camSpec.to, u);
 
     // Smoothly track multi-turn waypoints across longer clips so the broadcast
     // camera stays locked on the developing action from setup to payoff!
@@ -654,10 +325,7 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
       if (!smoothCamPos) {
         smoothCamPos = [...target];
       } else {
-        const k = still.matches ? 1 : 0.14;
-        smoothCamPos[0] = mix(smoothCamPos[0], target[0], k);
-        smoothCamPos[1] = mix(smoothCamPos[1], target[1], k);
-        smoothCamPos[2] = mix(smoothCamPos[2], target[2], k);
+        smoothCamPos = mixLens(smoothCamPos, target, still.matches ? 1 : 0.14);
       }
       lens[0] = smoothCamPos[0];
       lens[1] = smoothCamPos[1];
@@ -665,23 +333,17 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
     }
 
     const keyStep = shot.schedule.steps.find((s) => s.seq === seg.clip.keySeq);
-    const keyHitAt = keyStep
-      ? keyStep.start + keyStep.duration * 0.45
-      : totalPlay * 0.65;
+    const keyHitAt = keyStep ? keyStep.start + keyStep.hit : totalPlay * 0.65;
     const sinceHit = shotElapsed - keyHitAt;
 
-    if (!isReplay && seg.camera.shake && sinceHit > 0 && sinceHit < 0.28) {
-      const shake = Math.sin(sinceHit * 52) * 0.14 * (1 - sm(sinceHit / 0.28));
-      lens[0] += shake;
-    }
+    if (!isReplay && seg.camera.shake) lens[0] += jolt(sinceHit);
 
     const vp = ensureBoard(seg.matchId, frames[0].board);
     if (vp && cur) {
-      const stepMs = matchStep(cur.before, cur.after).length * cur.progress;
       const can = vp.shoot(
         cur.before,
         cur.after,
-        stepMs,
+        cur.stepMs * cur.progress,
         seg.clip.floor,
         showClock * 1000,
         lens,
@@ -689,8 +351,10 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
       ctx.drawImage(can, 0, 0, W, H);
     }
 
-    // Play genuine game SFX once per step during live play.
-    if (!isReplay && playing && cur && cur.seq !== lastStepHeard) {
+    // Play genuine game SFX once per step during live play. A step that waits
+    // for a voice has made no sound and no points yet.
+    const begun = cur?.progress > 0;
+    if (!isReplay && playing && begun && cur.seq !== lastStepHeard) {
       lastStepHeard = cur.seq;
       matchEffects(cur.before, cur.after);
     }
@@ -699,53 +363,31 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
 
     const scoreChanged =
       cur &&
-      (cur.after.score.A !== cur.before.score.A ||
-        cur.after.score.B !== cur.before.score.B ||
-        cur.after.aboard !== cur.before.aboard);
+      (scored(cur.before, cur.after) || cur.after.aboard !== cur.before.aboard);
     const scorePulse = scoreChanged ? cl(cur.progress / 0.5) : 0;
-    const badgeLabel = !isReplay && shot.isMicUp ? "MIC'D UP" : null;
-    scoreBug(
-      ctx,
-      seg,
-      cur?.after ?? frames[seg.clip.keySeq],
-      isReplay,
-      scorePulse,
-      badgeLabel,
-    );
+    const micUp = activeComm && shotElapsed < activeCommUntil;
+    const badgeLabel = !isReplay ? (micUp ? "MIC'D UP" : shot.label) : null;
+    onScreen = begun ? cur.after : (cur?.before ?? frames[seg.clip.keySeq]);
+    scoreBug(ctx, seg, onScreen, isReplay, scorePulse, badgeLabel);
 
+    if (!isReplay && shot.rank) {
+      // The reason is up while Hal says it, never under a robot's own line.
+      const cue = shot.cues[spokenCueIdx];
+      const said =
+        cue?.text === shot.lines.call.text ? shotElapsed - cue.at : 0;
+      rankBadge(ctx, shot.rank, shot.reason, shotElapsed, said * 3);
+    }
     if (!isReplay) {
       // Spotlight callout follows either the currently speaking Mic'd Up robot
       // or the star playmaker heading into the climax!
-      if (vp && cur) {
-        if (activeComm && shotElapsed < activeCommUntil) {
-          const pt = vp.seatPoint(activeComm.seat, 1.3);
-          playerCallout(
-            ctx,
-            pt,
-            activeComm.seat,
-            activeComm.name,
-            activeComm.team,
-            1,
-          );
-        } else {
-          const callout = seg.graphics.callout;
-          if (
-            callout &&
-            cur.seq >= callout.seqStart &&
-            cur.seq <= callout.seqEnd
-          ) {
-            const pt = vp.seatPoint(callout.seat, 1.3);
-            const fadeOut = cl((keyHitAt - shotElapsed) / 0.22);
-            playerCallout(
-              ctx,
-              pt,
-              callout.seat,
-              callout.name,
-              callout.team,
-              Math.min(1, fadeOut),
-            );
-          }
-        }
+      const star = seg.graphics.callout;
+      const inRun = cur && star?.seqStart <= cur.seq && cur.seq <= star?.seqEnd;
+      const who = micUp ? activeComm : inRun ? star : null;
+      // The letters of a play need the room over the robot more than its name.
+      if (vp && cur && who && !vp.words.length) {
+        const pt = vp.seatPoint(who.seat, 1.3);
+        const fade = micUp ? 1 : (keyHitAt - shotElapsed) / 0.22;
+        playerCallout(ctx, pt, who.seat, who.name, who.team, fade);
       }
 
       // ESPN Mic'd Up / Team Radio graphic when an agent is speaking.
@@ -772,12 +414,11 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
           audio.stinger("impact");
         }
         const keyTile = seg.graphics.telestrate[0]?.pos;
-        const pt = keyTile && vp ? vp.tilePoint(keyTile, 0.8) : [1180, 620];
+        const pt = keyTile && vp ? vp.tilePoint(keyTile, 0.8) : [W / 2, H / 2];
         spark(
           ctx,
           sinceHit - 0.08,
-          (pt?.[0] ?? 1160) + 120,
-          (pt?.[1] ?? 620) - 40,
+          pt,
           seg.graphics.spark.text,
           seg.graphics.spark.color,
         );
@@ -844,13 +485,6 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
         : null;
 
     if (shot.kind === "opener") {
-      desk.render(ctx, {
-        t: showClock,
-        shot: "both",
-        zoom: 0.92,
-        pan: -0.1,
-        calm: still.matches,
-      });
       opener(ctx, shotElapsed, shot.dayLabel);
       return;
     }
@@ -863,18 +497,16 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
     if (shot.kind === "live-play" || shot.kind === "instant-replay") {
       renderMatchShot(shot, shot.kind === "instant-replay");
     } else {
-      // Studio desk shots (welcome, intro, post-play reaction, multi-beat banter, outro).
+      // Studio desk shots. A card takes the left, so the desk moves right.
       const u = cl(shotElapsed / Math.max(0.5, shot.duration));
-      const isPost = shot.kind === "desk-post";
+      const isPost = !!shot.card;
       const deskShot = shot.shot || "both";
       const zoom =
         deskShot === "both"
           ? 0.91 + 0.06 * ease(u)
           : isPost
             ? 0.87 + 0.05 * u
-            : shot.kind === "desk-banter-hal"
-              ? 1.04
-              : 0.93 + 0.06 * u;
+            : 0.93 + 0.06 * u;
       const pan =
         deskShot === "both"
           ? -0.12 + 0.22 * u
@@ -894,7 +526,7 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
         level,
         reactions: shot.reactions ?? {},
         reactionProgress: cl(shotElapsed / 2.2),
-        showLogo: !isPost,
+        showLogo: !isPost && !shot.graphic,
         calm: still.matches,
       });
 
@@ -909,11 +541,13 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
           shot.main,
           shot.accent || COLORS.yellow,
           deskShot === "color" ? 140 : 120,
-          718,
+          770,
         );
       }
 
-      if (isPost && shot.segment?.graphics?.card) {
+      storyGraphic(ctx, shot.graphic, shotElapsed, deskShot, small);
+
+      if (isPost) {
         const stampAt = 0.65;
         if (shotElapsed >= stampAt && !stampPlayed && playing) {
           stampPlayed = true;
@@ -923,13 +557,13 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
           ctx,
           (shotElapsed - 0.1) * 4.2,
           (shotElapsed - stampAt) * 6.5,
-          shot.segment.graphics.card,
+          shot.card,
         );
       }
     }
 
     network(ctx);
-    if (captions && activeCaption && !activeComm) {
+    if (captions && !small && activeCaption && !activeComm) {
       captionBar(ctx, activeSpeaker, activeCaption);
     }
 
@@ -950,6 +584,9 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
 
     // Incoming second half of the previous shot's wipe.
     const prev = shots[shotIndex - 1];
+    // The title sweeps off the first play itself.
+    if (prev?.kind === "opener" && shotElapsed < 0.4)
+      opener(ctx, prev.duration + shotElapsed, prev.dayLabel);
     if (prev?.wipeAfter) {
       const isReplayWipe = prev.wipeAfter === "replay";
       const dur = isReplayWipe ? 0.9 : 0.36;
@@ -962,6 +599,7 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
 
   function tick(now) {
     raf = requestAnimationFrame(tick);
+    if (!slow && (slow = strain(now - lastTick))) boardViewport?.hideVenue();
     const dt = Math.min(0.08, Math.max(0, (now - lastTick) / 1000));
     lastTick = now;
     showClock += dt;
@@ -994,18 +632,8 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
     raf = requestAnimationFrame(tick);
   }
 
-  function loadShow(
-    nextDay,
-    nextSegments,
-    { startSegmentId = null, autoplay = false } = {},
-  ) {
-    day = nextDay;
-    segments = nextSegments.slice();
-    fullShow = !startSegmentId && segments.length > 0;
-    const playList = startSegmentId
-      ? segments.filter((s) => s.id === startSegmentId)
-      : segments;
-    shots = buildShots(day, playList.length ? playList : segments, fullShow);
+  function start(next, autoplay) {
+    shots = next;
     playing = autoplay && shots.length > 0;
     audio.setMusic(playing);
     startLoop();
@@ -1015,6 +643,15 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
       emitState();
       renderFrame();
     }
+  }
+
+  // `segmentOf` and `factsOf` find what a beat points at.
+  function loadShow(day, beats, { autoplay = false, ...find }) {
+    start(showShots(day, beats, find), autoplay);
+  }
+
+  function loadSegment(segment, { autoplay = false } = {}) {
+    start(segmentShots(segment), autoplay);
   }
 
   function play() {
@@ -1040,35 +677,19 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
     else play();
   }
 
-  function jumpToSegment(segmentId, autoplay = true) {
-    let idx = shots.findIndex(
-      (s) => s.kind === "desk-intro" && s.segment?.id === segmentId,
-    );
-    if (idx < 0) {
-      const target = segments.find((s) => s.id === segmentId);
-      if (!target) return;
-      fullShow = false;
-      shots = buildShots(day, [target], false);
-      idx = 0;
-    }
+  function jumpTo(beatId, autoplay = true) {
+    const idx = shots.findIndex((s) => s.beat?.id === beatId);
+    if (idx < 0) return false;
     playing = autoplay;
     audio.setMusic(playing);
     enterShot(idx);
+    return true;
   }
 
-  function stepSegment(delta) {
-    const intros = shots
-      .map((s, i) => (s.kind === "desk-intro" ? i : -1))
-      .filter((i) => i >= 0);
-    if (!intros.length) return;
-    const curSeg = shots[shotIndex]?.segmentIndex ?? -1;
-    const targetSeg = Math.max(
-      0,
-      Math.min(intros.length - 1, (curSeg < 0 ? 0 : curSeg) + delta),
-    );
-    playing = true;
-    audio.setMusic(true);
-    enterShot(intros[targetSeg]);
+  function stepBeat(delta) {
+    const ids = [...new Set(shots.map((s) => s.beat?.id).filter(Boolean))];
+    const now = ids.indexOf(shots[shotIndex]?.beat?.id);
+    jumpTo(ids[Math.max(0, Math.min(ids.length - 1, now + delta))]);
   }
 
   function setSpeed(next) {
@@ -1076,8 +697,10 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
     emitState();
   }
 
-  function setCaptions(on) {
+  // On a small screen the page prints what is said, in a size one can read.
+  function setCaptions(on, isSmall) {
     captions = !!on;
+    small = isSmall;
     renderFrame();
     emitState();
   }
@@ -1093,11 +716,12 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
 
   return {
     loadShow,
+    loadSegment,
     play,
     pause,
     toggle,
-    jumpToSegment,
-    stepSegment,
+    jumpTo,
+    stepBeat,
     setSpeed,
     setCaptions,
     destroy,

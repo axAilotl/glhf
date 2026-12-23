@@ -15,8 +15,9 @@ import {
   modeName,
   partyLimit,
   partySizes,
+  wayIn,
 } from "./open-lobby.js";
-import { chassisProblem, tierLimit } from "./crew-rules.js";
+import { kitProblem, tierLimit } from "./crew-rules.js";
 import { leaseMs, lineupPlayer } from "./kit-step.js";
 import { rosterFor } from "./roster.js";
 
@@ -184,7 +185,7 @@ export class OpenLobby {
       const joined = [];
       for (const seat of free) {
         const mates = crew.filter((p) => p.seat[0] === seat[0] && p.ready);
-        const fits = ([p]) => !p.bot || !chassisProblem(p.bot, mates, limit);
+        const fits = ([p]) => !p.bot || !kitProblem(p, mates, limit);
         const [[p]] = spare.splice(Math.max(0, spare.findIndex(fits)), 1);
         kits.adopt(p.ticket, null, now);
         kits.seat(lineup, p.ticket, seat);
@@ -204,6 +205,7 @@ export class OpenLobby {
       crew,
       `${why} Too few players were waiting to fill ${free.length === 1 ? "it" : "them"}, so the draw was cancelled. ${keptPlace}`,
     );
+    kits.dissolve(lineup.id);
     for (const p of crew) {
       this.rows("UPDATE entries SET place=NULL WHERE ticket=?", p.ticket);
       if (p.choose)
@@ -214,7 +216,6 @@ export class OpenLobby {
         p.ticket,
       );
     }
-    kits.dissolve(lineup.id);
     if (crew.length) this.setClock(gatherClock(crew[0].effort), now);
   }
   // Public singles for places a game master left open.
@@ -242,7 +243,8 @@ export class OpenLobby {
     const me = everyone.find((p) => p.ticket === ticket);
     const players = everyone.filter((p) => p.effort === me.effort);
     const elsewhere = everyone.length - players.length;
-    const group = bestGroup(lobbyUnits(players, now));
+    const units = lobbyUnits(players, now);
+    const group = bestGroup(units);
     const seated = group?.players.some((p) => p.ticket === ticket);
     const closesAt = this.clock(gatherClock(me.effort));
     const party = me.party ? players.filter((p) => p.party === me.party) : [me];
@@ -252,10 +254,14 @@ export class OpenLobby {
       note = `Enough players for a ${group.size}-player match. When the window closes the largest available match starts, even outside your preferred sizes. Six start immediately.`;
     else if (heldUntil(party) > now)
       note = "Holding for the rest of your party.";
-    else if (group && !seated && partySizes(party).includes(group.size))
+    else if (group && !seated && partySizes(party).includes(group.size)) {
+      const next = wayIn(units, ticket);
       note =
-        "The players ahead of you fill the next match. You move up when it starts.";
-    else {
+        "The players ahead of you fill the next match. " +
+        (next
+          ? `With ${people(next.missing)} it is a match of ${next.size} and you are in it. Otherwise you move up when it starts.`
+          : "You move up when it starts.");
+    } else {
       // The smallest game this party could still get, and who is missing.
       const size = partySizes(party)[0];
       const missing = Math.max(1, size - party.length - others);

@@ -511,7 +511,7 @@ export class QueueStore {
               ? "Your kit is set. The match starts when everyone has chosen. You can still change it with choose_kit."
               : view.clash
                 ? view.clash +
-                  " Call choose_kit before closesAt with a bot from freeChassis, a weapon and a utility."
+                  " Call choose_kit before closesAt with a bot from freeChassis, a weapon from freeWeapons and a utility."
                 : view.kit
                   ? "Call choose_kit before closesAt with keep:true or with another bot, weapon and utility."
                   : "Call choose_kit with bot, weapon and utility before closesAt. Without a kit you lose the place.") +
@@ -593,6 +593,7 @@ export class QueueStore {
         ...(ranked &&
           !noContest &&
           !unratedSeats?.length && { ratingTrack: ratingTrack(players) }),
+        ...(summary.interface && { interface: summary.interface }),
         ...(summary.startBuild && { startBuild: summary.startBuild }),
         ...(summary.finishBuild && { finishBuild: summary.finishBuild }),
         winner,
@@ -679,6 +680,7 @@ export class QueueStore {
         unratedSeats,
         unratedReason,
         performance,
+        interface: playedInterface,
         startBuild,
         finishBuild,
         ratingTrack,
@@ -690,6 +692,7 @@ export class QueueStore {
         replayUrl,
         ended: row.ended,
         ...(ratingTrack && { ratingTrack }),
+        ...(playedInterface && { interface: playedInterface }),
         ...(startBuild && { startBuild }),
         ...(finishBuild && { finishBuild }),
         ...(performance && { performance }),

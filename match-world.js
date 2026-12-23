@@ -12,14 +12,18 @@ export const occupied = (s) =>
 export const unitAt = (s, p) => occupied(s).find((u) => same(u.pos, p));
 export const surface = (s, p) =>
   floorOf(p) && has(s.board.voids, p) ? atFloor(p, 0) : p;
-export const floorTile = (s, p) =>
-  inside(s.board, p) &&
-  !has(s.board.walls, p) &&
-  (!s.board.fence ||
-    (!has(s.board.fence, p) &&
-      (s.mission.gateOpen || !same(s.board.gate, p)))) &&
-  !has(s.board.voids, p) &&
-  !has(s.crates, p);
+// What keeps a tile from being open floor, or nothing. Units do not count.
+export function obstacle(s, p) {
+  const b = s.board;
+  if (!inside(b, p)) return "map edge";
+  if (has(b.walls, p)) return "wall";
+  if (has(b.voids, p)) return "gap";
+  if (has(s.crates, p)) return "crate";
+  if (!b.fence) return;
+  if (has(b.fence, p)) return "fence";
+  if (!s.mission.gateOpen && same(b.gate, p)) return "locked gate";
+}
+export const floorTile = (s, p) => !obstacle(s, p);
 export const open = (s, p) => floorTile(s, p) && !unitAt(s, p);
 export function sever(s, u) {
   if (u.kind === "worker") disconnect(s, u);
@@ -68,14 +72,38 @@ export function unload(s, a, target, impact = 0) {
   displace(s, { u, to, fall: !same(target, to), impact });
 }
 
+// A shield takes a hit first. If the hit is larger than what is left of the
+// shield, the shield breaks and the chassis loses 1 HP, whatever the size.
 export function damage(s, u, n) {
-  if (!u?.hp) return;
-  u.hp = Math.max(0, u.hp - n);
-  if (u.hp) return;
+  if (!u?.hp || !u.shieldHP) return wound(s, u, n);
+  const over = n > u.shieldHP;
+  const left = Math.max(0, u.shieldHP - n);
+  if (left) u.shieldHP = left;
+  else dropShield(u);
+  s.lastEvent.shieldHits ??= [];
+  s.lastEvent.shieldHits.push({ id: u.id, remaining: left });
+  return over ? wound(s, u, 1) : 0;
+}
+// A robot that never raised one has no shieldHP.
+export function dropShield(u) {
+  u.shield = 0;
+  if (u.shieldHP) u.shieldHP = 0;
+}
+// Straight to the chassis: melee, a fall and the attention penalty. Returns
+// the HP lost, as damage does.
+export function wound(s, u, n) {
+  if (!u?.hp) return 0;
+  const loss = Math.min(u.hp, n);
+  u.hp -= loss;
+  if (!u.hp) disable(s, u);
+  return loss;
+}
+function disable(s, u) {
   sever(s, u);
   if (u.team) {
     dropCargo(s, u);
-    u.movesLeft = u.actionsLeft = u.sprintLeft = u.shield = u.stun = 0;
+    u.movesLeft = u.actionsLeft = u.sprintLeft = u.stun = 0;
+    dropShield(u);
     if (u.carry) {
       const p = landing(s, [u.pos]);
       if (p) unload(s, u, p);
@@ -152,31 +180,44 @@ export function contact(s, u) {
   return hot ? "Hot sauce" : reason;
 }
 
-// Reject a blocked domino push before moving the first piece. Ordinary shoves
-// cannot dislodge Stampede. Picketers additionally obey their rank restriction.
-export function pushPlan(s, at, d, tier = 3) {
+// Settle a whole domino push before moving the first piece: its moves, the
+// farthest unit first, or the one fact that blocks it. Ordinary shoves cannot
+// dislodge Stampede. Picketers additionally obey their rank restriction.
+export function pushLine(s, at, d, tier = 3) {
   const moves = [];
   for (let u = unitAt(s, at); u; u = unitAt(s, at)) {
-    if (!u.hp || u.shield || resistsPush(u.bot, tier)) return;
+    if (!u.hp) return { blocked: `${u.id} is knocked out` };
+    if (u.shield) return { blocked: `${u.id} has its shield up` };
+    if (resistsPush(u.bot, tier))
+      return { blocked: `${u.id} is ${u.bot} and holds its ground` };
     const p = offset(at, d),
-      to = surface(s, p);
-    if (!floorTile(s, to)) return;
-    moves.unshift({ u, d, to, fall: !same(p, to) });
-    if (!same(p, to)) return open(s, to) ? moves : undefined;
+      to = surface(s, p),
+      fall = !same(p, to);
+    const where = (fall ? "below the gap behind " : "behind ") + u.id;
+    const what = obstacle(s, to);
+    if (what) return { blocked: `There is a ${what} ${where}` };
+    const below = fall && unitAt(s, to);
+    if (below) return { blocked: `${below.id} is ${where}` };
+    moves.unshift({ u, d, to, fall });
+    if (fall) break;
     at = to;
   }
-  return moves;
+  return { moves };
 }
+export const pushPlan = (...push) => pushLine(...push).moves;
 export function push(s, moves) {
   for (const move of moves) displace(s, move);
   if (moves.length === 1) glide(s, moves[0]);
 }
-export function displace(s, { u, to, fall, impact = 0 }) {
+export function displace(s, move) {
+  const { u, to, fall, impact = 0 } = move;
   sever(s, u);
   if (u.team) dropCargo(s, u);
   u.pos = to;
   const loss = impact + (fall && !landsSafely(u.bot) ? 1 : 0);
   if (loss) damage(s, u, loss);
+  // Anything on the landing tile comes after the fall.
+  move.fatalFall = fall && !u.hp;
   if (u.hp) contact(s, u);
 }
 // Nothing under a hover drive grips the floor. Pushed on its own it keeps

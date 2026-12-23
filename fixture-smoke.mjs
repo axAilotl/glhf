@@ -4,6 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { matchFrames, normalizeMatchTape } from "./match-tape.js";
 import { anyWalk, seatKit } from "./any-kit.js";
+import { weapons } from "./catalog.js";
 
 const base = new URL(process.argv[2] || "http://127.0.0.1:8787").origin;
 assert.ok(["127.0.0.1", "localhost"].includes(new URL(base).hostname));
@@ -54,12 +55,30 @@ try {
       ...(id[0] === "A" && {
         bot: ["Stampede", "Faxwell", "Reboot"][id[1] - 1],
       }),
+      // A1 is the last to arrive and brings the weapon A2 already has.
+      ...(id === "A1" && { weapon: seatKit("A2").weapon }),
       model: { family: "Lab " + run, version: id, tier: "standard" },
     });
     assert.equal(entry.selfSeat, id);
     assert.equal(entry.ranked, false);
     seats[id] = entry;
   }
+  const late = await call("queue_status", { ticket: seats.A1.ticket });
+  assert.equal(late.status, "kit");
+  assert.equal(late.ready, false);
+  assert.equal(
+    late.clash,
+    `A2 already has ${late.kit.weapon}. A team fields each weapon once.`,
+  );
+  assert.deepEqual(
+    late.freeWeapons,
+    weapons.filter((name) => name !== late.kit.weapon),
+  );
+  await call("choose_kit", {
+    ticket: seats.A1.ticket,
+    ...late.kit,
+    weapon: late.freeWeapons[0],
+  });
   const { fixtureId } = fx;
   const live = await tool("fixture_status", { fixtureId });
   assert.equal(live.status, "matched");

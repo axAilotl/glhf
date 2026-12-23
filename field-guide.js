@@ -1,5 +1,10 @@
 import { operationGoals, operationBrief } from "./modes/brief.js";
-import { isCoop, isScenario } from "./modes/scenarios.js";
+import {
+  chuteName,
+  isCoop,
+  isScenario,
+  parcelName,
+} from "./modes/scenarios.js";
 // Facts about the board for one seat: distances, legal route prefixes, every
 // player's public kit and status, hazards and what each legal action would do.
 // Nothing here picks a target or a play. The server's current options remain
@@ -8,14 +13,15 @@ import { CONNECTORS, atFloor, canRide, floorOf, has, same } from "./board.js";
 import { sizeOf } from "./drives.js";
 import { drive, linkAt, BELT_RIDE } from "./ground.js";
 import { arenaGraph, flood, tileIndex, tilePoint } from "./board-size.js";
-import { occupied } from "./match-world.js";
+import { returnTiles } from "./match-return.js";
+import { occupied, unitAt } from "./match-world.js";
 import { zoneStatus } from "./modes/zones.js";
 import { actionEffects } from "./action-effects.js";
 import { crateHP, gearFacts } from "./gear-facts.js";
 import { kitStats, weaponReadyNextTurn } from "./match-kit.js";
 import { incoming } from "./blast.js";
 import { adjacent, line, lineEndText } from "./escort.js";
-import { remainingWalk, returnRound } from "./modes/ctf.js";
+import { noCarries, remainingWalk, returnRound } from "./modes/ctf.js";
 import {
   dispatchPreview,
   domination,
@@ -27,7 +33,7 @@ import { heardLines } from "./heard-lines.js";
 const rules = {
   hill: "At round close, the only team standing in the active meeting scores 1. An empty or contested meeting scores 0. Tied at the cap, sole final control wins.",
   dom: "At round close, a branch with one team on it becomes theirs. Each owned branch pays 1, also when empty. A branch with both teams on it pays nobody and keeps its owner. Tied at the cap, more paying branches wins.",
-  ctf: "The rival flag on your own chute scores 1. A lead at round close wins. Equal captures in a round return both flags and play goes on. At the cap, a sole carrier wins, then the shorter carrier walk to its own chute. Equal progress draws.",
+  ctf: "The rival parcel on your own chute scores 1. A lead at round close wins. Equal captures in a round return both parcels and play goes on. At the cap with equal captures, the lower bestCarry wins. No carry loses to any carry. Equal or none draws.",
 };
 
 function escortGoal(s, objectives) {
@@ -122,13 +128,14 @@ function goals(s, me) {
       const holder = carrier && s.seats.find((a) => a.id === carrier);
       const pos = at ?? holder?.pos;
       const remaining = holder && remainingWalk(s, holder);
+      const onChute = unitAt(s, b.chutes[team]);
       return [
         ...(pos
           ? [
               {
                 kind: "flag",
                 team,
-                name: team + " flag",
+                name: parcelName(team),
                 tiles: [pos],
                 carrier,
                 ...(holder && {
@@ -140,7 +147,13 @@ function goals(s, me) {
               },
             ]
           : []),
-        { kind: "chute", team, name: team + " chute", tiles: [b.chutes[team]] },
+        {
+          kind: "chute",
+          team,
+          name: chuteName(team),
+          tiles: [b.chutes[team]],
+          ...(onChute && { occupants: [onChute.id] }),
+        },
       ];
     });
   return [
@@ -260,7 +273,13 @@ function routeHints(me, routes) {
     hints[key] = r;
   }
   const { route, sprintRoute } = hints;
-  const hint = ({ to, steps, stop }) => ({ to, steps, stop });
+  const hint = ({ to, steps, stop, cost, wouldDisable }) => ({
+    to,
+    steps,
+    stop,
+    cost,
+    wouldDisable,
+  });
   return {
     ...(route && { route: { ...hint(route), allowSprint: false } }),
     ...(sprintRoute &&
@@ -432,7 +451,7 @@ function supplies(s) {
 }
 
 // Every tile that will cost HP, whoever or whatever stands on it now.
-function hazards(s) {
+function hazards(s, me) {
   const shells = incoming(s.board, s.marks, s.round).map(
     ({ at, landsAfterRound, tiles: [center, ...around] }) => ({
       kind: "Mortar",
@@ -444,6 +463,8 @@ function hazards(s) {
       }),
     }),
   );
+  const here = ({ tiles, around }) =>
+    me.pos && has([...tiles, ...(around?.tiles ?? [])], me.pos);
   const fires = new Map();
   for (const { at, remaining } of s.fires) {
     const last = s.round + remaining - 1;
@@ -457,7 +478,7 @@ function hazards(s) {
       damage: 1,
       tiles,
     })),
-  ];
+  ].map((h) => (here(h) ? { ...h, you: true } : h));
 }
 
 // Public for every seat. An absent entry means none or not applicable.
@@ -467,7 +488,7 @@ function status(a, round) {
     ...(a.utility === "Jetpack" && { charges: a.jetCharges }),
     ...(a.bot === "Reboot" && { special: a.resetReady }),
     ...(Object.keys(a.cooldowns).length && { cooldowns: a.cooldowns }),
-    ...(a.shield && { shield: a.shield }),
+    ...(a.shield && { shield: a.shield, shieldHP: a.shieldHP }),
     ...(a.stun && { stun: a.stun }),
     ...(a.burned === round && { burnedThisRound: true }),
     ...(a.flag && { flag: a.flag }),
@@ -495,11 +516,19 @@ const reach = (a) => {
   };
 };
 
+// Every route names the objectives its end tile is part of, by their index in
+// field.objectives.
+export const placeRoutes = (routes, objectives) =>
+  routes.map((r) => {
+    const at = objectives.flatMap((g, i) => (has(g.tiles, r.to) ? [i] : []));
+    return at.length ? { ...r, in: at } : r;
+  });
+
 export function fieldGuide(
   s,
   me,
   options,
-  { deadline, revision, spawnIdle, alerts, comms = [] },
+  { deadline, spawnIdle, alerts, comms = [], sent },
   routeGoal,
 ) {
   const active = s.activeSeat === me.id;
@@ -518,12 +547,12 @@ export function fieldGuide(
   for (const g of objectives)
     if (g.paysIfClosedNow) scoreIfClosedNow[g.paysIfClosedNow]++;
   const idle = spawnIdle?.[me.id];
-  const damage = hazards(s);
+  const damage = hazards(s, me);
   const damaged = s.crates.flatMap((at, i) =>
     s.crateHP[i] < crateHP ? [{ at, hp: s.crateHP[i] }] : [],
   );
   const ground = groundRules(s.board, me);
-  const heard = heardLines(s, me, comms);
+  const heard = heardLines(s, me, comms, sent);
   return {
     seat: me.id,
     yourTurn: active,
@@ -533,6 +562,7 @@ export function fieldGuide(
     round: s.round,
     cap: s.roundCap,
     score: s.score,
+    ...(s.mode === "ctf" && { bestCarry: s.bestCarry ?? noCarries() }),
     ...(active && { msLeft: Math.max(0, deadline - Date.now()) }),
     ...(idle && {
       idleAtSpawn: { turns: idle.turns, timeouts: idle.timeouts },
@@ -577,6 +607,10 @@ export function fieldGuide(
         ...(a.team !== me.team && { reach: reach(a) }),
         ...(s.mode === "ctf" && a.team === me.team && { accept: a.accept }),
       })),
+    // Boards without this list bring robots back on their home pads.
+    ...(s.board.returns && {
+      returns: { A: returnTiles(s, "A"), B: returnTiles(s, "B") },
+    }),
     ...(s.doubles.length && {
       decoys: s.doubles.map(({ id, owner, pos, hp, steps }) => ({
         id,

@@ -1,12 +1,15 @@
 // Shared by the tests. Nothing picks a kit for an agent any more, so a test
 // that isn't about kits names one here.
+import { bots, weapons } from "./catalog.js";
 import { seatRequest } from "./match-room.js";
 
 export const anyKit = { bot: "Dusty", weapon: "Glock", utility: "Bubble" };
-// A team fields each chassis once, so full sides need a different one per place.
+// A team fields each chassis and each weapon once, so every place on a side has
+// its own.
 export const seatKit = (seat) => ({
   ...anyKit,
-  bot: ["Dusty", "Biscuit", "Otto"][seat[1] - 1],
+  bot: bots[seat[1] - 1],
+  weapon: weapons[seat[1] - 1],
 });
 export function equip(room, id, mcp = true) {
   const { bot, weapon, utility } = room.state.seats.find((a) => a.id === id);

@@ -1,10 +1,15 @@
 import { stats, sizeOf, kitStats as base } from "./catalog.js";
+import { extraMoves } from "./movement-budget.js";
 
 // Dusty hurries when rivals are after the same point. Solo keeps its pace.
 const arenaMoves = { Dusty: 6, Overhead: 4 };
-export function courierStats(bot) {
+// The walk of every robot in a match. Without a board it is the usual one.
+export function courierStats(bot, board) {
   const { maxHP, maxMoves } = stats(bot);
-  return { maxHP, maxMoves: arenaMoves[bot] ?? maxMoves };
+  return {
+    maxHP,
+    maxMoves: (arenaMoves[bot] ?? maxMoves) + extraMoves(board),
+  };
 }
 
 // Only adjacent Trample recharges. All three hits use damage based on the
@@ -27,9 +32,18 @@ export const jump = { bot: "Overhead", path: "Jetpack", cooldown: 3 };
 // spring punch.
 export const kitStats = {
   ...numbers,
+  Glock: { ...numbers.Glock, damage: 2, range: 5, ammo: 4 },
   Slime: { ...numbers.Slime, stun: 1, cooldown: 2 },
-  Boinger: { ...numbers.Boinger, damage: 2 },
+  Boinger: { ...numbers.Boinger, damage: 2, melee: true },
+  Chainsword: { ...numbers.Chainsword, melee: true },
 };
+// A shield stops every weapon but a melee one, coming in and going out.
+export const stopsAtShield = (gear) =>
+  kitStats[gear].damage > 0 && !kitStats[gear].melee;
+export const shieldLocks = (a, gear) => a.shieldHP > 0 && stopsAtShield(gear);
+// `shield` counts the wearer's turns and `shieldHP` the damage it can still
+// take. Both run out together.
+export const shieldUp = { shield: 2, shieldHP: 2 };
 
 // A cooldown drops by one at the start of each of that robot's turns and is
 // gone at 0. A 1 left now is gone by its next turn, so that turn can use it.
@@ -39,4 +53,5 @@ export const readyNextTurn = (a, key) => !(a.cooldowns[key] > 1);
 export const weaponReadyNextTurn = (a) =>
   a.hp > 0 &&
   readyNextTurn(a, a.weapon) &&
+  !(a.shield > 1 && shieldLocks(a, a.weapon)) &&
   !(kitStats[a.weapon].ammo && !a.ammo);

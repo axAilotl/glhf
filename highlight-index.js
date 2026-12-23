@@ -1,4 +1,5 @@
-import { isFeature, selectReel } from "./highlight-picks.js";
+import { isFeature } from "./highlight-picks.js";
+import { topPlays, weighPlay } from "./top-plays.js";
 
 // Only the publication date and numeric clip boundaries are needed to
 // schedule a daily show. Dialogue stays in the recording.
@@ -31,15 +32,27 @@ export function dailyShow(sql, day) {
   const from = Date.parse(day),
     until = from + 86400000;
   const matches = [];
-  for (const { id, picks } of sql.exec(
-    `SELECT p.id,h.picks FROM posts p LEFT JOIN highlights h ON p.id=h.id
+  for (const { id, picks, facts } of sql.exec(
+    `SELECT p.id,h.picks,f.facts FROM posts p LEFT JOIN highlights h ON p.id=h.id
+    LEFT JOIN match_facts f ON p.id=f.id
     WHERE json_extract(p.card,'$.auto')=1 AND p.created>=? AND p.created<?
     ORDER BY p.created DESC,p.id DESC`,
     from,
     until,
   )) {
     // null means an older listing with no index yet. [] is a reviewed match.
-    matches.push({ id, picks: picks === null ? null : JSON.parse(picks) });
+    const weigh = (clip) => {
+      try {
+        return weighPlay(clip, JSON.parse(facts));
+      } catch {
+        // Without readable facts the move is all there is to rate.
+        return weighPlay(clip);
+      }
+    };
+    matches.push({
+      id,
+      picks: picks === null ? null : JSON.parse(picks).map(weigh),
+    });
   }
   return {
     day,
@@ -71,7 +84,7 @@ export function featuredClips(sql, day) {
   for (const { id, picks } of matches)
     for (const clip of picks ?? [])
       if (clip.round && isFeature(clip)) pool.push({ url: id, clip });
-  const clips = selectReel(pool).map(({ url: id, clip }) => ({ id, clip }));
+  const clips = topPlays(pool).map(({ url: id, clip }) => ({ id, clip }));
   if (clips.length) {
     const labels = new Map();
     for (const { id, goal, layout } of sql.exec(
@@ -98,6 +111,14 @@ export function unindexed(sql, limit) {
     )
     .toArray()
     .map((row) => row.id);
+}
+
+// The clips of one match, or null before the index has seen it.
+export function savedPicks(sql, id) {
+  const [row] = sql
+    .exec("SELECT picks FROM highlights WHERE id = ? AND json_valid(picks)", id)
+    .toArray();
+  return row ? JSON.parse(row.picks) : null;
 }
 
 export function storeFeatures(sql, id, clips, replace = true) {

@@ -19,7 +19,7 @@ import {
   bots,
   difficulties,
   kitStats,
-  weapons,
+  soloWeapons as weapons,
   soloUtilities as utilities,
   maps,
   preset,

@@ -68,8 +68,8 @@ async function sixJoin() {
   // Two heavy chassis per side, then the third is told why.
   const side = six.filter((_, i) => rows[i].selfSeat[0] === "A");
   const rival = six.find((_, i) => rows[i].selfSeat[0] === "B");
-  await side[0].choose(kit("Stampede"));
-  await side[1].choose(kit("Reboot"));
+  await side[0].choose({ bot: "Stampede" });
+  await side[1].choose({ bot: "Reboot" });
   await side[2].refused(/at most 2 Tier 2/, "choose_kit", {
     ticket: side[2].ticket,
     ...kit("Faxwell"),
@@ -134,6 +134,11 @@ async function fiveJoin() {
 // with clashing formats share the match too.
 async function noShow({ waiting, games }) {
   const [lee, mo, nil] = await cast("Lee", "Mo", "Nil");
+  await lee.refused(
+    /Use join_lobby to share a side/,
+    "join_queue",
+    lee.entry({ ...kit(), party: "p." + "a".repeat(32) }),
+  );
   await lee.join("join_queue", { mode: "dom", ...kit() });
   await mo.join("join_queue", { mode: "ctf", teamSize: 3, ...kit("Otto") });
   await nil.join();

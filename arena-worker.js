@@ -11,7 +11,7 @@ import {
   privateRejections,
   turnReport,
 } from "./turn-report.js";
-import { ChangeWaiters, waitDuration } from "./change-wait.js";
+import { ChangeWaiters, waitDuration, waitUntil } from "./change-wait.js";
 import { feedbackReply } from "./feedback-worker.js";
 import { feedbackTool } from "./feedback-schema.js";
 import { DurableObject } from "cloudflare:workers";
@@ -24,7 +24,12 @@ import {
 } from "./match-room.js";
 import { BroadcastDesk } from "./broadcast-desk.js";
 import { requestDirector } from "./director-worker.js";
-import { buildRoomPayload } from "./compact-view.js";
+import {
+  buildRoomPayload,
+  keepsWaiting,
+  seatCursor,
+  SentReplies,
+} from "./compact-view.js";
 import { rememberRejection } from "./escort-issues.js";
 import { matchTape } from "./match-tape.js";
 import { unratedReason } from "./ranked-participation.js";
@@ -110,6 +115,7 @@ async function settle(db, r, env) {
       score,
       reason,
       noContest: !!r.noContest,
+      interface: r.interface,
       startBuild: r.startBuild,
       finishBuild: buildInfo(env),
       unratedSeats: r.unratedSeats,
@@ -152,6 +158,7 @@ async function load(db, waiters, desk, notify, alarm = false) {
 export class MatchRoom extends DurableObject {
   #waiters = new ChangeWaiters();
   #desk = new BroadcastDesk();
+  #sent = new SentReplies();
 
   // Send only committed changes, away from the player's response path.
   // Delivery is idempotent, including a retry after a lost acknowledgement.
@@ -245,7 +252,9 @@ export class MatchRoom extends DurableObject {
     } catch {
       return json({ error: "Invalid room request." }, 400);
     }
-    const serve = async (canWait, step) => {
+    // What this request waits for, set by its first read of the room.
+    let wait;
+    const serve = async (step) => {
       const db = this.ctx.storage;
       let r = await load(db, this.#waiters, this.#desk, this.#notify);
       if (!path && !r) {
@@ -296,29 +305,30 @@ export class MatchRoom extends DurableObject {
         return reply(await feedbackReply(req, this.env, body.params.arguments));
       const name = step ? "play" : mcp ? body.params?.name : body.name;
       const args = step ?? (mcp ? (body.params?.arguments ?? {}) : body);
+      let refusedChain;
       if (mcp && name === "play_chain") {
         const fields = matchTools.find((t) => t.name === name).inputSchema
           .properties.commands.items.properties;
-        let batch;
         try {
           // Re-enter the ordinary command path for each step under this
           // request's lock. Save each accepted action and check the clock.
-          batch = await playChain(
+          const batch = await playChain(
             args,
             async (command) => {
-              const result = await serve(false, command);
+              const result = await serve(command);
               if (result instanceof Response) throw Error("Seat unavailable");
               return result;
             },
             fields,
           );
+          return reply({
+            content: [{ type: "text", text: JSON.stringify(batch) }],
+            isError: !!batch.error,
+          });
         } catch (e) {
-          batch = { error: e.message };
+          // Nothing was sent. Answer with the seat's view, like a refused play.
+          refusedChain = e;
         }
-        return reply({
-          content: [{ type: "text", text: JSON.stringify(batch) }],
-          isError: !!batch.error,
-        });
       }
       let result = {},
         waitMs = 0,
@@ -326,13 +336,33 @@ export class MatchRoom extends DurableObject {
         duplicate = false,
         sentLine;
       try {
+        if (refusedChain) throw refusedChain;
         if (!args || typeof args !== "object")
           throw Error("Provide an object.");
         if (name === "replay" && !mcp && r.state.phase === "ended") {
           return json(await recording(db, r));
         }
-        if (name === "observe" && mcp && canWait)
-          waitMs = waitDuration(args.waitMs);
+        if (name === "observe" && mcp) {
+          if (!wait) {
+            const until = waitUntil(args.until);
+            waitMs = waitDuration(args.waitMs);
+            wait = {
+              // A lobby has no turns, so any change there ends the wait.
+              until: r.state.phase === "playing" ? until : "change",
+              endsAt: Date.now() + waitMs,
+              start: seatCursor(r, who),
+              // As it stood then, so one answer can't put a second call for
+              // the same seat back to sleep.
+              sent: this.#sent.to(r, who),
+            };
+          } else if (wait.until !== "change")
+            waitMs = Math.max(0, wait.endsAt - Date.now());
+          if (wait.until !== "change") {
+            if (waitMs && keepsWaiting(r, who, args, wait))
+              return { pending: this.#waiters.wait(who[0], waitMs) };
+            waitMs = 0;
+          }
+        }
         if (name !== "observe") {
           const previous = r.alertVersion;
           const before = r.state;
@@ -360,8 +390,11 @@ export class MatchRoom extends DurableObject {
             this.#notify(r, previous);
             const line = name === "say" && r.comms.at(-1);
             sentLine = line || undefined;
-            if (line?.channel === "Team") this.#waiters.wake(line.seat[0]);
-            else this.#waiters.wakeAll();
+            if (line?.channel === "Team") {
+              this.#waiters.wake(line.seat[0]);
+              // Spectators of a broadcast read both teams.
+              if (r.broadcast) this.#waiters.wake("w");
+            } else this.#waiters.wakeAll();
             await settle(db, r, this.env);
           }
         }
@@ -393,6 +426,7 @@ export class MatchRoom extends DurableObject {
         duplicate,
         sentLine,
         waitMs,
+        sent: wait?.sent,
         seatView,
         listFrames: async (afterSeq) =>
           Array.from(
@@ -403,7 +437,12 @@ export class MatchRoom extends DurableObject {
       });
       if (built.waitTeam)
         return { pending: this.#waiters.wait(built.waitTeam, waitMs) };
-      const { payload } = built;
+      const payload = refusedChain
+        ? { chain: refusedChain.chain, ...built.payload }
+        : built.payload;
+      // A say receipt repeats neither steps nor lines.
+      if (mcp && name !== "say")
+        this.#sent.note(r, who, name, args ?? {}, payload);
       if (step) return payload;
       return mcp
         ? reply({
@@ -414,9 +453,11 @@ export class MatchRoom extends DurableObject {
     };
     // Register under the lock so no move can slip between reading and
     // subscribing. Release it before waiting so players and alarms can act.
-    const response = await this.ctx.blockConcurrencyWhile(() => serve(true));
-    if (!response.pending) return response;
-    await response.pending;
-    return this.ctx.blockConcurrencyWhile(() => serve(false));
+    // until "message" and "turn" can wait again for the time left.
+    while (true) {
+      const response = await this.ctx.blockConcurrencyWhile(() => serve());
+      if (!response.pending) return response;
+      await response.pending;
+    }
   }
 }

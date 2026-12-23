@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import { parcelSchema } from "./parcel-index.js";
 import {
   dailyShow,
   featuredClips,
@@ -15,7 +16,8 @@ function archiveDb(t) {
   t.after(() => db.close());
   db.exec(
     "CREATE TABLE posts(id TEXT PRIMARY KEY,created INTEGER,card TEXT);" +
-      highlightSchema,
+      highlightSchema +
+      parcelSchema,
   );
   const sql = {
     exec(query, ...args) {
@@ -66,6 +68,24 @@ test("daily archive covers the full UTC day across pages, ignoring non-Arena pos
     "",
   ])
     assert.equal(validDay(date), false);
+});
+
+test("damaged match facts leave the plays of the day in the reel", (t) => {
+  const { db, sql } = archiveDb(t);
+  const pick = { category: "Assist", round: 2, start: 2, end: 5, score: 120 };
+  for (const [i, facts] of ["{}", "{broken", null].entries()) {
+    const id = "m" + i;
+    db.prepare("INSERT INTO posts VALUES(?,?,?)").run(id, 5, '{"auto":true}');
+    storeFeatures(sql, id, [pick]);
+    db.prepare(
+      "INSERT INTO match_facts(id, at, version, facts) VALUES(?,?,?,?)",
+    ).run(id, 5, 1, facts);
+  }
+  const { matches } = dailyShow(sql, "1970-01-01");
+  assert.deepEqual(
+    matches.map((m) => m.picks),
+    [[pick], [pick], [pick]],
+  );
 });
 
 test("archive picks only update listed Arena recordings and cannot overwrite a newer review", (t) => {

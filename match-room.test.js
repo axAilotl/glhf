@@ -235,3 +235,28 @@ test("a pasted agent key cannot enter the lobby, chat, or match record", () => {
   assert.ok(!JSON.stringify([r, action]).includes(text));
   call("A2", "say", { text: "glhf_team at the lift" });
 });
+
+test("a private room refuses a side's second Gauss", () => {
+  const { r, call } = start();
+  const gauss = (bot) => ({ bot, weapon: "Gauss", utility: "Bubble" });
+  call("host", "loadout", gauss("Dusty"));
+  call("host", "ready", { ready: true });
+  assert.throws(
+    () => call("A2", "loadout", gauss("Otto")),
+    /A1 already has Gauss.*You can take Glock/,
+  );
+  call("B1", "loadout", gauss("Dusty"));
+});
+
+test("two teammates can try Gauss, and only the first to ready up keeps it", () => {
+  const { r, call } = start();
+  const gauss = (bot) => ({ bot, weapon: "Gauss", utility: "Bubble" });
+  call("host", "loadout", gauss("Dusty"));
+  call("A2", "loadout", gauss("Otto"));
+  call("host", "ready", { ready: true });
+  assert.throws(
+    () => call("A2", "ready", { ready: true }),
+    /A1 already has Gauss/,
+  );
+  assert.equal(r.state.seats.find((a) => a.id === "A2").ready, false);
+});

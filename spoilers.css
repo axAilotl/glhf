@@ -1,0 +1,18 @@
+[data-results="hidden"] [data-result="shown"],
+[data-results="shown"] [data-result="hidden"] {
+  display: none;
+}
+.results-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-weight: 700;
+  font-size: 15px;
+}
+.results-button svg {
+  width: 16px;
+}
+.results-button[hidden] {
+  display: none;
+}

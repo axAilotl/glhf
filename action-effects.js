@@ -2,12 +2,12 @@
 // playing it on a copy. Nothing here is ranked, and nothing is rolled forward
 // to the round close.
 import { same } from "./board.js";
+import { pieces } from "./frame-facts.js";
 import { kitStats } from "./match-kit.js";
 import { interact } from "./match-actions.js";
 import { copyMatch, courier } from "./match-movement.js";
 
 const supplyKeys = ["repairs", "boosts", "ammoPacks", "pickups"];
-const units = (s) => [...s.seats, ...s.patrol, ...s.workers, ...s.doubles];
 const filled = (rows) => Object.keys(rows).length > 0;
 
 function price(a, b) {
@@ -25,14 +25,17 @@ function price(a, b) {
 // on a plain tile has none.
 function outcome(s, next, id, target) {
   const hp = {},
+    shield = {},
     moved = {},
     rooted = {},
     drops = {},
     out = [];
-  for (const before of units(s)) {
-    const after = units(next).find((u) => u.id === before.id);
+  for (const before of pieces(s)) {
+    const after = pieces(next).find((u) => u.id === before.id);
     if (!after) continue;
     if (after.hp !== before.hp) hp[before.id] = after.hp - before.hp;
+    const cover = (after.shieldHP ?? 0) - (before.shieldHP ?? 0);
+    if (cover) shield[before.id] = cover;
     if (before.hp && !after.hp) out.push(before.id);
     if (before.flag && !after.flag && next.flags[before.flag].dropRound != null)
       drops[before.id] = next.flags[before.flag].at;
@@ -65,6 +68,7 @@ function outcome(s, next, id, target) {
   );
   return {
     ...(filled(hp) && { hp }),
+    ...(filled(shield) && { shield }),
     ...(out.length && { out }),
     ...(filled(moved) && { moved }),
     ...(filled(rooted) && { rooted }),

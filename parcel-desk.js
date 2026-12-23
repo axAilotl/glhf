@@ -1,9 +1,9 @@
 // Live 3D studio desk renderer for Hal Hertz and Pip Sparks, ported directly
 // from GLHF-Parcel-Center/desk.js using GLHF's real hostStage & host-moves.
-import * as T from "three";
 import { applyPose } from "./host-models.js";
 import { poseOf } from "./host-moves.js";
 import { hostStage } from "./host-stage.js";
+import { createRenderer, finished } from "./look.js";
 import { H, W, backdrop, cl, logo } from "./parcel-graphics.js";
 
 const RENDER_W = 1280;
@@ -15,10 +15,8 @@ export function createStudioDesk() {
   let fallbackImages = null;
 
   try {
-    renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
+    renderer = createRenderer();
     renderer.setSize(RENDER_W, RENDER_H, false);
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = T.PCFShadowMap;
     setups = {
       both: hostStage(null, true),
       anchor: hostStage("anchor", true),
@@ -95,7 +93,7 @@ export function createStudioDesk() {
         st.cam.position.y += 0.1;
       }
       renderer.render(st.scene, st.cam);
-      ctx.drawImage(renderer.domElement, 0, 0, W, H);
+      ctx.drawImage(finished(renderer), 0, 0, W, H);
       return;
     }
 

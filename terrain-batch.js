@@ -1,4 +1,13 @@
 import * as T from "three";
+
+export function disposeBatches(batches) {
+  for (const batch of batches) {
+    batch.dispose();
+    // Most shapes are shared by the whole game. A floor belongs to its board.
+    if (batch.geometry.userData.owned) batch.geometry.dispose();
+  }
+  batches.length = 0;
+}
 // `finish` swaps a shared material for this view's copy of it.
 export function batchTerrain(
   terrain,
@@ -28,7 +37,8 @@ export function batchTerrain(
         matrix: mesh.matrixWorld,
       });
     }
-    batch.castShadow = batch.receiveShadow = !batch.material.transparent;
+    batch.receiveShadow = !batch.material.transparent;
+    batch.castShadow = batch.receiveShadow && !items[0].geometry.userData.owned;
     batches.push(batch);
     world.add(batch);
   }

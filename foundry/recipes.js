@@ -1,5 +1,7 @@
 import { LAYERS, atFloor } from "../board.js";
 import { themeIds } from "../themes.js";
+import { clockOf, clockVersion } from "../arena-clock.js";
+import { movementOf } from "../movement-budget.js";
 import { twin } from "./symmetry.js";
 export const themes = themeIds;
 export const sizes = { compact: [24, 17], large: [30, 22], grand: [36, 27] };
@@ -8,7 +10,7 @@ export const sizeTitles = Object.fromEntries(
 );
 export const genres = {
   hill: "King of the Hill",
-  ctf: "Capture the Flag",
+  ctf: "Capture the Parcel",
   dom: "Domination",
   escort: "Escort",
 };
@@ -21,8 +23,31 @@ export const modes = {
 // The generator behind new layouts. A board made without a version, or with an
 // older one, keeps the original plans so every published seed still holds.
 // Version 3 drew the first of these layouts. Version 4 also makes sure that a
-// courier who flies has somewhere to do it.
-export const generator = 4;
+// courier who flies has somewhere to do it. Version 5 draws grand boards for
+// the faster walk of movement version 2 and leaves the other sizes as they are.
+export const generator = 5;
+// A saved scenario names its own version, since it is regenerated on loading.
+export const requestedMovement = ({
+  size,
+  generatorVersion,
+  movementVersion = generatorVersion >= 5 ? 2 : 1,
+}) => movementOf({ size, movementVersion });
+// The options of a map for a new match. Everything that draws one asks here. It
+// gets the current generator and clock unless it names an older generator, whose
+// seeds keep the clock they were published with. makeArena alone adds no clock.
+export const newMap = ({
+  generatorVersion = generator,
+  clockVersion: clock = generatorVersion >= 5 ? clockVersion : 1,
+  ...options
+} = {}) => ({ ...options, generatorVersion, clockVersion: clock });
+// The preset of a recipe: seed 1 on the tiles it always had, with the clock of a
+// new match.
+export const presetMap = (recipe, mode) => ({
+  recipe,
+  mode,
+  seed: 1,
+  clockVersion,
+});
 // `themes` and `leans` belong to every version since 3. A lean is how often a
 // seed takes that feature. The first theme list is for layouts with belts.
 export const recipes = {
@@ -245,7 +270,8 @@ export function skeleton(options) {
     layout: r.title,
     title: r.title,
     generatorVersion: 1,
-    movementVersion: 1,
+    movementVersion: options.movementVersion ?? 1,
+    ...clockOf({ mode, clockVersion: options.clockVersion }),
     ...Object.fromEntries(LAYERS.map((k) => [k, []])),
     pads: { A: [], B: [] },
     zones: [],

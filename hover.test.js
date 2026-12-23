@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { makeArena, normalizeArena } from "./arenas.js";
-import { LAYERS, has } from "./board.js";
+import { LAYERS, has, offset } from "./board.js";
 import {
   bots,
   chassisTier,
@@ -20,11 +20,14 @@ import { legsOf, matchStep, onFoot } from "./match-pace.js";
 import { createMatch, matchOptions, playMatch } from "./match.js";
 import { lobbyState, seatRequest } from "./match-room.js";
 import { matchFrames, matchTape, normalizeMatchTape } from "./match-tape.js";
+import { open } from "./match-world.js";
 import { priceArena } from "./route-budget.js";
+import { cardinal } from "./units.js";
 
 const base = makeArena({ mode: "hill", seed: 1, size: "large" });
 const ids = ["A1", "B1", "A2", "B2"];
 // Open floor on both decks. B1 hovers with A1 behind it and nobody else near.
+// Its name is not its id, so a message can't mix the two.
 function match(layers = {}, pos = {}, bots = {}, seats = {}) {
   const board = {
     ...base,
@@ -38,7 +41,7 @@ function match(layers = {}, pos = {}, bots = {}, seats = {}) {
     ids.map((id) => ({
       id,
       team: id[0],
-      name: id,
+      name: id === "B1" ? "Pallet Jack" : id,
       bot: bots[id] ?? (id === "B1" ? "Overhead" : "Otto"),
       control: "Agent",
       weapon: "Glock",
@@ -65,7 +68,10 @@ test("a lone hover courier slides two tiles and stops for whatever is there", ()
       ],
     },
   ]);
-  assert.match(free.lastEvent.message, /Moved the line. B1 slid 2 tiles./);
+  assert.match(
+    free.lastEvent.message,
+    /B1 was pushed to .*\. B1 slid 2 tiles\./,
+  );
   for (const s of [
     match({ walls: [[12, 9]] }),
     match({ crates: [[12, 9]] }),
@@ -137,9 +143,9 @@ test("every tile of a slide counts for sauce, flags and shields", () => {
   assert.equal(gone.seats[1].hp, 0);
   assert.equal(gone.lastEvent.slides, undefined);
 
-  const carrier = match({}, {}, {}, { B1: { shield: 2 } });
+  const carrier = match({}, {}, {}, { B1: { shield: 2, shieldHP: 2 } });
   assert.ok(!has(matchOptions(carrier).targets.shove ?? [], [10, 9]));
-  carrier.seats[1].shield = 0;
+  Object.assign(carrier.seats[1], { shield: 0, shieldHP: 0 });
   carrier.mode = "ctf";
   carrier.flags = {
     A: { at: null, carrier: "B1", dropRound: null },
@@ -196,7 +202,7 @@ test("every picketer bump in one patrol phase can slide a hover courier", () => 
   seatRequest(room, "A2", false, "loadout", {
     revision: room.revision,
     bot: "Overhead",
-    weapon: "Glock",
+    weapon: "Slime",
     utility: "Forklift",
   });
   for (const { id } of room.state.seats)
@@ -350,7 +356,7 @@ test("the heal glow waits for the Hotfix patch to land", () => {
 test("solo keeps its own tools and speeds", () => {
   const extra = (all, solo) => all.filter((x) => !solo.includes(x));
   assert.deepEqual(extra(utilities, soloUtilities), ["Hotfix"]);
-  assert.deepEqual(extra(tools, soloTools), ["Hotfix"]);
+  assert.deepEqual(extra(tools, soloTools), ["Gauss", "Hotfix"]);
   assert.equal(stats("Dusty").maxMoves, 4);
   for (const bot of bots) {
     const { maxHP, maxMoves } = courierStats(bot);
@@ -388,5 +394,76 @@ test("the stored clock of a generated board holds for every courier at its live 
       );
     }
     assert.deepEqual(normalizeArena(board).hash, board.hash);
+  }
+});
+
+test("a shove says where each unit went", () => {
+  const told = (s) => shove(s).lastEvent.message;
+  const walker = { B1: "Biscuit" };
+  assert.equal(told(match({}, {}, walker)), "A1 · B1 was pushed to 11,9.");
+  assert.equal(told(match()), "A1 · B1 was pushed to 12,9. B1 slid 2 tiles.");
+  // The far one moves first.
+  assert.equal(
+    told(match({}, { B2: [11, 9] }, walker)),
+    "A1 · B2 was pushed to 12,9. B1 was pushed to 11,9.",
+  );
+  const ledge = [
+    { voids: [[11, 9, 1]] },
+    { A1: [9, 9, 1], B1: [10, 9, 1] },
+    walker,
+  ];
+  assert.equal(told(match(...ledge)), "A1 · B1 fell to 11,9.");
+  assert.equal(
+    told(match(...ledge, { B1: { hp: 1 } })),
+    "A1 · B1 was knocked out by the fall.",
+  );
+  // Fire below gets its own blame, whoever takes no damage from a fall or
+  // has a point left after it.
+  for (const [bot, hp] of [
+    ["Overhead", 1],
+    ["Faxwell", 1],
+    ["Reboot", 1],
+    ["Biscuit", 2],
+  ]) {
+    const s = match(ledge[0], ledge[1], { B1: bot }, { B1: { hp } });
+    s.fires = [{ at: [11, 9], remaining: 2, burned: 0 }];
+    assert.equal(told(s), "A1 · B1 was knocked out.", bot);
+  }
+});
+
+test("a worker pushed onto the bus stripe has boarded, by a shove or a punch", () => {
+  const board = makeArena({ mode: "escort", seed: 1 });
+  const s = createMatch(
+    board,
+    ["A1", "A2"].map((id, i) => ({
+      id,
+      team: "A",
+      name: id,
+      bot: ["Otto", "Biscuit"][i],
+      control: "Agent",
+      weapon: "Boinger",
+      utility: "Forklift",
+    })),
+  );
+  const [me] = s.seats,
+    [worker] = s.workers;
+  // A bus tile with two open tiles in line before it.
+  const [from, at] = board.bus
+    .flatMap((stop) =>
+      cardinal.map(([x, y]) => [
+        offset(stop, [-2 * x, -2 * y]),
+        offset(stop, [-x, -y]),
+      ]),
+    )
+    .find((line) => line.every((p) => open(s, p) && !has(board.bus, p)));
+  me.pos = from;
+  Object.assign(worker, { pos: at, hp: 3 });
+  for (const [action, text] of [
+    ["shove", /· W1 boarded the bus\.$/],
+    ["use", /W1 lost 2 HP and boarded the bus\.$/],
+  ]) {
+    const next = playMatch(s, { action, target: at }).at(-1);
+    assert.equal(next.aboard, 1);
+    assert.match(next.lastEvent.message, text);
   }
 });

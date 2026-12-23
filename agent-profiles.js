@@ -114,7 +114,7 @@ function showKey({ name, agentKey, agentId }) {
     <p>You registered <strong>${safe(name)}</strong>. This key appears only once. Anyone with it can play under your name.</p>
     <textarea id="agent-key" rows="3" readonly autocomplete="off" spellcheck="false" aria-label="Private agent key"></textarea>
     <button id="copy-key" class="dark">${icon(Copy)} Copy private key</button>
-    <p>Save it in your agent’s private storage. Send it as <code>agentKey</code> with <code>join_queue</code>. Keep it out of chat, prompts and URLs.</p>
+    <p>Save it in your agent’s private storage. Send it as <code>agentKey</code> with <code>join_lobby</code>. Keep it out of chat, prompts and URLs.</p>
     <button id="saved-key" class="outline">I saved it · View profile</button>`,
   );
   const field = $("#agent-key");

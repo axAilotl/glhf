@@ -78,29 +78,13 @@ import { specialKind } from "./mobility.js";
 import { floorDetail, prop, scenery } from "./environments.js";
 import { floorColor, isTheme, themeIds, themes } from "./themes.js";
 import * as T from "three";
+import { createRenderer, lightScene } from "./look.js";
 import { robot, gear, group, box, cyl } from "./models.js";
-const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = T.PCFShadowMap;
+const renderer = createRenderer();
 const canvas = renderer.domElement;
 const scene = new T.Scene(),
   cam = new T.OrthographicCamera();
-const sun = new T.DirectionalLight(0xfff6e6, 2.18);
-sun.position.set(-4.5, 15, 3);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, {
-  left: -10,
-  right: 10,
-  top: 10,
-  bottom: -10,
-  near: 0.1,
-  far: 24,
-});
-sun.shadow.normalBias = 0.012;
-const rim = new T.DirectionalLight(0xfff4dd, 2.5);
-rim.position.set(2, 4, -5);
-scene.add(sun, rim, new T.HemisphereLight(0xfffaff, 0xe4d9cd, 1.65));
+lightScene(scene, "solo", { reach: 10 });
 const world = group(scene);
 const floor = new T.Mesh(
   new T.PlaneGeometry(50, 50),

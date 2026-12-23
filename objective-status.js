@@ -4,7 +4,7 @@ import { departureIfDispatched, offTheBus } from "./escort.js";
 
 // nextSeats can wrap into the following round. Only count the suffix of
 // this one, including the active turn even if some moves are already spent.
-function stillToAct(s, id) {
+export function stillToAct(s, id) {
   const remaining = s.seats.length - ((s.turnIndex - 1) % s.seats.length);
   return [s.activeSeat, ...s.nextSeats].slice(0, remaining).includes(id);
 }

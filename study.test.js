@@ -376,6 +376,12 @@ test("Public archive pagination, idempotent live sampling and a 100-review ceili
     assert.equal(saveStudy(sql, { ...report, id }, true), false);
   }
   const page = studyPage(sql);
+  // A record saved before versions were kept reads as the first one.
+  sql.exec(
+    "UPDATE studies SET report=json_remove(report,'$.interface') WHERE id=?",
+    "50",
+  );
+  assert.equal(studyPage(sql, 0, "50").reports[0].interface, 1);
   assert.equal(page.total, 102);
   assert.equal(page.reports.length, 50);
   assert.equal(studyPage(sql, page.next).reports[0].id, "50");

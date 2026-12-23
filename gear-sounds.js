@@ -83,6 +83,10 @@ export const recipes = {
       play("noise", 3800, 440, 0.09, 0.24, 0.05 * i);
     }
   },
+  Gauss(play, { hit }) {
+    play("sine", 140, 1900, 0.2, 0.12);
+    play("noise", 5200, 300, 0.3, 0.5, hit);
+  },
   // Two slides crossing in the middle.
   Transpose(play) {
     play("sine", 330, 880, 0.3, 0.15);
@@ -209,6 +213,11 @@ export const recipes = {
     for (let i = 0; i < 4; i++)
       play("sine", 380 + i * 150, 760 + i * 190, 0.06, 0.08, 0.06 + i * 0.08);
   },
+  // A finger on a wine glass.
+  block(play) {
+    play("sine", 1320, 1180, 0.18, 0.16);
+    play("noise", 5200, 3000, 0.04, 0.16);
+  },
   pop(play) {
     play("sine", 900, 1900, 0.05, 0.12);
     play("noise", 4200, 2400, 0.05, 0.14, 0.03);
@@ -217,6 +226,26 @@ export const recipes = {
   heal(play) {
     play("sine", 262, 392, 0.7, 0.07);
     notes(play, [523, 659, 784, 1047], { gap: 0.12, long: 0.34, volume: 0.1 });
+  },
+  back(play) {
+    notes(play, [392, 587, 784], { gap: 0.08, long: 0.3, volume: 0.1 });
+  },
+  // A bell, the body coming down, and the parts after it.
+  ko(play) {
+    play("triangle", 1480, 1470, 0.5, 0.16);
+    play("sine", 740, 735, 0.6, 0.12);
+    thump(play, 0.02, 0.5);
+    thump(play, 0.59, 0.5);
+    for (let i = 0; i < 4; i++)
+      play("triangle", 900 - i * 140, 240, 0.06, 0.1, 0.66 + i * 0.07);
+  },
+  // An air horn over a rising chord.
+  deliver(play) {
+    for (const hz of [349, 440, 523]) play("sawtooth", hz, hz, 0.42, 0.045);
+    notes(play, [523, 659, 784, 1047], { gap: 0.09, long: 0.4, t: 0.3 });
+  },
+  score(play) {
+    notes(play, [784, 1175], { gap: 0.09, long: 0.24, volume: 0.11 });
   },
   fizzle(play) {
     play("square", 880, 110, 0.18, 0.03);

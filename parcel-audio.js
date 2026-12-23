@@ -13,28 +13,12 @@ import {
   prepareAudio,
   sound,
 } from "./mixer.js";
+import { lineMs } from "./speech-time.js";
 import { prepareVoices, voiceData } from "./voice-data.js";
 import { courierVoice, hostVoices } from "./voices.js";
 
 const THEME_URL = "/parcel-center.mp3";
 const PANS = { anchor: -0.26, color: 0.26 };
-
-export function estimateSpeechMs(host, text) {
-  const words = String(text || "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean).length;
-  const perWord = host === "anchor" ? 390 : 320;
-  return Math.max(1150, Math.min(6200, 520 + words * perWord));
-}
-
-export function estimateCourierSpeechMs(text) {
-  const words = String(text || "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean).length;
-  return Math.max(1100, Math.min(4400, 480 + words * 330));
-}
 
 export function createBroadcastAudio() {
   prepareAudio();
@@ -293,7 +277,7 @@ export function createBroadcastAudio() {
       hostVoices[host],
       text,
       PANS[host] ?? 0,
-      estimateSpeechMs(host, text),
+      lineMs({ host, text }),
       rateMultiplier,
     );
   }
@@ -305,7 +289,7 @@ export function createBroadcastAudio() {
       voice,
       text,
       team === "A" ? -0.32 : 0.32,
-      estimateCourierSpeechMs(text),
+      lineMs({ text }, bot),
       rateMultiplier,
     );
   }

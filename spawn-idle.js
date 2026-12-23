@@ -1,5 +1,7 @@
 import { has } from "./board.js";
 
+// Spawn is the home pads a match starts on. The tiles nearer the objectives
+// where a grand board brings robots back do not count.
 function onPad(s, a) {
   return (
     a?.control === "Agent" &&

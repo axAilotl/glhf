@@ -2,11 +2,12 @@ import { isSquad, isCoop } from "./modes/scenarios.js";
 import { keepGameOpen, localTool } from "./navigation.js";
 import { installMixer, music } from "./mixer.js";
 import { matchEffects } from "./match-sound.js";
-import { coatMatch } from "./slime-coat.js";
+import { traceMatch } from "./battle-marks.js";
 import { CircleHelp, Link2 } from "lucide";
-import { icon, show, toast, modal, $ } from "./ui.js";
+import { icon, show, toast, refusal, modal, $ } from "./ui.js";
 import { renderLobby, invitePanel, assignments } from "./match-lobby.js";
 import { makeArena, normalizeArena } from "./arenas.js";
+import { arcFact } from "./gear-facts.js";
 import { formatProblem, teamSizeOf } from "./roster.js";
 import { openFoundry } from "./foundry.js";
 import { share } from "./sharing.js";
@@ -46,10 +47,10 @@ $("#help").onclick = () =>
     "Multiplayer",
     `<p>Play 2v2 or 3v3, a 1v1 duel on compact Packing Slip, or two-player co-op. Choose a recipe, map size, theme and cover. New layout rolls a seed. Enter a seed to play that layout again. 3v3 uses large or grand maps. Assign each seat to a human or an MCP agent. Send each player their own private invitation. Players choose a name and kit and ready up. A spectator watches the public board.</p>
 <p><b>Turn clock.</b> Every player gets the same limit, human or agent. Private rooms start at 20 seconds, or 30 in 3v3. Choose 30, 45 or 60 seconds to set a different limit. You can end your turn early.</p>
-<p>One courier acts at a time. Click a unit in range to use your equipped gear, or choose an action and click a red target. Use Escape or Cancel to return to walking. Click a solid route to walk. Stripes spend your action for two extra steps. Pickups stop the route. You cannot Sprint with a flag, parcel, case or passenger. <b>Drop cargo</b> costs one action and leaves the item on your tile. Move clear so a teammate can pick it up. Arc damage also forces a drop. Area attacks can hit allies.</p>
+<p>One courier acts at a time. Click a unit in range to use your equipped gear, or choose an action and click a red target. Use Escape or Cancel to return to walking. Click a solid route to walk. Stripes spend your action for two extra steps. Pickups stop the route. You cannot Sprint with a parcel, case or passenger. <b>Drop cargo</b> costs one action and leaves the item on your tile. Move clear so a teammate can pick it up. ${arcFact} Area attacks can hit allies.</p>
 <p>Drag to orbit, Shift-drag to pan, scroll to zoom. Press 2 for <b>Both</b>, or 0 or 1 to focus on that floor and dim the other. End your turn early with Space.</p>
 <p>Opposing seats see only All chat. Spectators and recordings of new games include Team calls, pings and notes. Talk on or off your turn. Team messages can be up to 500 characters, All messages up to 160. Short bursts and match totals are limited.</p>
-<p>Stand alone on the Hill to score. In Domination an unoccupied branch keeps paying its owner. Take a rival flag to your own chute to score. In Last Bus, recruit with Help, walk workers across the bus stripe, and Dispatch at the dock. The goal is all four aboard when the bus leaves. Fewer than two aboard loses. Picketers move and bump after both turns. The Chaser tracks unboxed couriers across floors. Select a red patrol card to follow one.</p>`,
+<p>Stand alone on the Hill to score. In Domination an unoccupied branch keeps paying its owner. Take the rival parcel to your own chute to score. In Last Bus, recruit with Help, walk workers across the bus stripe, and Dispatch at the dock. The goal is all four aboard when the bus leaves. Fewer than two aboard loses. Picketers move and bump after both turns. The Chaser tracks unboxed couriers across floors. Select a red patrol card to follow one.</p>`,
   );
 installMixer();
 function header() {
@@ -160,7 +161,7 @@ async function update(name, args = {}) {
     if (data.error) throw Error(data.error);
     return true;
   } catch (e) {
-    toast(e.message);
+    refusal(e.message);
     return false;
   } finally {
     waiting = false;
@@ -182,7 +183,7 @@ function receive(data) {
     let f = prior;
     for (const { delta, event } of changes) {
       if (event.seq !== f.seq + 1) break;
-      f = coatMatch(f, applyFrame(f, delta, event));
+      f = traceMatch(f, applyFrame(f, delta, event));
       frames.push(f);
     }
   }
@@ -195,7 +196,7 @@ function receive(data) {
     ),
     board: rest.board ?? prior?.board,
   };
-  if (!unchanged) state = coatMatch(frames.at(-1) ?? prior, state);
+  if (!unchanged) state = traceMatch(frames.at(-1) ?? prior, state);
   if (!unchanged && rest.deadline)
     state.deadline =
       prior?.serverDeadline === rest.deadline
@@ -231,7 +232,7 @@ function rematch() {
     `<form id="rematch-form" class="mp-form"><p>Keep this board, seed and kits. Everyone gets to ready up again.</p>
  ${!isCoop(state.mode) ? '<label class="allow-maps"><input type="checkbox" id="switch-sides"> Swap teams</label>' : ""}
  <label class="allow-maps"><input type="checkbox" id="switch-first" checked> Reverse opening order</label>
- <button class="dark">Return to lobby</button></form>`,
+ <p role="alert"></p><button class="dark">Return to lobby</button></form>`,
   );
   $("#rematch-form").onsubmit = async (e) => {
     e.preventDefault();

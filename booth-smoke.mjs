@@ -33,7 +33,7 @@ const room = await call("create_room", {
 assert.equal(room.publicMatch, false);
 const tickets = { A1: room.ticket, B1: room.invites[0].ticket };
 const seat = (id, tool = "observe", args = {}) =>
-  call(tool, { ticket: tickets[id], ...args });
+  call(tool, { ticket: tickets[id], compact: false, ...args });
 const watchPath = "/arena/" + new URL(room.watchUrl).hash.slice(1);
 const watch = (name = "observe", args = {}) =>
   post(watchPath, { name, ...args });

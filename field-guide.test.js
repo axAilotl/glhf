@@ -10,7 +10,8 @@ import { bots, utilities, weapons } from "./catalog.js";
 import { random } from "./seed.js";
 import { anyKit, readySeat } from "./any-kit.js";
 import { open } from "./match-world.js";
-import { same } from "./board.js";
+import { has, same } from "./board.js";
+import { shell } from "./blast.js";
 
 function start(mode, opener = "A") {
   const ids = mode === "escort" ? ["A1", "A2"] : ["A1", "B1", "A2", "B2"];
@@ -269,7 +270,7 @@ test("Arc previews both flag drops including the shooter, without disarming anyo
     hp: 5,
     maxHP: 5,
   });
-  Object.assign(rival, { pos: [11, 8], flag: "A", shield: 1 });
+  Object.assign(rival, { pos: [11, 8], flag: "A" });
   friend.pos = [10, 9];
   s.board = { ...s.board, walls: [], voids: [] };
   s.crates = [];
@@ -332,7 +333,12 @@ test("effects list what each legal action costs and changes, without playing it"
 
 test("every seat's kit, status and hazards are in view for friend and rival", () => {
   const s = start("hill");
-  Object.assign(s.seats[1], { shield: 2, ammo: 1, cooldowns: { Slime: 1 } });
+  Object.assign(s.seats[1], {
+    shield: 2,
+    shieldHP: 1,
+    ammo: 1,
+    cooldowns: { Slime: 1 },
+  });
   s.fires = [{ at: [4, 4], remaining: 3, burned: 1 }];
   s.crates = [
     [9, 8],
@@ -347,8 +353,8 @@ test("every seat's kit, status and hazards are in view for friend and rival", ()
       ["Dusty", "Slime", "Bubble", 2],
     );
     assert.deepEqual(
-      [rival.shield, rival.ammo, rival.cooldowns],
-      [2, 1, { Slime: 1 }],
+      [rival.shield, rival.shieldHP, rival.ammo, rival.cooldowns],
+      [2, 1, 1, { Slime: 1 }],
     );
     assert.deepEqual(field.hazards, [
       { kind: "fire", burnsThroughRound: 3, damage: 1, tiles: [[4, 4]] },
@@ -418,6 +424,27 @@ test("carried flag shows the same route length to either observer", () => {
   assert.equal(read("B1"), read("A1"));
   a.pos = s.board.chutes.A;
   assert.equal(read("B1"), 0);
+});
+
+test("a chute names whoever stands on it, a teammate of the carrier too", () => {
+  const s = start("ctf");
+  const [me, , mate] = s.seats;
+  me.flag = "B";
+  Object.assign(s.flags.B, { carrier: me.id, at: null });
+  const chute = s.board.chutes.A;
+  const read = (id) =>
+    guide(s, id).objectives.find((g) => g.name === "A chute");
+  me.pos = [chute[0] + 1, chute[1]];
+  assert.equal(read("A1").walk, 1);
+  assert.ok(!("occupants" in read("A1")));
+  mate.pos = chute;
+  // Nothing else says why the last step is gone.
+  assert.deepEqual([read("A1").walk, read("A1").route], [0, undefined]);
+  for (const id of ["A1", "A2", "B1"])
+    assert.deepEqual(read(id).occupants, ["A2"]);
+  s.doubles = [{ id: "DB1", kind: "double", owner: "B1", pos: chute, hp: 1 }];
+  mate.pos = s.board.pads.A[1];
+  assert.deepEqual(read("A1").occupants, ["DB1"]);
 });
 
 // Seats that stand still beside each other so a weapon always has a target.
@@ -611,4 +638,56 @@ test("a refused target names the floor it is on, and a spent action says so", ()
   assert.throws(() => playMatch(s, { action: "box", target: a.pos }), {
     message: "No action left this turn.",
   });
+});
+
+test("an objective route carries the rubble cost of the same entry in options.routes", () => {
+  const s = start("hill");
+  const [x, y] = s.seats[0].pos;
+  const rubble = [];
+  for (let i = 0; i < s.board.width; i++)
+    for (let j = 0; j < s.board.height; j++)
+      if (Math.abs(i - x) + Math.abs(j - y) === 1 && open(s, [i, j]))
+        rubble.push([i, j]);
+  s.board = { ...s.board, rubble };
+  const { routes } = matchOptions(s);
+  let priced = 0;
+  for (const g of guide(s).objectives)
+    for (const way of [g.route, g.sprintRoute]) {
+      if (!way) continue;
+      const entry = routes.find((r) => String(r.steps) === String(way.steps));
+      assert.equal(way.cost, entry.cost);
+      assert.ok(way.cost > way.steps.length);
+      priced++;
+    }
+  assert.ok(priced > 0);
+});
+
+test("a hazard that covers your own tile is marked, for that seat alone", () => {
+  const s = start("hill");
+  const [me, , friend] = s.seats;
+  const shellAt = [me.pos[0] + 1, me.pos[1]];
+  s.fires = [
+    { at: me.pos, remaining: 3, burned: 1 },
+    { at: friend.pos, remaining: 2, burned: 1 },
+  ];
+  s.marks = [shell(shellAt)];
+  const marked = (id) =>
+    guide(s, id).hazards.map((h) => {
+      assert.ok(h.you === undefined || h.you === true);
+      return [h.kind, h.burnsThroughRound, h.you];
+    });
+  // The robot stands on the rim of the blast, not on its center.
+  const [blast] = guide(s, me.id).hazards;
+  assert.ok(!has(blast.tiles, me.pos) && has(blast.around.tiles, me.pos));
+  assert.deepEqual(marked(me.id), [
+    ["Mortar", undefined, true],
+    ["fire", 3, true],
+    ["fire", 2, undefined],
+  ]);
+  assert.equal(marked(friend.id)[1][2], undefined);
+  assert.equal(marked(friend.id)[2][2], true);
+  assert.ok(marked("B1").every(([, , you]) => !you));
+  // A knocked-out robot stands on nothing.
+  Object.assign(friend, { hp: 0, pos: null });
+  assert.ok(marked(friend.id).every(([, , you]) => !you));
 });

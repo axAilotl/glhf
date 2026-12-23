@@ -1,6 +1,65 @@
 import { floorOf, has } from "./board.js";
 import { presence } from "./modes/zones.js";
 import { cargoNames } from "./modes/scenarios.js";
+import { banker, loosened, parcelCalled, scored } from "./frame-facts.js";
+import { stillToAct } from "./objective-status.js";
+
+// Who brought the parcel in, and what the other team can still do about it in
+// this round.
+function delivery(s, before) {
+  const { A, B } = s.score;
+  const side = ["A", "B"].find((t) => s.score[t] > before.score[t]);
+  const by = banker(before, s);
+  const rivals = s.seats.filter((a) => a.team !== side);
+  const turns = rivals.filter((a) => stillToAct(s, a.id)).length;
+  return (
+    (by ? by.name + " banks the parcel" : "Parcel banked") +
+    `. The score is ${A} to ${B}.` +
+    (s.phase === "playing" && A !== B && turns
+      ? ` Team ${rivals[0].team} still has ${turns} turn${turns > 1 ? "s" : ""} this round.`
+      : "")
+  );
+}
+
+// Everyone who went down on this step, and what it means for them. The
+// board doesn't say who was aimed at, so this names no shooter.
+function knockOut(s, before) {
+  const { disabled } = s.lastEvent;
+  const down = s.seats.filter(
+    (a, i) => before.seats[i].hp && (!a.hp || disabled?.includes(a.id)),
+  );
+  if (!down.length) return;
+  const names = down.map((a) => a.name);
+  const [loose] = s.mode === "ctf" ? loosened(before, s) : [];
+  const cargo = loose && ` The ${parcelCalled(before, s, loose)} is loose.`;
+  if (down.length > 1) {
+    const both = new Set(down.map((a) => a.team)).size > 1;
+    return [
+      names.slice(0, -1).join(", ") +
+        " and " +
+        names.at(-1) +
+        " are down" +
+        (both ? ", with a robot out on each side." : " at once.") +
+        (cargo ?? ""),
+    ];
+  }
+  const after = cargo
+    ? [cargo]
+    : s.mode === "overtime"
+      ? [" No respawns this shift."]
+      : s.mode === "escort"
+        ? [
+            down[0].restarted
+              ? " No restarts left."
+              : " A teammate can restart them.",
+          ]
+        : [
+            " Next turn is movement only.",
+            " Back next turn, to walk and nothing else.",
+            " That robot has no action next turn.",
+          ];
+  return after.map((text) => names[0] + " is down." + text);
+}
 
 // Describe a change in the public board. Never quote a player's text, infer
 // intent, or attribute the booth's opinion to a seat.
@@ -25,14 +84,20 @@ export function boothLine(s, before) {
   const previous = before.seats.find((a) => a.id === e.seat);
   if (!actor || !previous) return;
   const name = actor.name;
-  const line = (text, ...answers) => ({
-    channel: "Booth",
-    seat: "Booth",
-    text,
-    round: e.round,
-    seq: e.seq,
-    reply: answers[(e.round + e.seq) % answers.length],
-  });
+  // Every answer that fits, starting with another one from step to step. A call
+  // that comes back often has several versions as well.
+  const line = (text, ...answers) => {
+    const from = (e.round + e.seq) % answers.length;
+    const calls = [text].flat();
+    return {
+      channel: "Booth",
+      seat: "Booth",
+      text: calls.at((e.round + e.seq) % calls.length),
+      round: e.round,
+      seq: e.seq,
+      replies: [...answers.slice(from), ...answers.slice(0, from)],
+    };
+  };
   if (s.mode === "drill" && s.mission.charge === 3 && before.mission.charge < 3)
     return line(
       "The HVAC checks have passed. The archive is open.",
@@ -71,12 +136,9 @@ export function boothLine(s, before) {
       "Dispatch locked. The bus leaves after round " + s.departure + ".",
       "Give it a minute, Hal. Someone's going back for a charger.",
     );
-  if (
-    s.mode === "ctf" &&
-    (s.score.A !== before.score.A || s.score.B !== before.score.B)
-  )
+  if (s.mode === "ctf" && scored(before, s))
     return line(
-      "Flag banked. The score is " + s.score.A + " to " + s.score.B + ".",
+      delivery(s, before),
       "They'll take anything that isn't bolted down.",
       "Do they get a receipt for that, Hal?",
     );
@@ -97,7 +159,7 @@ export function boothLine(s, before) {
   }
   if (e.action === "handoff")
     return line(
-      name + " hands off the flag.",
+      name + " hands off the parcel.",
       "A successful handoff. I should try that with your microphone.",
     );
   if (e.action === "drop")
@@ -127,9 +189,17 @@ export function boothLine(s, before) {
   }
   if (actor.flag && !previous.flag)
     return line(
-      name + " has the flag. No sprinting with that paperwork.",
+      [
+        "No sprinting with that paperwork.",
+        "No Sprint from here on.",
+        "Next stop, the chute.",
+      ].map(
+        (rest) =>
+          `${name} has the ${parcelCalled(before, s, actor.flag)}. ${rest}`,
+      ),
       "Good thing nobody here reads the fine print.",
       "Strange to see a package steal a delivery truck, Hal.",
+      "Sign here, here and here. Too late, it's gone.",
     );
   if (actor.parcel && !previous.parcel)
     return line(
@@ -141,27 +211,23 @@ export function boothLine(s, before) {
             : " has the parcel. Next stop, dispatch."),
       "And my tracking page still says label created.",
     );
+  // At the bell the next courier up is back on its feet in the same step.
+  const down = knockOut(s, before);
+  if (down)
+    return line(
+      down,
+      "Listen closely, Hal. You can hear the warranty expiring.",
+      "That's the longest I've seen anyone hold the floor.",
+      "Give it a second. I think it's installing an update.",
+      "Put that one down as a long lunch.",
+      "There goes the no claims bonus.",
+    );
   for (const [i, a] of s.seats.entries()) {
     const old = before.seats[i];
-    if (old.hp && !a.hp)
-      return line(
-        a.name +
-          " is down." +
-          (s.mode === "overtime"
-            ? " No respawns this shift."
-            : s.mode === "escort"
-              ? a.restarted
-                ? " No restarts left."
-                : " A teammate can restart them."
-              : " Next turn is movement only."),
-        "Listen closely, Hal. You can hear the warranty expiring.",
-        "That's the longest I've seen anyone hold the floor.",
-        "Give it a second. I think it's installing an update.",
-      );
     if (old.flag && !a.flag && s.flags[old.flag]?.dropRound === e.round)
       return line(
-        a.name + " dropped the flag. It's back in play.",
-        "That flag is seeing other people now.",
+        `${a.name} dropped the ${parcelCalled(before, s, old.flag)}. It's back in play.`,
+        "That parcel is seeing other people now.",
       );
     if (old.parcel && !a.parcel && (s.parcel || s.mission?.cases?.[a.team]))
       return line(
@@ -173,6 +239,7 @@ export function boothLine(s, before) {
         "Slime caught " + a.name + ". Movement locked, action still available.",
         "Hal, you're describing my first marriage.",
         "Finally, a use for the cafeteria pudding.",
+        "And that's why we don't eat at our desks.",
       );
   }
   if (s.mode === "hill" || s.mode === "dom") {
@@ -183,10 +250,15 @@ export function boothLine(s, before) {
       if (start === now) continue;
       if (now === "contested")
         return line(
-          zone.name + " is contested. Neither team scores there.",
+          [
+            "is contested. Neither team scores there.",
+            "is blocked. No points while both teams stand on it.",
+            "has a robot from each side. It pays nobody.",
+          ].map((rest) => zone.name + " " + rest),
           "Two robots, one parking spot. I like our odds of a scene.",
           "Just like my parents at a four-way stop.",
           "That's a committee, Hal. Nothing gets done now.",
+          "Nobody's leaving. I've seen office parties end like this.",
         );
       if (now && start === "contested" && e.action === "shove")
         return line(
@@ -210,6 +282,7 @@ export function boothLine(s, before) {
           "They've got the whole place. Watch them pick the wobbly chair.",
           "Home field advantage, available by the square foot.",
           "And no line for the bathroom, Hal.",
+          "Somebody tell them the room is only booked till half past.",
         );
     }
     if (s.mode === "hill" && s.zoneIndex !== before.zoneIndex) {
@@ -235,6 +308,9 @@ export function boothLine(s, before) {
       name + " switches to level " + floorOf(e.to) + " via the connector.",
       "And somehow I'm the one out of breath.",
       "That's one way to get promoted around here.",
+      "New floor, same meeting.",
+      "Every floor has a better coffee machine than ours.",
+      "I hope they packed a visitor badge.",
     );
   if (e.action === "throw")
     return line(

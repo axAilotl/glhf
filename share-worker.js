@@ -1,6 +1,8 @@
 import { assembleStudy, shadowReview } from "./study-service.js";
 import { applySegmentScript, segmentCueCard } from "./parcel-ai.js";
-import { draftSegment, isParcelWorthy } from "./parcel-segment.js";
+import { archiveRecord, showRecord } from "./parcel-index.js";
+import { draftSegment } from "./parcel-segment.js";
+import { storyCueCard, storyScript } from "./story-ai.js";
 
 import { buildInfo } from "./build-info.js";
 import { shareHeaders as headers, sharedPage } from "./share-page.js";
@@ -35,6 +37,9 @@ export async function publishAgentReplay(env, room, tape, performance) {
   return "/" + path;
 }
 
+// Raise it when the text of a link preview changes.
+const previewVersion = 2;
+
 // Shared snapshots have their own lifetime. A room closing never deletes a link.
 export class Publication extends DurableObject {
   // Listing changes, revocations and heart counts from this one link must
@@ -55,6 +60,7 @@ export class Publication extends DurableObject {
     await this.ctx.storage.put({
       ...metadata,
       preview: overview(record),
+      previewVersion,
       step,
       ...parts,
     });
@@ -107,7 +113,7 @@ export class Publication extends DurableObject {
       const reviewed = await this.#review(tape);
       if (reviewed) picks = reviewed;
     }
-    if (!isParcelWorthy(picks)) return;
+    await this.#recordFacts(tape, publishedAt);
     try {
       let segment = draftSegment(tape, picks, publishedAt);
       if (!segment) return;
@@ -125,6 +131,29 @@ export class Publication extends DurableObject {
       await this.env.COMMUNITY.getByName("replay").storeSegment(segment);
     } catch {
       console.warn("Parcel Center segment production unavailable");
+    }
+  }
+
+  // Every match counts toward the day's story, with or without a highlight.
+  async #recordFacts(tape, publishedAt) {
+    try {
+      const community = this.env.COMMUNITY.getByName("replay");
+      const { facts, cut } = showRecord(tape, publishedAt);
+      const found = await community.storeFacts(tape.id, facts, cut);
+      // Each story costs money. Without the switch Hal reads the local lines.
+      if (!found || this.env.STORY_AI !== "on") return;
+      const limit = await this.env.DIRECTOR_LIMIT.limit({
+        key: "parcel-story",
+      });
+      if (!limit.success) return;
+      const written = await this.env.DIRECTOR.getByName("glhf").parcelStory(
+        storyCueCard(found.story),
+      );
+      const script = storyScript(found.story, found.facts, written);
+      if (script) await community.storeScript(tape.id, script);
+    } catch {
+      // The archive job reads the recording again on the next visit.
+      console.warn("Parcel Center facts unavailable");
     }
   }
 
@@ -157,14 +186,11 @@ export class Publication extends DurableObject {
     const record = JSON.parse(await this.read());
     return record?.auto ? assembleStudy(record.data).report : null;
   }
-  async archiveSegment(created) {
+  async archiveShow(match) {
     const kv = this.ctx.storage.kv;
-    if (!kv.get("auto") || !kv.get("listed")) return null;
-    const record = JSON.parse(await this.read());
-    if (!record?.auto) return null;
-    const picks = featureIndex(record.data);
-    if (!isParcelWorthy(picks)) return null;
-    return draftSegment(record.data, picks, created);
+    const text = kv.get("auto") && kv.get("listed") ? await this.read() : null;
+    // No recording is a match without facts.
+    return archiveRecord(text ?? "{}", match);
   }
   async archiveFeatures() {
     const kv = this.ctx.storage.kv;
@@ -172,8 +198,14 @@ export class Publication extends DurableObject {
     const record = JSON.parse(await this.read());
     return record?.auto ? featureIndex(record.data) : [];
   }
-  preview() {
-    return this.ctx.storage.get("preview");
+  async preview() {
+    const kv = this.ctx.storage.kv;
+    if (kv.get("auto") && kv.get("previewVersion") !== previewVersion) {
+      // Written when a link still named the winner. Write it again, once.
+      const preview = overview(JSON.parse(await this.read()));
+      await this.ctx.storage.put({ preview, previewVersion });
+    }
+    return kv.get("preview");
   }
   async read() {
     const parts = await this.ctx.storage.list({ prefix: "part" });

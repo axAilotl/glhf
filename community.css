@@ -556,6 +556,17 @@
   height: 14px;
 }
 @media (max-width: 470px) {
+  .community-tools form {
+    flex-wrap: wrap;
+  }
+  .community-tools label {
+    flex-basis: 100%;
+  }
+  .community-tools select,
+  .community-tools .outline {
+    flex: 1;
+    justify-content: center;
+  }
   .community-tools nav {
     justify-content: space-between;
     gap: 6px;
@@ -729,6 +740,14 @@
   gap: 18px;
   margin-bottom: 20px;
 }
+.daily-header .outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 10px 15px;
+  border-radius: 7px;
+}
 #daily-picks h1 {
   font-size: clamp(40px, 4.6vw, 68px);
   margin: 0;
@@ -857,7 +876,7 @@
     sans-serif;
   text-transform: uppercase;
 }
-.daily-name span {
+.daily-name > span {
   font-size: 13px;
   line-height: 1.25;
   color: #575952;
@@ -916,7 +935,7 @@
   .daily-name small {
     font-size: 10px;
   }
-  .daily-name span {
+  .daily-name > span {
     display: none;
   }
   #daily-picks {

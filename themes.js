@@ -1,5 +1,7 @@
 // One registry for every map theme. The Worker validates against it and the
 // browser draws from it, so keep this module free of imports.
+// `surface` names a floor pattern in floor-surface.js, with another for the
+// upper floor where that one differs.
 // Art for each id lives in environments.js. CSS tints use the same ids.
 
 const steel = {
@@ -20,6 +22,7 @@ export const themes = {
     label: "Warehouse",
     venue: "parcel warehouse",
     floor: [0xd3d2c9, 0xe1e0d8],
+    surface: "concrete",
     sky: 0x849198,
     preview: ["#e4d9c8", "#aa7646", "#715036"],
     deck: steel,
@@ -28,6 +31,7 @@ export const themes = {
     label: "Data center",
     venue: "data center",
     floor: [0x526477, 0x62778a],
+    surface: "metal",
     sky: 0x132636,
     preview: ["#40586e", "#69e0eb", "#1c3046"],
     deck: steel,
@@ -36,6 +40,7 @@ export const themes = {
     label: "Diner",
     venue: "drive-through burger joint",
     floor: [0xeee7d1, 0x7fbab6],
+    surface: "terrazzo",
     sky: 0xffeaca,
     preview: ["#fff5dc", "#ff7854", "#ac332b"],
     deck: steel,
@@ -44,6 +49,7 @@ export const themes = {
     label: "Desert",
     venue: "desert trading post",
     floor: [0xe7b981, 0xf4ce9c],
+    surface: "sand",
     sky: 0x6ddaff,
     preview: ["#fee5ac", "#e99150", "#995435"],
     deck: steel,
@@ -52,6 +58,7 @@ export const themes = {
     label: "Office",
     venue: "corporate cube farm",
     floor: [0xb3c4c0, 0xc6d6d0],
+    surface: "carpet",
     sky: 0xa8dde4,
     preview: ["#ecece3", "#7f9baf", "#43617b"],
     deck: steel,
@@ -60,6 +67,7 @@ export const themes = {
     label: "City",
     venue: "city skywalk",
     floor: [0x9dadb9, 0xabbfc9],
+    surface: "concrete",
     sky: 0x87d6ed,
     preview: ["#d1ded9", "#588792", "#284561"],
     deck: steel,
@@ -68,6 +76,7 @@ export const themes = {
     label: "Cyberpunk",
     venue: "neon night market",
     floor: [0x67617c, 0x77718d],
+    surface: "wet",
     sky: 0x1d1436,
     preview: ["#6f6889", "#ff5fb4", "#3b2468"],
     deck: {
@@ -85,6 +94,7 @@ export const themes = {
     label: "Space station",
     venue: "orbital freight station",
     floor: [0x8f9cb6, 0xa1adc5],
+    surface: "metal",
     sky: 0x0b1027,
     preview: ["#b4bfd3", "#f2f4f8", "#5d6c90"],
     deck: {
@@ -104,6 +114,8 @@ export const themes = {
     floor: [0x93a866, 0xa2b674],
     // The upper level is bare mountain ridge above the meadow.
     upperFloor: [0xb4a78f, 0xc3b7a0],
+    surface: "grass",
+    upperSurface: "concrete",
     sky: 0xa6dcf0,
     preview: ["#b9cb86", "#4f8b4c", "#2b5539"],
     deck: {
@@ -125,6 +137,7 @@ export const themes = {
     floor: [0xa3b2b6, 0xb1bfc2],
     // Upstairs is the clean room.
     upperFloor: [0xa5a5ba, 0xb3b3c7],
+    surface: "terrazzo",
     sky: 0xd5e8e2,
     preview: ["#d3dfdf", "#f3f5f1", "#8168b4"],
     deck: {
@@ -144,6 +157,8 @@ export const themes = {
     floor: [0xa69f93, 0xb3aca0],
     // Upstairs is a steel mezzanine over the poured concrete.
     upperFloor: [0x93a09f, 0xa1adac],
+    surface: "concrete",
+    upperSurface: "metal",
     sky: 0x5c6b68,
     preview: ["#c2bbae", "#4c8f7e", "#2b544a"],
     deck: {
@@ -163,6 +178,8 @@ export const themes = {
     floor: [0x8e9296, 0x9b9fa2],
     // Arrivals are on the apron. Departures get the carpet.
     upperFloor: [0x769d9d, 0x84aaa8],
+    surface: "concrete",
+    upperSurface: "carpet",
     sky: 0xffcfaa,
     preview: ["#adb1b3", "#f2f3ee", "#2f8a84"],
     deck: {

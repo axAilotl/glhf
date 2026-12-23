@@ -13,14 +13,14 @@ import {
 import { formatProblem, rosterFor, teamSizeOf } from "./roster.js";
 import { foundryGeneration } from "./match-protocol.js";
 import { agentName } from "./agent-name.js";
-import { requireFree } from "./crew-rules.js";
-import { generator, makeArena, normalizeArena } from "./arenas.js";
+import { readyMates, requireFree } from "./crew-rules.js";
+import { makeArena, newMap, normalizeArena } from "./arenas.js";
 import { weapons, utilities } from "./catalog.js";
 import { requireKit } from "./gear-facts.js";
 import { roomLifetime } from "./room-clock.js";
 import { chosenClock, lobbyGraceMs } from "./match-effort.js";
 import { turnBudget, turnMs } from "./turn-clock.js";
-import { fieldGuide } from "./field-guide.js";
+import { fieldGuide, placeRoutes } from "./field-guide.js";
 import { recordSpawnTurn } from "./spawn-idle.js";
 import { partnerIssue, recordEscortTurn } from "./escort-issues.js";
 import {
@@ -34,10 +34,14 @@ import {
   lineText,
 } from "./match-view.js";
 import { createMatch, playMatch, matchOptions } from "./match.js";
+import { blocker, courier as seatOf } from "./match-movement.js";
 import { frameDelta } from "./match-tape.js";
+import { interfaceVersion } from "./build-info.js";
+import { sprintForm } from "./movement-budget.js";
 
 export const randomKey = () => crypto.randomUUID().replaceAll("-", "");
 const side = (id) => (id[0] === "A" ? "B" : "A");
+// Teammates start with different kits, so nobody has to change one to be ready.
 // Both sides start with one Tier 2 chassis in 2v2 and 3v3.
 const defaultBots = ["Dusty", "Biscuit", "Stampede", "Reboot", "Otto", "Tread"];
 const refresh = (r) => {
@@ -57,11 +61,6 @@ function chooseTeamSize(r, config, board) {
   if (isSquad(board.mode)) return 4;
   return 2;
 }
-// A chassis is taken once its courier is ready. Until then it's only a thought.
-const readyMates = (s, seat) =>
-  s.seats
-    .filter((a) => a !== seat && a.team === seat.team && a.ready)
-    .map(({ id, bot }) => ({ seat: id, bot }));
 function configure(r, config) {
   rejectAgentKey(config.brief);
   // A host chooses a preset, or null to return to automatic timing.
@@ -71,7 +70,7 @@ function configure(r, config) {
   const board = config.board
     ? normalizeArena(config.board)
     : config.generate
-      ? makeArena({ generatorVersion: generator, ...config.generate })
+      ? makeArena(newMap(config.generate))
       : (r.state.board ?? makeArena());
   r.teamSize = chooseTeamSize(r, config, board);
   delete r.duel;
@@ -99,7 +98,7 @@ function configure(r, config) {
       control,
       name: id,
       bot: defaultBots[i],
-      weapon: weapons[0],
+      weapon: weapons[id[1] - 1],
       utility: utilities[0],
       // An agent picks its own kit before it can be ready. A seat from before
       // this rule has no mark and keeps the kit it was given.
@@ -255,6 +254,7 @@ export function seatView(r, who, args = {}) {
     return {
       ...header,
       unchanged: true,
+      ...(agent && { yourTurn: false }),
       ...(compact && {
         compact: true,
         selfSeat,
@@ -269,16 +269,24 @@ export function seatView(r, who, args = {}) {
     view.mission = { ...s.mission, gate: flightGate(s, team) ?? null };
   const opts =
     s.phase === "playing" && selfSeat
-      ? matchOptions(s, selfSeat)
+      ? matchOptions(s, selfSeat, { canSwap: !(r.swaps >= 6) })
       : { routes: [], targets: {} };
   if (r.accepted?.[selfSeat] === s.round) delete opts.targets.accept;
-  if (r.swaps >= 6) delete opts.targets.swap;
   const issue = partnerIssue(r, selfSeat);
-  const field = agent && fieldGuide(s, agent, opts, r, args.routeGoal);
+  const field =
+    agent &&
+    fieldGuide(
+      s,
+      agent,
+      opts,
+      compact ? { ...r, sent: mail.comms } : r,
+      args.routeGoal,
+    );
+  if (field) opts.routes = placeRoutes(opts.routes, field.objectives);
   if (field && issue) field.partnerIssue = issue;
   const result = {
     ...(attention && { attention }),
-    ...(field && { revision: r.revision, field }),
+    ...(field && { yourTurn: field.yourTurn, revision: r.revision, field }),
     ...(issue && { partnerIssue: issue }),
     ...header,
     ...view,
@@ -373,6 +381,15 @@ export function expireTurn(r, now = Date.now()) {
   );
   return record(r, frames, { timeout: true, now });
 }
+// What a late or early play is told: the revision and whose turn it is now.
+function turnNow({ revision, deadline, state: s }, id) {
+  const now = `The revision is now ${revision}.`;
+  if (s.phase === "lobby") return now + " Observe again.";
+  if (s.phase === "ended") return now + " The match is over.";
+  if (s.activeSeat !== id) return `${now} It is ${s.activeSeat}'s turn.`;
+  const left = Math.max(0, deadline - Date.now());
+  return `${now} It is your turn, with ${left} ms left.`;
+}
 export function seatRequest(r, who, mcp, name, args, choosePatrol) {
   const s = r.state,
     host = who === "host" && !mcp,
@@ -398,7 +415,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
       "Choose an action yourself. play needs revision and action. field.nudge was removed and no play is suggested. The legal choices are in options.routes (send as move_path with steps and allowSprint) and options.targets (send the action's name with one of its tiles as target).",
     );
   if (args.revision !== r.revision)
-    throw Error("State changed. Observe again.");
+    throw Error(`State changed. ${turnNow(r, id)}`);
   if (name === "rematch" && host && s.phase === "ended") {
     const swap = args.swap === true && !isCoop(s.mode);
     const keys = { ...r.keys };
@@ -466,14 +483,15 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
         (!g?.mode || g.mode === mode) && (!g?.recipe || g.recipe === recipe);
       const board = args.board
         ? normalizeArena(args.board)
-        : makeArena({
-            ...(samePlan
-              ? { mode, recipe, theme, density, size, locks }
-              : { mode }),
-            generatorVersion: generator,
-            ...g,
-            base: s.board,
-          });
+        : makeArena(
+            newMap({
+              ...(samePlan
+                ? { mode, recipe, theme, density, size, locks }
+                : { mode }),
+              ...g,
+              base: s.board,
+            }),
+          );
       if (args.preview !== false) return { mapPreview: board, preview: true };
       if (
         !host &&
@@ -489,6 +507,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
         throw Error("Every seat must be ready.");
       r.state = createMatch(s.board, s.seats, r.opener);
       r.runId = randomKey();
+      r.interface = interfaceVersion;
       r.booth = [];
       r.created = new Date().toISOString();
       r.agentGraceMs = lobbyGraceMs(r);
@@ -511,12 +530,12 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
       case "ready":
         if (seat.needsKit && args.ready !== false)
           requireKit({}, "Send them with loadout, then ready.");
-        if (args.ready !== false) requireFree(seat.bot, readyMates(s, seat));
+        if (args.ready !== false) requireFree(seat, readyMates(s.seats, seat));
         seat.ready = args.ready !== false;
         break;
       case "loadout": {
         const kit = requireKit(args);
-        requireFree(kit.bot, readyMates(s, seat));
+        requireFree(kit, readyMates(s.seats, seat));
         Object.assign(seat, kit, { ready: false });
         delete seat.needsKit;
         break;
@@ -537,7 +556,8 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
     throw Error("This seat cannot play.");
   if (args.seat != null && args.seat !== id) throw Error("Use your own seat.");
   const accept = args.action === "accept";
-  if (!accept && s.activeSeat !== id) throw Error("Wait for your own turn.");
+  if (!accept && s.activeSeat !== id)
+    throw Error(`Wait for your own turn. ${turnNow(r, id)}`);
   if (accept && r.accepted[id] === s.round)
     throw Error("Choose handoff permission once per round.");
   if (args.action === "swap" && r.swaps >= 6)
@@ -546,7 +566,9 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
     args.action !== "move_path" &&
     (args.steps != null || args.allowSprint != null)
   )
-    throw Error("Use move_path for a route.");
+    throw Error(
+      args.action === "sprint" ? sprintForm : "Use move_path for a route.",
+    );
   const submitted = Date.now();
   const { pending, submission, feedback } = playAttachments(
     r,
@@ -614,6 +636,9 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
         msLeft: next === "play" ? Math.max(0, r.deadline - Date.now()) : 0,
         executed: played.length,
         stop,
+        ...(stop === "blocked" && {
+          blocker: blocker(last, seatOf(last, id), args.steps[played.length]),
+        }),
         pos: a.pos,
         movesLeft: a.movesLeft,
         sprintLeft: a.sprintLeft,

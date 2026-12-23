@@ -1,4 +1,5 @@
 import { linkedClip } from "./feature-clips.js";
+import { clipLabel, openClipTitle } from "./highlight-picks.js";
 import { cardUrl } from "./card-url.js";
 import { escapeText } from "./card-layout.js";
 
@@ -29,10 +30,16 @@ export function selectedLink(input, record) {
 
 export function metadata(kind, preview, { url, clip, step }) {
   const suffix = clip ? "highlight" : kind;
-  const title = (clip?.title || preview.title) + " · GLHF " + suffix;
+  const name = clip ? openClipTitle(clip) : preview.title;
+  const title = name + " · GLHF " + suffix;
   const description =
     (clip
-      ? clip.category + " · Round " + clip.round + " · " + preview.title + " · "
+      ? clipLabel(clip) +
+        " · Round " +
+        clip.round +
+        " · " +
+        preview.title +
+        " · "
       : step
         ? "Start at action " + step + " · "
         : "") + preview.description;
@@ -42,13 +49,10 @@ export function metadata(kind, preview, { url, clip, step }) {
     title,
     description,
     image,
-    "image:alt":
-      art +
-      " beside the title “" +
-      (clip?.title || preview.title) +
-      "”. " +
-      description,
+    "image:alt": art + " beside the title “" + name + "”. " + description,
   };
+  // A tab must not give the result away. The page puts the names in it.
+  const tab = kind === "replay" && preview.arena && !clip;
   const tags = (name, prefix, values) =>
     Object.entries(values)
       .map(
@@ -56,7 +60,7 @@ export function metadata(kind, preview, { url, clip, step }) {
           `<meta ${name}="${prefix}:${key}" content="${escapeText(value)}">`,
       )
       .join("\n");
-  return `<title>${escapeText(title)}</title>
+  return `<title>${tab ? "Match replay · GLHF" : escapeText(title)}</title>
     ${preview.arena ? '<meta name="glhf" content="multiplayer">' : ""}
     <meta name="description" content="${escapeText(description)}">
     ${tags("property", "og", { ...shared, type: "website", site_name: "Good Luck, Have Fun", url: url.href, "image:type": "image/png", "image:width": "1200", "image:height": "630" })}

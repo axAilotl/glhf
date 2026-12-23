@@ -1,9 +1,15 @@
 import { operationGoals, operationStatus } from "./modes/brief.js";
-import { isCoop, isSquad, isScenario } from "./modes/scenarios.js";
+import {
+  chuteName,
+  isCoop,
+  isSquad,
+  isScenario,
+  parcelName,
+} from "./modes/scenarios.js";
 import { warnings } from "./modes/operations.js";
 import "./highlight-controls.css";
 import { matchOutcome } from "./match-outcome.js";
-import { returnRound } from "./modes/ctf.js";
+import { returnRound, stepsAway } from "./modes/ctf.js";
 import { turnsLeft, domination } from "./objective-status.js";
 import { turnBudget } from "./turn-clock.js";
 import {
@@ -26,12 +32,13 @@ import {
   RotateCw,
   History,
 } from "lucide";
-import { chassisTier } from "./catalog.js";
+import { chassisTier, weaponTier } from "./catalog.js";
 import { floorOf } from "./board.js";
 import { seatShapes } from "./roster.js";
 import { icon, safe } from "./ui.js";
-import { matchLink, modelLabel } from "./arena-public.js";
+import { declaredModel, matchLink } from "./arena-public.js";
 import { matchModes as modes } from "./arenas.js";
+import { clipLabel, openClipTitle } from "./highlight-picks.js";
 
 export const badge = (id) =>
   `<b class="seat-badge side-${id[0]}"><span aria-hidden="true">${seatShapes[id]}</span>${id}</b>`;
@@ -130,8 +137,7 @@ export function objectives(s) {
         return [
           {
             label:
-              team +
-              " flag" +
+              parcelName(team) +
               (flag.carrier
                 ? " · " + flag.carrier
                 : returnRound(flag)
@@ -141,7 +147,7 @@ export function objectives(s) {
             team,
             kind: "flag",
           },
-          { label: team + " chute", at: b.chutes[team], team, kind: "chute" },
+          { label: chuteName(team), at: b.chutes[team], team, kind: "chute" },
         ];
       })
       .filter((pin) => pin.at);
@@ -220,8 +226,17 @@ export function titleBar(s, replay) {
             .map((id) => icon(ChevronRight) + badge(id))
             .join("")}</span>`
     }
-    ${ended ? "" : replay ? `<span class="frame-time" title="Recorded turn clock">${Math.ceil((s.lastEvent?.turnIndex === s.turnIndex ? s.lastEvent.remaining : turnBudget(s)) / 1000)}s</span>` : `<strong id="match-time">${icon(Timer)}<span></span></strong>`}
+    ${ended || replay?.cue ? "" : replay ? `<span class="frame-time" title="Recorded turn clock">${Math.ceil((s.lastEvent?.turnIndex === s.turnIndex ? s.lastEvent.remaining : turnBudget(s)) / 1000)}s</span>` : `<strong id="match-time">${icon(Timer)}<span></span></strong>`}
   </div>`;
+}
+// Older recordings settled a tie in another way and have no record.
+function closestCarry({ bestCarry }) {
+  if (!bestCarry) return "";
+  const [a, b] = ["A", "B"].map((team) => {
+    const steps = bestCarry[team];
+    return `Team ${team} ${steps === null ? "none" : stepsAway(steps)}`;
+  });
+  return ` The closest carry wins a tie: ${a}, ${b}.`;
 }
 export function mission(s, pins) {
   const b = s.board;
@@ -250,7 +265,9 @@ export function mission(s, pins) {
         ? `Team ${clinchIfHeld} can clinch if control holds.`
         : "Contested branches stop paying.");
   } else if (s.mode === "ctf") {
-    clue = "Carry the rival flag to your own chute. Both teams get a reply.";
+    clue =
+      "Carry the rival parcel to your own chute. Both teams get a reply." +
+      closestCarry(s);
   } else {
     clue = s.dispatched
       ? `${s.aboard}/4 aboard. The goal is all 4. Bus leaves after R${s.departure}. Fewer than 2 aboard loses.`
@@ -297,7 +314,7 @@ export function roster(s, follow) {
                   ? "Cargo"
                   : "Parcel"
               : a.flag
-                ? "Flag " + a.flag
+                ? "Parcel " + a.flag
                 : "");
           const health = a.hp
             ? `${a.hp}/${a.maxHP} HP`
@@ -305,9 +322,22 @@ export function roster(s, follow) {
               ? "Out for the shift"
               : "Disabled";
           const human = a.control === "Human";
+          // A narrow card wraps between two facts, never inside one.
+          const facts = [
+            `${a.bot} T${chassisTier(a.bot)}`,
+            weaponTier(a.weapon) === 2 && a.weapon,
+            health,
+            a.shieldHP && "Shield " + a.shieldHP,
+            a.stun && "Rooted " + a.stun,
+            a.accept && "Accepting",
+            a.pos && "L" + floorOf(a.pos),
+          ]
+            .filter(Boolean)
+            .map((fact) => safe(fact).replaceAll(" ", "&nbsp;"))
+            .join("&nbsp;· ");
           return `<button ${!a.pos && follow !== a.id ? "disabled" : ""} data-follow="${a.id}" aria-pressed="${follow === a.id}" title="Follow ${a.id} · ${human ? "Human" : "Agent"} · ${tileName(a.pos)}" class="member ${s.activeSeat === a.id ? "active" : ""}">
      ${badge(a.id)}
-     <span><b>${s.shiftLead === a.id || s.shiftLeads?.[a.team] === a.id ? "Lead · " : ""}${safe(a.name)}${s.selfSeat === a.id ? " · You" : ""}</b>${a.model ? `<span class="arena-model">${safe(modelLabel(a.model))}${a.effort ? " · " + safe(a.effort) + " effort" : ""}${a.rating != null ? " · " + safe(a.rating) + " Elo" : ""}</span>` : ""}<span>${a.bot} T${chassisTier(a.bot)} · ${safe(health)}${a.stun ? " · Rooted " + safe(a.stun) : ""}${a.accept ? " · Accepting" : ""}${a.pos ? " · L" + floorOf(a.pos) : ""}</span>${cargo ? "<span>↳ " + safe(cargo) + "</span>" : ""}</span>
+     <span><b>${s.shiftLead === a.id || s.shiftLeads?.[a.team] === a.id ? "Lead · " : ""}${safe(a.name)}${s.selfSeat === a.id ? " · You" : ""}</b>${a.model ? `<span class="arena-model">${safe(declaredModel(a.model).label)}${a.effort ? " · " + safe(a.effort) + " effort" : ""}${a.rating != null ? " · " + safe(a.rating) + " Elo" : ""}</span>` : ""}<span>${facts}</span>${cargo ? "<span>↳ " + safe(cargo) + "</span>" : ""}</span>
      ${icon(follow === a.id ? Radio : human ? Gamepad2 : Bot)}
     </button>`;
         }),
@@ -398,11 +428,13 @@ function playback({
   clip,
   position,
   count,
+  view,
+  progress,
 }) {
   const cuts = clip
     ? `<div class="mp-highlight">
-    <div class="row"><small>Clip ${position + 1}/${count} · ${safe(clip.category)} · R${clip.round}</small><button class="clip-out" data-match-tool="exit">Exit</button></div>
-    <strong>${safe(clip.title)}</strong>
+    <div class="row"><small>Clip ${position + 1}/${count} · ${safe(clipLabel(clip))} · R${clip.round}</small><button class="clip-out" data-match-tool="exit">Exit</button></div>
+    <strong>${safe(openClipTitle(clip))}</strong>
     <div class="row">
       ${position ? `<button data-match-tool="previousClip">Previous</button>` : ""}
       <button data-match-tool="full">Full replay</button>
@@ -411,16 +443,35 @@ function playback({
     : count
       ? `<button data-match-tool="highlights">${icon(Play)} Watch highlights</button>`
       : "";
-  return `<div class="match-playback">${cuts}<div class="row">
+  return `<div class="match-playback">${cuts}<div class="match-view" role="group" aria-label="Pace">
+    ${[
+      [
+        "broadcast",
+        "Broadcast",
+        "Quiet turns pass quickly. Big plays get their time.",
+      ],
+      ["every", "Every turn", "Every turn at the same pace."],
+    ]
+      .map(
+        ([id, label, title]) =>
+          `<button data-view="${id}" title="${title}" aria-pressed="${view === id}">${label}</button>`,
+      )
+      .join("")}</div><div class="row">
     <button data-step="-1" aria-label="Previous frame">${icon(StepBack)}</button>
     <button id="mp-toggle">${icon(playing ? Pause : Play)}${playing ? "Pause" : "Play"}</button>
     <button data-step="1" aria-label="Next frame">${icon(StepForward)}</button>
     <button id="mp-rate">${icon(FastForward)}${speed}×</button>
-    <small id="mp-progress">${index}/${total}</small>
+    <small id="mp-progress">${progress}</small>
     </div>
     <input id="mp-seek" aria-label="Seek replay" type="range" min="${start}" max="${total}" value="${index}"/>
-    <div class="match-moments">${moments.map((m) => `<button data-seek="${m.index}" aria-current="${m.index === index}"><small>#${m.index}</small>${safe(m.label)}</button>`).join("")}</div>
+    <div class="match-moments">${moments.map((m) => `<button data-seek="${m.index}"><small>#${m.index}</small>${safe(m.label)}</button>`).join("")}</div>
     </div>`;
+}
+
+// The time runs on while a frame is up.
+export function showProgress(area, { progress }) {
+  const el = area.querySelector("#mp-progress");
+  if (el && el.textContent !== progress) el.textContent = progress;
 }
 
 // Preserve the range control during an active drag and keep keyboard focus
@@ -430,17 +481,33 @@ export function syncPlayback(area, replay) {
   const seek = area.querySelector("#mp-seek");
   if (!seek) {
     area.innerHTML = playback(replay);
-    return;
+    return showChapter(area, replay);
   }
-  const { playing, index, total, speed } = replay;
+  const { playing, index, speed, view, moments } = replay;
   seek.value = index;
+  for (const b of area.querySelectorAll("[data-view]"))
+    b.setAttribute("aria-pressed", String(b.dataset.view === view));
   area.querySelector("#mp-toggle").innerHTML =
     icon(playing ? Pause : Play) + (playing ? "Pause" : "Play");
   area.querySelector("#mp-rate").innerHTML = icon(FastForward) + speed + "×";
-  area.querySelector("#mp-progress").textContent = index + "/" + total;
-  const old = area.querySelector("[aria-current=true]");
-  if (old) old.setAttribute("aria-current", "false");
-  area
-    .querySelector('[data-seek="' + index + '"]')
-    ?.setAttribute("aria-current", "true");
+  showProgress(area, replay);
+  for (const [i, b] of area.querySelectorAll("[data-seek]").entries())
+    if (b.lastChild.data !== moments[i].label)
+      b.lastChild.data = moments[i].label;
+  showChapter(area, replay);
+}
+
+// Mark the chapter that is playing and keep it in the list's own window. The
+// page doesn't move.
+function showChapter(area, { moments, index }) {
+  const now = moments.findLast((m) => m.index <= index)?.index;
+  const list = area.querySelector(".match-moments");
+  for (const b of list.children) {
+    const current = b.dataset.seek === String(now);
+    if (current === (b.ariaCurrent === "true")) continue;
+    b.ariaCurrent = String(current);
+    if (current)
+      list.scrollTop +=
+        b.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  }
 }

@@ -22,6 +22,11 @@ import { randomKey } from "./match-room.js";
 export const queueToken = (t) =>
   typeof t === "string" && /^q\.[a-f0-9]{64}$/.test(t);
 
+export function requireQueueToken(ticket) {
+  if (!queueToken(ticket))
+    throw Error("Use your own ticket from join_lobby or join_session.");
+}
+
 export async function limitNewGames(req, env) {
   const limit = await env.AGENT_LIMIT.limit({
     key: req.headers.get("CF-Connecting-IP") || "local",
@@ -49,12 +54,15 @@ export const sessionView = (origin, view) =>
         sessionUrl: origin + "/agents#session/" + view.fixtureId,
       }
     : view;
-const kitFacts = {
+const kitFacts = (board) => ({
   terms: kitTerms,
   ...Object.fromEntries(
-    Object.entries(kitChoices).map(([field, { facts }]) => [field, facts()]),
+    Object.entries(kitChoices).map(([field, { facts }]) => [
+      field,
+      facts(board),
+    ]),
   ),
-};
+});
 // A ticket that isn't in a room yet, or was closed with a reason.
 export function waitingView(origin, row) {
   return {
@@ -66,7 +74,7 @@ export function waitingView(origin, row) {
       },
     }),
     // The facts travel with the map, once per match.
-    ...(row.board && !row.ready && { kits: kitFacts }),
+    ...(row.board && !row.ready && { kits: kitFacts(row.board) }),
   };
 }
 export function statusCursor({ inbox, boardHash }) {
@@ -85,8 +93,7 @@ export async function lobbyCommand(
 ) {
   if (name === "lobby_say" || name === "choose_kit") {
     const { ticket } = args;
-    if (!queueToken(ticket))
-      throw Error("Use your own ticket from join_lobby or join_session.");
+    requireQueueToken(ticket);
     const cursor = statusCursor(args);
     return view(
       name === "lobby_say"

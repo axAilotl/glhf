@@ -6,6 +6,7 @@ import { roomLifetime } from "./room-clock.js";
 import { agentDigest, fixtureDigest, issueAgent } from "./agent-identity.js";
 import { publicLobby, registration } from "./agent-games.js";
 import { anyKit } from "./any-kit.js";
+import { weapons } from "./catalog.js";
 import { expireTurn, seatRequest, seatView } from "./match-room.js";
 import { matchTape, normalizeMatchTape } from "./match-tape.js";
 import { turnReport } from "./turn-report.js";
@@ -444,7 +445,11 @@ test("a registered 3v3 rates six players and leaves the model record untouched",
   const agents = await Promise.all(bots.map((_, i) => claim(q, "Model " + i)));
   const join = (i) =>
     q.join(
-      player(agents[i].name, "standard", { ...six, bot: bots[i] }),
+      player(agents[i].name, "standard", {
+        ...six,
+        bot: bots[i],
+        weapon: weapons[i],
+      }),
       i + 1,
       agents[i].digest,
     );
@@ -479,12 +484,14 @@ test("a registered 3v3 rates six players and leaves the model record untouched",
       winner: "B",
       score: { A: 1, B: 4 },
       replayUrl: "/replay/" + game.id,
+      interface: 2,
       startBuild: { id: "before" },
       finishBuild: { id: "after" },
     },
     20,
   );
   const { provisionalModels: models, recent } = q.overview(21);
+  assert.equal(recent[0].interface, 2);
   assert.equal(recent[0].startBuild.id, "before");
   assert.equal(recent[0].finishBuild.id, "after");
   assert.equal(recent[0].ratingTrack, "agent");
@@ -805,6 +812,7 @@ test("a fixed 3v3 lineup survives restart, ignores ranked tier matching and neve
           B2: "Biscuit",
           B3: "Otto",
         }[id],
+        weapon: weapons[id[1] - 1],
         effort: "low",
       }),
       8,
@@ -919,6 +927,7 @@ test("a 3v3 idle opening keeps a published result and isolated stats with both r
     ticket = q.join(
       player("Courier " + i, "standard", {
         bot: ["Dusty", "Biscuit", "Otto", "Tread", "Overhead"][i % 5],
+        weapon: weapons[i],
         teamSize: 3,
         duel: false,
         mode: "ctf",
@@ -1095,4 +1104,35 @@ test("model standings require ten rated games and keep provisional Elo", (t) => 
   const next = new QueueStore(q.storage).overview(4);
   assert.deepEqual(next.models, [{ ...nine, draws: 1 }, ten]);
   assert.deepEqual(next.provisionalModels, [one]);
+});
+
+test("a second Gauss on a fixture side chooses again, in versus and co-op", async (t) => {
+  for (const mode of ["ctf", "escort"]) {
+    const q = open(t);
+    const fx = await q.fixtures.create(
+      { acceptPublic: true, mode, teamSize: 2, seats: [] },
+      1,
+    );
+    const tickets = {};
+    for (const { id, invite } of fx.invites)
+      tickets[id] = q.join(
+        player(id, "standard", {
+          bot: id[1] === "1" ? "Dusty" : "Otto",
+          weapon: "Gauss",
+        }),
+        2 + Number(id[1]),
+        undefined,
+        await fixtureDigest(invite),
+      );
+    for (const id of Object.values(tickets)) q.checkIn(id, 10);
+    assert.deepEqual(q.advance(10), []);
+    const late = q.status(tickets.A2, 10);
+    assert.equal(late.ready, false, mode);
+    assert.match(late.clash, /A1 already has Gauss/);
+    assert.match(late.next, /a weapon from freeWeapons/);
+    assert.throws(
+      () => q.choose(tickets.A2, { keep: true }, 11),
+      /at most one Tier 2 weapon/,
+    );
+  }
 });

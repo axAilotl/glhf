@@ -1,5 +1,7 @@
-import { featureClips } from "./feature-clips.js";
-import { isFeature, selectReel } from "./highlight-picks.js";
+import { featureClips, playActor } from "./feature-clips.js";
+import { isFeature } from "./highlight-picks.js";
+import { matchFacts } from "./match-facts.js";
+import { topPlays, weighPlay } from "./top-plays.js";
 
 // Most days need just the five selected recordings. Score older, unindexed
 // matches three at a time, without retaining a day's worth of large tapes.
@@ -17,7 +19,11 @@ export async function dailyReel(matches, read, progress = () => {}) {
     if (cache.has(row)) return cache.get(row);
     try {
       const tape = await read(row.id);
-      const value = { tape, clips: featureClips(tape, row.mic) };
+      const facts = matchFacts(tape);
+      const clips = featureClips(tape, row.mic).map((clip) =>
+        weighPlay(clip, facts, playActor(tape, clip.end)),
+      );
+      const value = { tape, clips };
       cache.set(row, value);
       if (cache.size > 10) cache.delete(cache.keys().next().value);
       return value;
@@ -39,7 +45,7 @@ export async function dailyReel(matches, read, progress = () => {}) {
   let reel;
   const resolved = new Map();
   while (true) {
-    const winners = selectReel(
+    const winners = topPlays(
       rows.flatMap((row) =>
         row.picks.map((clip) => ({ row, clip, url: row.url })),
       ),

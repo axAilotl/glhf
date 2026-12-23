@@ -13,16 +13,36 @@ import { inside } from "./board-size.js";
 import { courierStats, kitStats, readyNextTurn } from "./match-kit.js";
 import { targetArea } from "./blast.js";
 import { bots, weapons, utilities } from "./catalog.js";
-import { checkPath, matchPathSteps, sprintReason } from "./movement-budget.js";
+import {
+  checkPath,
+  matchPathSteps,
+  noAction,
+  sprintReason,
+  sprintForm,
+} from "./movement-budget.js";
 import { BELT_RIDE, headings } from "./ground.js";
 import { dispatchPreview } from "./objective-status.js";
 import { line, workersFor, escortEnd, joinRefusal } from "./escort.js";
 import { actionFacts, spendsAction } from "./gear-facts.js";
-import { bank, newFlags, ctfClose } from "./modes/ctf.js";
-import { meeting, scoreZones } from "./modes/zones.js";
-import { assignChaser, picketers, patrolRound } from "./match-patrol.js";
-import { damage, landing, worldEffects, expireEffects } from "./match-world.js";
 import {
+  bank,
+  ctfClose,
+  measureCarries,
+  newFlags,
+  noCarries,
+} from "./modes/ctf.js";
+import { meeting, scoreZones } from "./modes/zones.js";
+import { returnTiles } from "./match-return.js";
+import { assignChaser, picketers, patrolRound } from "./match-patrol.js";
+import {
+  dropShield,
+  wound,
+  landing,
+  worldEffects,
+  expireEffects,
+} from "./match-world.js";
+import {
+  blocker,
   copyMatch,
   courier,
   directions,
@@ -32,7 +52,15 @@ import {
   routes,
   walkMatch,
 } from "./match-movement.js";
-import { actionTargets, interact } from "./match-actions.js";
+import { aimRefusal, tileText } from "./match-aim.js";
+import {
+  actionTargets,
+  interact,
+  readyGear,
+  shoveRefusal,
+  unavailableActions,
+  weaponFoes,
+} from "./match-actions.js";
 
 function seat(
   board,
@@ -56,8 +84,8 @@ function seat(
     !utilities.includes(utility)
   )
     throw Error("Invalid courier kit.");
-  const { maxHP, maxMoves } = courierStats(bot);
-  const maxAmmo = kitStats[weapon].ammo ?? 0;
+  const { maxHP, maxMoves } = courierStats(bot, board);
+  const { ammo: maxAmmo = 0, warmup } = kitStats[weapon];
   return {
     id,
     team,
@@ -78,7 +106,7 @@ function seat(
     movesLeft: 0,
     sprintLeft: 0,
     actionsLeft: 0,
-    cooldowns: {},
+    cooldowns: warmup ? { [weapon]: warmup } : {},
     gear: weapon,
     maxAmmo,
     ammo: maxAmmo,
@@ -117,7 +145,7 @@ function activate(s) {
   let respawn = false;
   if (!a.hp) {
     if (s.mode === "escort" || s.mode === "overtime") return;
-    const pads = s.board.pads[a.team];
+    const pads = returnTiles(s, a.team);
     a.pos = landing(s, [pads[Number(a.id[1]) - 1], ...pads], { home: true });
     if (!a.pos) return;
     a.hp = a.maxHP;
@@ -127,11 +155,12 @@ function activate(s) {
   for (const key of Object.keys(a.cooldowns))
     if (readyNextTurn(a, key)) delete a.cooldowns[key];
     else a.cooldowns[key]--;
-  if (a.shield) a.shield--;
+  if (a.shield && !--a.shield) dropShield(a);
   a.movesLeft = a.stun
     ? 0
     : a.maxMoves - Number(s.mode === "drill" && a.parcel);
   a.actionsLeft = respawn ? 0 : 1;
+  if (respawn || a.respawned) a.respawned = respawn;
   a.sprintLeft = 0;
   if (s.mode === "ctf") bank(s, a);
 }
@@ -172,6 +201,7 @@ export function createMatch(board, seats, opener = "A", { flightPlan } = {}) {
     owners: board.zones.map(() => null),
     flags: mode === "ctf" ? newFlags(board) : {},
     tiedCaptures: 0,
+    ...(mode === "ctf" && { bestCarry: noCarries() }),
     parcel: escort ? board.packageAt : null,
     dock: board.dock,
     workers: escort ? workersFor(board) : [],
@@ -219,15 +249,20 @@ function finishRound(s, onPatrol) {
   if (isScenario(s.mode)) beginRound(s);
   if (s.mode === "hill") meeting(s);
 }
+// What ends a co-op match before the round closes.
+function earlyOutcome(s) {
+  if (isSquad(s.mode)) return immediateOutcome(s);
+  if (s.mode === "escort") return escortEnd(s, false);
+}
 // Returns the frames a belt adds once the next seat is active. A timeout
 // passes through here too, so nobody skips a ride by running out the clock.
 function advanceTurn(s, onPatrol) {
   const a = courier(s);
-  if (isSquad(s.mode) && end(s, immediateOutcome(s))) return [];
-  if (s.mode === "escort" && end(s, escortEnd(s, false))) return [];
+  if (end(s, earlyOutcome(s))) return [];
   if (s.lastEvent.action !== "wait" && !exhausted(a)) return [];
   a.movesLeft = a.sprintLeft = a.actionsLeft = 0;
   if (a.stun) a.stun--;
+  if (s.mode === "ctf") measureCarries(s);
   do {
     if (s.turnIndex % s.seats.length === 0) finishRound(s, onPatrol);
     if (s.phase === "ended") return [];
@@ -256,7 +291,8 @@ function punchLines(s, a) {
   return Object.fromEntries(lines.filter(([, tiles]) => tiles.length));
 }
 
-export function matchOptions(s, id = s.activeSeat) {
+// canSwap is false once the turn's gear changes are used up.
+export function matchOptions(s, id = s.activeSeat, { canSwap = true } = {}) {
   const a = courier(s, id);
   const active = s.phase === "playing" && !!a && a.id === s.activeSeat;
   const reason = active
@@ -267,11 +303,19 @@ export function matchOptions(s, id = s.activeSeat) {
         : sprintReason(a)
     : "Off turn";
   const targets = active ? actionTargets(s, a) : {};
+  if (!canSwap) delete targets.swap;
+  const unavailable = active ? unavailableActions(s, a, targets) : {};
   if (s.phase === "playing" && a && s.mode === "ctf" && a.hp)
     targets.accept = [a.pos];
+  const armed = canSwap || a?.gear === a?.weapon;
+  const endFacts = (next, end) => {
+    const foes = armed && !earlyOutcome(next) ? weaponFoes(next, end) : [];
+    return foes.length ? { foes } : {};
+  };
   const result = {
-    routes: active ? routes(s) : [],
+    routes: active ? routes(s, endFacts) : [],
     targets,
+    ...(Object.keys(unavailable).length && { unavailable }),
     ...(targets.use && isRadial(a.gear) && { area: areaTiles(s, a) }),
     sprintReason: reason,
     canSprint: active && (!reason || a.sprintLeft > 0),
@@ -309,19 +353,41 @@ function refusal(s, a, action, target, choices) {
     Object.hasOwn(actionFacts, action) &&
     spendsAction(action)
   )
-    return "No action left this turn.";
-  if (!Array.isArray(target)) return;
+    return noAction(a) + ".";
+  if (action === "sprint") return sprintForm;
+  const named = Array.isArray(target);
+  const at = named && `No ${action} target at ${tileText(target)}`;
+  if (!choices.length) {
+    const reasons = unavailableActions(s, a, {});
+    if (Object.hasOwn(reasons, action))
+      return `No ${action} target. ${reasons[action]}.`;
+  }
   const other = choices.find(
     (p) =>
-      p[0] === target[0] &&
+      p[0] === target?.[0] &&
       p[1] === target[1] &&
       floorOf(p) !== floorOf(target),
   );
   if (other)
-    return `No ${action} target at ${JSON.stringify(target)} on L${floorOf(target)}. ${JSON.stringify(other)} is on L${floorOf(other)}.`;
+    return `${at} on L${floorOf(target)}. ${tileText(other)} is on L${floorOf(other)}.`;
+  const spelled = choices.find((p) => same(p, target));
+  if (spelled)
+    return `${at}. Ground tiles are written [x,y], here ${tileText(spelled)}.`;
+  if (action === "shove" && (named || (target == null && !choices.length)))
+    return shoveRefusal(s, a, target);
+  if (target == null && choices.length)
+    return `Name one tile as target. options.targets.${action} lists them.`;
+  if (!named) return;
   if (action === "use" && a.gear === "Boinger" && choices.length)
-    return `Boinger is aimed by direction. Name the tile beside you: ${choices.map((p) => JSON.stringify(p)).join(", ")}. options.area lists each line.`;
-  if (s.mode === "escort") return joinRefusal(s, a, action, target);
+    return `Boinger is aimed by direction. Name the tile beside you: ${choices.map(tileText).join(", ")}. options.area lists each line.`;
+  const join = s.mode === "escort" && joinRefusal(s, a, action, target);
+  if (join) return join;
+  if (!choices.length) return;
+  const gear = readyGear(s, a, action);
+  const reason =
+    (gear && aimRefusal(s, a, gear, target)) ??
+    `options.targets.${action} lists the legal tiles`;
+  return `${at}. ${reason}.`;
 }
 
 // One immutable event per accepted tile or interaction. A command can never
@@ -365,7 +431,7 @@ export function playMatch(state, cmd, onPatrol, zap = false) {
       a,
       { steps, allowSprint, target },
       (path) => pathCost(state, a, path),
-      matchPathSteps,
+      matchPathSteps(state.board),
     );
     const frames = [];
     for (const step of steps) {
@@ -375,7 +441,7 @@ export function playMatch(state, cmd, onPatrol, zap = false) {
         if (!frames.length)
           throw Error(
             blocked === "blocked"
-              ? "Blocked tile or connector."
+              ? `Blocked tile or connector. ${blocker(state, a, step)}.`
               : "Tail blocked at connector.",
           );
         frames.at(-1).lastEvent.stop = blocked;
@@ -421,7 +487,7 @@ export function playMatch(state, cmd, onPatrol, zap = false) {
   s.lastEvent = { seat, action, sprint: false, target: at, message: "" };
   s.lastEvent.message = a.name + " · " + interact(s, actor, action, at);
   if (action === "wait" && zap) {
-    damage(s, actor, 1);
+    wound(s, actor, 1);
     s.lastEvent.spawnZap = 1;
   }
   return [s, ...advanceTurn(s, onPatrol)];

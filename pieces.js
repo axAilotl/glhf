@@ -108,7 +108,8 @@ export function pickup(g, kind, occupied) {
   }
 }
 
-export function healthBar(g, height, hp, max, color) {
+// `lost` pips next to the live ones show what a hit has just taken.
+export function healthBar(g, height, hp, max, color, lost = 0) {
   const bar = group(g, 0, height, 0);
   const width = 0.82,
     step = (width - 0.04) / max;
@@ -116,7 +117,7 @@ export function healthBar(g, height, hp, max, color) {
   for (let j = 0; j < max; j++) {
     box(
       bar,
-      j < hp ? color : 0x4a4c56,
+      j < hp ? color : j < hp + lost ? 0xffffff : 0x4a4c56,
       (j - (max - 1) / 2) * step,
       0,
       0.017,
@@ -196,14 +197,9 @@ export function picketer(g, unit, threat, alert) {
     box(person, c, -0.202, 1.343, 0, 0.113, 0.219, 0.116);
     box(person, c, -0.202, 1.165, 0, 0.113, 0.076, 0.116);
   }
-  const bar = healthBar(
-    person,
-    1.6,
-    unit.hp,
-    unit.maxHP,
-    threat ? 0xff4a24 : coat,
-  );
-  return { person, sign, bar };
+  const paint = threat ? 0xff4a24 : coat;
+  const bar = healthBar(person, 1.6, unit.hp, unit.maxHP, paint);
+  return { person, sign, bar, paint };
 }
 
 export function worker(g, hp) {
@@ -231,5 +227,7 @@ export function worker(g, hp) {
   cyl(crew, yellow, 0, 0.997, 0, 0.367, 0.083, "y", 12);
   cyl(crew, yellow, 0, 1.096, 0, 0.279, 0.157, "y", 12);
   box(crew, 0xffce44, 0, 1.141, 0, 0.103, 0.121, 0.55, 0.04);
-  return { crew, bar: healthBar(g, 1.37, hp, 4, 0x1bf47b) };
+  const maxHP = 4,
+    paint = 0x1bf47b;
+  return { crew, bar: healthBar(g, 1.37, hp, maxHP, paint), paint, maxHP };
 }

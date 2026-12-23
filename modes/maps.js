@@ -1,7 +1,7 @@
 import { LAYERS, same, has, distance, floorOf } from "../board.js";
 import { arenaGraph, tileIndex, tilePoint, flood } from "../board-size.js";
 import { canonicalize } from "../foundry/generate.js";
-import { settingsFor } from "../foundry/recipes.js";
+import { requestedMovement, settingsFor } from "../foundry/recipes.js";
 import { departureRounds, waveRounds, waves, waveStart } from "./scenarios.js";
 
 // Author the fixed objectives relative to the centre. Room walls are solid
@@ -202,8 +202,10 @@ function overtime(options, hill) {
     recipe: options.recipe ?? "packing",
     theme: options.theme,
     density: options.density,
+    movementVersion: requestedMovement(options),
   });
   delete b.hash;
+  delete b.returns; // Nobody comes back in Overtime.
   b.mode = "overtime";
   b.pads = { A: b.pads.A.flatMap((p, i) => [p, b.pads.B[i]]), B: [] };
   const graph = arenaGraph(b, "Picketer");
@@ -299,7 +301,7 @@ export function scenarioMap(options, hill) {
     title,
     // Archived Records Annex tapes regenerate their original spawn layer.
     generatorVersion: drill && options.generatorVersion !== 1 ? 2 : 1,
-    movementVersion: 1,
+    movementVersion: requestedMovement(options),
     attempt: 0,
     ...Object.fromEntries(LAYERS.map((k) => [k, []])),
     flags: {},

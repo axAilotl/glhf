@@ -284,9 +284,22 @@
   padding: 9px;
   margin: 0;
 }
+/* As tall as an input, with room for the tail of a "y". */
+.mp-form select {
+  height: 38px;
+  padding-block: 0;
+}
 .mp-form textarea {
   resize: vertical;
   cursor: text;
+}
+.mp-form [role="alert"] {
+  margin: 0;
+  font-weight: 600;
+  color: #a5300c;
+}
+.mp-form [role="alert"]:empty {
+  display: none;
 }
 .mp-form .allow-maps {
   display: flex;

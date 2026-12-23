@@ -1,3 +1,4 @@
+import { gearStatus, noTargets } from "./gear-status.js";
 import {
   ArrowUp,
   ArrowRight,
@@ -22,8 +23,8 @@ import {
   radioBadge,
   feedRow,
 } from "./match-log.js";
-import { captionText, matchRadio } from "./match-radio.js";
-import { chatLimits } from "./match-view.js";
+import { matchRadio } from "./match-radio.js";
+import { captionText, chatLimits } from "./match-view.js";
 import { boothOverlay } from "./booth-overlay.js";
 import { kitDetails } from "./gear-facts.js";
 import { seat, shipPreview } from "./match-hud.js";
@@ -66,13 +67,6 @@ export function actionName(a, key) {
 }
 export function single(options, dir) {
   return options.routes.find((r) => r.steps.length === 1 && r.steps[0] === dir);
-}
-function gearDetails(a, value) {
-  if (a.cooldowns[value]) return "Ready in " + a.cooldowns[value];
-  if (value === a.weapon)
-    return a.maxAmmo ? a.ammo + "/" + a.maxAmmo + " ammo" : "Melee";
-  if (value === "Jetpack") return a.jetCharges + "/3 charges";
-  return "Utility";
 }
 export function controls(s, { aim, sprint, canMove, replay }) {
   if (s.phase === "ended" || replay || !s.selfSeat) return "";
@@ -124,10 +118,10 @@ export function controls(s, { aim, sprint, canMove, replay }) {
        (
          name,
        ) => `<button data-do="${a.gear === name ? "gear" : "swap"}" aria-pressed="${a.gear === name}" ${a.gear !== name && !targets.swap ? "disabled" : ""} title="${safe(kitDetails(name))}">
-     ${a.gear === name ? "" : icon(Repeat)}<span>${name}<small>${gearDetails(a, name)}</small></span></button>`,
+     ${a.gear === name ? "" : icon(Repeat)}<span>${name}<small>${gearStatus(a, name)}</small></span></button>`,
      )
      .join("")}</div>
-   <div class="mp-acts">${actions || "<span>No targets in range</span>"}${accept}</div>
+   <div class="mp-acts">${actions || `<span>${noTargets(s.options)}</span>`}${accept}</div>
    ${parked?.length ? '<p class="dispatch-preview">Jump parks ' + safe(parked.join(", ")) + "</p>" : ""}
    ${targets.dispatch ? '<p class="dispatch-preview">' + shipPreview(s) + "</p>" : ""}
    <div class="mp-steps">${buttons}
@@ -144,8 +138,9 @@ export function createChat({ send, ping, mute, focus }) {
   const feed = spectatorFeed();
   const box = document.querySelector("#mp-caption");
   const booth = boothOverlay();
-  const radio = matchRadio((c) => {
+  const radio = matchRadio((c, aloud) => {
     box.hidden = !c;
+    box.classList.toggle("aloud", !!aloud);
     if (c)
       box.innerHTML =
         radioBadge(c) +

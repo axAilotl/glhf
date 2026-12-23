@@ -76,7 +76,8 @@ export function bank(s, a) {
   s.flags[a.flag].carrier = null;
   a.flag = null;
   s.score[a.team]++;
-  s.lastEvent.announcement = a.name + " banked a parcel for " + a.team + ".";
+  s.lastEvent.announcement =
+    a.name + " captured the parcel for " + a.team + ".";
   return "Capture";
 }
 
@@ -98,7 +99,7 @@ export function cargoAt(s, a, point = a.pos) {
   }
   if (same(point, theirs.at)) {
     takeFlag(s, a, rival);
-    reason = "Flag aboard";
+    reason = "Parcel aboard";
   }
   return bank(s, a) || reason;
 }
@@ -126,8 +127,8 @@ export function handoff(s, a, target) {
   a.flag = null;
   return "Handoff to " + next.name + ". Eligible next round.";
 }
-// Compare only live, carried flags. Using the remaining walk instead of a
-// straight line respects walls, broken crates, decks and chassis permissions.
+// Using the remaining walk instead of a straight line respects walls, broken
+// crates, decks and chassis permissions.
 export function remainingWalk(s, carrier) {
   const board = { ...s.board, crates: s.crates };
   const graph = arenaGraph(board, carrier.bot, [], carrier.team);
@@ -135,36 +136,77 @@ export function remainingWalk(s, carrier) {
   const steps = dist[tileIndex(board, board.chutes[carrier.team])];
   return steps < 0 ? Infinity : steps;
 }
-function atCap(s) {
-  const a = s.seats.find((p) => p.hp && p.flag === "B");
-  const b = s.seats.find((p) => p.hp && p.flag === "A");
-  if (!!a !== !!b)
-    return [
-      a ? "A" : "B",
-      "Equal captures. Only one team carrying the rival flag.",
-    ];
-  if (a && b) {
-    const left = remainingWalk(s, a),
-      right = remainingWalk(s, b);
-    if (left !== right)
-      return [
-        left < right ? "A" : "B",
-        "Equal captures. Shorter flag route to the chute.",
-      ];
+// The fewest steps each team had left to its own chute with the rival parcel,
+// at the end of any turn. Null is a team without a carry. Recordings and rooms
+// from before the rule have no record until somebody carries.
+export const noCarries = () => ({ A: null, B: null });
+export function measureCarries(s) {
+  for (const a of s.seats) {
+    if (!a.hp || !a.flag) continue;
+    const walk = remainingWalk(s, a);
+    if (!Number.isFinite(walk)) continue;
+    const best = (s.bestCarry ??= noCarries());
+    best[a.team] = Math.min(best[a.team] ?? walk, walk);
   }
-  return ["draw", "Equal captures and flag progress."];
+}
+// The team whose best carry is closer, if there is one.
+export function carryLead({ bestCarry } = {}) {
+  const { A, B } = bestCarry ?? noCarries();
+  if (A === B) return null;
+  return B === null || (A !== null && A < B) ? "A" : "B";
+}
+// The turn that won a finished match on its carry, from all its frames. A double
+// capture starts the record again, so the last change to it is the one.
+export function decidingCarry(frames) {
+  const last = frames.at(-1);
+  const level = last.phase === "ended" && last.score.A === last.score.B;
+  const team = level && last.mode === "ctf" && carryLead(last);
+  if (!team || last.winner !== team) return;
+  const steps = last.bestCarry[team];
+  const seq = frames.findLastIndex(
+    (s, i) => i && frames[i - 1].bestCarry?.[team] !== s.bestCarry?.[team],
+  );
+  if (seq < 1) return;
+  // The close of a round can take the parcel from a robot after it was measured.
+  const carrier = [frames[seq], frames[seq - 1]]
+    .flatMap((s) => s.seats)
+    .find((a) => a.team === team && a.flag && a.pos);
+  const { round } = frames[seq - 1];
+  return { seq, round, steps, rival: last.bestCarry[other(team)], carrier };
+}
+export const stepsAway = (n) => n + (n === 1 ? " step" : " steps");
+function atCap(s) {
+  const lead = carryLead(s);
+  const { A, B } = s.bestCarry ?? noCarries();
+  const level = s.score.A ? "Equal captures" : "No capture";
+  if (!lead)
+    return [
+      "draw",
+      A === null
+        ? level + " and no parcel carry to compare."
+        : `${level}. Both teams carried the parcel to ${stepsAway(A)} from the chute.`,
+    ];
+  const [near, far] = lead === "A" ? [A, B] : [B, A];
+  const from = stepsAway(near) + " from the chute";
+  return [
+    lead,
+    far === null
+      ? `${level}. Only Team ${lead} ended a turn carrying the parcel, ${from}.`
+      : `${level}. Team ${lead} carried the parcel closer: ${from}, Team ${other(lead)} ${far}.`,
+  ];
 }
 export function ctfClose(s) {
   if (s.score.A !== s.score.B)
     return [s.score.A > s.score.B ? "A" : "B", "Unanswered capture."];
-  // A return scheduled for the next round cannot decide a match that
-  // ends this round. Only live carriers count at the cap.
+  // Both teams captured this round, so the next parcel starts a new record.
+  const doubled = s.score.A > s.tiedCaptures;
+  if (doubled) s.bestCarry = noCarries();
   if (s.round >= s.roundCap) return atCap(s);
   for (const t of ["A", "B"]) {
     const due = returnRound(s.flags[t]);
     if (due != null && s.round + 1 >= due) resetFlag(s, t);
   }
-  if (s.score.A > s.tiedCaptures) {
+  if (doubled) {
     s.tiedCaptures = s.score.A;
     for (const t of ["A", "B"]) resetFlag(s, t);
     s.lastEvent.announcement = "Double capture! Both parcels returned.";

@@ -14,15 +14,37 @@ export const matchModes = { ...foundryModes, ...scenarios };
 import { generate, canonicalize } from "./foundry/generate.js";
 import { validateShape } from "./foundry/validate.js";
 import { draft } from "./foundry/draft.js";
-import { generator, optionsFor, recipes, starter } from "./foundry/recipes.js";
+import {
+  generator,
+  optionsFor,
+  recipes,
+  requestedMovement,
+  starter,
+} from "./foundry/recipes.js";
+import { clockOf } from "./arena-clock.js";
 import { priceArena } from "./route-budget.js";
-export { generator, recipes, modes, sizes, themes } from "./foundry/recipes.js";
+import { placeReturns } from "./foundry/returns.js";
+export {
+  generator,
+  newMap,
+  recipes,
+  modes,
+  sizes,
+  themes,
+} from "./foundry/recipes.js";
 
 export function normalizeArena(board) {
   if (isScenario(board?.mode)) return scenarioMap(board, makeArena);
   const b = validateShape(board);
   const { roundCap, price, schedule } = priceArena(b);
-  return canonicalize({ ...b, roundCap, price, schedule });
+  const returns = placeReturns(b);
+  return canonicalize({
+    ...b,
+    roundCap,
+    price,
+    schedule,
+    ...(returns && { returns }),
+  });
 }
 
 // Last Bus and the seed 1 presets have one generator. Everything else follows
@@ -55,6 +77,12 @@ export function makeArena(options = {}) {
     }
   }
   const version = currentPlan(spec, (base ?? options).generatorVersion);
+  // A locked reroll also keeps the pace its base was made for.
+  spec.movementVersion =
+    base?.movementVersion ?? requestedMovement({ ...options, ...spec });
+  // And its clock, which a board from before clock versions does not name.
+  const { clockVersion } = base ?? options;
+  Object.assign(spec, clockOf({ mode: spec.mode, clockVersion }));
   const build = version ? draft : generate;
   // These versions pick a theme to suit the layout when none is named.
   if (build === draft && !options.theme) delete spec.theme;

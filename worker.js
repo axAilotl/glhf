@@ -30,7 +30,7 @@ import {
   upgrades,
   soloSpecials,
   difficulties,
-  weapons,
+  soloWeapons as weapons,
   soloUtilities as utilities,
   maps,
   preset,

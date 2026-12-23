@@ -1,5 +1,6 @@
 import { atFloor, distance, floorOf, offset } from "../board.js";
 import { arenaGraph, flood, inside, tileIndex } from "../board-size.js";
+import { extraMoves } from "../movement-budget.js";
 import { clockFor } from "../route-budget.js";
 import { ridgePlan } from "./ridge.js";
 import { middleOf, recipes, square } from "./recipes.js";
@@ -40,7 +41,7 @@ const spans = {
   },
 };
 // Nobody walks onto a first objective before the other team has had a turn.
-export const opening = 9;
+export const opening = (b) => 9 + extraMoves(b);
 
 const crowded = (a, c, gap) =>
   floorOf(a) === floorOf(c) &&
@@ -120,7 +121,7 @@ function drawMission(plan) {
 
 const flat = (p) => atFloor(p, 0);
 function raid({ b, d, sample, keep, clearance }) {
-  const flag = keep(sample("a flag", d.flag, [0, d.row[1]], () => true, 1));
+  const flag = keep(sample("a parcel", d.flag, [0, d.row[1]], () => true, 1));
   b.flags = { A: flag, B: twin(b, flag) };
   const home = keep(
     sample(
@@ -162,7 +163,7 @@ function branches(site) {
       [0, d.row[1]],
       (p) =>
         clearance(p) > 3 &&
-        distance(p, flat(middle)) >= opening + 2 &&
+        distance(p, flat(middle)) >= opening(b) + 2 &&
         distance(p, flat(own)) < 12,
     ),
   );
@@ -187,7 +188,7 @@ function meetings(site) {
       "home",
       d.home,
       [0, d.row[1]],
-      (p) => clearance(p) > 3 && distance(flat(first), p) >= opening + 2,
+      (p) => clearance(p) > 3 && distance(flat(first), p) >= opening(b) + 2,
     ),
   );
   return { home, stops };
@@ -269,7 +270,9 @@ function placeLandings(site, home, stops) {
 }
 
 // Reject a plan no round cap could hold before building anything. The slowest
-// couriers cover four tiles a round, and two while they carry a flag.
+// couriers cover four tiles a round, and two while they carry a flag. This
+// limits how long a map can be, so it leaves out a board's extra moves: they
+// are there to shorten the match, not to make room for longer walks.
 function affordable(b, decks, home, stops) {
   const deckOf = (p) =>
     decks.find(({ sites }) => sites.some((s) => String(s) === String(p)));
@@ -387,7 +390,7 @@ function ridgeMission({ b, n, sign, style }) {
     for (const z of b.zones)
       b.landmarks.find((m) => m.name === z.name).at = middleOf(z);
   const first = b.flags.B ?? middleOf(b.zones[b.mode === "dom" ? 1 : 0]);
-  if (distance(b.pads.A[0], first) < opening + 2)
+  if (distance(b.pads.A[0], first) < opening(b) + 2)
     throw Error("The first objective is too close to home.");
   if (style.rival) {
     const [west, east] = b.stairs;
@@ -427,13 +430,16 @@ export function evenStart(b, field, pads = b.pads) {
     walkers.every((_, k) => {
       const a = field.A[k][tileIndex(b, p)],
         c = field.B[k][tileIndex(b, pads.B[i])];
-      return a >= 0 && c >= 0 && Math.abs(a - c) <= 1 && sameRound(a, c);
+      return a >= 0 && c >= 0 && Math.abs(a - c) <= 1 && sameRound(b, a, c);
     }),
   );
 }
-// Couriers cover four to eight tiles a round with Sprint.
-export const sameRound = (a, c) =>
-  [4, 5, 6, 8].every((n) => Math.ceil(a / n) === Math.ceil(c / n));
+// Couriers cover four to eight tiles a round with Sprint, and more where the
+// board gives everyone extra moves.
+export const sameRound = (b, a, c) =>
+  [4, 5, 6, 8]
+    .map((n) => n + extraMoves(b))
+    .every((n) => Math.ceil(a / n) === Math.ceil(c / n));
 const nudges = [
   [0, 0],
   [1, 0],
@@ -454,7 +460,7 @@ export function placeHomes({ b, n, clear }) {
       if (!A.every((p) => clear(p) && exits(p) > 1)) continue;
       if (b.zones.some((z) => crowded([i, j], middleOf(z), 4))) continue;
       const far = field.A[1][tileIndex(b, A[0])];
-      if (far < opening || far > 20) continue;
+      if (far < opening(b) || far > 20) continue;
       for (const shift of nudges) {
         // Both columns of seats run the same way. Turned over, the seat nearer
         // the meeting for one team would be the farther one for the other.

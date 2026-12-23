@@ -1,6 +1,6 @@
 // Reusable pieces of an effect. Each builds its meshes once on a stage kit and
 // returns `(t) => void` for its own 0 to 1 run, hiding itself outside it.
-import { Vector3 } from "three";
+import { BufferAttribute, Euler, Vector3 } from "three";
 
 export const clamp = (x) => Math.max(0, Math.min(1, x));
 export const span = (t, from, to) => clamp((t - from) / (to - from));
@@ -9,6 +9,17 @@ export const ease = (t) => t * t * (3 - 2 * t);
 // Overshoots a little before settling on 1.
 export const springy = (t) =>
   t >= 1 ? 1 : 1 - Math.cos(t * Math.PI * 2.4) * (1 - t) ** 2;
+
+// Glow without a post-processing pass: a shape that thins out by vertex, drawn
+// over the picture. It works the same on a phone, on a canvas with a
+// see-through background and in front of either floor.
+export function haze(shape, light) {
+  const { position } = shape.attributes;
+  const paint = new Float32Array(position.count * 4).fill(1);
+  for (let i = 0; i < position.count; i++)
+    paint[i * 4 + 3] = light(position.getX(i), position.getY(i));
+  return shape.setAttribute("color", new BufferAttribute(paint, 4));
+}
 
 const up = new Vector3(0, 1, 0);
 
@@ -27,22 +38,14 @@ export function burst(
   { colors, n = 8, speed = 0.55, height = 0.75, size = 0.15, shape = "box" },
 ) {
   const g = kit.group(kit.scene, at.toArray());
-  n = Math.round(n * 1.3);
+  n = Math.round(n * 1.6);
   speed *= kit.grow;
   height *= kit.grow;
   size *= kit.grow;
   const bits = Array.from({ length: n }, (_, i) => {
     const turn = i * 2.399,
-      reach = speed * (1 + (i % 4) * 0.27);
+      reach = speed * (0.7 + (i % 4) * 0.27);
     return {
-      mesh: kit.add(
-        shape,
-        colors[i % colors.length],
-        [0, 0, 0],
-        [0, 0, 0],
-        1,
-        g,
-      ),
       x: Math.cos(turn) * reach,
       z: Math.sin(turn) * reach,
       h: height * (0.6 + (i % 5) * 0.2),
@@ -50,13 +53,45 @@ export function burst(
       turn,
     };
   });
+  const swarm = kit.swarm(
+    shape,
+    bits.map((_, i) => colors[i % colors.length]),
+    g,
+  );
+  const spin = new Euler();
   return (t) => {
     g.visible = t > 0 && t < 1;
-    for (const { mesh, x, z, h, s, turn } of bits) {
-      mesh.position.set(x * t, h * 4 * t * (1 - t) - at.y * t * t * 0.8, z * t);
-      mesh.rotation.set(t * 6, turn, t * 9);
-      mesh.scale.setScalar(s * (1 - t * t));
-    }
+    // Fast out of the hit, slower in the air.
+    const out = 1 - (1 - t) ** 1.8;
+    bits.forEach(({ x, z, h, s, turn }, i) =>
+      swarm.put(
+        i,
+        x * out,
+        h * 4 * t * (1 - t) - at.y * t * t * 0.8,
+        z * out,
+        s * (1 - t * t * t) || 0.001,
+        spin.set(t * 6, turn, t * 9),
+      ),
+    );
+    swarm.done();
+  };
+}
+// Light in the air for a blink: a white heart in a coloured halo.
+export function flare(kit, at, color, { size = 1.4 } = {}) {
+  const g = kit.group(kit.scene, at.toArray());
+  const halo = kit.add("glow", color, [1, 1, 1], [0, 0, 0], 0.95, g),
+    heart = kit.add("glow", 0xffffff, [1, 1, 1], [0, 0, 0], 1, g);
+  return (t) => {
+    // Gone in the first third, so whatever it lit can be seen.
+    const u = clamp(t * 3);
+    g.visible = u > 0 && u < 1;
+    if (!g.visible) return;
+    kit.facing?.(g);
+    const wide = size * kit.grow * (0.55 + 0.45 * springy(clamp(u * 2)));
+    halo.scale.setScalar(wide);
+    heart.scale.setScalar(wide * 0.6 * (1 - u * 0.5));
+    halo.material.opacity = 0.95 * (1 - u * u);
+    heart.material.opacity = 1 - u;
   };
 }
 // A flat ring growing from one radius to another.

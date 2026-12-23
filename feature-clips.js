@@ -1,7 +1,7 @@
 // A clip points to a recording, never to a new simulation. A recorded
 // punchline may also be the best commentary for an existing play.
 import { clipKey } from "./clip-link.js";
-import { highlights, isFeature, quoteClip } from "./highlight-picks.js";
+import { byRank, highlights, isFeature, quoteClip } from "./highlight-picks.js";
 
 export function featureClips(tape, mic) {
   const clips = highlights(tape).filter(isFeature);
@@ -19,24 +19,39 @@ export function featureClips(tape, mic) {
   } else if (!clips.some((c) => c.end >= line.start && c.start <= line.end)) {
     clips.push({ ...line, mic });
   }
-  return clips.sort((a, b) => b.score - a.score || b.end - a.end);
+  return clips.sort(byRank);
 }
 
 // Never put dialogue, notes, or credentials in the searchable index.
 export function featureIndex(tape, mic) {
   const seats = Object.values(tape.deltas[0].seats);
   return featureClips(tape, mic).map(
-    ({ start, end, category, title, round, score, mic }) => ({
-      start,
-      end,
-      category,
-      title,
-      round,
-      score,
-      bot: seats.find((a) => a.id === tape.events[end - 1]?.seat)?.bot,
-      ...(mic && { mic }),
-    }),
+    ({ start, end, category, title, round, score, mic }) => {
+      const actor = tape.events[end - 1]?.seat;
+      return {
+        start,
+        end,
+        category,
+        title,
+        round,
+        score,
+        bot: seats.find((a) => a.id === actor)?.bot,
+        ...playActor(tape, end),
+        ...(mic && { mic }),
+      };
+    },
   );
+}
+
+// Who made the play and how many rivals it took out.
+export function playActor(tape, end) {
+  const { seat, timeout, disabled } = tape.events[end - 1] ?? {};
+  const team = seat?.[0];
+  const kos =
+    !timeout && Array.isArray(disabled)
+      ? disabled.filter((id) => id[0] !== team).length
+      : 0;
+  return { ...(team && { team }), ...(kos && { kos }) };
 }
 
 // A shared cut keeps its original boundaries even if another day's

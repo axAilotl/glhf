@@ -6,8 +6,10 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { floorOf, same } from "./board.js";
 import { clearance } from "./decks.js";
 import { lengthOf } from "./effect-timing.js";
-import { clamp } from "./effect-primitives.js";
+import { clamp, haze } from "./effect-primitives.js";
 import { choreography } from "./gear-effects.js";
+import { placeWords } from "./board-labels.js";
+import { moments } from "./moment-effects.js";
 
 // Unit shapes, scaled per piece. A whole match needs only these few buffers.
 const shapes = {
@@ -16,22 +18,46 @@ const shapes = {
   ring: () => new T.TorusGeometry(0.5, 0.05, 6, 22).rotateX(Math.PI / 2),
   disc: () => new T.CylinderGeometry(0.5, 0.5, 1, 18),
   cone: () => new T.ConeGeometry(0.5, 1, 8),
+  // Open at both ends and standing on its origin, for a shaft of light.
+  tube: () =>
+    haze(
+      new T.CylinderGeometry(0.5, 0.5, 1, 18, 1, true).translate(0, 0.5, 0),
+      (x, y) => 1 - y,
+    ),
+  // Flat, with steps between the middle and the rim for the light to fall off.
+  glow: () =>
+    haze(
+      new T.RingGeometry(0, 0.5, 20, 5),
+      (x, y) => Math.max(0, 1 - 2 * Math.hypot(x, y)) ** 1.5,
+    ),
 };
+const soft = new Set(["tube", "glow"]);
+
+const tint = new T.Color(),
+  matrix = new T.Matrix4(),
+  scale = new T.Vector3(),
+  straight = new T.Euler();
 
 export function createStage() {
   const root = new T.Group();
   const geometry = new Map(),
     paints = new Map();
+  // Many small pieces of one shape in a single draw.
+  const chips = new T.MeshStandardMaterial({ roughness: 0.42 });
   let casts = [],
-    owned = [];
-  function paint(color, opacity) {
-    if (opacity < 1) {
+    owned = [],
+    spelled = 0;
+  function paint(color, opacity, shape) {
+    if (opacity < 1 || soft.has(shape)) {
       const own = new T.MeshBasicMaterial({
         color,
         transparent: true,
         opacity,
         depthWrite: false,
         side: T.DoubleSide,
+        vertexColors: soft.has(shape),
+        // A glow is light in the lens. Nothing on the board cuts into it.
+        depthTest: shape !== "glow",
       });
       owned.push(own);
       return own;
@@ -48,6 +74,44 @@ export function createStage() {
       );
     return paints.get(color);
   }
+  function shaped(shape) {
+    if (!geometry.has(shape)) geometry.set(shape, shapes[shape]());
+    return geometry.get(shape);
+  }
+  function caption() {
+    const own = new T.MeshBasicMaterial({
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    });
+    owned.push(own);
+    return own;
+  }
+  // One entry in `colors` per piece. `put` places one and `done` sends them.
+  // `loud` ones are flat light in front of everything, like a caption.
+  function swarm(shape, colors, parent, loud) {
+    const mesh = new T.InstancedMesh(
+      shaped(shape),
+      loud ? caption() : chips,
+      colors.length,
+    );
+    if (loud) mesh.renderOrder = 2;
+    // As bright as the pieces that glow a little by themselves.
+    colors.forEach((c, i) =>
+      mesh.setColorAt(i, tint.setHex(c).multiplyScalar(loud ? 1 : 1.3)),
+    );
+    mesh.frustumCulled = false;
+    owned.push(mesh);
+    parent.add(mesh);
+    return {
+      put(i, x, y, z, size, turn) {
+        matrix.makeRotationFromEuler(turn ?? straight);
+        matrix.scale(scale.setScalar(size)).setPosition(x, y, z);
+        mesh.setMatrixAt(i, matrix);
+      },
+      done: () => (mesh.instanceMatrix.needsUpdate = true),
+    };
+  }
   function add(
     parent,
     shape,
@@ -56,8 +120,7 @@ export function createStage() {
     [x, y, z] = [0, 0, 0],
     opacity = 1,
   ) {
-    if (!geometry.has(shape)) geometry.set(shape, shapes[shape]());
-    const mesh = new T.Mesh(geometry.get(shape), paint(color, opacity));
+    const mesh = new T.Mesh(shaped(shape), paint(color, opacity, shape));
     mesh.scale.set(w, h, d);
     mesh.position.set(x, y, z);
     parent.add(mesh);
@@ -65,7 +128,7 @@ export function createStage() {
   }
   function clear() {
     casts = [];
-    for (const paint of owned) paint.dispose();
+    for (const thing of owned) thing.dispose();
     owned = [];
     root.clear();
     root.removeFromParent();
@@ -102,7 +165,8 @@ export function createStage() {
         actors.add(actor);
         return actor;
       };
-      const props = [];
+      const props = [],
+        signs = [];
       const kit = {
         scene,
         grow,
@@ -124,6 +188,18 @@ export function createStage() {
           props.push(g);
           return g;
         },
+        // A prop with letters on it, `height` above its tile. `reach` runs from
+        // its middle to its edges, and it floats up by `rise`. The holder is
+        // what `letters` moves.
+        sign(tile, { height, reach, rise }) {
+          const home = tile.clone().setY(tile.y + height);
+          const holder = kit.group(scene, home.toArray());
+          const node = kit.group(holder);
+          props.push(node);
+          const [wide, tall] = reach.map((n) => n * grow);
+          signs.push({ node, holder, tile, home, wide, tall, rise });
+          return node;
+        },
         add: (shape, color, size, at, opacity, parent = scene) =>
           add(
             parent,
@@ -133,6 +209,8 @@ export function createStage() {
             at,
             opacity,
           ),
+        swarm: (shape, colors, parent = scene, loud = false) =>
+          swarm(shape, colors, parent, loud),
         actor: borrow,
         // Move a piece only if this effect leaves it where the board has it.
         drive(id, last) {
@@ -148,7 +226,10 @@ export function createStage() {
           return g;
         },
       };
-      const step = choreography[effect.kind]?.(kit, effect);
+      const step = (choreography[effect.kind] ?? moments[effect.kind])?.(
+        kit,
+        effect,
+      );
       if (!step) continue;
       for (const { children } of props)
         for (const part of children) {
@@ -165,6 +246,7 @@ export function createStage() {
       casts.push({
         step,
         scene,
+        signs,
         actors: [...actors],
         from: start + effect.wait,
         length: lengthOf(effect.kind),
@@ -190,10 +272,54 @@ export function createStage() {
     if (done.length) casts = casts.filter((c) => !done.includes(c));
     return casts.length > 0;
   }
+  // Puts the letters that are up right now where all of them can be read in a
+  // picture of `w` by `h` pixels: inside its free part and beside each other.
+  // Those of a play the camera has left go with it. Returns the space they
+  // take, for the labels to keep clear of.
+  function letters(cam, w, h, free) {
+    const px = h / (cam.top - cam.bottom);
+    const [right, up] = [0, 1].map((i) =>
+      new T.Vector3().setFromMatrixColumn(cam.matrixWorld, i),
+    );
+    const seen = ({ holder, tile }) => {
+      const p = holder.parent.localToWorld(tile.clone()).project(cam);
+      return Math.abs(p.x) < 1 && Math.abs(p.y) < 1;
+    };
+    const words = casts
+      .filter(({ scene }) => scene.visible)
+      .flatMap(({ signs }) => signs)
+      .filter((sign) => {
+        sign.holder.position.copy(sign.home);
+        return sign.node.visible && seen(sign);
+      });
+    // Whoever was there first stays put.
+    for (const word of words) word.seen ??= ++spelled;
+    words.sort((a, b) => a.seen - b.seen);
+    for (const word of words) {
+      const { home, holder, wide, tall, rise } = word;
+      const p = holder.parent.localToWorld(home.clone()).project(cam);
+      const [x, y] = [((p.x + 1) * w) / 2, ((1 - p.y) * h) / 2];
+      word.box = {
+        left: x - wide * px,
+        right: x + wide * px,
+        top: y - (tall + rise * up.y) * px,
+        bottom: y + tall * px,
+      };
+    }
+    return placeWords(words, w, h, free).map(([dx, dy, box], i) => {
+      const { home, holder } = words[i];
+      holder.position
+        .copy(home)
+        .addScaledVector(right, dx / px)
+        .addScaledVector(up, -dy / px);
+      return box;
+    });
+  }
   return {
     play,
     tick,
     clear,
+    letters,
     get busy() {
       return casts.length > 0;
     },
@@ -201,6 +327,7 @@ export function createStage() {
       clear();
       for (const g of geometry.values()) g.dispose();
       for (const p of paints.values()) p.dispose();
+      chips.dispose();
       geometry.clear();
       paints.clear();
     },

@@ -5,7 +5,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { arenaPath } from "./board-size.js";
 import { same } from "./board.js";
 import { matchFrames, normalizeMatchTape } from "./match-tape.js";
-import { anyKit } from "./any-kit.js";
+import { anyKit, seatKit } from "./any-kit.js";
 
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:8787").origin;
 assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(new URL(base).hostname));
@@ -62,8 +62,8 @@ const entry = (p, mode = "hill") => ({
   effort: "low",
   acceptPublic: true,
   ...anyKit,
-  // Whoever shares a side needs a chassis of their own.
-  ...(p.bot && { bot: p.bot }),
+  // Whoever shares a side needs a chassis and a weapon of their own.
+  ...p.kit,
   mode,
   duel: mode === "hill",
 });
@@ -226,7 +226,9 @@ try {
   const players = [a, b];
   const result = await game(players, "hill", true);
   const arena = await mcp("arena");
-  const shared = arena.provisionalModels.find((m) => m.model.family === model.family);
+  const shared = arena.provisionalModels.find(
+    (m) => m.model.family === model.family,
+  );
   assert.equal(shared, undefined);
   const profiles = await Promise.all(players.map(profile));
   for (const row of profiles) {
@@ -261,7 +263,7 @@ try {
   // A key is portable across clients. Neither match should change these records.
   const swapped = [
     { ...a, call: http },
-    { ...b, call: mcp, bot: "Biscuit" },
+    { ...b, call: mcp, kit: seatKit("A2") },
   ];
   await game(swapped, "hill");
   await game(swapped, "escort");

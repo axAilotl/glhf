@@ -1,5 +1,5 @@
 import { isScenario } from "./modes/scenarios.js";
-import { generator, makeArena, normalizeArena, recipes } from "./arenas.js";
+import { makeArena, newMap, normalizeArena, recipes } from "./arenas.js";
 import { defaultRecipe } from "./foundry/recipes.js";
 import { formatProblem } from "./roster.js";
 
@@ -14,12 +14,13 @@ export function arenaRecipes(mode) {
 export function presetArena(mode, teamSize, recipe = defaultRecipe[mode]) {
   if (isScenario(mode)) return makeArena({ mode, recipe });
   const { size } = recipes[recipe];
-  return makeArena({
-    mode,
-    recipe,
-    size: teamSize === 3 && size === "compact" ? "large" : size,
-    generatorVersion: generator,
-  });
+  return makeArena(
+    newMap({
+      mode,
+      recipe,
+      size: teamSize === 3 && size === "compact" ? "large" : size,
+    }),
+  );
 }
 
 // Repainting a hand-edited board must not re-roll its geometry. Room locks
@@ -28,17 +29,18 @@ export function changeArena(board, key, value) {
   if (key === "theme") return normalizeArena({ ...board, theme: value });
   const { mode, recipe, density, seed, size, theme } = board;
   const keep = key === "seed" || key === "density";
-  return makeArena({
-    mode,
-    recipe,
-    density,
-    seed,
-    size,
-    theme,
-    [key]: value,
-    ...(keep && { base: board, locks: board.locks }),
-    generatorVersion: generator,
-  });
+  return makeArena(
+    newMap({
+      mode,
+      recipe,
+      density,
+      seed,
+      size,
+      theme,
+      [key]: value,
+      ...(keep && { base: board, locks: board.locks }),
+    }),
+  );
 }
 
 // Never silently replace an imported map or a hand-built layout when the

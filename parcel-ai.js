@@ -5,6 +5,7 @@ import { isSquad, squadResult } from "./modes/scenarios.js";
 // are substituted locally after validation. Never runs on playback.
 import { deepseek, colorTokens } from "./broadcast-ai.js";
 import { chassis } from "./catalog.js";
+import { clipLabel } from "./highlight-picks.js";
 import { inkling, maxTokens, spokenLine } from "./director.js";
 import { matchModes as modes } from "./arenas.js";
 
@@ -44,7 +45,7 @@ export function segmentCueCard(segment, tape) {
 function buildFactSheet(card) {
   const parts = [
     `${card.format} ${card.mode}, Round ${card.round} (${card.turns}-turn sequence).`,
-    `Highlight: ${card.category}.`,
+    `Highlight: ${clipLabel(card)}.`,
   ];
   if (card.hasComms) {
     parts.push(
@@ -69,23 +70,24 @@ function buildFactSheet(card) {
   return parts.join(" ");
 }
 
-function validateLine(
-  result,
-  card,
-  { requireStar = false, maxWords = 20 } = {},
-) {
+// A model's reply as one clean spoken line, without a speaker label.
+export function spokenBy(result) {
   const line = spokenLine(result)
     ?.replace(
       /^(?:Hal(?: Hertz)?|Pip(?: Sparks)?|announcer|commentator|anchor|color)\s*:\s*/i,
       "",
     )
     .trim();
-  if (
-    !line ||
-    line.split(/\s+/).length > maxWords ||
-    /[\p{Cc}\p{Cf}*#]/u.test(line)
-  )
-    return undefined;
+  return line && !/[\p{Cc}\p{Cf}*#]/u.test(line) ? line : undefined;
+}
+
+function validateLine(
+  result,
+  card,
+  { requireStar = false, maxWords = 20 } = {},
+) {
+  const line = spokenBy(result);
+  if (!line || line.split(/\s+/).length > maxWords) return undefined;
   const knownText = buildFactSheet(card) + " " + JSON.stringify(card.robots);
   const ids = /\b(?:[AB]\d+|Zone\d+|\d+)\b/g;
   const known = new Set(knownText.match(ids));

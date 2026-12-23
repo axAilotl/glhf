@@ -1,9 +1,11 @@
-import { sound } from "./mixer.js";
+import { sound as emit } from "./mixer.js";
 import { effectSounds } from "./gear-sounds.js";
+import { onScreen } from "./match-pace.js";
 import { matchOutcome } from "./match-outcome.js";
 import { matchGear } from "./match-effects.js";
+import { scored } from "./frame-facts.js";
 
-export function footstep(bot, t = 0) {
+export function footstep(bot, t = 0, sound = emit) {
   if (bot === "Dusty" || bot === "Faxwell" || bot === "Tread") {
     sound(
       "triangle",
@@ -43,9 +45,20 @@ export function footstep(bot, t = 0) {
 
 // Fire once per real transition. Redraws, camera changes, scrubbing, and
 // polling the same revision never manufacture extra footsteps or scores.
-export function matchEffects(before, after, t = 0) {
+// `tempo` is how fast the picture moves, so a blow in slow motion still lands
+// with its sound.
+export function matchEffects(before, after, t = 0, tempo = 1, slow) {
   const e = after?.lastEvent;
   if (!before || !e) return;
+  const sound = (type, hz, end, seconds, volume, delay = 0) =>
+    emit(
+      type,
+      hz,
+      end,
+      seconds,
+      volume,
+      t + onScreen((delay - t) * 1000, slow) / 1000 / tempo,
+    );
   const a = before.seats.find((x) => x.id === e.seat);
   const chord = (notes, d = 0) =>
     notes.forEach((n, i) =>
@@ -57,11 +70,11 @@ export function matchEffects(before, after, t = 0) {
     sound("triangle", 590, 110, 0.21, 0.18, t + d + 0.048);
   };
   if (e.from) {
-    if (e.action !== "ride") footstep(a?.bot, t);
+    if (e.action !== "ride") footstep(a?.bot, t, sound);
     if (e.sprint) sound("noise", 1300, 4800, 0.23, 0.13, t);
     if (e.action === "climb")
       chord(e.to?.[2] ? [440, 660, 880] : [880, 660, 440]);
-    if (e.stop === "damage") hit(0.14);
+    if (e.stop === "damage" && !e.shieldHits) hit(0.14);
     if (e.stop === "pickup") chord([659, 988], 0.1);
   } else if (e.timeout) {
     sound("sawtooth", 265, 92, 0.45, 0.07, t);
@@ -100,11 +113,7 @@ export function matchEffects(before, after, t = 0) {
           : [294, 370, 440, 587, 740, 880],
       0.18,
     );
-  } else if (
-    after.score.A !== before.score.A ||
-    after.score.B !== before.score.B ||
-    after.aboard !== before.aboard
-  )
+  } else if (scored(before, after) || after.aboard !== before.aboard)
     chord([587, 740, 880], 0.13);
   else if (
     after.activeSeat &&

@@ -42,7 +42,9 @@ const first = await request(start.selfSeat, "play", {
   note: "Holding the lift until boarding starts.",
 });
 const partner = await request(first.activeSeat);
-assert.equal(partner.field.heard.length, 2);
+// Both lines are new to this seat, so they arrive once, in comms.
+assert.equal(partner.comms.length, 2);
+assert.equal(partner.field.heard, undefined);
 const t0 = Date.now();
 const after = await request(partner.selfSeat, "play", {
   revision: partner.revision,
@@ -54,9 +56,7 @@ const callout = after.comms.find((c) => c.channel === "Picket");
 assert.ok(callout);
 const current = await request(after.activeSeat);
 assert.ok(
-  current.field.heard.some(
-    (c) => c.channel === "Picket" && c.text === callout.text,
-  ),
+  current.comms.some((c) => c.channel === "Picket" && c.text === callout.text),
 );
 assert.ok(current.field.msLeft > 15000);
 assert.equal(current.revision, start.revision + 2);

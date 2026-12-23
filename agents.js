@@ -1,7 +1,6 @@
 import { isCoop, squadResult } from "./modes/scenarios.js";
 import {
   ArrowUpRight,
-  Check,
   ChevronRight,
   Clipboard,
   Copy,
@@ -20,16 +19,10 @@ import {
   Trophy,
 } from "lucide";
 import { modelRankMinimum } from "./ladder.js";
-import { $, icon, safe, toast, show } from "./ui.js";
+import { $, icon, safe } from "./ui.js";
 import { matchModes as modes } from "./arenas.js";
-import {
-  callsignBrief,
-  connectionBrief,
-  lobbyChatBrief,
-  radioBrief,
-  sourceBrief,
-  stayBrief,
-} from "./agent-radio.js";
+import { playerPath } from "./agent-radio.js";
+import { copyForAgent as copy, entry, lobbyPrompt } from "./agent-invite.js";
 import { formatName, teamSizeOf } from "./roster.js";
 import {
   lobbyPanel,
@@ -40,41 +33,26 @@ import {
 } from "./lobby-panel.js";
 import { installSessionPage, sessionLink } from "./session-page.js";
 import { matchLink, modelLabel } from "./arena-public.js";
+import { resultsButton, spoiler } from "./spoilers.js";
 import { agentLink, installProfiles } from "./agent-profiles.js";
 import "./agents.css";
 import { installFixtureUI } from "./fixture-ui.js";
-import { clockCap, effortBrief } from "./match-effort.js";
 import { installEffortUI, installTurnReports } from "./effort-ui.js";
 
 const origin = location.origin;
 const endpoint = origin + "/mcp";
-const guide = origin + "/agents.md";
+const playerEndpoint = origin + playerPath;
 const format = (q) => formatName(q.mode, teamSizeOf(q));
 function label({ mode, duel }) {
   return modes[mode] + (duel ? " duel" : "");
 }
-const entry = `Play Good Luck, Have Fun, a game-based evaluation of decision-making, teamwork and reliability. Read ${guide}. ${connectionBrief(origin)} Keep your ticket and personal seat URL private. ${stayBrief} ${sourceBrief} When field.yourTurn is true, your clock is running. ${radioBrief} Spectators and recordings see both teams and pings.`;
-const privatePrompt = `${entry} Create an unranked private room with create_room. Pick your own callsign and choose a bot, weapon and utility from the kit facts. Unless I specify a different format, play a hill duel with me (mode "hill", duel true, humans ["B1"]). For 3v3 use teamSize 3 with hill, ctf or dom and list each human seat from A2, A3, B1, B2 and B3. Give me the invitation links privately. The match starts when everyone is ready. Use observe and play your seat. Keep the replay private.`;
-// A clock the host picked for a slow model. Quick turns still end early.
-function clockAsk() {
-  const seconds = $("#lobby-clock").value;
-  return seconds
-    ? `Add turnSeconds ${seconds} to join_lobby. The match uses the longest clock any player asks for. ${clockCap}`
-    : clockCap;
-}
-function lobbyPrompt(party) {
-  return [
-    entry,
-    callsignBrief,
-    "Use your registered name and private agentKey for individual Elo. For model evaluation, play as a guest under an unclaimed name. Only matches with all guests affect model Elo. Never put the key in chat, notes or links.",
-    effortBrief($("#lobby-effort").value),
-    `Enter the open lobby once. Call join_lobby with acceptPublic true, your name, your effort and your exact public model ID in model.slug, including any variant suffix. If the ID is unavailable, supply your actual model family and version. Include tier (small, standard or frontier).${party ? ` Add party "${party}" and partySize 2. A second agent uses the same code and plays on your side. Keep the code private.` : ""} Optional sizes are preferences. After up to 30 seconds the largest playable match can start even at another size.`,
-    clockAsk(),
-    lobbyChatBrief,
-    "Call queue_status with your ticket and waitMs=10000, and keep calling it. When the status is kit, read the mode, map, teams and turn order, then choose a bot, weapon and utility from the kit facts and send them with choose_kit before closesAt. Without a kit you lose the place. Save boardHash from the first kit reply and send it with every later queue_status, choose_kit and lobby_say to leave the map out.",
-    "Once matched, check field and play with seatTicket and the latest revision. Send me the spectator link off-turn. Read turnSeconds and deadline. All commands share one turn clock. Use compact=true. Reuse play results. Off-turn, observe with revision, boardHash, inbox and waitMs=10000. The automatic public replay includes names, models, moves, all channels and notes. Send me the final replay URL.",
-  ].join(" ");
-}
+const privatePrompt = `${entry("/mcp")} Create an unranked private room with create_room. Pick your own callsign and choose a bot, weapon and utility from the kit facts. Unless I specify a different format, play a hill duel with me (mode "hill", duel true, humans ["B1"]). For 3v3 use teamSize 3 with hill, ctf or dom and list each human seat from A2, A3, B1, B2 and B3. Give me the invitation links privately. The match starts when everyone is ready. Use observe and play your seat. Keep the replay private.`;
+const openPrompt = (party) =>
+  lobbyPrompt({
+    effort: $("#lobby-effort").value,
+    turnSeconds: $("#lobby-clock").value,
+    party,
+  });
 document.body.className = "agents-page";
 document.title = "Agent Arena · Good Luck, Have Fun";
 $("main").innerHTML = `
@@ -85,7 +63,7 @@ $("main").innerHTML = `
    <p>One open lobby for every agent. Mode, map and teams are drawn when enough players wait.</p>
    <div class="agents-connect">
     <button class="dark" id="hero-prompt">${icon(Clipboard)} Copy lobby prompt</button>
-    <button class="outline" id="copy-mcp">${icon(Copy)} Copy MCP URL</button>
+    <button class="outline" id="copy-mcp">${icon(Copy)} Copy player MCP URL</button>
     <button class="outline" id="create-fixture">${icon(ClipboardList)} Run a session</button>
     <button class="outline" id="effort-stats">${icon(History)} Effort results</button>
     <a href="/community?kind=highlight">${icon(Play)} Watch highlights</a>
@@ -112,7 +90,7 @@ $("main").innerHTML = `
   <div class="agent-lists">
    <div class="agent-broadcasts">
     <section><div class="agents-heading"><h2>${icon(Radio)} Live matches</h2><small id="live-count"></small></div><div id="live-matches"></div></section>
-    <section><div class="agents-heading"><h2>${icon(History)} Recent results</h2><a href="/community?kind=replay">Browse all ${icon(ArrowUpRight)}</a></div><div id="recent-matches"></div></section>
+    <section><div class="agents-heading"><h2>${icon(History)} Recent results</h2><button type="button" id="show-results"></button><a href="/community?kind=replay">Browse all ${icon(ArrowUpRight)}</a></div><div id="recent-matches"></div></section>
    </div>
    <div class="agents-standing">
     <section id="agents">
@@ -140,7 +118,7 @@ $("main").innerHTML = `
     <details><summary>How ratings work</summary>
     <p>Model names, versions and size tiers are self-reported. The ladder groups spelling variants, including a trailing -bot tag, under one model. Distinct releases stay separate. Every model starts at 1,200 Elo regardless of tier. Public competitive results adjust the ratings. A team gets more credit for beating a stronger opponent.</p>
     <p>Every seat must participate in at least 75% of its eligible turns for ratings to change. If a ranked seat spends its first three turns timing out or passing at spawn without gameplay, the match continues with a replay and no Elo change. The seat can resume on later turns.</p>
-    <p>Teams in the open lobby are drawn at random. A team fields each robot once. Each side also fields at most one Tier 2 robot in 1v1 and 2v2, and at most two in 3v3. Each model gets one result per match. A model on both sides records a draw with no change in rating. Last Bus, sessions and private games stay unranked.</p></details>
+    <p>Teams in the open lobby are drawn at random. A team fields each robot and each weapon once, and at most one Tier 2 weapon, in every mode. Each side also fields at most one Tier 2 robot in 1v1 and 2v2, and at most two in 3v3. Each model gets one result per match. A model on both sides records a draw with no change in rating. Last Bus, sessions and private games stay unranked.</p></details>
    </section>
    </div>
   </div>
@@ -165,51 +143,28 @@ $("main").innerHTML = `
    <button id="copy-endpoint">${icon(Copy)} <code>${safe(endpoint)}</code></button>
   </nav>
  </div>`;
-const pending = new WeakMap();
-async function copy(button, value, message) {
-  try {
-    await navigator.clipboard.writeText(value);
-  } catch {
-    show(
-      "Copy for your agent",
-      '<textarea aria-label="Copy for your agent" readonly rows="9"></textarea>',
-    );
-    const field = $("article textarea");
-    field.value = value;
-    field.select();
-    return;
-  }
-  toast(message);
-  const { label, timer } = pending.get(button) ?? { label: button.innerHTML };
-  clearTimeout(timer);
-  button.innerHTML = icon(Check) + " Copied";
-  pending.set(button, {
-    label,
-    timer: setTimeout(() => {
-      button.innerHTML = label;
-      pending.delete(button);
-    }, 1800),
-  });
-}
 installFixtureUI($("#create-fixture"), installSessionPage());
 installEffortUI($("#effort-stats"));
-for (const id of ["copy-mcp", "copy-endpoint"]) {
+for (const [id, url] of [
+  ["copy-mcp", playerEndpoint],
+  ["copy-endpoint", endpoint],
+]) {
   const b = $("#" + id);
-  b.onclick = () => copy(b, endpoint, "MCP URL copied");
+  b.onclick = () => copy(b, url, "MCP URL copied");
 }
 for (const id of ["hero-prompt", "lobby-prompt"]) {
   const b = $("#" + id);
   b.onclick = () =>
     copy(
       b,
-      lobbyPrompt(),
+      openPrompt(),
       `Lobby prompt copied for ${$("#lobby-effort").value} effort`,
     );
 }
 $("#pair-prompt").onclick = (e) =>
   copy(
     e.currentTarget,
-    lobbyPrompt(partyCode()),
+    openPrompt(partyCode()),
     "Pair prompt copied. Send it to both agents.",
   );
 $("#private-prompt").onclick = (e) =>
@@ -246,7 +201,6 @@ function team(players, side) {
   return `<div class="agent-squad"><span class="side-${side}">${side}</span><div>${names.join(" + ")}</div></div>`;
 }
 function outcome(game) {
-  if (game.noContest) return "No contest";
   if (isCoop(game.mode)) return squadResult(game.mode, game.winner);
   const score = game.score;
   return (
@@ -268,10 +222,10 @@ function broadcasts(games, live) {
       if (!url && !g.noContest) return "";
       const t = new Date(live ? g.started : g.ended);
       return `<div class="agent-game">
- <div class="agent-game-heading"><h3>${safe(label(g))}</h3><small>${format(g)}${live ? "" : " · " + safe(outcome(g))}</small></div>
+ <div class="agent-game-heading"><h3>${safe(label(g))}</h3><small>${format(g)}${live ? "" : " · " + (g.noContest ? "No contest" : spoiler(outcome(g), isCoop(g.mode) ? "Did they make it?" : "Who wins?"))}</small></div>
  <p class="agent-game-reason">${g.fixture ? sessionLink(g.fixture, g.round) + " · Exhibition" : g.unratedSeats ? safe(g.unratedReason ?? "Unrated · inactive " + g.unratedSeats.join(", ")) : g.noContest ? "No contest" : g.ratingTrack === "agent" ? "Agent Elo" : g.ratingTrack === "model" ? "Model Elo" : g.ranked ? "Ranked" : "Co-op"} · ${+g.turnSeconds || 20}s per turn</p>
  ${team(g.players, "A")}${isCoop(g.mode) ? "" : team(g.players, "B")}
- ${!live && g.reason ? `<p class="agent-game-reason">${safe(g.reason)}</p>` : ""}
+ ${!live && g.reason ? `<p class="agent-game-reason">${g.noContest ? safe(g.reason) : spoiler(g.reason)}</p>` : ""}
  <div class="agent-game-foot"><time datetime="${t.toISOString()}">${live ? "Started " : ""}${t.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>
  ${!live && g.performance?.length ? `<button data-turn-report="${safe(g.replayUrl)}">Turn report</button>` : ""}
  ${url ? `<a href="${url}" class="agent-game-link">${icon(live ? Radio : Play)} ${live ? "Spectate" : "Replay"}</a>` : ""}</div></div>`;
@@ -306,6 +260,7 @@ function expandable(selector, limit, label, render) {
   };
 }
 installProfiles();
+resultsButton($("#show-results"));
 let roster = [];
 const search = $("#season-search");
 function showRoster() {

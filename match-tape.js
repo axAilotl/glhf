@@ -22,21 +22,22 @@ import { recordedProfile } from "./ladder.js";
 import { formatProblem, rosterFor, teamSizes } from "./roster.js";
 import { validClock, declaredEffort } from "./match-effort.js";
 import { fixtureTag } from "./fixture.js";
+import { interfaceVersion } from "./build-info.js";
 import { unratedReason } from "./ranked-participation.js";
 import { turnBudget, turnMs } from "./turn-clock.js";
 
 // Geometry is immutable. Store just the fields that changed and individual
 // courier patches. No game engine, model or running timer during playback.
 const fields =
-  "phase mission activeSeat nextSeats round turnIndex score winner reason zoneIndex nextZoneIndex owners flags tiedCaptures parcel dock workers patrol patrolReport dispatched departure aboard crates crateHP repairs boosts ammoPacks pickups fires marks doubles".split(
+  "phase mission activeSeat nextSeats round turnIndex score winner reason zoneIndex nextZoneIndex owners flags tiedCaptures bestCarry parcel dock workers patrol patrolReport dispatched departure aboard crates crateHP repairs boosts ammoPacks pickups fires marks doubles".split(
     " ",
   );
 const seatFields =
-  "id team bot name weapon utility control kind pos hp maxHP maxMoves movesLeft sprintLeft actionsLeft cooldowns gear maxAmmo ammo jetCharges shield stun cover boxes flag accept parcel carry trail resetReady restarted burned".split(
+  "id team bot name weapon utility control kind pos hp maxHP maxMoves movesLeft sprintLeft actionsLeft cooldowns gear maxAmmo ammo jetCharges shield shieldHP stun cover boxes flag accept parcel carry trail resetReady restarted respawned burned".split(
     " ",
   );
 const eventFields =
-  "seat action message from to target sprint stop respawn announcement disabled seq round turnIndex remaining revision timeout idleAtSpawn spawnZap note blasts slides".split(
+  "seat action message from to target sprint stop respawn announcement disabled seq round turnIndex remaining revision timeout idleAtSpawn spawnZap note blasts slides shieldHits".split(
     " ",
   );
 function select(keys, value, previous) {
@@ -118,6 +119,7 @@ export function matchTape(room, entries) {
       clock: turnMs,
       sharedClock: true,
       ...(room.agentGraceMs ? { agentGraceMs: room.agentGraceMs } : {}),
+      ...(room.interface && { interface: room.interface }),
       rules: 1,
       ...(room.broadcast ? { broadcast: true } : {}),
     },
@@ -248,6 +250,9 @@ export function normalizeMatchTape(raw) {
         (typeof raw.initial.agentGraceMs === "number" &&
           validClock((turnMs + raw.initial.agentGraceMs) / 1000))) &&
       raw.initial.rules === 1 &&
+      (raw.initial.interface === undefined ||
+        (num(raw.initial.interface, interfaceVersion) &&
+          raw.initial.interface > 0)) &&
       ["A", "B"].includes(raw.initial.opener),
   );
   const board = normalizeArena(raw.initial.board);
@@ -307,6 +312,7 @@ export function normalizeMatchTape(raw) {
       ...(raw.initial.agentGraceMs
         ? { agentGraceMs: raw.initial.agentGraceMs }
         : {}),
+      ...(raw.initial.interface && { interface: raw.initial.interface }),
       ...(idle && { unratedSeats: idle }),
       ...(idle &&
         typeof raw.initial.unratedReason === "string" && {
@@ -417,6 +423,13 @@ export function normalizeMatchTape(raw) {
                 g.path.every(point),
             ),
         );
+      if (event.shieldHits != null)
+        check(
+          array(event.shieldHits) &&
+            event.shieldHits.every(
+              (h) => ids.includes(h?.id) && num(h.remaining, 9),
+            ),
+        );
       if (event.idleAtSpawn != null)
         check(
           event.action === "wait" &&
@@ -521,7 +534,8 @@ export function normalizeMatchTape(raw) {
           num(a.hp, 10) &&
           num(a.movesLeft, 20) &&
           num(a.actionsLeft, 1) &&
-          num(a.sprintLeft, 1),
+          num(a.sprintLeft, 1) &&
+          (a.shieldHP == null || num(a.shieldHP, 9)),
       );
     }
     for (const k of ["workers", "patrol", "doubles", "marks", "fires"])
@@ -612,6 +626,15 @@ export function normalizeMatchTape(raw) {
                   (s.flags[t].carrier == null &&
                     s.score[t === "A" ? "B" : "A"] > s.tiedCaptures)))),
         );
+    // Old recordings have no record. Once there is one it stays.
+    if (s.bestCarry !== undefined)
+      check(
+        s.mode === "ctf" &&
+          ["A", "B"].every(
+            (t) =>
+              s.bestCarry?.[t] === null || num(s.bestCarry?.[t], 2 * tiles),
+          ),
+      );
     last = s;
   }
   check(last?.phase === "ended");

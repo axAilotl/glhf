@@ -18,6 +18,7 @@ import {
   clamp,
   dissolve,
   ease,
+  flare,
   projectile,
   ring,
   span,
@@ -45,34 +46,39 @@ const all =
 const during = (step, from, to) => (t) => step(span(t, from, to));
 const heading = (a, b) => Math.atan2(b[0] - a[0], b[1] - a[1]);
 
-// Knock every victim at the moment of contact. One that is already off the
-// board stands there until then, so nothing is ever fired at an empty tile.
-function strike(kit, hits = [], colors, when, { n = 7, size = 0.16 } = {}) {
+// Knock every victim at the moment of contact: a flash on the spot, its whole
+// body lit for a blink, and a shove away from where the blow came from. One
+// that is knocked out stands there until the hit, and then the `ko` takes over.
+function strike(kit, e, colors, when, { n = 7, size = 0.16 } = {}) {
+  const landed = Math.max(0.001, moment(e.kind));
   return all(
-    ...hits
+    ...(e.hits ?? [])
       .filter((h) => kit.shown(h.at))
       .map((h) => {
         const at = kit.point(h.at, 0.62);
-        const chips = burst(kit, at, {
-          colors: h.out ? [...colors, white] : colors,
-          n: h.out ? n * 2 : n,
-          size,
-        });
+        const chips = burst(kit, at, { colors, n, size });
+        const flash = flare(kit, at, colors[0], { size: h.out ? 1 : 1.35 });
         const actor = h.out ? null : kit.actor(h.id);
         const ghost = h.out ? kit.ghost(h.id) : null;
         ghost?.position.copy(kit.point(h.at));
+        const model = actor?.model;
+        const lit = model && glowing(model, 0xffffff);
+        const from = e.from ?? e.at ?? h.at;
+        const push = new Vector3(h.at[0] - from[0], 0, h.at[1] - from[1]);
+        if (push.lengthSq()) push.normalize().multiplyScalar(0.3);
+        const home = model?.position.clone();
         return (t) => {
           chips(span(t, when, Math.min(1, when + 0.6)));
-          if (ghost) {
-            const u = span(t, when, when + 0.22);
-            ghost.visible = u < 1;
-            ghost.scale.setScalar(Math.max(0.001, 1 - u));
-            ghost.rotation.y = u * 4;
-          }
-          if (actor) {
-            const u = span(t, when, 1);
-            actor.node.rotation.z = Math.sin(u * Math.PI * 4) * 0.24 * (1 - u);
-          }
+          flash(span(t, when, Math.min(1, when + 0.7)));
+          if (ghost) ghost.visible = t < landed;
+          if (!actor) return;
+          const u = span(t, when, 1);
+          actor.node.rotation.z = Math.sin(u * Math.PI * 4) * 0.24 * (1 - u);
+          if (!model) return;
+          lit(u > 0 ? Math.max(0, 1 - u * 3) : 0);
+          // Out at once, back in its own time.
+          const back = u && Math.min(1, u * 9) * (1 - ease(u));
+          model.position.copy(home).addScaledVector(push, back);
         };
       }),
   );
@@ -456,9 +462,45 @@ export const choreography = {
           a.clone().lerp(b, clamp(t / hit)),
         );
       },
+      flare(kit, a, 0xffc22e, { size: 0.9 }),
       during(pop, 0, 0.5),
       during(puff, 0, 0.5),
-      strike(kit, e.hits, stars, hit, { n: 6 }),
+      strike(kit, e, stars, hit, { n: 6 }),
+    );
+  },
+  Gauss(kit, e) {
+    const hit = moment("Gauss"),
+      [a, b] = aim(kit, e);
+    if (!kit.shown(e.to)) return;
+    // A white core inside a wide soft sleeve reads as light on any floor.
+    const rail = kit.add("box", white, [0.08, 1, 0.08], [0, 0, 0], 0.99);
+    const sleeve = kit.add("box", cyan, [0.24, 1, 0.24], [0, 0, 0], 0.5);
+    // The rail is there all at once. The charge and the flash show which end
+    // fired it.
+    const charge = kit.add("ball", cyan, [0, 0, 0], a.toArray(), 0.8);
+    const flash = burst(kit, a, {
+      colors: [cyan, white],
+      n: 6,
+      speed: 0.25,
+      size: 0.16,
+      height: 0.2,
+    });
+    return all(
+      (t) => {
+        charge.visible = t > 0 && t < hit;
+        charge.scale.setScalar(0.4 * kit.grow * span(t, 0, hit));
+        const spent = span(t, hit, 0.95);
+        rail.visible = sleeve.visible = t >= hit && t < 0.95;
+        beam(rail, a, b);
+        beam(sleeve, a, b);
+        const wide = 0.24 * kit.grow * (1 + spent);
+        sleeve.scale.x = sleeve.scale.z = wide;
+        rail.material.opacity = 1 - spent;
+        sleeve.material.opacity = 0.5 * (1 - spent);
+      },
+      during(flare(kit, a, cyan, { size: 1.5 }), hit, 1),
+      during(flash, hit, 0.8),
+      strike(kit, e, [cyan, white], hit),
     );
   },
   Chainsword(kit, e) {
@@ -489,7 +531,7 @@ export const choreography = {
         if (me) me.node.rotation.y = t < 1 ? turn : 0;
       },
       during(sweep, 0.05, 0.85),
-      strike(kit, e.hits, [0xffe14a, white, orange], moment("Chainsword")),
+      strike(kit, e, [0xffe14a, white, orange], moment("Chainsword")),
     );
   },
   Boomer(kit, e) {
@@ -540,7 +582,7 @@ export const choreography = {
           at(Math.max(0, t - 0.035 * (i + 1)), mesh.position);
         });
       },
-      strike(kit, e.hits, [0xf52b66, gold, white], hit),
+      strike(kit, e, [0xf52b66, gold, white], hit),
     );
   },
   // Lob a wobbling blob. The coat it leaves belongs to the board, so hold it
@@ -607,7 +649,7 @@ export const choreography = {
         }
       },
       during(mess, hit, 1),
-      strike(kit, e.hits, slimeColors, hit, { n: 5 }),
+      strike(kit, e, slimeColors, hit, { n: 5 }),
     );
   },
   Bass(kit, e) {
@@ -655,7 +697,7 @@ export const choreography = {
           g.scale.setScalar(arc(u) ** 0.5 || 0.001);
         }
       },
-      strike(kit, e.hits, [0x8a4dff, cyan, pink], moment("Bass")),
+      strike(kit, e, [0x8a4dff, cyan, pink], moment("Bass")),
     );
   },
   Boinger(kit, e) {
@@ -696,7 +738,7 @@ export const choreography = {
         });
       },
       during(wham, hit, hit + 0.4),
-      strike(kit, e.hits, stars, hit, { n: 8, size: 0.18 }),
+      strike(kit, e, stars, hit, { n: 8, size: 0.18 }),
     );
   },
   Flamer(kit, e) {
@@ -721,11 +763,7 @@ export const choreography = {
       const from = hit * (0.5 + (0.6 * i) / tiles.length);
       return during(puff, from, Math.min(1, from + 0.55));
     });
-    return all(
-      during(squirt, 0, 0.85),
-      ...flares,
-      strike(kit, e.hits, sauces, hit),
-    );
+    return all(during(squirt, 0, 0.85), ...flares, strike(kit, e, sauces, hit));
   },
   Mortar(kit, e) {
     if (!kit.shown(e.to)) return;
@@ -776,20 +814,22 @@ export const choreography = {
           size: 0.13,
           height: 0.45,
         });
-        return { pair, spark, lag: Math.min(0.3, i * 0.08) };
+        const glow = flare(kit, kit.point(b, 0.65), 0x6a7dff, { size: 1.6 });
+        return { pair, spark, glow, lag: Math.min(0.3, i * 0.08) };
       });
     return all(
       (t) => {
-        for (const { pair, spark, lag } of bolts) {
+        for (const { pair, spark, glow, lag } of bolts) {
           const u = span(t, lag, lag + 0.62);
           const frame = Math.floor(u * 9);
           pair.forEach((g, i) => {
             g.visible = u > 0 && u < 1 && frame % 2 === i && frame !== 5;
           });
           spark(span(t, lag + 0.05, lag + 0.65));
+          glow(span(t, lag, lag + 0.7));
         }
       },
-      strike(kit, e.hits, [cyan, white], moment("Arc"), { n: 4 }),
+      strike(kit, e, [cyan, white], moment("Arc"), { n: 4 }),
     );
   },
   Transpose(kit, e) {
@@ -1007,7 +1047,7 @@ export const choreography = {
       actor.size(kit.shown(at) ? k || 0.001 : 0.001);
     };
   },
-  Jetpack: (kit, e) => all(jetpack(kit, e), strike(kit, e.hits, stars, 0.85)),
+  Jetpack: (kit, e) => all(jetpack(kit, e), strike(kit, e, stars, 0.85)),
   Grapple: grapple,
   heal,
   // A strip of tape reels out to a teammate and the patch slaps on. The green
@@ -1159,7 +1199,7 @@ export const choreography = {
         hit,
         1,
       ),
-      strike(kit, e.hits, stars, hit * 0.9),
+      strike(kit, e, stars, hit * 0.9),
     );
   },
   shove(kit, e) {
@@ -1366,19 +1406,19 @@ export const choreography = {
       0.9,
     );
     const puffs = burst(kit, at, {
-      colors: [0x8d8790, 0xd9c8b4],
-      n: 8,
-      speed: 0.7,
-      height: 0.6,
-      size: 0.34,
+      colors: [0x8d8790, 0xd9c8b4, 0x5f5a63],
+      n: 14,
+      speed: 0.95,
+      height: 0.8,
+      size: 0.4,
       shape: "ball",
     });
     const bits = burst(kit, at, {
       colors: [0xe52f43, 0xffda76, orange],
-      n: 16,
-      speed: 0.95,
-      height: 1.2,
-      size: 0.18,
+      n: 24,
+      speed: 1.15,
+      height: 1.4,
+      size: 0.19,
     });
     return all(
       (t) => {
@@ -1387,11 +1427,12 @@ export const choreography = {
         flash.scale.setScalar((0.4 + u * 1.2) * kit.grow);
         flash.material.opacity = 0.9 * (1 - u);
       },
+      flare(kit, kit.point(e.at, 0.7), 0xff8a2a, { size: e.tiles ? 5 : 3 }),
       bits,
       during(puffs, 0.05, 1),
       during(ring(kit, at, 0xe52f43, wave), 0, 0.7),
       ...spread,
-      strike(kit, e.hits, [0xe52f43, 0xffda76], 0.05),
+      strike(kit, e, [0xe52f43, 0xffda76], 0.05),
     );
   },
   crate(kit, e) {
@@ -1422,12 +1463,17 @@ export const choreography = {
       sauces,
       { n: 7, size: 0.26, height: 0 },
     );
-    return all(flames, strike(kit, [e], sauces, 0.05, { n: 5 }));
+    return all(
+      flames,
+      strike(kit, { ...e, hits: [e] }, sauces, 0.05, { n: 5 }),
+    );
   },
   bump(kit, e) {
     if (!kit.shown(e.at)) return;
     return all(
-      strike(kit, [e], [0xff2318, 0xff7810, gold], 0.02, { n: 8 }),
+      strike(kit, { ...e, hits: [e] }, [0xff2318, 0xff7810, gold], 0.02, {
+        n: 8,
+      }),
       during(
         ring(kit, kit.point(e.at, 0.6), 0xff5a2e, { from: 0.1, to: 0.6 }),
         0,
@@ -1438,7 +1484,7 @@ export const choreography = {
   // Over the ledge. From above it tumbles away. From below it drops in.
   fall(kit, e) {
     const hit = moment("fall");
-    const impact = strike(kit, e.hits, stars, hit);
+    const impact = strike(kit, e, stars, hit);
     const puff =
       kit.shown(e.to) &&
       burst(kit, kit.point(e.to, 0.1), {
@@ -1506,6 +1552,36 @@ export const choreography = {
     const goo = kit.group(kit.scene, at.toArray());
     slimeCoat(goo, kit.actor(e.gone ? null : e.id)?.build?.());
     return dissolve(kit, goo, at, slimeColors);
+  },
+  block(kit, e) {
+    if (!kit.shown(e.at)) return;
+    const at = kit.point(e.at, 0.55);
+    return all(
+      ring(kit, at, 0x47ffff, { from: 0.5, to: 0.8, opacity: 0.8 }),
+      burst(kit, at, { colors: glass, n: 5, speed: 0.5, size: 0.1 }),
+    );
+  },
+  // A column of team light where a robot comes back.
+  back(kit, e) {
+    if (!kit.shown(e.at)) return;
+    const color = teams[e.team],
+      height = 2 * kit.grow;
+    const light = kit.add(
+      "disc",
+      color,
+      [1, 1, 1],
+      kit.point(e.at, height / 2).toArray(),
+      0.6,
+    );
+    return all(
+      (t) => {
+        const wide = 0.7 * kit.grow * (1 - ease(t));
+        light.visible = t > 0 && t < 1;
+        light.scale.set(wide, height, wide);
+        light.material.opacity = 0.6 * (1 - t);
+      },
+      ring(kit, kit.point(e.at, 0.12), color, { from: 0.2, to: 0.9 }),
+    );
   },
   pop(kit, e) {
     if (!kit.shown(e.at)) return;

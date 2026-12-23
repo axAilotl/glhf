@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { launch, step, dirs, distance } from "./game.js";
-import { weapons, kitStats, stats } from "./catalog.js";
+import { soloWeapons as weapons, kitStats, stats } from "./catalog.js";
 import { makeEvent, playEvent, startRun, restoreRun } from "./run.js";
 import { seed } from "./patrol.js";
 import { maps } from "./board.js";

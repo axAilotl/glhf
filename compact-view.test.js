@@ -38,11 +38,16 @@ function makeRoom({
     generate: { mode, ...(size && { size }), seed },
     controls: Object.fromEntries(ids.map((id) => [id, "Agent"])),
   });
-  const defaultTeamBots = ["Biscuit", "Otto", "Stampede"];
+  const defaultTeamKits = [
+    ["Biscuit", "Mortar"],
+    ["Otto", "Flamer"],
+    ["Stampede", "Arc"],
+  ];
   for (const s of r.state.seats) {
+    const [bot, weapon] = defaultTeamKits[Number(s.id[1]) - 1];
     const kit = kitBySeat?.(s.id) ?? {
-      bot: defaultTeamBots[Number(s.id[1]) - 1],
-      weapon: "Mortar",
+      bot,
+      weapon,
       utility: "Jetpack",
     };
     seatRequest(r, s.id, true, "loadout", { revision: r.revision, ...kit });
@@ -168,7 +173,7 @@ const evalPositions = JSON.parse(
   ),
 );
 const refused = ({ message }) =>
-  /available action|aimed by direction|Blocked tile|Wait for your turn|No action left|Stuck in slime/.test(
+  /available action|No \w+ target|aimed by direction|Blocked tile|Wait for your turn|No action left|Stuck in slime/.test(
     message,
   );
 function* evalTurnStarts() {
@@ -181,15 +186,13 @@ function* evalTurnStarts() {
       board,
       controls: Object.fromEntries(ids.map((id) => [id, "Agent"])),
     });
-    for (const { id, bot, weapon, utility } of seats)
-      seatRequest(r, id, true, "loadout", {
-        revision: r.revision,
-        bot,
-        weapon,
-        utility,
-      });
-    for (const { id } of seats)
-      seatRequest(r, id, true, "ready", { revision: r.revision, ready: true });
+    // These kits were recorded before a team fielded each weapon once. A room
+    // that was ready with such a lineup still starts.
+    for (const { id, bot, weapon, utility } of seats) {
+      const seat = r.state.seats.find((a) => a.id === id);
+      Object.assign(seat, { bot, weapon, utility, ready: true });
+      delete seat.needsKit;
+    }
     seatRequest(r, "host", false, "launch", { revision: r.revision });
     let i = 0,
       active = null;
@@ -229,7 +232,7 @@ test("compact routes on real positions keep every destination, stay sendable and
     compactBytes = 0;
   const allowed = new Set([
     ...["to", "steps", "cost", "allowSprint", "stop", "tail", "fallDamage"],
-    ...["wouldDisable", "stomp", "split"],
+    ...["wouldDisable", "stomp", "split", "belt", "in", "foes"],
   ]);
   for (const { source, i, r } of evalTurnStarts()) {
     const seat = r.state.activeSeat;
@@ -281,7 +284,7 @@ test("compact routes on real positions keep every destination, stay sendable and
     assert.equal(compact.seats, undefined);
     assert.ok(seatView(r, seat, { compact: true }).seats.length);
     // One route per turn goes through the real play path as well.
-    const pick = compact.options.routes.at(-1);
+    const pick = compact.options.routes.findLast((x) => !x.wouldDisable);
     if (pick) {
       const room = structuredClone(r);
       const { moveResult } = seatRequest(room, seat, true, "play", {
@@ -304,7 +307,7 @@ test("a compact route states cost only when rubble makes it differ from its step
     size: "large",
     kitBySeat: (id) => ({
       bot: { A1: "Dusty", A2: "Otto", B1: "Otto", B2: "Tread" }[id],
-      weapon: "Glock",
+      weapon: id[1] === "1" ? "Glock" : "Slime",
       utility: "Bubble",
     }),
   });
@@ -328,7 +331,7 @@ test("special routes retain ledge fallDamage, Stampede stomp previews and Escort
     size: "large",
     kitBySeat: (id) => ({
       bot: id[1] === "1" ? "Stampede" : "Dusty",
-      weapon: "Chainsword",
+      weapon: id[1] === "1" ? "Chainsword" : "Glock",
       utility: "Jetpack",
     }),
   });
@@ -387,7 +390,7 @@ test("special routes retain ledge fallDamage, Stampede stomp previews and Escort
     mode: "escort",
     kitBySeat: (id) => ({
       bot: id === "A1" ? bots[0] : bots[1],
-      weapon: "Glock",
+      weapon: id === "A1" ? "Glock" : "Slime",
       utility: "Bubble",
     }),
   });
@@ -744,4 +747,91 @@ test("an off-turn inbox cursor behind returns the new lines, one ahead returns a
   assert.equal(ahead.waitTeam, undefined);
   assert.equal(ahead.payload.inbox, behind.payload.inbox);
   assert.match(ahead.payload.waitHint, /Send the current revision and inbox/);
+});
+
+test("steps cut from a long absence are counted, by both limits", async () => {
+  const { r, invoke } = makeRoom({ mode: "hill", size: "large", teamSize: 3 });
+  const start = (await invoke("A1", "observe", {})).payload;
+  const round = async (swaps) => {
+    for (let seat = 0; seat < 6; seat++) {
+      const who = r.state.activeSeat;
+      for (let i = 0; i < swaps; i++)
+        await invoke(who, "play", { revision: r.revision, action: "swap" });
+      await invoke(who, "play", { revision: r.revision, action: "wait" });
+    }
+  };
+  const observe = async (args) =>
+    (await invoke("A1", "observe", { boardHash: start.boardHash, ...args }))
+      .payload;
+  const caughtUp = (view, since) => {
+    const listed = view.events.reduce((n, e) => n + (e.steps?.length ?? 1), 0);
+    assert.equal(listed + (view.eventsOmitted ?? 0), r.revision - since);
+  };
+  await round(1);
+  const short = await observe({ revision: start.revision, since: start.seq });
+  caughtUp(short, start.revision);
+  assert.equal(short.eventsOmitted, undefined);
+  assert.equal(short.changes.length, 12);
+  assert.equal(short.changesOmitted, undefined);
+  // Eighteen more single steps pass the sixteen entries.
+  await round(2);
+  const entries = await observe({ revision: start.revision });
+  assert.equal(entries.events.length, 16);
+  assert.equal(entries.eventsOmitted, 14);
+  // And more than 48 steps pass the frames one reply reads.
+  await round(5);
+  const steps = await observe({ revision: start.revision, since: start.seq });
+  assert.equal(steps.eventsOmitted, 50);
+  caughtUp(steps, start.revision);
+  assert.equal(steps.changes, undefined);
+  assert.equal(steps.changesOmitted, 66);
+});
+
+test("boardHash leaves out only what the seat holds or the reply repeats", async () => {
+  const { r, invoke } = makeRoom({ mode: "dom", size: "grand", teamSize: 3 });
+  r.brief = "Friday shift.";
+  const id = r.state.activeSeat;
+  const first = (await invoke(id, "observe")).payload;
+  const { boardHash } = first;
+  const known = (await invoke(id, "observe", { boardHash })).payload;
+  const absent = (a, b) =>
+    Object.keys(a).filter(
+      (key) => a[key] !== undefined && b[key] === undefined,
+    );
+  assert.deepEqual(absent(first, known).sort(), [
+    "duel",
+    "roundCap",
+    "seats",
+    "teamSize",
+  ]);
+  for (const key of absent(first.field, known.field))
+    assert.ok(["key", "goal", "floorRule", "usable"].includes(key), key);
+  assert.equal(known.field.cap, first.roundCap);
+  assert.equal(known.field.players.length + 1, first.teamSize * 2);
+  // Everything else is the same reply, apart from the clock.
+  for (const key of Object.keys(known))
+    if (!["field", "now"].includes(key))
+      assert.deepEqual(known[key], first[key], key);
+  for (const key of Object.keys(known.field))
+    if (known.field[key] !== undefined && key !== "msLeft")
+      assert.deepEqual(known.field[key], first.field[key], key);
+});
+
+test("a held boardHash hides nothing a rematch or a queue seat has not read", async () => {
+  // queue_status and a rematch both leave a seat with the hash of a map whose
+  // match settings it has not read.
+  const { r, invoke } = makeRoom({ mode: "dom", size: "grand", teamSize: 3 });
+  const boardHash = r.state.board.hash;
+  const id = r.state.activeSeat;
+  r.brief = "Friday shift.";
+  r.opener = "B";
+  r.agentGraceMs = 15_000;
+  r.shiftLeads = { A: "A1", B: "B1" };
+  const view = (await invoke(id, "observe", { boardHash })).payload;
+  assert.equal(view.seats, undefined);
+  assert.equal(view.brief, "Friday shift.");
+  assert.equal(view.opener, "B");
+  assert.equal(view.agentGraceMs, 15_000);
+  assert.ok(view.leadRule);
+  assert.ok(view.field.ground);
 });

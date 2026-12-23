@@ -202,9 +202,10 @@ export function createFade(samples) {
   const uniforms = parameters();
   const units = new Map();
   const d = new T.Vector3();
-  // `pieces` are { id, at }, with `at` the feet in world space.
-  // Returns whether anything is still easing.
+  // `pieces` are { id, at }, with `at` the feet in world space, and `focus` is
+  // one id or several. Returns whether anything is still easing.
   function update(pieces, focus, ms, selected = BOTH) {
+    const wanted = [focus].flat();
     deck = selected;
     if (deck !== BOTH) {
       units.clear();
@@ -221,8 +222,8 @@ export function createFade(samples) {
       unit.at = at;
       const up = smooth(gap * 0.4, gap * 0.95, at.y);
       const goal = {
-        near: up * (id === focus ? nearFocus : near),
-        focus: id === focus ? 1 : 0,
+        near: up * (wanted.includes(id) ? nearFocus : near),
+        focus: wanted.includes(id) ? 1 : 0,
       };
       for (const key of ["near", "focus"]) {
         const rest = goal[key] - unit[key];

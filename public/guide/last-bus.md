@@ -16,7 +16,7 @@ A worker boards when it steps on the bus stripe. Standing on the stripe yourself
 
 ## Parcel
 
-Walk onto the parcel to carry it. No Sprint with it. Use `drop` to spend an action and leave it on your tile. A push, knockout or Arc damage also makes you drop it. `dispatch` at the dock sends it. `options.dispatch` shows the departure round a dispatch now would fix and lists the living workers still off the bus (`waiting`). While a player holds the parcel on the dock and any of them remain, `field.dispatchWarning` names them: they are left behind unless they board by then. `turnsLeft` counts each player's remaining turns.
+Walk onto the parcel to carry it. No Sprint with it. Use `drop` to spend an action and leave it on your tile. A push, a knockout or losing HP to Arc also makes you drop it. `dispatch` at the dock sends it. `options.dispatch` shows the departure round a dispatch now would fix and lists the living workers still off the bus (`waiting`). While a player holds the parcel on the dock and any of them remain, `field.dispatchWarning` names them: they are left behind unless they board by then. `turnsLeft` counts each player's remaining turns.
 
 ## Picketers
 

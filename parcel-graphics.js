@@ -19,7 +19,6 @@ export const COLORS = {
 
 export const cl = (x) => Math.max(0, Math.min(1, x));
 export const ease = (x) => 1 - (1 - cl(x)) ** 3;
-export const mix = (a, b, k) => a + (b - a) * k;
 export const sm = (x) => {
   const v = cl(x);
   return v * v * (3 - 2 * v);
@@ -217,20 +216,25 @@ export function banner(
   c.restore();
 }
 
-export function spark(c, age, x, y, str, k = COLORS.yellow) {
+// The middle of the letters of a play on a robot at `x`, `y`: beside it, inside
+// the picture and under the score.
+export function sparkSpot([x, y], wide) {
+  const aside = 150 + wide / 2;
+  const room = wide / 2 + 40;
+  const across = clampX(x + aside <= W - room ? x + aside : x - aside, room);
+  const under = across - room < scoreBox.right * W ? scoreBox.bottom * H : 0;
+  return [across, clampY(Math.max(under + 110, y + 30), 180)];
+}
+
+export function spark(c, age, pt, str, k = COLORS.yellow) {
   if (age < 0 || age > 1.15) return;
   const alpha = cl((1.15 - age) * 4.5);
   c.save();
   c.globalAlpha = alpha;
-  center(
-    c,
-    clampX(x, 260),
-    clampY(y, 180),
-    1 + 0.65 * (1 - ease(age * 5.5)),
-    -0.085,
-  );
   c.font = fontSpec(86, "race");
   const w = Math.min(820, Math.max(300, c.measureText(str).width + 110));
+  const [x, y] = sparkSpot(pt, w);
+  center(c, x, y, 1 + 0.65 * (1 - ease(age * 5.5)), -0.085);
   slab(c, -w / 2, -52, w, 108, COLORS.black);
   slab(c, -w / 2, -64, w, 108, k);
   text(c, str, 0, 22, 86, COLORS.black, "center", "race", w - 42);
@@ -296,6 +300,10 @@ export function wipe(c, k, replay = false) {
   c.restore();
 }
 
+// A point is paid at the bell, and the frame after it is in the next round.
+export const roundShown = (segment, frame) =>
+  frame?.lastEvent?.round ?? frame?.round ?? segment.round;
+
 export function scoreBug(
   c,
   segment,
@@ -308,13 +316,13 @@ export function scoreBug(
     segment.mode === "hill"
       ? "HILL"
       : segment.mode === "ctf"
-        ? "CTF"
+        ? "PARCEL"
         : segment.mode === "dom"
           ? "DOM"
           : ({ flights: "FLIGHTS", drill: "FIRE DRILL", overtime: "OVERTIME" }[
               segment.mode
             ] ?? "LAST BUS");
-  const round = frame?.round ?? segment.round;
+  const round = roundShown(segment, frame);
 
   if (isCoop(segment.mode)) {
     const drill = segment.mode === "drill",
@@ -364,8 +372,8 @@ export function scoreBug(
   slab(c, -11, 0, 555, 79, COLORS.black);
   slab(c, -4, 0, 178, 79, COLORS.teamBlue);
   slab(c, 278, 0, 178, 79, COLORS.teamRed);
-  text(c, "BLUE", 30, 58, 54, COLORS.white);
-  text(c, "RED", 315, 58, 54, COLORS.white);
+  text(c, "TEAM A", 93, 57, 52, COLORS.white, "center", "race", 156);
+  text(c, "TEAM B", 375, 57, 52, COLORS.white, "center", "race", 156);
   text(
     c,
     String(scoreA),
@@ -397,19 +405,37 @@ export function scoreBug(
   c.restore();
 }
 
+// The corner of the picture the score has, as shares of it.
+export const scoreBox = { left: 0, right: 0.35, top: 0, bottom: 0.18 };
+
+// Where the name of a robot at `x`, `y` goes: over it, inside the picture and
+// clear of the score, the countdown's number and the network's mark. Without
+// that room it has no tag, nor has a robot outside the picture. The quote
+// names it.
+export function tagSpot([x, y], wide) {
+  if (x < 0 || x > W || y > H) return null;
+  let left = Math.max(30, Math.min(W - 30 - wide, x - 103));
+  let top = Math.max(60, y - 154);
+  if (left < scoreBox.right * W) top = Math.max(top, scoreBox.bottom * H);
+  if (left < 300 && top < 410) left = 300;
+  if (top < 135) left = Math.min(left, 1580 - wide);
+  return y - top < 90 ? null : [left, top];
+}
+
 export function playerCallout(c, pt, seat, name, team, alpha) {
   if (!pt || alpha <= 0.01) return;
-  const [rawX, rawY] = pt;
-  const x = clampX(rawX, 170);
-  const y = clampY(rawY, 190);
-  c.save();
-  c.globalAlpha = cl(alpha);
-  center(c, x, y);
-  line(c, 0, -9, 35, -105, 5, COLORS.black);
-  line(c, 0, -12, 35, -105, 2, COLORS.white);
   const label = (name || seat).toUpperCase();
   c.font = fontSpec(42, "race");
   const nameW = Math.min(340, Math.max(190, c.measureText(label).width + 44));
+  const spot = tagSpot(pt, 85 + nameW);
+  if (!spot) return;
+  const [left, top] = spot;
+  const foot = Math.max(left + 20, Math.min(left + 60 + nameW, pt[0] + 35));
+  c.save();
+  c.globalAlpha = cl(alpha);
+  line(c, pt[0], pt[1] - 9, foot, top + 49, 5, COLORS.black);
+  line(c, pt[0], pt[1] - 12, foot, top + 49, 2, COLORS.white);
+  center(c, left + 103, top + 154);
   slab(c, -103, -154, 72 + nameW, 60, COLORS.black);
   text(
     c,
@@ -472,8 +498,10 @@ export function statCard(c, enterProgress, stampProgress, card) {
   const stepY = rows.length <= 3 ? 58 : 48;
   for (const [i, [label, val]] of rows.entries()) {
     const y = -52 + i * stepY;
-    text(c, label, -229, y, 25, COLORS.black, "left", "mono", 290);
     text(c, val, 224, y, 27, COLORS.black, "right", "mono", 230);
+    // The name has the room that its number leaves.
+    const room = 433 - Math.min(230, c.measureText(val).width);
+    text(c, label, -229, y, 25, COLORS.black, "left", "mono", room);
   }
   const bottomLine = -52 + rows.length * stepY - 12;
   line(c, -234, bottomLine, 234, bottomLine, 4, COLORS.black);

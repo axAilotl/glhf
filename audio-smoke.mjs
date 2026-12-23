@@ -145,6 +145,8 @@ try {
     buffer: Buffer.from(JSON.stringify(clip)),
   });
   await page.waitForSelector("#mp-toggle");
+  // This checks that every line is heard in turn. A broadcast picks its voices.
+  await page.click('[data-view="every"]');
   assert.equal(await page.inputValue("#mix-music"), "11");
   assert.doesNotMatch(
     await page.innerText("#mp-lines"),

@@ -2,6 +2,7 @@ import { modelLabel } from "./arena-public.js";
 import { matchModes as modes } from "./arenas.js";
 import { goals } from "./game.js";
 import { validDay } from "./highlight-index.js";
+import { clipSpellings } from "./highlight-picks.js";
 import { splitName } from "./model-names.js";
 
 const pageSize = 12;
@@ -139,11 +140,11 @@ export function browsePosts(
   if (q) {
     filters.push(
       clips
-        ? "(instr(keywords, ?) > 0 OR EXISTS (SELECT 1 FROM json_each(picks) WHERE instr(lower(json_extract(value,'$.category') || ' ' || json_extract(value,'$.title')),?) > 0))"
+        ? "(instr(keywords, ?) > 0 OR EXISTS (SELECT 1 FROM json_each(picks) clip, json_each(?) q WHERE instr(lower(json_extract(clip.value,'$.category') || ' ' || json_extract(clip.value,'$.title')),q.value) > 0))"
         : "instr(keywords, ?) > 0",
     );
-    if (clips) args.push(q);
     args.push(q);
+    if (clips) args.push(JSON.stringify(clipSpellings(q)));
   }
   const where = filters.length ? "WHERE " + filters.join(" AND ") : "";
   const source = clips ? "posts JOIN highlights USING(id)" : "posts";

@@ -170,6 +170,23 @@ test("compound filters precede paging and cursors break ties in both directions"
   }
 });
 
+test("a clip search finds CTF titles from before and after the parcel", (t) => {
+  const { add, ids, db } = gallery(t);
+  for (const [i, title] of [
+    [1, "Rivet drops the flag"],
+    [2, "Rivet drops the parcel"],
+    [3, "Everyone made the bus"],
+  ]) {
+    add(i, { auto: true });
+    db.prepare("INSERT INTO highlights VALUES(?,?)").run(
+      id(i),
+      JSON.stringify([{ round: 2, title, category: "Carrier down" }]),
+    );
+  }
+  for (const q of ["the parcel", "the flag", "Rivet"])
+    assert.deepEqual(ids({ kind: "highlight", q }), [id(2), id(1)], q);
+});
+
 test("map and highlight searches keep their own sort and metadata", (t) => {
   const { add, feed, ids, db } = gallery(t);
   add(1, { auto: true }, "first");

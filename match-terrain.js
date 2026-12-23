@@ -3,19 +3,14 @@ import { atFloor, connectorAt, floorOf, has, same } from "./board.js";
 import { beltAt, heading, isRubble, rampTeam } from "./ground.js";
 import { box, group, cyl, robot } from "./models.js";
 import { floorDetail, prop } from "./environments.js";
-import { floorColor, themes } from "./themes.js";
+import { contactShade, floorSurface } from "./floor-surface.js";
+import { themes } from "./themes.js";
 import { teams } from "./livery.js";
-import { distress, distressLevel } from "./distress.js";
-import {
-  pickup,
-  worker,
-  picketer,
-  carton,
-  breakable,
-  healthBar,
-} from "./pieces.js";
+import { returnMarks } from "./match-return.js";
+import { pickup, worker, picketer, carton, breakable } from "./pieces.js";
+import { barStates, courierVitals } from "./unit-vitals.js";
 import { blastLayer, carriedPiece, hologram, sauce } from "./gadget-layers.js";
-import { bubbleShell, buildOf, slimeCoat } from "./gadget-models.js";
+import { buildOf, slimeCoat } from "./gadget-models.js";
 import { slimed } from "./slime-coat.js";
 import { cliff, connector, clearance, directions } from "./decks.js";
 
@@ -175,6 +170,7 @@ export function terrainLayer(b, deck, drop = 0) {
     walls = stamp(b.walls);
   const palette = themes[b.theme].deck,
     [below, belowWall] = palette.matchBelow;
+  const floor = [];
   const props = new Map(b.props.map((p) => [String(p.at), p.name]));
   for (let x = 0; x < b.width; x++)
     for (let y = 0; y < b.height; y++) {
@@ -188,7 +184,7 @@ export function terrainLayer(b, deck, drop = 0) {
       if (holes.has(key)) continue;
       const tile = tileGroup(g, p);
       box(tile, deck ? palette.slab : palette.ground, 0, -0.19, 0, 1, 0.32, 1);
-      box(tile, floorColor(b.theme, p), 0, -0.035, 0, 0.964, 0.07, 0.964);
+      floor.push(p);
       if (deck && palette.cliff)
         for (const d of directions) {
           const [u, v] = [x + d[0], y + d[1]];
@@ -215,6 +211,11 @@ export function terrainLayer(b, deck, drop = 0) {
       if (link)
         connector(tile, link, p, false, false, false, drop || clearance);
     }
+  floorSurface(g, b.theme, floor, deck);
+  contactShade(
+    g,
+    b.walls.filter((p) => floorOf(p) === deck),
+  );
   for (const [team, pads] of Object.entries(b.pads))
     for (const p of pads)
       if (floorOf(p) === deck) {
@@ -315,15 +316,33 @@ function cargo(g, team) {
     box(g, teams[team], 0.04, 1.08, 0, 0.45, 0.24, 0.04);
   }
 }
+// Where knocked-out robots come back. The set in use is a full landing pad in
+// team colour. The others are only outlined until their meeting is near.
+function returnPad(tile, { team, now }) {
+  const [pad, inner] = now ? [0.62, 0.53] : [0.24, 0.17];
+  const plate = group(tile);
+  plate.rotation.y = Math.PI / 4;
+  cyl(plate, now ? white : 0x5d6672, 0, 0.018, 0, pad, 0.026, "y", 4);
+  cyl(plate, now ? teams[team] : 0xaab2ba, 0, 0.03, 0, inner, 0.022, "y", 4);
+  if (!now) return;
+  for (const x of [-1, 1])
+    for (const z of [-0.13, 0.13])
+      box(tile, white, x * 0.105, 0.045, z, 0.28, 0.02, 0.085).rotation.y =
+        -x * 0.62;
+}
 // Crates are cover, so they fade with the terrain rather than the pieces.
 export function cratesLayer(s, deck) {
   const g = new Group();
-  for (const p of s.crates) if (floorOf(p) === deck) breakable(tileGroup(g, p));
+  const here = s.crates.filter((p) => floorOf(p) === deck);
+  for (const p of here) breakable(tileGroup(g, p));
+  contactShade(g, here);
   return g;
 }
 export function piecesLayer(s, deck, pins) {
   const g = new Group();
   const visible = (p) => p && floorOf(p) === deck;
+  for (const mark of returnMarks(s))
+    if (visible(mark.at)) returnPad(tileGroup(g, mark.at), mark);
   for (const pin of pins.filter((p) => visible(p.at))) {
     if (pin.kind === "parcel" || pin.kind === "flag") {
       if (!s.seats.some((a) => same(a.pos, pin.at)))
@@ -352,10 +371,12 @@ export function piecesLayer(s, deck, pins) {
 }
 // Workers and decoys stay out of the terrain batch, so they can be carried,
 // thrown, swapped and walked along.
-export function workerModel(parent, unit) {
+export function workerModel(parent, unit, s, states) {
   const body = tileGroup(parent, unit.pos);
-  worker(body, unit.hp);
-  return { body };
+  const { bar, paint, maxHP } = worker(body, unit.hp);
+  if (!states) return { body };
+  bar.clear();
+  return { body, show: barStates(bar, states, maxHP, () => paint) };
 }
 export function doubleModel(parent, unit, s) {
   const body = tileGroup(parent, unit.pos);
@@ -368,12 +389,12 @@ function coated(body, model) {
   const build = buildOf(model, body);
   return { goo: slimeCoat(group(body), build), build };
 }
-export function patrolModel(parent, unit, s) {
+export function patrolModel(parent, unit, s, states) {
   const body = tileGroup(parent, unit.pos);
   const ring = unit.stun ? 0x47ffff : 0xf02e20;
   cyl(body, ring, 0, 0.075, 0, 0.49, 0.075, "y", 8);
   cyl(body, ink, 0, 0.106, 0, unit.chaser ? 0.31 : 0.37, 0.024, "y", 8);
-  const { person, bar } = picketer(
+  const { person, bar, paint } = picketer(
     body,
     { ...unit, face: 0 },
     !!unit.chaser,
@@ -383,10 +404,12 @@ export function patrolModel(parent, unit, s) {
   // Health faces the camera even as the person turns a corner.
   body.add(bar);
   bar.position.y += person.position.y;
+  if (states) bar.clear();
   return {
     body,
     model: person,
     bar,
+    ...(states && { show: barStates(bar, states, unit.maxHP, () => paint) }),
     ...(slimed(s, unit) ? coated(body, person.children[0]) : {}),
   };
 }
@@ -398,8 +421,9 @@ function headingOf({ pos, trail, team }) {
   if (dx || dy) return Math.atan2(dx, dy);
   return team === "A" ? Math.PI / 2 : -Math.PI / 2;
 }
-const condition = [0x2fd673, 0xffb52e, 0xff4530];
-export function courierModel(parent, a) {
+// `states` are the health and shield it goes through during the play on
+// screen, from match-vitals.js. The frame's own are enough for a still board.
+export function courierModel(parent, a, s, states = [{ ...a, at: -Infinity }]) {
   // Effects move the body. The rig inside it grows when the camera is far away.
   const body = group(parent),
     rig = group(body);
@@ -417,33 +441,22 @@ export function courierModel(parent, a) {
     : null;
   const held = a.parcel || a.flag ? group(rig, -0.31, 0.79, 0) : null;
   if (held) cargo(held, a.flag);
-  const bubble = a.shield ? bubbleShell(rig) : null;
   const slime = a.stun && a.hp ? coated(rig, model ?? rig) : {};
   // A wreck stays on the board only in Last Bus.
   if (!a.hp && model) model.scale.y *= 0.26;
-  const level = distressLevel(a);
-  const fume = level ? distress(rig, level) : null;
   // Bolts and fingers cost a draw each in the shadow and change nothing in it.
   model?.traverse((node) => {
     if (!node.isMesh) return;
     node.geometry.boundingSphere ?? node.geometry.computeBoundingSphere();
     node.castShadow = node.geometry.boundingSphere.radius > 0.34;
   });
-  // Pips for a closer look. The viewport turns them to the camera.
-  const bar = a.hp
-    ? healthBar(rig, a.carry ? 1.78 : 1.22, a.hp, a.maxHP, condition[level])
-    : null;
-  // Keep the pips in front of any smoke.
-  for (const pip of bar?.children ?? []) pip.position.z += 0.7;
   return {
     body,
     rig,
     model,
     cargo: cargoSeat,
     held,
-    bubble,
-    fume,
-    bar,
+    ...courierVitals(rig, a, states, a.carry ? 1.78 : 1.22),
     ...slime,
   };
 }

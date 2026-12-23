@@ -281,7 +281,7 @@ export function studyMatch(tape, meta = {}) {
       }
     }
     if (e.action === "handoff")
-      add("handoff", seat, seat + " handed off the flag", [seq]);
+      add("handoff", seat, seat + " handed off the parcel", [seq]);
   }
   for (const retry of meta.retries ?? [])
     if (retry.count >= 5)
@@ -312,6 +312,7 @@ export function studyMatch(tape, meta = {}) {
     coverage,
     ...(observed && { checkpoints: observed }),
     ...(initial.shiftLeads && { shiftLeads: initial.shiftLeads }),
+    interface: initial.interface ?? 1,
     build: meta.build ?? null,
     winner: end.winner ?? null,
     score: end.score,

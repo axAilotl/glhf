@@ -38,7 +38,7 @@ import {
   stages,
   maps,
   preset,
-  weapons,
+  soloWeapons as weapons,
   soloUtilities as utilities,
 } from "./catalog.js";
 import { tierFor, tiers } from "./patrol.js";
