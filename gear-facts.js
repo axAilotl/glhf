@@ -62,8 +62,9 @@ export const gearFacts = {
   },
   Bass: {
     ...sweep,
+    hurts: ["ally"],
     effect:
-      "Needs no target. Hits every rival, decoy and picketer in sight within range. Can be used when nobody is there. Does not push.",
+      "Needs no target. Hits every unit in sight within range, including allies and workers. Never you. Can be used when nobody is there. Does not push.",
   },
   Boinger: {
     target: ["tile"],
@@ -71,7 +72,7 @@ export const gearFacts = {
     sight: true,
     floor: "same",
     shape: "line",
-    effect: `Name the tile beside you to the north, east, south or west. The punch covers that tile and the next one in line, ending before a wall, gap or crate. Every unit on those tiles loses ${kitStats.Boinger.damage} HP: rivals, allies, decoys, picketers and workers alike. Then each one still standing is pushed one tile on, away from you, the far one first. Each push is a shove of that unit alone: a wall, crate, map edge, ground-floor gap or unit behind it holds it in place, and so do a shield and Stampede, but the damage still lands. Over a ledge it drops to the floor below and takes its fall damage, which can knock it out. A pushed robot drops its flag or parcel on the tile it left. Overhead can slide a second tile. Can be used when nobody is there.`,
+    effect: `Name the tile beside you to the north, east, south or west. The punch covers that tile and the next one in line, ending before a wall, gap or crate. Every unit on those tiles loses ${kitStats.Boinger.damage} HP: rivals, allies, decoys, picketers and workers alike. Then each one still standing is pushed one tile on, away from you, the far one first. Each push is a shove of that unit alone: a wall, crate, map edge, ground-floor gap or unit behind it holds it in place, and so do a shield and Stampede, but the damage still lands. Over a ledge it drops to the floor below and takes its fall damage, which can knock it out. A pushed robot drops its flag, parcel or case on the tile it left. Overhead can slide a second tile. Can be used when nobody is there.`,
   },
   Flamer: {
     target: ["tile"],
@@ -93,7 +94,7 @@ export const gearFacts = {
     ...shot,
     hurts: ["ally", "self"],
     effect:
-      "One target, then every robot or decoy adjacent to one already hit, without limit. Each takes the damage once. A picketer can only be the first target.",
+      "One target, then every robot or decoy adjacent to one already hit, without limit. Each takes damage once. Anyone damaged, including you or a teammate, drops their flag, case or parcel on their tile. A picketer can only be the first target.",
   },
   Transpose: {
     target: ["rival", "ally", "decoy", "worker", "picketer"],
@@ -126,7 +127,7 @@ export const gearFacts = {
     floor: "same",
     modes: ["ctf", "escort", "flights", "drill"],
     effect:
-      "Pull the rival flag, also from its stand, or unattended cargo (the Last Bus parcel, your flight case or the unlocked glass records), along a clear straight line of sight within range. You hold it at once. Walls, crates, gaps and any unit on the line between you, or standing on the flag or parcel, block the pull. It never takes a flag from a carrier or your own flag. Taking the flag while you stand on your own chute scores. Never has a target in Hill, Dom or Mandatory Overtime.",
+      "Pull the rival flag, also from its stand, or unattended cargo (the Last Bus parcel, your flight case or the unlocked glass records), along a clear straight line of sight within range. You hold it at once. Walls, crates, gaps and any unit on the line between you, or standing on the cargo, block the pull. It never takes a flag from a carrier or your own flag. Taking the flag while you stand on your own chute scores unless it was handed off or voluntarily dropped this round. Never has a target in Hill, Dom or Mandatory Overtime.",
   },
   Portal: {
     target: ["tile"],
@@ -181,7 +182,7 @@ export const specials = {
   Biscuit: null,
   Otto: null,
   Tread: null,
-  Stampede: `Trample an adjacent unit, drop onto it from a ledge or land on it with Jetpack. Only adjacent Trample recharges: ready again on the ${readyText({ cooldown: trampleCooldown })} after. Ledge and Jetpack stomps still work while it recharges. Jetpack costs a charge. A ledge stomp costs Stampede 1 HP after impact. Stomps disable small robots, picketers, workers and decoys. Medium chassis lose 75% of maximum HP and large ones lose 50%, rounded down. Survivors drop their flag or parcel and move one tile forward or sideways on the same floor, even through anchoring. A shielded unit cannot be stomped in any of the three ways, so none of them is offered onto it. A survivor needs an open tile. Allies can be hit except a Last Bus partner. Immune to Transpose.`,
+  Stampede: `Trample an adjacent unit, drop onto it from a ledge or land on it with Jetpack. Only adjacent Trample recharges: ready again on the ${readyText({ cooldown: trampleCooldown })} after. Ledge and Jetpack stomps still work while it recharges. Jetpack costs a charge. A ledge stomp costs Stampede 1 HP after impact. Stomps disable small robots, picketers, workers and decoys. Medium chassis lose 75% of maximum HP and large ones lose 50%, rounded down. Survivors drop their flag, parcel or case and move one tile forward or sideways on the same floor, even through anchoring. A shielded unit cannot be stomped in any of the three ways, so none of them is offered onto it. A survivor needs an open tile. Allies can be hit except a Last Bus partner. Immune to Transpose.`,
   Faxwell:
     "grapple: the same move as the Grapple utility, ready every turn. It does not use the utility.",
   Reboot:
@@ -204,7 +205,7 @@ export const actionFacts = {
     "Use your utility on a tile from options.targets.use_utility without switching slots",
   throw: `Send a Forklift passenger 1–3 tiles straight. Walls and crates block throws. A hit pushes the line if there is room. The passenger and the first unit hit each lose ${throwDamage} HP, in addition to any fall or fire damage`,
   shove:
-    "Push an adjacent unit, ally or rival, one tile directly away. Overhead, pushed on its own, can slide a second tile. Units in line behind it move too. Not into a wall, crate, ground-floor gap or map edge, and not if any of them is shielded or is Stampede. A pushed robot drops its flag or parcel on the tile it left. Over a gap it lands on the floor below and takes fall damage, and the shove is not allowed if that tile is occupied",
+    "Push an adjacent unit, ally or rival, one tile directly away. Overhead, pushed on its own, can slide a second tile. Units in line behind it move too. Not into a wall, crate, ground-floor gap or map edge, and not if any of them is shielded or is Stampede. A pushed robot drops its flag, parcel or case on the tile it left. Over a gap it lands on the floor below and takes fall damage, and the shove is not allowed if that tile is occupied",
   special: "Reboot only. Repair and shield, once per match",
   grapple: "Faxwell only. Change floor like the Grapple utility",
   trample:
@@ -214,6 +215,7 @@ export const actionFacts = {
     "Hit an adjacent crate for your equipped weapon's break damage. Spends its ammo and cooldown like a shot",
   box: "Spend a carried box to hide from picketers for your next three walked steps. No effect on players",
   scan: "Connecting Flights. Read an upstairs departures display for your team before the public announcement",
+  drop: "Set your case, parcel or flag on your tile. Move clear for someone else to collect it. A voluntarily dropped flag cannot score or be handed off until next round",
   handoff:
     "CTF. Pass the flag to an adjacent teammate who accepts. It cannot score or be passed again this round",
   accept:
@@ -225,7 +227,7 @@ export const actionFacts = {
     "Last Bus. Send the parcel from the dock. The bus leaves at the close of the second round after this one, or sooner at the last round or once all four workers are aboard",
   ask: "Co-op. Confuse an adjacent picketer for two patrol phases",
   restart:
-    "Last Bus. Bring an adjacent knocked-out partner back at 1 HP, once per partner",
+    "Last Bus. Bring an adjacent knocked-out partner back at 1 HP, once per partner. A second knockout removes them from the board",
 };
 export const crateHP = 3;
 export const crateFact = `A crate (%) is the one part of the map that can be destroyed. It has ${crateHP} HP, blocks walking and sight, and cannot be pushed. At 0 HP it is gone for the rest of the match, and its tile can be walked and seen through. The break action deals an adjacent crate your equipped weapon's break damage. Flamer fire deals 1 when it is lit and 1 at the close of each of the next two rounds. Mortar deals its blast damage. No other weapon effect, flight or push harms a crate.`;

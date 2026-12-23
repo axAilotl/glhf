@@ -38,6 +38,7 @@ const labels = {
   throw: "Throw",
   break: "Break",
   handoff: "Handoff",
+  drop: "Drop cargo",
   scan: "Scan",
   help: "Recruit",
   follow: "Follow",

@@ -8,6 +8,8 @@ import { arenaGraph, flood, tileIndex } from "./board-size.js";
 import { rosterFor, formatProblem } from "./roster.js";
 import { anyKit, readySeat } from "./any-kit.js";
 import { lobbyState, seatRequest, seatView } from "./match-room.js";
+import { playChain } from "./play-chain.js";
+import { agentTools } from "./agent-protocol.js";
 import { matchTape, matchFrames, normalizeMatchTape } from "./match-tape.js";
 import { playMatch, matchOptions, createMatch } from "./match.js";
 import { courier } from "./match-movement.js";
@@ -16,13 +18,19 @@ import { waveInfo, warning } from "./modes/operations.js";
 import { scenarioGoals, isSquad } from "./modes/scenarios.js";
 import { drawLeads, leadPolicy } from "./shift-lead.js";
 import { localBooth } from "./broadcast.js";
+import { boothLine } from "./match-booth.js";
 import { matchOutcome } from "./match-outcome.js";
 import { matchResult } from "./publication.js";
 import { studyMatch } from "./match-study.js";
 import { pools, privateLobby, registration } from "./agent-games.js";
 
-const setup = (mode, teamSize = isSquad(mode) ? 4 : 2, extras = {}) => {
-  const b = makeArena({ mode, seed: 1, size: "large" });
+const setup = (
+  mode,
+  teamSize = isSquad(mode) ? 4 : 2,
+  extras = {},
+  size = "large",
+) => {
+  const b = makeArena({ mode, seed: 1, size });
   const ids = rosterFor(mode, teamSize);
   const slots = ids.map((id, i) => ({
     id,
@@ -230,6 +238,102 @@ test("Fire Drill keeps the archive locked even after vaulting, breaching or unlo
   assert.equal(s.mission.charge, 0);
 });
 
+test("Stampede can set down the glass, step clear and let Dusty take it", () => {
+  const s = setup("drill", 4, { A1: { bot: "Stampede" } });
+  const a = courier(s),
+    terminal = s.board.packageAt;
+  assert.equal(matchOptions(s).targets.drop, undefined);
+  assert.throws(() => step(s, "drop"));
+  s.mission.charge = 3;
+  s.parcel = a.pos = terminal;
+  contact(s, a);
+  courier(s, "A2").pos = offset(terminal, [-1, 0]);
+  assert.deepEqual(matchOptions(s).targets.drop, [terminal]);
+  assert.throws(() => step(s, "drop", { target: offset(terminal, [0, 1]) }));
+  const loose = step(s, "drop");
+  assert.equal(courier(loose).parcel, false);
+  assert.deepEqual(loose.parcel, terminal);
+  assert.equal(courier(loose).actionsLeft, 0);
+  assert.equal(courier(loose).movesLeft, 1);
+  assert.equal(matchOptions(loose).targets.drop, undefined);
+  const clear = step(loose, "south");
+  assert.deepEqual(clear.parcel, terminal);
+  assert.equal(clear.activeSeat, "A2");
+  const next = step(clear, "east");
+  assert.equal(courier(next, "A2").parcel, true);
+  assert.equal(next.parcel, null);
+  assert.equal(courier(next, "A2").movesLeft, 4);
+  assert.equal(matchOptions(next).canSprint, false);
+});
+
+test("Arc through a picketer disarms Stampede even while the carrier survives and stays put", () => {
+  const s = setup("drill", 4, {
+    A1: { weapon: "Arc" },
+    A2: { bot: "Stampede" },
+    A3: { bot: "Dusty" },
+  });
+  const [gunner, carrier, runner] = s.seats;
+  gunner.pos = [19, 12, 1];
+  carrier.pos = [20, 12, 1];
+  carrier.parcel = true;
+  runner.pos = [18, 12, 1];
+  s.mission.charge = 3;
+  const target = [20, 13, 1];
+  s.patrol = [{ id: "P6", pos: target, hp: 3, kind: "picketer" }];
+  assert.equal(has(matchOptions(s).targets.use, carrier.pos), false);
+  const next = step(s, "use", { target });
+  assert.deepEqual(next.lastEvent.disabled, ["A3"]);
+  assert.equal(next.seats[1].hp, 7);
+  assert.deepEqual(next.seats[1].pos, carrier.pos);
+  assert.equal(next.seats[1].parcel, false);
+  assert.deepEqual(next.parcel, carrier.pos);
+});
+
+test("Fire Drill picketers pass a free hit or a decoy for a reachable, uncovered glass carrier", () => {
+  const s = setup("drill", 4, { A2: { bot: "Stampede" } });
+  const [near, carrier] = s.seats;
+  const [x, y, z] = s.board.packageAt;
+  s.mission.charge = 3;
+  s.parcel = carrier.pos = [x, y, z];
+  contact(s, carrier);
+  near.pos = [x - 1, y + 2, z];
+  const pos = [x, y + 2, z];
+  assert.ok(open(s, pos));
+  s.patrol = [
+    {
+      id: "P0",
+      pos,
+      name: "Rookie",
+      kind: "picketer",
+      chaser: true,
+      tier: 1,
+      hp: 2,
+      stun: 0,
+    },
+  ];
+  const after = through(s);
+  assert.equal(after.patrol[0].pursuit, carrier.id);
+  assert.equal(after.seats[0].hp, near.hp);
+  assert.equal(after.seats[1].hp, carrier.hp - 1);
+
+  const bait = offset(pos, [1, 0]);
+  assert.ok(open(s, bait));
+  s.doubles = [
+    {
+      id: "DA1",
+      owner: "A1",
+      kind: "double",
+      pos: bait,
+      hp: 1,
+      steps: [[1, 0]],
+      fresh: s.round,
+    },
+  ];
+  assert.equal(through(s).patrol[0].pursuit, carrier.id);
+  carrier.cover = 3;
+  assert.equal(through(s).patrol[0].pursuit, "DA1");
+});
+
 test("Fire Drill requires three simultaneous closes, accepts relief and latches once", () => {
   let s = setup("drill");
   const [left, right] = s.board.plates,
@@ -326,6 +430,78 @@ test("The hidden departure is private until public reveal, including after a tea
   assert.equal(room.state.departure, 12);
 });
 
+test("a live Flights courier can chain Drop and a step clear, with the same result on tape", async () => {
+  const { room, act, entries } = launch("flights", 2);
+  const { A, B } = room.state.board.depots;
+  act("move_path", { steps: ["east", "east"] });
+  const view = seatView(room, "A1", { compact: true });
+  assert.deepEqual(view.options.targets.drop, [A]);
+  assert.deepEqual(view.field.effects.drop.results, [
+    { at: A, drops: { A1: A } },
+  ]);
+  const allowed = agentTools.find((t) => t.name === "play_chain").inputSchema
+    .properties.commands.items.properties;
+  const result = await playChain(
+    {
+      revision: room.revision,
+      commands: [{ action: "drop" }, { action: "west" }],
+    },
+    (step) => {
+      const { deltas, moveResult } = seatRequest(
+        room,
+        "A1",
+        true,
+        "play",
+        step,
+      );
+      entries.push(...deltas);
+      return { moveResult, revision: room.revision };
+    },
+    allowed,
+  );
+  assert.equal(result.chain.accepted.length, 2);
+  assert.deepEqual(room.state.mission.cases, { A, B });
+  assert.equal(courier(room.state, "A1").parcel, false);
+  assert.equal(courier(room.state, "A1").actionsLeft, 0);
+  assert.ok(!same(courier(room.state, "A1").pos, A));
+  while (room.state.phase === "playing") act();
+  const tape = normalizeMatchTape(matchTape(room, entries));
+  const frames = [...matchFrames(tape)];
+  const i = frames.findIndex((s) => s.lastEvent?.action === "drop");
+  assert.ok(i > 0);
+  assert.match(
+    boothLine(frames[i], frames[i - 1])?.text ?? "",
+    /sets down the flight case/,
+  );
+  assert.ok(courier(frames[i - 1], "A1").parcel);
+  assert.deepEqual(frames[i].mission.cases, { A, B });
+  assert.deepEqual(courier(frames[i + 1], "A1").pos, offset(A, [-1, 0]));
+});
+
+test("One Arc can disarm both flight cases and the public call distinguishes them from a boarding", () => {
+  const s = setup("flights", 2, {
+    A1: { weapon: "Arc" },
+    B1: { bot: "Biscuit" },
+  });
+  const { A, B } = s.board.depots;
+  const actor = courier(s, "A1"),
+    opponent = courier(s, "B1");
+  actor.pos = A;
+  opponent.pos = B;
+  contact(s, actor);
+  contact(s, opponent);
+  assert.ok(actor.parcel && opponent.parcel);
+  opponent.pos = offset(A, [1, 0]);
+  const after = playMatch(s, { action: "use", target: opponent.pos })[0];
+  assert.equal(courier(after, "A1").parcel, false);
+  assert.equal(courier(after, "B1").parcel, false);
+  assert.ok(courier(after, "A1").hp && courier(after, "B1").hp);
+  assert.deepEqual(after.mission.cases, { A, B: opponent.pos });
+  assert.equal(after.score.A + after.score.B, 0);
+  Object.assign(after.lastEvent, { round: 1, seq: 1 });
+  assert.match(boothLine(after, s)?.text ?? "", /both flight cases/i);
+});
+
 test("each departure scores once with or without Customs, both sides may board and cases reset", () => {
   let s = setup("flights", 3);
   function deliver(gate, teams, customs) {
@@ -389,12 +565,134 @@ test("Incoming warnings reach both waiting couriers and the public feed ahead of
   const { room, act } = launch("drill", 4);
   const waiting = seatView(room, "A3", { compact: true });
   assert.equal(waiting.field.incoming.round, 3);
+  assert.equal(waiting.field.patrolEntries.length, 2);
+  assert.deepEqual(waiting.field.patrolEntries, room.state.board.patrolEntries);
+  assert.match(waiting.field.access, /carrier/);
   while (room.state.round < 5) act();
   const current = room.state;
   assert.match(current.lastEvent.announcement, /Incoming R7/);
   const next = seatView(room, "A4", { compact: true }).field.incoming;
   assert.equal(next.round, 7);
-  assert.equal(next.sites.length, 2);
+  assert.equal(next.sites.length, 3);
+});
+
+test("Fire Drill alarms start on the ground beyond the east fence and preserve both original boards", () => {
+  for (const [size, hash] of [
+    ["large", "8787c6377c4a4d6c"],
+    ["grand", "21bf380ca24a4d81"],
+  ]) {
+    const original = makeArena({
+      mode: "drill",
+      seed: 1,
+      size,
+      generatorVersion: 1,
+    });
+    assert.equal(normalizeArena(original).hash, hash);
+    const b = makeArena({ mode: "drill", seed: 1, size });
+    const east = Math.max(...b.fence.map(([x]) => x));
+    for (const n of [4, 5, 6]) {
+      const s = setup("drill", n, {}, size);
+      const expected = warning(s).sites;
+      assert.equal(expected.length, n === 4 ? 3 : 4);
+      assert.ok(expected.every((p) => !floorOf(p) && p[0] > east));
+      const arrived = through(s, 2);
+      assert.deepEqual(
+        arrived.patrol.map((u) => u.pos),
+        expected,
+      );
+      assert.equal(arrived.mission.gateOpen, false);
+    }
+  }
+});
+
+test("Picketers rush in through the east fence without opening the facility for couriers", () => {
+  for (const size of ["large", "grand"]) {
+    let s = setup("drill", 4, {}, size);
+    const b = s.board;
+    const east = Math.max(...b.fence.map(([x]) => x));
+    s.seats[0].pos = b.plates[1];
+    s = through(s, 2);
+    const before = s.patrol.map((p) => p.pos);
+    s = through(s);
+    assert.ok(s.patrol.some((p) => p.pos[0] < east));
+    for (const [i, p] of s.patrol.entries()) {
+      assert.ok(!has(b.fence, p.pos));
+      assert.ok(
+        distance(before[i], p.pos) <= 2,
+        "the crossing costs two steps",
+      );
+      if (p.pos[0] < east) assert.equal(p.pursuit, "A1");
+    }
+    s = through(s, 7);
+    assert.ok(s.patrol.slice(0, before.length).every((p) => p.pos[0] < east));
+    assert.ok(
+      s.seats[0].hp < s.seats[0].maxHP,
+      "the first alarm can interrupt a plate",
+    );
+    assert.equal(s.mission.gateOpen, false);
+    const yard = flood(arenaGraph(b, "Otto"), [tileIndex(b, b.pads.A[0])]);
+    assert.equal(yard.dist[tileIndex(b, b.plates[1])], -1);
+  }
+});
+
+test("First HVAC progress calls one yard patrol, announced alongside the approaching outside alarm", () => {
+  for (const n of [4, 5, 6]) {
+    const { room } = launch("drill", n);
+    const s = room.state;
+    s.seats[0].pos = s.board.plates[0];
+    s.seats[1].pos = s.board.plates[1];
+    room.state = through(s);
+    const field = seatView(room, "A3", { compact: true }).field;
+    assert.equal(field.incoming.round, 3);
+    assert.equal(field.nextIncoming.round, 4);
+    assert.match(room.state.lastEvent.announcement, /Incoming R4/);
+    const yard = field.nextIncoming.sites;
+    assert.equal(yard.length, n === 4 ? 2 : 3);
+    const east = Math.max(...s.board.fence.map(([x]) => x));
+    for (const p of yard) {
+      assert.ok(p[0] > s.board.gate[0] && p[0] < east);
+      assert.ok(!floorOf(p) && has(s.board.voids, [...p, 1]));
+    }
+    // Breaking and restarting HVAC cannot cancel or duplicate this alarm.
+    room.state.seats[1].pos = s.board.pads.A[1];
+    const interrupted = through(room.state);
+    assert.equal(interrupted.mission.charge, 0);
+    interrupted.seats[1].pos = s.board.plates[1];
+    const arrived = through(interrupted);
+    assert.deepEqual(
+      arrived.patrol.slice(-yard.length).map((p) => p.pos),
+      yard,
+    );
+    assert.equal(arrived.mission.charge, 1);
+    assert.equal(warning(arrived), null);
+  }
+});
+
+test("A blocked yard alarm spills into open air, never under the deck, and simultaneous alarms share a warning", () => {
+  const s = setup("drill", 5);
+  s.round = 5;
+  s.mission.yardAlarm = 7;
+  const b = s.board,
+    site = b.yardSpawns[0];
+  const combined = warning(s);
+  assert.equal(combined.round, 7);
+  assert.equal(combined.sites.length, 7);
+  const offsets = [
+    [0, 0],
+    [0, -1],
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+  ];
+  for (const [i, d] of offsets.entries()) s.seats[i].pos = offset(site, d);
+  const arrived = through(s, 6);
+  assert.equal(arrived.patrol.length, 7);
+  const east = Math.max(...b.fence.map(([x]) => x));
+  const sites = arrived.patrol.map((u) => u.pos);
+  assert.equal(new Set(sites.map(String)).size, 7);
+  assert.equal(sites.filter((p) => p[0] < east).length, 3);
+  assert.ok(sites.every((p) => !floorOf(p) && has(b.voids, [...p, 1])));
+  assert.ok(sites.every((p) => !s.seats.some((a) => same(p, a.pos))));
 });
 
 test("Overtime waves overlap once, the advertised entries arrive, supplies return and eliminated players stay out", () => {
@@ -603,8 +901,9 @@ test("Four starting couriers can finish Fire Drill with live patrols, and replay
       ["eseeen", shield],
       ["s", shield],
     ],
-    [[["use", [20, 12, 1]]]],
     [],
+    // Step out from the archive to clear the first east patrol, then return.
+    [["e", ["use", [21, 12, 1]], "w"]],
     [["swwwn"]],
     [["wcwww"]],
     [["wwwww"]],

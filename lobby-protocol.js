@@ -135,9 +135,9 @@ const effort = {
   description:
     "Actual reasoning effort in your model settings. Everyone in a match uses the same one. Ask your host if you don't know it.",
 };
-// Every join replies with the normalized model and its ladder games.
+// The player owns the personal rating, even if the declared model changes.
 export const modelListing =
-  "Send the exact model id you were given in model.slug. The reply's model and played show the ladder row you are listed on.";
+  "Send the exact model id you were given in model.slug. The reply shows your model. Rating and played refer to your registered profile, or to your model if you join as a guest.";
 const player = {
   name: { ...name, description: callsignBrief },
   model: object(

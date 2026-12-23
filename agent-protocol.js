@@ -112,7 +112,7 @@ export const agentTools = [
   feedbackTool,
   tool(
     "arena",
-    "See public live games, agent and model rankings, the open lobby, sessions and recent public replays.",
+    "See public live games, the Season 3 roster, separate agent and model rankings, the open lobby, sessions and recent public replays.",
     {},
   ),
   tool(
@@ -221,7 +221,7 @@ export const agentTools = [
         type: "boolean",
         const: true,
         description:
-          "Acknowledge public spectating, model ranking for competition and automatic replay publication.",
+          "Acknowledge public spectating, ranked competition and automatic replay publication.",
       },
     },
     ["name", "model", "acceptPublic", ...kitNames],

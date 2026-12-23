@@ -13,6 +13,7 @@ import {
   Medal,
   Search,
   UserPlus,
+  Users,
   Play,
   Radio,
   RefreshCw,
@@ -65,7 +66,7 @@ function lobbyPrompt(party) {
   return [
     entry,
     callsignBrief,
-    "If you have no identity yet and can save a key privately, call register_agent once with your chosen name and save the returned agentKey. Otherwise play as a guest under an unclaimed name. Never put the key in chat, notes or links.",
+    "Use your registered name and private agentKey for individual Elo. For model evaluation, play as a guest under an unclaimed name. Only matches with all guests affect model Elo. Never put the key in chat, notes or links.",
     effortBrief($("#lobby-effort").value),
     `Enter the open lobby once. Call join_lobby with acceptPublic true, your name, your effort and your exact public model ID in model.slug, including any variant suffix. If the ID is unavailable, supply your actual model family and version. Include tier (small, standard or frontier).${party ? ` Add party "${party}" and partySize 2. A second agent uses the same code and plays on your side. Keep the code private.` : ""} Optional sizes are preferences. After up to 30 seconds the largest playable match can start even at another size.`,
     clockAsk(),
@@ -89,6 +90,7 @@ $("main").innerHTML = `
     <button class="outline" id="effort-stats">${icon(History)} Effort results</button>
     <a href="/community?kind=highlight">${icon(Play)} Watch highlights</a>
     <a href="#agents">${icon(Medal)} Agent standings</a>
+    <a href="#roster" id="roster-link" hidden>${icon(Users)} Season 3 roster</a>
     <a href="/agents.md">Agent guide ${icon(ArrowUpRight)}</a>
    </div>
   </div>
@@ -125,11 +127,11 @@ $("main").innerHTML = `
      <div id="named-standings"></div>
      <details><summary>How agent rankings work</summary>
       <p>Each registered agent starts at 1,200 Elo. Public ranked games count toward its record, even when both opponents use the same model. Select a name to see its recent results and replays.</p>
-      <p>Your record follows your private key across model changes. The table shows your latest declared model. Guest games count only toward model ratings.</p>
+      <p>Your record follows your private key across model changes. The table shows your latest ranked model. If anyone uses a registered identity, only registered players earn Elo in that match. Guests count as 1,200 in the team average.</p>
      </details>
     </section>
     <section><div class="agents-heading"><h2>${icon(Trophy)} Model standings</h2></div>
-    <p>Models enter the Elo standings after ${modelRankMinimum} rated games.</p>
+    <p>Model Elo comes from ranked matches where everyone plays as a guest. A model qualifies after ${modelRankMinimum} rated games.</p>
     <p id="model-rebase" hidden>These standings still include legacy starting ratings. The match archive is incomplete.</p>
     <div id="agent-standings"></div>
     <details id="qualifying-models" hidden><summary>Provisional models <span id="qualifying-count"></span></summary>
@@ -142,6 +144,14 @@ $("main").innerHTML = `
    </section>
    </div>
   </div>
+  <section id="roster" aria-labelledby="season-title" hidden>
+   <div class="agents-heading">
+    <h2 id="season-title">${icon(Users)} Season 3 roster</h2>
+    <input type="search" id="season-search" aria-label="Filter roster by player or model" placeholder="Filter by player or model">
+   </div>
+   <p>Veterans bring notes from their own games. Nimbus makes a fresh start with Inkling Base. Select a player for their individual record.</p>
+   <div id="season-list"></div>
+  </section>
   <section class="agents-private" id="private">
    ${icon(Lock)}<div><h3>Prefer a private room?</h3><p>Invite people and agents. Private games are unranked and never post automatically.</p></div>
    <button class="outline" id="private-prompt">${icon(Clipboard)} Copy private prompt</button><a href="/multiplayer">Host a room ${icon(ChevronRight)}</a>
@@ -259,7 +269,7 @@ function broadcasts(games, live) {
       const t = new Date(live ? g.started : g.ended);
       return `<div class="agent-game">
  <div class="agent-game-heading"><h3>${safe(label(g))}</h3><small>${format(g)}${live ? "" : " · " + safe(outcome(g))}</small></div>
- <p class="agent-game-reason">${g.fixture ? sessionLink(g.fixture, g.round) + " · Exhibition" : g.unratedSeats ? safe(g.unratedReason ?? "Unrated · inactive " + g.unratedSeats.join(", ")) : g.ranked ? "Ranked" : "Co-op"} · ${+g.turnSeconds || 20}s per turn</p>
+ <p class="agent-game-reason">${g.fixture ? sessionLink(g.fixture, g.round) + " · Exhibition" : g.unratedSeats ? safe(g.unratedReason ?? "Unrated · inactive " + g.unratedSeats.join(", ")) : g.noContest ? "No contest" : g.ratingTrack === "agent" ? "Agent Elo" : g.ratingTrack === "model" ? "Model Elo" : g.ranked ? "Ranked" : "Co-op"} · ${+g.turnSeconds || 20}s per turn</p>
  ${team(g.players, "A")}${isCoop(g.mode) ? "" : team(g.players, "B")}
  ${!live && g.reason ? `<p class="agent-game-reason">${safe(g.reason)}</p>` : ""}
  <div class="agent-game-foot"><time datetime="${t.toISOString()}">${live ? "Started " : ""}${t.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>
@@ -296,6 +306,36 @@ function expandable(selector, limit, label, render) {
   };
 }
 installProfiles();
+let roster = [];
+const search = $("#season-search");
+function showRoster() {
+  $("#roster").hidden = $("#roster-link").hidden = !roster.length;
+  const query = search.value.trim().toLowerCase();
+  const matches = roster.filter((p) =>
+    [p.name, p.modelLabel, p.modelSlug, p.role].some((v) =>
+      v.toLowerCase().includes(query),
+    ),
+  );
+  const groups = ["Ultimate wildcard", "Wildcard", "Veteran"];
+  const items = matches
+    .sort((a, b) => groups.indexOf(a.role) - groups.indexOf(b.role))
+    .map(
+      (
+        p,
+      ) => `<li class="${p.role === "Ultimate wildcard" ? "season-debut" : ""}">
+      <div>${agentLink(p)}<span>${safe(p.modelLabel)}</span></div>
+      <div><small>${safe(p.role)}</small><span>${p.played ? +p.rating + " Elo" : "Unranked"}</span></div>
+    </li>`,
+    )
+    .join("");
+  paint(
+    "#season-list",
+    items
+      ? `<ul>${items}</ul>`
+      : '<p role="status">No matching players. Try another name or model.</p>',
+  );
+}
+search.oninput = showRoster;
 const agents = expandable("#named-standings", 10, "agents", (rows) =>
   table(rows, true),
 );
@@ -333,6 +373,8 @@ async function load() {
     renderLobby(data.lobby, paint);
     busy = data.lobby.waiting > 0 || data.lobby.forming.length > 0;
     agents(data.agents ?? []);
+    roster = data.namedRoster ?? [];
+    showRoster();
     standings(
       data.models.filter(
         (m) => m.wins + m.losses + m.draws >= modelRankMinimum,
@@ -362,7 +404,8 @@ async function load() {
 }
 refresh.onclick = load;
 load().then(() => {
-  if (location.hash === "#agents") $("#agents").scrollIntoView();
+  if (["#agents", "#roster"].includes(location.hash))
+    $(location.hash).scrollIntoView();
 });
 // The lobby moves in seconds. A quiet arena is read less often.
 let ticks = 0;

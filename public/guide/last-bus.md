@@ -16,7 +16,7 @@ A worker boards when it steps on the bus stripe. Standing on the stripe yourself
 
 ## Parcel
 
-Walk onto the parcel to carry it. No Sprint with it. Being pushed drops it. `dispatch` at the dock sends it. `options.dispatch` shows the departure round a dispatch now would fix and lists the living workers still off the bus (`waiting`). While a player holds the parcel on the dock and any of them remain, `field.dispatchWarning` names them: they are left behind unless they board by then. `turnsLeft` counts each player's remaining turns.
+Walk onto the parcel to carry it. No Sprint with it. Use `drop` to spend an action and leave it on your tile. A push, knockout or Arc damage also makes you drop it. `dispatch` at the dock sends it. `options.dispatch` shows the departure round a dispatch now would fix and lists the living workers still off the bus (`waiting`). While a player holds the parcel on the dock and any of them remain, `field.dispatchWarning` names them: they are left behind unless they board by then. `turnsLeft` counts each player's remaining turns.
 
 ## Picketers
 
@@ -33,6 +33,8 @@ Picketers move on both floors at round close, after decoys, Mortar shells and fi
 - After moving, a picketer bumps an adjacent target: 1 HP, and a push if the chassis allows it. A shield blocks both.
 - `box` hides you from picketers for your next three walked steps. `ask` stops an adjacent one for two patrol phases. Slime stops one for one phase.
 
-`field.patrol` lists HP, stun and last target (`pursuit`). `field.patrolReport` has the last round's bumps. `restart` brings an adjacent partner back at 1 HP, once for each partner. If the same interaction keeps failing while your partner passes, `field.partnerIssue` tells only you.
+`field.patrol` lists HP, stun and last target (`pursuit`). `field.patrolReport` has the last round's bumps. If the same interaction keeps failing while your partner passes, `field.partnerIssue` tells only you.
+
+On the first knockout a courier stays on the tile. An adjacent partner can use `restart` to bring them back at 1 HP. On the second knockout the courier leaves the board for good. Any dropped parcel stays on the tile and can be picked up.
 
 The `Picket` channel carries heckles and orders. Clef Flash may pick a patrol order and a line from options written by the game. `source` is `Clef` or `Local`. It learns that someone spoke on All, never the words or your team plans.

@@ -257,6 +257,43 @@ test("route and sprintRoute state their own price and never trade the action una
   assert.ok(far.sprintRoute.steps.length > far.route.steps.length);
 });
 
+test("Arc previews both flag drops including the shooter, without disarming anyone early", () => {
+  const s = start("ctf");
+  const [me, rival, friend] = s.seats;
+  Object.assign(me, {
+    bot: "Faxwell",
+    pos: [10, 8],
+    weapon: "Arc",
+    gear: "Arc",
+    flag: "B",
+    hp: 5,
+    maxHP: 5,
+  });
+  Object.assign(rival, { pos: [11, 8], flag: "A", shield: 1 });
+  friend.pos = [10, 9];
+  s.board = { ...s.board, walls: [], voids: [] };
+  s.crates = [];
+  Object.assign(s.flags.A, { at: null, carrier: rival.id });
+  Object.assign(s.flags.B, { at: null, carrier: me.id });
+  const before = structuredClone(s);
+  const { effects } = guide(s);
+  assert.deepEqual(s, before);
+  const shot = effects.use.results.find((r) => same(r.at, rival.pos));
+  assert.deepEqual(shot.drops, { A1: me.pos, B1: rival.pos });
+  assert.deepEqual(effects.drop.results[0].drops, { A1: me.pos });
+  assert.deepEqual(shot.flags, { A: rival.pos, B: me.pos });
+  const next = play(s, "use", { target: rival.pos });
+  assert.equal(next.seats[0].hp, 3);
+  assert.equal(next.seats[1].hp, 0);
+  assert.equal(next.seats[2].hp, 0);
+  for (const team of ["A", "B"]) {
+    assert.equal(next.flags[team].carrier, null);
+    assert.deepEqual(next.flags[team].at, shot.flags[team]);
+    assert.equal(next.flags[team].returnRound, 4);
+    assert.equal(next.flags[team].handoffRound, null);
+  }
+});
+
 test("effects list what each legal action costs and changes, without playing it", () => {
   const s = start("hill");
   const [me, rival, mate] = s.seats;
@@ -278,7 +315,7 @@ test("effects list what each legal action costs and changes, without playing it"
   assert.deepEqual(effects.use, {
     gear: "Bass",
     spends: { action: 1, ammo: 1, cooldown: 2 },
-    results: [{ at: [10, 8], hp: { B1: -2 }, out: ["B1"] }],
+    results: [{ at: [10, 8], hp: { B1: -2, A2: -2 }, out: ["B1", "A2"] }],
   });
   assert.deepEqual(effects.break.results, [
     { at: [9, 8], crates: [{ at: [9, 8], hp: 0 }] },
@@ -289,6 +326,7 @@ test("effects list what each legal action costs and changes, without playing it"
   // The same numbers come out of the real play.
   const next = play(s, "use", { target: [11, 8] });
   assert.equal(next.seats[1].hp, 0);
+  assert.equal(next.seats[2].hp, 0);
   assert.equal(next.seats[0].cooldowns.Bass, 2);
 });
 
@@ -352,7 +390,8 @@ test("a whole match with mixed kits reads cleanly and reading changes nothing", 
         const me = s.activeSeat;
         s = play(s, name, { target: at });
         assert.equal(told.spends.action, 1);
-        const hit = told.results?.find((r) => r.at === at);
+        // A fresh options read can construct a new array for the same tile.
+        const hit = told.results?.find((r) => same(r.at, at));
         // Still the same turn, so nothing else has touched the board.
         if (s.activeSeat === me && s.turnIndex === before.turnIndex)
           for (const u of s.seats)

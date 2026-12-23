@@ -14,10 +14,12 @@ Get the fragile glass records case to the loading dock by the end of round 18.
 
 - Chain link stops walking. Flights can cross it. Two sections are breakable crates. Touch the key outside to open the shared gate permanently. The key location depends on the seed.
 - The archive terminal has a separate lock. Two different couriers must occupy the two HVAC plates at the close of **three consecutive rounds**, after the picketers move. Holders may change. A missed close resets progress to zero. Standing at the terminal early does not open it.
-- At 3/3 the terminal stays active even with both plates empty. There is **one** case. A courier on the terminal collects it automatically. Otherwise touch it or use a legal Magnet target. Carrying the glass costs one move on pickup and one per following turn, and disables Sprint. Displacement or knockout drops the case. Any courier can recover it. Reaching the loading dock with it ends the game immediately.
-- Picketers enter in rounds 3, 7, 11 and 15. Knocked-out couriers return under the usual respawn rule.
+- At 3/3 the terminal stays active even with both plates empty. There is **one** case. A courier on the terminal collects it automatically. Otherwise touch it or use a legal Magnet target. Carrying the glass costs one move on pickup and one per following turn, and disables Sprint. Use `drop` to spend an action and leave the case on your tile. A shove that moves the carrier drops the case. Transpose keeps it aboard. Knockout or Arc damage forces a drop even for Stampede. Any courier can recover it. Reaching the loading dock with it ends the game immediately.
+- Picketers arrive outside the east fence in rounds 3, 7, 11 and 15. Four couriers face three arrivals each time. Five or six face four. Crossing a patrol entrance costs both movement steps. Couriers cannot walk through it.
+- The first successful HVAC check calls in two more picketers for four couriers, or three for larger squads. They arrive in the open yard after two full rounds of warning. Interrupting HVAC does not cancel or repeat this alarm. No picketer spawns on the upper floor or under it.
+- Picketers pursue the visible or radio-tracked glass carrier ahead of closer targets and decoys. A covered or unreachable carrier breaks pursuit. Knocked-out couriers return under the usual respawn rule.
 
-`field.hvac` shows charge, holders, latch and gate status. `field.objectives` locates the key, gate, plates, terminal or released case and dock. `field.incoming` announces breach rounds and entry sites two rounds ahead. The patrol acts before control is checked. An occupied entry can divert a picketer to a nearby open tile.
+`field.hvac` shows charge, holders, latch and gate status. `field.objectives` locates the key, gate, plates, terminal or released case and dock. `field.incoming` announces breach rounds and entry sites two rounds ahead. If another alarm overlaps, `field.nextIncoming` gives the later round. Same-round arrivals share a warning. `field.patrolEntries` lists the one-way crossings as outside `from` and inside `to` tiles. An occupied entry diverts a picketer to nearby open ground on the same side of the fence. The patrol acts before control is checked.
 
 ## Connecting Flights
 
@@ -29,7 +31,7 @@ Flights leave at the close of rounds **6, 12 and 18**. The higher total wins. A 
 | 12 | 8 | 10 |
 | 18 | 14 | 16 |
 
-Each side has a new case at its depot for each departure. Touch yours or use a legal Magnet target. Only that side can collect it. Carrying disables Sprint. A shove or knockout drops it. Cases reset after each departure.
+Each side has a new case at its depot for each departure. Touch yours or use a legal Magnet target. Only that side can collect it. Carrying disables Sprint. Spend one action on `drop` to leave your case on your tile. A shove, knockout or Arc damage also drops it. Cases reset after each departure.
 
 While the candidates are posted and the final gate is still private, a courier standing on either upstairs display can spend an action on `scan`. Use the coordinate in `options.targets.scan`. This reveals the gate to the scanning team. Both teams can scan. The departure draw is independent of the map seed.
 

@@ -161,7 +161,7 @@ test("a spin on the upper deck respects blocked corners and never reaches downst
     );
 });
 
-test("Bass retains its visible two-step footprint and requires a charge", () => {
+test("Bass hits visible allies and rivals within two steps, sparing its user and targets behind cover", () => {
   const s = stage("Bass", { B1: [7, 5], A2: [4, 5], B2: [5, 7] }, [[5, 6]]);
   const { area } = matchOptions(s);
   assert.ok(has(area, [7, 5]) && has(area, [4, 4]));
@@ -169,7 +169,12 @@ test("Bass retains its visible two-step footprint and requires a charge", () => 
   assert.throws(() => playMatch(s, { action: "use", target: [7, 6] }));
   const [next] = playMatch(s, { action: "use" });
   for (const a of next.seats)
-    assert.equal(a.hp, a.maxHP - (a.id === "B1" ? kitStats.Bass.damage : 0));
+    assert.equal(
+      a.hp,
+      a.maxHP - (["B1", "A2"].includes(a.id) ? kitStats.Bass.damage : 0),
+    );
+  const [effect] = matchGear(s, next);
+  assert.deepEqual(effect.hits.map((hit) => hit.id).sort(), ["A2", "B1"]);
   s.seats[0].ammo = 0;
   assert.equal(matchOptions(s).targets.use, undefined);
   assert.throws(() => playMatch(s, { action: "use" }));

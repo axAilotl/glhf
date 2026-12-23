@@ -38,10 +38,11 @@ function excluded(s, p) {
       )
     : b.zones.some((zone) => has(zone.tiles, p));
 }
-export function landing(s, points, home = false) {
+export function landing(s, points, { home = false, within } = {}) {
   const queue = [...points],
     seen = new Set(queue.map(String));
   for (const at of queue) {
+    if (within && !within(at)) continue;
     if (open(s, at) && (!home || !excluded(s, at))) return at;
     for (const d of cardinal) {
       const next = offset(at, d);
@@ -80,7 +81,9 @@ export function damage(s, u, n) {
       if (p) unload(s, u, p);
     }
   }
-  if (!u.team || s.mode !== "escort") u.pos = null;
+  // Keep a downed courier on the board only while a partner can restart
+  // them. A permanent wreck would block a loose parcel or the only dock.
+  if (!u.team || s.mode !== "escort" || u.restarted) u.pos = null;
   s.lastEvent.disabled ??= [];
   s.lastEvent.disabled.push(u.id);
 }

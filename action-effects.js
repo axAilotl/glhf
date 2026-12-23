@@ -27,12 +27,20 @@ function outcome(s, next, id, target) {
   const hp = {},
     moved = {},
     rooted = {},
+    drops = {},
     out = [];
   for (const before of units(s)) {
     const after = units(next).find((u) => u.id === before.id);
     if (!after) continue;
     if (after.hp !== before.hp) hp[before.id] = after.hp - before.hp;
     if (before.hp && !after.hp) out.push(before.id);
+    if (before.flag && !after.flag && next.flags[before.flag].dropRound != null)
+      drops[before.id] = next.flags[before.flag].at;
+    if (before.parcel && !after.parcel) {
+      const at =
+        next.mode === "flights" ? next.mission.cases[before.team] : next.parcel;
+      if (at) drops[before.id] = at;
+    }
     if (after.hp && after.pos && before.pos && !same(after.pos, before.pos))
       if (before.id !== id || !same(after.pos, target))
         moved[before.id] = after.pos;
@@ -60,6 +68,7 @@ function outcome(s, next, id, target) {
     ...(out.length && { out }),
     ...(filled(moved) && { moved }),
     ...(filled(rooted) && { rooted }),
+    ...(filled(drops) && { drops }),
     ...(crates.length && { crates }),
     ...(flags.length && { flags: Object.fromEntries(flags) }),
     ...(supplies.length && { supplies }),

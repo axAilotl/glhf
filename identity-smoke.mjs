@@ -153,6 +153,8 @@ async function game(players, mode, compete = false) {
     assert.equal(row.status, "ended");
     assert.equal(row.agentId, p.agentId);
     if (compete) {
+      assert.equal(row.ratingTrack, "agent");
+      assert.equal(row.ratings, undefined);
       assert.equal(row.agentRatings.length, 2);
       rosters(row.agentRatings);
       assert.deepEqual((await status(p, i)).agentRatings, row.agentRatings);
@@ -225,10 +227,7 @@ try {
   const result = await game(players, "hill", true);
   const arena = await mcp("arena");
   const shared = arena.provisionalModels.find((m) => m.model.family === model.family);
-  assert.deepEqual(
-    [shared.wins, shared.losses, shared.draws, shared.rating],
-    [0, 0, 1, 1200],
-  );
+  assert.equal(shared, undefined);
   const profiles = await Promise.all(players.map(profile));
   for (const row of profiles) {
     const won = row.agentId === result.winner;
@@ -256,7 +255,7 @@ try {
     assert.deepEqual(top, summary);
   }
   console.log(
-    "Registered agents split a same-model duel. One win, one loss and one model draw survived status and replay reads.",
+    "Same-model duel verified through status and replay. One personal win, one personal loss, no model Elo change.",
   );
 
   // A key is portable across clients. Neither match should change these records.

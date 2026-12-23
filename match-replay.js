@@ -111,6 +111,7 @@ function moments(frames) {
     else if (e.timeout) label = e.seat + " timeout";
     else if (e.action === "dispatch") label = "Dispatch";
     else if (e.action === "handoff") label = "Handoff";
+    else if (e.action === "drop") label = "Drop cargo";
     else if (s.aboard !== before.aboard) label = s.aboard + "/4 aboard";
     else if (s.score.A !== before.score.A || s.score.B !== before.score.B)
       label = s.score.A + " – " + s.score.B;

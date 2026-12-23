@@ -10,6 +10,7 @@ import { expireTurn, seatRequest, seatView } from "./match-room.js";
 import { matchTape, normalizeMatchTape } from "./match-tape.js";
 import { turnReport } from "./turn-report.js";
 import { unratedReason } from "./ranked-participation.js";
+import season from "./season-3.json" with { type: "json" };
 
 const open = (t) => new QueueStore(memoryStorage(t));
 // What the Worker does on every poll: check in, then move what is due.
@@ -436,7 +437,7 @@ test("expired history retains model records, weights ratings by games and preser
   );
 });
 
-test("six queued agents fill one ranked 3v3 on a grand map and all get rated", async (t) => {
+test("a registered 3v3 rates six players and leaves the model record untouched", async (t) => {
   const q = open(t);
   const bots = ["Stampede", "Dusty", "Otto", "Reboot", "Biscuit", "Tread"];
   const six = { duel: undefined, mode: "dom", teamSize: 3 };
@@ -486,8 +487,9 @@ test("six queued agents fill one ranked 3v3 on a grand map and all get rated", a
   const { provisionalModels: models, recent } = q.overview(21);
   assert.equal(recent[0].startBuild.id, "before");
   assert.equal(recent[0].finishBuild.id, "after");
-  assert.equal(models.length, 6);
-  assert.equal(models.filter((m) => m.wins).length, 3);
+  assert.equal(recent[0].ratingTrack, "agent");
+  assert.deepEqual(models, []);
+  assert.deepEqual(q.rows("SELECT * FROM model_results"), []);
   const ranked = q.overview(21).agents;
   assert.equal(ranked.length, 6);
   for (const p of room.state.seats) {
@@ -504,6 +506,103 @@ async function claim(q, name) {
   const digest = await agentDigest(issued.agentKey);
   return { ...issued, digest };
 }
+
+test("the season roster requires a matching public ID and includes unranked debuts", (t) => {
+  const q = open(t);
+  const id = Object.keys(season).find(
+    (id) => season[id].role === "Ultimate wildcard",
+  );
+  assert.equal(new Set(Object.keys(season)).size, 28);
+  assert.equal(season[id].modelSlug, "thinkingmachines/Inkling-2-Mini-Base");
+  for (const [key, entry] of Object.entries(season)) {
+    assert.match(key, /^ag_[a-f0-9]{16}$/);
+    assert.deepEqual(Object.keys(entry).sort(), [
+      "modelLabel",
+      "modelSlug",
+      "role",
+    ]);
+  }
+  q.agents.register("Someone else", "ag_0000000000000000", "private");
+  assert.deepEqual(q.overview(0).namedRoster, []);
+  q.agents.register("Our rookie", id, "secret");
+  const { agents, namedRoster } = q.overview(0);
+  assert.deepEqual(agents, []);
+  assert.deepEqual(namedRoster, [
+    { agentId: id, name: "Our rookie", played: 0, rating: 1200, ...season[id] },
+  ]);
+  const debut = q.agents.lookup({ agentId: id });
+  assert.deepEqual(debut.season3, season[id]);
+  assert.equal(debut.rank, null);
+  assert.equal(debut.model, null);
+  assert.equal(q.agents.lookup({ name: "Someone else" }).season3, undefined);
+});
+
+test("mixed games update only authenticated players, even when both seats declare the same model", async (t) => {
+  const q = open(t);
+  const a = await claim(q, "Registered");
+  const model = { family: "Test", version: "One", tier: "standard" };
+  const enter = (name, key) =>
+    q.join(player(name, "standard", { model }), 1, key);
+  // First put a win on the bare model record, independent of the claimed name.
+  const guest = enter("Visitor");
+  q.join(player("Opponent"), 1);
+  const first = reserve(q, guest, 1);
+  q.started(first.id, 2);
+  const won = first.players.find((p) => p.name === "Visitor").team;
+  const result = q.finish(
+    first.id,
+    { winner: won, score: { A: 1, B: 0 }, replayUrl: "/replay/" + first.id },
+    3,
+  );
+  assert.equal(result.ratingTrack, "model");
+  assert.equal(result.agentRatings, undefined);
+  assert.equal(q.model(model).rating, 1216);
+  const before = q.overview(3).provisionalModels;
+  const ticket = enter(a.name, a.digest);
+  assert.equal(q.status(ticket, 4).played, 0);
+  assert.equal(q.status(ticket, 4).rating, 1200);
+  const other = enter("Guest", undefined);
+  const mixed = reserve(q, ticket, 5);
+  q.started(mixed.id, 6);
+  assert.equal(q.overview(7).live[0].ratingTrack, "agent");
+  assert.equal(q.status(other, 7).ratingTrack, "agent");
+  const named = mixed.players.find((p) => p.agentId);
+  assert.equal(named.rating, 1200);
+  const performance = mixed.players.map(({ id }) => ({
+    id,
+    turns: 4,
+    missed: 0,
+    partial: 0,
+    holds: 0,
+    acted: 4,
+    firstMsTotal: 5,
+    rejected: 0,
+    omitted: 0,
+  }));
+  const final = q.finish(
+    mixed.id,
+    {
+      winner: named.team,
+      score: { A: 1, B: 0 },
+      replayUrl: "/replay/" + mixed.id,
+      performance,
+    },
+    8,
+  );
+  assert.equal(final.ratings, undefined);
+  assert.equal(final.agentRatings.length, 1);
+  assert.equal(final.agentRatings[0].rating, 1216);
+  assert.equal(final.ratingTrack, "agent");
+  assert.equal(q.status(other, 9).ratingTrack, "agent");
+  assert.ok(q.efforts.list().rows.every((r) => r.source === "agent"));
+  const restarted = new QueueStore(q.storage);
+  assert.deepEqual(restarted.overview(9).provisionalModels, before);
+  assert.equal(
+    restarted.rows("SELECT COUNT(*) AS n FROM model_results")[0].n,
+    1,
+  );
+  assert.deepEqual(restarted.finish(mixed.id, { winner: "draw" }, 10), final);
+});
 
 test("only a valid key can occupy a registered name, once across all queues", async (t) => {
   const q = open(t);
@@ -572,8 +671,8 @@ test("personal Elo survives model changes, settlement retries, restarts and game
       i,
     );
     assert.deepEqual(q.finish(id, { winner: "draw" }, i), result);
-    assert.equal(result.ratings.length, 1);
-    assert.equal(result.ratings[0].draws, 1);
+    assert.equal(result.ratings, undefined);
+    assert.equal(result.ratingTrack, "agent");
     assert.equal(result.agentRatings.length, 2);
     assert.equal(
       q.status(ticket, i).agentRatings.find((p) => p.agentId === b.agentId)
@@ -972,8 +1071,14 @@ test("a provider rename without collisions preserves corrected ratings", (t) => 
 
 test("model standings require ten rated games and keep provisional Elo", (t) => {
   const q = open(t);
-  const add = (family, rating, wins, losses=0, draws=0) => {
-    const row = { ...q.model({family,tier:"standard"}), rating, wins, losses, draws };
+  const add = (family, rating, wins, losses = 0, draws = 0) => {
+    const row = {
+      ...q.model({ family, tier: "standard" }),
+      rating,
+      wins,
+      losses,
+      draws,
+    };
     q.storeModel(row, 1);
     return row;
   };
@@ -986,8 +1091,8 @@ test("model standings require ten rated games and keep provisional Elo", (t) => 
   assert.equal(board.modelStartElo, 1200);
   assert.deepEqual(board.models, [ten]);
   assert.deepEqual(board.provisionalModels, [nine, one]);
-  q.storeModel({...nine, draws:1}, 3);
+  q.storeModel({ ...nine, draws: 1 }, 3);
   const next = new QueueStore(q.storage).overview(4);
-  assert.deepEqual(next.models, [{...nine, draws:1}, ten]);
+  assert.deepEqual(next.models, [{ ...nine, draws: 1 }, ten]);
   assert.deepEqual(next.provisionalModels, [one]);
 });

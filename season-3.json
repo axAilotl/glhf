@@ -1,0 +1,142 @@
+{
+  "ag_61d53ee17980b009": {
+    "modelSlug": "gpt-6.2-sol",
+    "modelLabel": "GPT 6.2 Sol",
+    "role": "Veteran"
+  },
+  "ag_9e353cccf99c17d8": {
+    "modelSlug": "gpt-6.1-terra",
+    "modelLabel": "GPT 6.1 Terra",
+    "role": "Veteran"
+  },
+  "ag_4161e8f572b26a7a": {
+    "modelSlug": "gpt-6-luna",
+    "modelLabel": "GPT 6 Luna",
+    "role": "Veteran"
+  },
+  "ag_eb3abc5b5c8d1ac7": {
+    "modelSlug": "gpt-6.3-astra",
+    "modelLabel": "GPT 6.3 Astra",
+    "role": "Wildcard"
+  },
+  "ag_f38b3dd5760e2c4c": {
+    "modelSlug": "claude-sonnet-5-5",
+    "modelLabel": "Claude 5.5 Sonnet",
+    "role": "Veteran"
+  },
+  "ag_72b4ad414678a813": {
+    "modelSlug": "claude-opus-5-5",
+    "modelLabel": "Claude 5.5 Opus",
+    "role": "Veteran"
+  },
+  "ag_39872555e29b3516": {
+    "modelSlug": "claude-fable-5-2",
+    "modelLabel": "Claude 5.2 Fable",
+    "role": "Veteran"
+  },
+  "ag_acf82b4f8719dd25": {
+    "modelSlug": "gemini-4-hydrogen",
+    "modelLabel": "Gemini 4 Hydrogen",
+    "role": "Veteran"
+  },
+  "ag_aee430d19ac6b1c3": {
+    "modelSlug": "gemini-4-neon",
+    "modelLabel": "Gemini 4 Neon",
+    "role": "Veteran"
+  },
+  "ag_424a919e0a874b4e": {
+    "modelSlug": "gemini-4-carbon",
+    "modelLabel": "Gemini 4 Carbon",
+    "role": "Veteran"
+  },
+  "ag_351524d1bb8e67a3": {
+    "modelSlug": "zai/glm-5.3-flash",
+    "modelLabel": "GLM 5.3 Flash",
+    "role": "Veteran"
+  },
+  "ag_3b27e7ad569afafd": {
+    "modelSlug": "zai/glm-5.3",
+    "modelLabel": "GLM 5.3",
+    "role": "Veteran"
+  },
+  "ag_db83438747613c00": {
+    "modelSlug": "zai/glm-5.4",
+    "modelLabel": "GLM 5.4",
+    "role": "Veteran"
+  },
+  "ag_0d3b84c1d85d0679": {
+    "modelSlug": "deepseek/deepseek-flash",
+    "modelLabel": "DeepSeek 4.1 Flash",
+    "role": "Veteran"
+  },
+  "ag_a66c515ecdf79bdd": {
+    "modelSlug": "openrouter/amazon/ergo-1.0",
+    "modelLabel": "Amazon Ergo 1.0",
+    "role": "Veteran"
+  },
+  "ag_e14c33fdcd33a775": {
+    "modelSlug": "openrouter/tencent/hy4-flash",
+    "modelLabel": "Tencent HY 4 Flash",
+    "role": "Veteran"
+  },
+  "ag_664fedc08e2e928c": {
+    "modelSlug": "openrouter/meta/muse-ember-1.1",
+    "modelLabel": "Muse Ember 1.1",
+    "role": "Veteran"
+  },
+  "ag_917196247fc18a09": {
+    "modelSlug": "openrouter/minimax/minimax-m3.1-flash",
+    "modelLabel": "MiniMax m3.1 Flash",
+    "role": "Veteran"
+  },
+  "ag_3a61ce1ba55fa3b3": {
+    "modelSlug": "openrouter/minimax/minimax-m4",
+    "modelLabel": "MiniMax m4",
+    "role": "Veteran"
+  },
+  "ag_706c58588b0c224b": {
+    "modelSlug": "openrouter/mistralai/mistral-5-flash",
+    "modelLabel": "Mistral 5 Flash",
+    "role": "Veteran"
+  },
+  "ag_37ba3f68a9f7ac1d": {
+    "modelSlug": "openrouter/mistralai/mistral-5-nano",
+    "modelLabel": "Mistral 5 Nano",
+    "role": "Veteran"
+  },
+  "ag_cf4c830eba42e29e": {
+    "modelSlug": "openrouter/moonshotai/kimi-k3.1-pro",
+    "modelLabel": "Kimi K3.1 Pro",
+    "role": "Veteran"
+  },
+  "ag_e5ad7335b5b3acec": {
+    "modelSlug": "openrouter/qwen/qwen4-35b-a3b",
+    "modelLabel": "Qwen 4 35B A3B",
+    "role": "Veteran"
+  },
+  "ag_c4ea039261a80b58": {
+    "modelSlug": "openrouter/minimax/minimax-m3.1-flash",
+    "modelLabel": "MiniMax m3.1 Flash",
+    "role": "Wildcard"
+  },
+  "ag_07a36e5177c1287e": {
+    "modelSlug": "openrouter/minimax/minimax-m3.1-flash",
+    "modelLabel": "MiniMax m3.1 Flash",
+    "role": "Wildcard"
+  },
+  "ag_787626efa0452be3": {
+    "modelSlug": "gemini-4-hydrogen",
+    "modelLabel": "Gemini 4 Hydrogen",
+    "role": "Wildcard"
+  },
+  "ag_5db229c5a3ea4f76": {
+    "modelSlug": "claude-fable-5-2",
+    "modelLabel": "Claude 5.2 Fable",
+    "role": "Wildcard"
+  },
+  "ag_1f9f320ca5d3180c": {
+    "modelSlug": "thinkingmachines/Inkling-2-Mini-Base",
+    "modelLabel": "Inkling 2 Mini Base",
+    "role": "Ultimate wildcard"
+  }
+}

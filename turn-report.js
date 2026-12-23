@@ -229,7 +229,9 @@ export class EffortStats {
       : result.unratedSeats
         ? "unrated"
         : pool.ranked
-          ? "ranked"
+          ? result.ratingTrack === "agent"
+            ? "agent"
+            : "ranked"
           : "coop";
     for (const p of players) {
       const s = result.performance.find((v) => v.id === p.id);

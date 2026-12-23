@@ -118,7 +118,7 @@ function activate(s) {
   if (!a.hp) {
     if (s.mode === "escort" || s.mode === "overtime") return;
     const pads = s.board.pads[a.team];
-    a.pos = landing(s, [pads[Number(a.id[1]) - 1], ...pads], true);
+    a.pos = landing(s, [pads[Number(a.id[1]) - 1], ...pads], { home: true });
     if (!a.pos) return;
     a.hp = a.maxHP;
     respawn = true;

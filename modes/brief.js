@@ -6,7 +6,7 @@ import {
   waveStart,
   waves,
 } from "./scenarios.js";
-import { flightGate, holders, waveInfo, warning } from "./operations.js";
+import { flightGate, holders, waveInfo, warnings } from "./operations.js";
 
 const site = (kind, name, at, extra = {}) => ({
   kind,
@@ -104,7 +104,9 @@ export function operationBrief(s, me) {
       }));
     out.patrolPhase = "Round close, before control is checked";
     if (s.patrolReport) out.patrolReport = s.patrolReport;
-    out.incoming = warning(s);
+    const [incoming, next] = warnings(s);
+    out.incoming = incoming ?? null;
+    if (next) out.nextIncoming = next;
   }
   if (s.mode === "drill") {
     out.hvac = {
@@ -116,6 +118,11 @@ export function operationBrief(s, me) {
     };
     out.access =
       "Chain link and the locked gate stop walkers. Flights can cross. Crates are destructible. The key opens the gate for everyone.";
+    if (b.patrolEntries) {
+      out.patrolEntries = b.patrolEntries;
+      out.access +=
+        " Only picketers can enter at the east crossings. First HVAC progress calls a yard patrol. Picketers prioritize the reachable glass carrier unless hidden.";
+    }
   }
   if (s.mode === "overtime") {
     const info = waveInfo(s);

@@ -69,6 +69,8 @@ export function matchEffects(before, after, t = 0) {
   } else if (e.action === "wait") {
     sound("noise", 3300, 480, 0.11, 0.17, t);
     sound("sine", 270, 120, 0.16, 0.13, t + 0.04);
+  } else if (e.action === "drop") {
+    chord([988, 659]);
   } else if (
     ["dispatch", "help", "accept", "restart", "follow", "stay"].includes(
       e.action,

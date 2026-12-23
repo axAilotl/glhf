@@ -24,18 +24,10 @@ export function areaTiles({ board, crates }, { gear, pos }) {
   return tiles;
 }
 
-// Chainsword spins through everyone around you, allies and workers included,
-// the way a Mortar blast does. Bass picks out rivals, decoys and picketers.
+// Neither sweep includes the user's own tile. Everyone else in it is exposed.
 export function areaHits(s, a, units) {
   const tiles = areaTiles(s, a);
-  const anyone = a.gear === "Chainsword";
-  return units.filter(
-    (u) =>
-      u.pos &&
-      u.hp &&
-      (anyone || (u.team !== a.team && u.kind !== "worker")) &&
-      has(tiles, u.pos),
-  );
+  return units.filter((u) => u.pos && u.hp && has(tiles, u.pos));
 }
 
 // Boinger's line: the tiles from beside you outward in one direction, as far

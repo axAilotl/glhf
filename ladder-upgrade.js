@@ -190,7 +190,10 @@ export function upgradeLadder(store) {
       }))
       .filter(
         ({ result }) =>
-          result.winner && result.ranked !== false && !result.unratedSeats,
+          result.winner &&
+          result.ranked !== false &&
+          !result.unratedSeats &&
+          result.ratingTrack !== "agent",
       )
       .map(({ players, result }) => ({ players, winner: result.winner }));
     // Rows were last written under the identity of the latest completed step.

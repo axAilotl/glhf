@@ -34,14 +34,27 @@ function yard(b, x, y) {
   b.packageAt = [x + 5, y, 1];
   b.dock = [x - 12, y];
   b.pads = { A: [-1, 1, -2, 2, -3, 3].map((d) => [x - 11, y + d]), B: [] };
-  b.spawns = [
-    [x + 4, y - 5],
-    [x + 6, y + 4, 1],
-    [x - 5, y + 5],
-    [x + 1, y - 6],
-    [x + 6, y - 2, 1],
-    [x - 4, y - 6],
-  ];
+  if (b.generatorVersion === 1)
+    b.spawns = [
+      [x + 4, y - 5],
+      [x + 6, y + 4, 1],
+      [x - 5, y + 5],
+      [x + 1, y - 6],
+      [x + 6, y - 2, 1],
+      [x - 4, y - 6],
+    ];
+  else {
+    // Patrols muster across the compound from the players' loading dock.
+    b.spawns = [-4, 3, -5, 4].map((d) => [x + 9, y + d]);
+    b.patrolEntries = b.spawns
+      .slice(0, 2)
+      .map(([i, j]) => ({ from: [i, j], to: [i - 2, j] }));
+    b.yardSpawns = [
+      [x - 5, y + 5],
+      [x + 1, y - 6],
+      [x - 4, y - 6],
+    ];
+  }
   b.crates = [
     ...seams,
     [x, y - 4],
@@ -284,7 +297,8 @@ export function scenarioMap(options, hill) {
     mode: options.mode,
     layout: title,
     title,
-    generatorVersion: 1,
+    // Archived Records Annex tapes regenerate their original spawn layer.
+    generatorVersion: drill && options.generatorVersion !== 1 ? 2 : 1,
     movementVersion: 1,
     attempt: 0,
     ...Object.fromEntries(LAYERS.map((k) => [k, []])),

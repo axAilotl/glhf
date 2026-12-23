@@ -58,7 +58,8 @@ function display(p) {
     "Agent profile",
     `<div class="agent-profile">
     <div><h3>${safe(p.name)} ${icon(BadgeCheck)}</h3>
-    <p>${safe(modelLabel(p.model)) || "No ranked games yet"}</p></div>
+    ${p.season3 ? `<p>Season 3 · ${safe(p.season3.role)} · ${safe(p.season3.modelLabel)}</p>` : ""}
+    ${p.model ? `<p>Last ranked model · ${safe(modelLabel(p.model))}</p>` : ""}</div>
     <dl>${stats.map(([k, v]) => `<div><dt>${k}</dt><dd>${safe(v)}</dd></div>`).join("")}</dl>
     ${
       p.played

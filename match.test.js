@@ -253,6 +253,88 @@ test("a pickup consumes the sprint extension, a shove drops the flag and unclaim
   assert.equal(s.flags.B.dropRound, null);
 });
 
+test("setting a flag down starts its return clock and cannot bypass the relay scoring delay", () => {
+  let s = fixture("ctf", {
+    flags: { A: [26, 2], B: [2, 1] },
+    chutes: { A: [3, 1], B: [26, 1] },
+  });
+  s.seats[2].pos = [2, 2];
+  s = command(s, "east");
+  assert.deepEqual(matchOptions(s).targets.drop, [[2, 1]]);
+  s = command(s, "drop");
+  assert.equal(s.seats[0].flag, null);
+  assert.equal(s.flags.B.carrier, null);
+  assert.deepEqual(s.flags.B.at, [2, 1]);
+  assert.equal(s.flags.B.returnRound, 4);
+  s = pass(command(s, "west"), 2);
+  assert.equal(s.activeSeat, "A2");
+  s = command(s, "north");
+  assert.equal(s.flags.B.carrier, "A2");
+  assert.equal(s.flags.B.returnRound, null);
+  s = command(s, "east");
+  assert.equal(s.score.A, 0);
+  assert.equal(matchOptions(s).targets.handoff, undefined);
+  s = pass(s, 5);
+  assert.equal(s.activeSeat, "A2");
+  assert.equal(s.score.A, 1);
+});
+
+test("Arc disarms a living flag carrier and a stationary hit cannot pick the flag back up", () => {
+  let s = fixture(
+    "ctf",
+    {
+      flags: { A: [26, 2], B: [2, 1] },
+      chutes: { A: [3, 1], B: [26, 1] },
+    },
+    "Otto",
+  );
+  const [, rival, ally] = s.seats;
+  rival.weapon = rival.gear = "Arc";
+  rival.pos = [4, 1];
+  ally.weapon = ally.gear = "Flamer";
+  ally.pos = [2, 3];
+  s = pass(command(s, "east"), 1);
+  assert.equal(s.flags.B.carrier, "A1");
+  s = command(s, "use", [2, 1]);
+  assert.equal(s.seats[0].hp, 2);
+  assert.deepEqual(s.flags.B.at, [2, 1]);
+  assert.equal(s.flags.B.returnRound, 4);
+  s = command(pass(s, 1), "use", [2, 1]);
+  assert.equal(s.seats[0].hp, 1);
+  assert.equal(s.seats[0].flag, null);
+  assert.deepEqual(s.flags.B.at, [2, 1]);
+});
+
+test("Last Bus lets a player set down the parcel or lose it to a teammate's Arc", () => {
+  let s = fixture("escort", { packageAt: [2, 1], spawns: [[3, 1]] }, "Otto");
+  const partner = s.seats[1];
+  partner.weapon = partner.gear = "Arc";
+  partner.pos = [2, 2];
+  s = command(s, "east");
+  assert.ok(s.seats[0].parcel);
+  const dropped = command(s, "drop");
+  assert.deepEqual(dropped.parcel, [2, 1]);
+  assert.equal(dropped.seats[0].parcel, false);
+  assert.equal(dropped.dispatched, null);
+  s = command(pass(s, 1), "use", [3, 1]);
+  assert.equal(s.seats[0].hp, 2);
+  assert.deepEqual(s.parcel, [2, 1]);
+  assert.equal(s.seats[0].parcel, false);
+  assert.match(s.lastEvent.message, /A1 dropped the parcel/);
+});
+
+test("Bass reaches workers and a teammate in Last Bus, sparing the user and distant workers", () => {
+  const s = fixture("escort", {}, "Otto");
+  s.seats[0].gear = s.seats[0].weapon = "Bass";
+  const hit = command(s, "use");
+  assert.equal(hit.seats[0].hp, s.seats[0].hp);
+  assert.equal(hit.seats[1].hp, s.seats[1].hp - 2);
+  assert.deepEqual(
+    hit.workers.map((w) => w.hp),
+    s.workers.map((w, i) => (i < 2 ? Math.max(0, w.hp - 2) : w.hp)),
+  );
+});
+
 test("handoff pre-accept is off turn, once per parcel per round and scoring is deferred", () => {
   let s = fixture("ctf", {
     flags: { A: [26, 2], B: [2, 1] },
@@ -320,6 +402,28 @@ test("an NPC passenger can board by Forklift and a disabling hit leaves a partne
   s.seats[1].actionsLeft = 1;
   assert.equal(matchOptions(s).targets.restart, undefined);
 });
+
+for (const carried of [false, true]) {
+  test(`a second knockout leaves a ${carried ? "carried" : "loose"} Last Bus parcel reachable`, () => {
+    const packageAt = carried ? [2, 1] : [2, 2];
+    let s = fixture("escort", { packageAt }, "Dusty", "Magnet");
+    s.seats[0].hp = 1;
+    s.seats[0].restarted = true;
+    s.fires.push({ at: [2, 2], remaining: 2 });
+    s = command(s, "east");
+    assert.equal(s.seats[0].parcel, carried);
+    s = command(s, "south");
+    assert.equal(s.activeSeat, "A2");
+    assert.equal(s.seats[0].hp, 0);
+    assert.deepEqual(s.parcel, [2, 2]);
+    const { routes, targets } = matchOptions(s);
+    assert.equal(targets.restart, undefined);
+    assert.ok(routes.some((r) => String(r.to) === "2,2"));
+    assert.equal(command(s, "east").seats[1].parcel, true);
+    assert.deepEqual(targets.use_utility, [[2, 2]]);
+    assert.equal(command(s, "use_utility", [2, 2]).seats[1].parcel, true);
+  });
+}
 
 test("linked workers turn a corner, split, follow and cross a lift one link at a time", () => {
   let s = fixture("escort", {
@@ -392,10 +496,14 @@ test("dispatch starts a bounded countdown. One rescue loses, two win, four end a
       s = east(s, 3).at(-1);
       s = command(s, "east");
       assert.equal(s.dispatched, null);
-      assert.equal(matchOptions(s).dispatch.departure, cap);
+      const close = n === 4 ? cap - 1 : cap;
+      assert.equal(matchOptions(s).dispatch.departure, close);
       s = command(s, "dispatch");
       assert.equal(s.dispatched, cap - 1);
-      assert.equal(s.departure, cap);
+      assert.equal(s.departure, close);
+      assert.ok(
+        s.lastEvent.message.endsWith("Bus leaves after R" + close + "."),
+      );
       s = pass(s, n === 4 ? 2 : 4);
       assert.equal(s.phase, "ended");
       assert.equal(s.round, n === 4 ? cap - 1 : cap);
@@ -409,6 +517,29 @@ test("dispatch starts a bounded countdown. One rescue loses, two win, four end a
         }[n],
       );
     }
+});
+
+test("the last boarding moves a dispatched bus to this round's close", () => {
+  let s = fixture("escort", { bus: [[2, 1]], packageAt: [8, 0] });
+  for (const w of s.workers.slice(1)) {
+    w.aboard = true;
+    w.pos = null;
+    s.aboard++;
+  }
+  s.round = 6;
+  s.turnIndex = 11;
+  s.dispatched = 5;
+  s.departure = 7;
+  s.parcel = null;
+  s = command(command(s, "swap"), "use", [1, 0]);
+  assert.equal(s.departure, 7);
+  s = command(s, "east");
+  assert.equal(s.aboard, 4);
+  assert.equal(s.departure, 6);
+  assert.equal(s.phase, "playing");
+  s = pass(s, 2);
+  assert.equal(s.winner, "A");
+  assert.equal(s.round, 6);
 });
 
 test("an enemy can move and bump in the one patrol phase. A disabled PvP player respawns without an action", () => {

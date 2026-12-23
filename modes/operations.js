@@ -114,42 +114,68 @@ export function waveInfo(s) {
   };
 }
 const drillAlarms = [3, 7, 11, 15];
-function entry(s, i) {
+function drillSites(s, round) {
   const b = s.board;
-  const wave = s.mode === "overtime";
-  const count = wave
-    ? Math.min(12, Math.ceil(s.seats.length / 2) + i * 2)
-    : s.seats.length >= 6
-      ? 3
-      : 2;
-  const sites = [...b.spawns];
-  if (wave) {
-    const zone = b.zones[i % b.zones.length].tiles;
-    const near = (p) => Math.min(...zone.map((q) => distance(p, q)));
-    sites.sort((a, b) => near(a) - near(b));
-  } else {
-    const skip = (b.seed + i * 2) % sites.length;
-    sites.push(...sites.splice(0, skip));
+  const i = drillAlarms.indexOf(round);
+  const sites = [];
+  if (i >= 0) {
+    const count = b.patrolEntries
+      ? s.seats.length === 4
+        ? 3
+        : 4
+      : s.seats.length === 6
+        ? 3
+        : 2;
+    const skip = (b.seed + i * 2) % b.spawns.length;
+    for (let n = 0; n < count; n++)
+      sites.push(b.spawns[(skip + n) % b.spawns.length]);
   }
-  return {
-    round: wave ? waveStart(i) : drillAlarms[i],
-    sites: sites.slice(0, count),
-  };
+  if (b.yardSpawns && s.mission.yardAlarm === round)
+    sites.push(...b.yardSpawns.slice(0, s.seats.length === 4 ? 2 : 3));
+  return sites;
+}
+function waveSites(s, i) {
+  const b = s.board;
+  const count = Math.min(12, Math.ceil(s.seats.length / 2) + i * 2);
+  const zone = b.zones[i % b.zones.length].tiles;
+  const near = (p) => Math.min(...zone.map((q) => distance(p, q)));
+  return [...b.spawns].sort((a, b) => near(a) - near(b)).slice(0, count);
+}
+export function warnings(s) {
+  if (s.mode === "drill")
+    return [s.round + 1, s.round + 2]
+      .map((round) => ({ round, sites: drillSites(s, round) }))
+      .filter((entry) => entry.sites.length);
+  if (s.mode === "overtime") {
+    const i = waveIndex(s.round) + 1;
+    if (i < waves && s.round >= waveStart(i) - 3)
+      return [{ round: waveStart(i), sites: waveSites(s, i) }];
+  }
+  return [];
 }
 export function warning(s) {
-  if (s.mode === "drill") {
-    const next = drillAlarms.findIndex((n) => s.round < n && s.round >= n - 2);
-    if (next >= 0) return entry(s, next);
-  } else if (s.mode === "overtime") {
-    const i = waveIndex(s.round) + 1;
-    if (i < waves && s.round >= waveStart(i) - 3) return entry(s, i);
-  }
-  return null;
+  return warnings(s)[0] ?? null;
 }
 function arrive(s, i) {
-  const { sites } = entry(s, i);
+  const sites = s.mode === "drill" ? drillSites(s, s.round) : waveSites(s, i);
+  if (!sites.length) return;
+  const b = s.board;
+  const start = s.patrol.length;
   for (const [n, p] of sites.entries()) {
-    const pos = landing(s, [p]);
+    // If a site is occupied, search only the announced side of the
+    // fence. A yard alarm cannot spill indoors or onto a pressure plate.
+    let within;
+    if (b.patrolEntries) {
+      const east = b.patrolEntries[0].from[0];
+      within = has(b.yardSpawns, p)
+        ? (q) =>
+            q[0] > b.gate[0] &&
+            q[0] < east &&
+            has(b.voids, [...q, 1]) &&
+            !has(b.plates, q)
+        : (q) => q[0] >= east;
+    }
+    const pos = landing(s, [p], { within });
     if (!pos) continue;
     const tier =
       s.mode === "drill"
@@ -172,7 +198,7 @@ function arrive(s, i) {
     s,
     (s.mode === "overtime" ? "Wave " + (i + 1) : "Breach") +
       " · " +
-      sites.length +
+      (s.patrol.length - start) +
       " picketers",
   );
 }
@@ -219,17 +245,16 @@ export function beginRound(s) {
         " gate",
     );
   }
-  if (s.mode === "drill" && drillAlarms.includes(s.round))
-    arrive(s, drillAlarms.indexOf(s.round));
+  if (s.mode === "drill") arrive(s, drillAlarms.indexOf(s.round));
   if (s.mode === "overtime" && s.round === waveStart(waveIndex(s.round)))
     arrive(s, waveIndex(s.round));
   if (isSquad(s.mode)) {
-    const next = warning(s);
-    if (next && next.round === s.round + 2)
-      announce(
-        s,
-        "Incoming R" + next.round + " · " + next.sites.length + " picketers",
-      );
+    for (const next of warnings(s))
+      if (next.round === s.round + 2)
+        announce(
+          s,
+          "Incoming R" + next.round + " · " + next.sites.length + " picketers",
+        );
   }
 }
 export function immediateOutcome(s) {
@@ -249,6 +274,10 @@ function drillClose(s) {
   if (m.charge < 3) {
     const before = m.charge;
     m.charge = holders(s).every(Boolean) ? before + 1 : 0;
+    // Signal once, on first progress. Two full rounds of warning remain
+    // even when the plates are held without a break.
+    if (m.charge === 1 && s.board.yardSpawns && s.round + 3 <= s.roundCap)
+      m.yardAlarm ??= s.round + 3;
     if (m.charge === 3) {
       s.parcel = s.board.packageAt;
       const a = aliveAt(s, s.parcel);

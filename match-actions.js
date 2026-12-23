@@ -1,7 +1,13 @@
 import { canScan, scan } from "./modes/operations.js";
 import { stomp, stompPlan } from "./match-stomp.js";
 import { escortOptions, escortAction, adjacent, line, park } from "./escort.js";
-import { handoff, handoffTargets, cargoAt, other } from "./modes/ctf.js";
+import {
+  handoff,
+  handoffTargets,
+  cargoAt,
+  dropCargo,
+  other,
+} from "./modes/ctf.js";
 import { has, same, distance, floorOf, offset, atFloor } from "./board.js";
 import { inside } from "./board-size.js";
 import { throwDamage } from "./catalog.js";
@@ -12,8 +18,10 @@ import { isRadial, areaHits, punchLine } from "./match-area.js";
 import { headings } from "./ground.js";
 import { jump as hop, kitStats, trampleCooldown } from "./match-kit.js";
 import { shell } from "./blast.js";
+import { cargoNames } from "./modes/scenarios.js";
 import {
   hitAt,
+  burn,
   damage,
   occupied,
   unitAt,
@@ -34,6 +42,7 @@ export function actionTargets(s, a) {
   if (!a.actionsLeft) return t;
   const add = (key, p) => (t[key] ??= []).push(p);
   if (canScan(s, a)) add("scan", a.pos);
+  if (a.parcel || a.flag) add("drop", a.pos);
   if (a.boxes) add("box", a.pos);
   if (s.mode === "escort") escortOptions(s, a, add);
   if (s.mode === "ctf") for (const p of handoffTargets(s, a)) add("handoff", p);
@@ -212,6 +221,11 @@ export function interact(s, a, action, p) {
       return escortAction(s, a, action, p);
     case "scan":
       return scan(s, a);
+    case "drop":
+      // A deliberate relay via the floor has the same banking delay as a handoff.
+      if (a.flag) s.flags[a.flag].handoffRound = s.round;
+      dropCargo(s, a);
+      return "Set down the " + cargoNames[s.mode] + " at " + p + ".";
     case "handoff":
       return handoff(s, a, p);
     case "box":
@@ -302,16 +316,28 @@ export function interact(s, a, action, p) {
       s.fires = s.fires.filter((f) => !same(f.at, at));
       s.fires.push({ at, remaining: 3, burned: s.round });
       const u = unitAt(s, at);
-      if (u) contact(s, u);
+      // A stationary hit must not collect cargo dropped under the target.
+      if (u) burn(s, u);
       else hitAt(s, at, 1);
     }
   } else if (gear === "Arc") {
     const circuit = new Set([target]);
+    const drops = [];
     for (const u of circuit)
       for (const v of occupied(s))
         if ((v.team || v.kind === "double") && adjacent(u.pos, v.pos))
           circuit.add(v);
-    for (const v of circuit) damage(s, v, kit.damage);
+    for (const v of circuit) {
+      const hp = v.hp;
+      const cargo = (v.flag || v.parcel) && cargoNames[s.mode];
+      damage(s, v, kit.damage);
+      // Knockouts already drop cargo before the unit leaves its tile.
+      if (cargo && v.hp < hp) {
+        if (v.hp) dropCargo(s, v);
+        drops.push(v.id + " dropped the " + cargo + ".");
+      }
+    }
+    if (drops.length) return "Arc at " + p + ". " + drops.join(" ");
   } else if (gear === "Boinger") return punch(s, a, p, kit.damage);
   else if (isRadial(gear)) {
     const hits = areaHits(s, a, occupied(s));

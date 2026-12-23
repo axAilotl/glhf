@@ -890,6 +890,12 @@ test("every action does what it says and spends the action only where stated", (
     jump: () => stage({ bot: "Overhead" }),
     break: () => stage({}, { map: { crates: [east(1)] } }),
     box: () => stage({}, { place: { A1: { pos: me, boxes: 1 } } }),
+    drop: () => {
+      const s = stage({}, { mode: "escort" });
+      s.parcel = null;
+      courier(s).parcel = true;
+      return s;
+    },
     throw: () => {
       const s = stage({ utility: "Forklift" }, { mode: "escort" });
       s.workers[0].pos = east(1);
@@ -953,6 +959,8 @@ test("every action does what it says and spends the action only where stated", (
   assert.notEqual(after.wait.activeSeat, "A1");
   assert.equal(after.swap.seats[0].gear, "Bubble");
   assert.equal(after.box.seats[0].cover, 3);
+  assert.deepEqual(after.drop.parcel, me);
+  assert.equal(after.drop.seats[0].parcel, false);
   assert.equal(after.ask.patrol.at(-1).stun, 2);
   assert.deepEqual(after.scan.mission.read, ["A"]);
   assert.equal(after.dispatch.departure, 3);

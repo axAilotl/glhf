@@ -557,6 +557,13 @@ export function normalizeMatchTape(raw) {
     const m = s.mission;
     if (s.mode === "drill") {
       check(num(m?.charge, 3) && typeof m.gateOpen === "boolean");
+      if (m.yardAlarm != null)
+        check(
+          !!board.yardSpawns &&
+            num(m.yardAlarm, board.roundCap) &&
+            m.yardAlarm >= 4 &&
+            m.yardAlarm <= s.round + 3,
+        );
       check(
         s.seats.filter((a) => a.parcel).length + Number(!!s.parcel) ===
           Number(m.charge === 3),

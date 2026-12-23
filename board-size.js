@@ -73,6 +73,14 @@ export function arenaGraph(board, bot, blocked = [], team) {
     if (links[n]) near.push(i < area ? i + area : i - area);
     return near.filter((j) => !closed[j]);
   });
+  // The two service entrances at Records Annex only admit incoming patrols.
+  // The fence itself is never an occupiable tile.
+  if (board.mode === "drill" && bot === "Picketer")
+    for (const { from, to } of board.patrolEntries ?? []) {
+      const a = tileIndex(board, from),
+        b = tileIndex(board, to);
+      if (!closed[a] && !closed[b]) edges[a].push(b);
+    }
   const rough = (board.rubble ?? []).filter((p) => stepCost(board, p, bot) > 1);
   if (!rough.length) return { edges, closed, board };
   const cost = new Uint8Array(size).fill(1);

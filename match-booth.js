@@ -1,5 +1,6 @@
 import { floorOf, has } from "./board.js";
 import { presence } from "./modes/zones.js";
+import { cargoNames } from "./modes/scenarios.js";
 
 // Describe a change in the public board. Never quote a player's text, infer
 // intent, or attribute the booth's opinion to a seat.
@@ -99,6 +100,31 @@ export function boothLine(s, before) {
       name + " hands off the flag.",
       "A successful handoff. I should try that with your microphone.",
     );
+  if (e.action === "drop")
+    return line(
+      name + " sets down the " + cargoNames[s.mode] + ".",
+      s.mode === "drill"
+        ? "Easy, Hal. That's the only copy."
+        : "The floor has accepted delivery.",
+    );
+  if (e.action === "use" && previous.gear === "Arc") {
+    const lost = before.seats.filter((a, i) => {
+      const now = s.seats[i];
+      return (a.flag || a.parcel) && !now.flag && !now.parcel && now.hp < a.hp;
+    });
+    if (lost.length)
+      return line(
+        "Arc knocks " +
+          (lost.length > 1
+            ? "both " + cargoNames[s.mode] + "s loose."
+            : "the " +
+              cargoNames[s.mode] +
+              " loose from " +
+              lost[0].name +
+              "."),
+        "That counts as contactless delivery, right?",
+      );
+  }
   if (actor.flag && !previous.flag)
     return line(
       name + " has the flag. No sprinting with that paperwork.",
@@ -137,12 +163,9 @@ export function boothLine(s, before) {
         a.name + " dropped the flag. It's back in play.",
         "That flag is seeing other people now.",
       );
-    if (old.parcel && !a.parcel && s.parcel)
+    if (old.parcel && !a.parcel && (s.parcel || s.mission?.cases?.[a.team]))
       return line(
-        a.name +
-          (s.mode === "drill"
-            ? " dropped the glass records."
-            : " dropped the parcel."),
+        a.name + " dropped the " + cargoNames[s.mode] + ".",
         "I knew that fragile sticker was a dare.",
       );
     if (a.stun && !old.stun)

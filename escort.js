@@ -65,6 +65,7 @@ export function boardBus(s, w) {
   w.aboard = true;
   w.pos = null;
   s.aboard++;
+  if (s.dispatched && s.aboard === 4) s.departure = s.round;
   s.lastEvent.announcement = w.name + " boarded the bus.";
   return true;
 }
@@ -138,8 +139,10 @@ export function escortOptions(s, a, add) {
       add("restart", partner.pos);
 }
 
-// A dispatch fixes departure at the close of the second round after this one.
-export const departureIfDispatched = (s) => Math.min(s.roundCap, s.round + 2);
+// A full bus leaves at this round's close. Otherwise the driver waits up
+// to two more rounds, even if a missing worker has already been lost.
+export const departureIfDispatched = (s) =>
+  s.aboard === 4 ? s.round : Math.min(s.roundCap, s.round + 2);
 // Living workers still off the bus. At departure they are left behind.
 export const offTheBus = (s) => s.workers.filter((w) => w.hp > 0 && !w.aboard);
 

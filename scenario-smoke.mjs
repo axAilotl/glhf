@@ -99,6 +99,35 @@ async function room(mode, n) {
   await snap(mode + "-mobile", true);
   await dimensions(1440, 960);
   v = await send(key, "observe");
+  if (mode === "flights") {
+    // Walk the opening courier to their own depot and use the human control.
+    const seat = v.activeSeat;
+    const direction = seat[0] === "A" ? "east" : "west";
+    const carrier = await send(invites[seat], "play", {
+      revision: v.revision,
+      action: "move_path",
+      steps: [direction, direction],
+    });
+    assert.ok(carrier.seats.find((a) => a.id === seat).parcel);
+    const player = await context.newPage();
+    player.setDefaultTimeout(12000);
+    player.on("pageerror", (e) => errors.push(e.message));
+    try {
+      await player.goto(base + "/multiplayer#" + id + "/" + invites[seat]);
+      const drop = player.getByRole("button", {
+        name: "Drop cargo",
+        exact: true,
+      });
+      await drop.click();
+      await drop.waitFor({ state: "detached" });
+      v = await send(key, "observe");
+      assert.equal(v.lastEvent.action, "drop");
+      assert.deepEqual(v.mission.cases[seat[0]], v.board.depots[seat[0]]);
+      assert.ok(!v.seats.find((a) => a.id === seat).parcel);
+    } finally {
+      await player.close();
+    }
+  }
   while (v.phase === "playing") {
     assert.ok(v.turnIndex < 200);
     v = await send(invites[v.activeSeat], "play", {

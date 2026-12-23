@@ -8,6 +8,7 @@ import "./effort-ui.css";
 const labels = {
   fixture: "Fixed teams",
   ranked: "Ranked",
+  agent: "Agent Elo",
   coop: "Co-op",
   unrated: "Unrated · inactive",
 };

@@ -1,6 +1,6 @@
 import { operationGoals, operationStatus } from "./modes/brief.js";
 import { isCoop, isSquad, isScenario } from "./modes/scenarios.js";
-import { warning } from "./modes/operations.js";
+import { warnings } from "./modes/operations.js";
 import "./highlight-controls.css";
 import { matchOutcome } from "./match-outcome.js";
 import { returnRound } from "./modes/ctf.js";
@@ -103,8 +103,7 @@ export function objectives(s) {
                 ? " · " + g.carrier
                 : ""),
     }));
-    const incoming = warning(s);
-    if (incoming)
+    for (const incoming of warnings(s))
       for (const deck of [0, 1]) {
         const tiles = incoming.sites.filter((p) => floorOf(p) === deck);
         if (tiles.length)
@@ -323,11 +322,13 @@ function patrolPanel(s, follow) {
   const call = s.comms?.findLast((c) => c.channel === "Picket");
   const rule = !patrol.length
     ? "No picketers on foot."
-    : isSquad(s.mode)
-      ? "Picketers pursue couriers across floors at round close, before control is checked. Each bump costs 1 HP."
-      : patrol[0].chaser
-        ? "The Chaser tracks unboxed couriers across floors. After both turns it moves up to 2 tiles. Others move 1. Each bump costs 1 HP."
-        : "After both turns, picketers can move 1 tile and bump a courier or worker for 1 HP.";
+    : s.mode === "drill" && s.board.patrolEntries
+      ? "Picketers cross the east fence in one patrol phase. They pursue the glass carrier first unless hidden or unreachable. Each bump costs 1 HP."
+      : isSquad(s.mode)
+        ? "Picketers pursue couriers across floors at round close, before control is checked. Each bump costs 1 HP."
+        : patrol[0].chaser
+          ? "The Chaser tracks unboxed couriers across floors. After both turns it moves up to 2 tiles. Others move 1. Each bump costs 1 HP."
+          : "After both turns, picketers can move 1 tile and bump a courier or worker for 1 HP.";
   return `<section class="mp-patrol" aria-label="Picketers">
     <div><strong>Picketers · ${patrol.length}</strong>${patrol.length ? "<small>Select to follow</small>" : ""}</div>
     ${

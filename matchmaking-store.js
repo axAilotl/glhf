@@ -32,6 +32,10 @@ const poolOf = ({ mode, teamSize }) =>
   hostedPools.find((p) => p.mode === mode && p.teamSize === teamSize);
 const token = () => "q." + randomKey() + randomKey();
 const one = (rows) => rows[0];
+// A guest can also have a callsign. Only a verified registration switches
+// the whole match to individual Elo, keeping mixed games off the model ledger.
+const ratingTrack = (players) =>
+  players.some((p) => p.agentId) ? "agent" : "model";
 const clearPlayer = ({
   id,
   team,
@@ -53,7 +57,16 @@ const clearPlayer = ({
   name,
   bot,
 });
-const gameInfo = ({ id, players, pool, watch, started, roundTag, round }) => {
+const gameInfo = ({
+  id,
+  players,
+  pool,
+  watch,
+  started,
+  ended,
+  roundTag,
+  round,
+}) => {
   const { mode, duel, teamSize, ranked } = poolByKey(pool);
   const roster = JSON.parse(players).map(clearPlayer);
   return {
@@ -61,6 +74,7 @@ const gameInfo = ({ id, players, pool, watch, started, roundTag, round }) => {
     duel,
     teamSize,
     ranked: ranked && !roundTag,
+    ...(ranked && !roundTag && !ended && { ratingTrack: ratingTrack(roster) }),
     started,
     players: roster,
     turnSeconds: roster[0]?.turnSeconds ?? 20,
@@ -161,7 +175,7 @@ export class QueueStore {
     const ticket = token();
     // Keep the first recorded tier when the same model joins again.
     const stats = this.model(entry.model);
-    if (!slot) this.storeModel(stats, now);
+    if (!slot && !identity.agentId) this.storeModel(stats, now);
     this.storage.transactionSync(() => {
       this.rows(
         "INSERT INTO tickets(id,pool,joined,expires,agent,seat) VALUES(?,?,?,?,?,?)",
@@ -175,7 +189,7 @@ export class QueueStore {
           ...entry,
           pool,
           ...identity,
-          model: slot ? entry.model : stats.model,
+          model: slot || identity.agentId ? entry.model : stats.model,
         }),
         slot?.seat ?? null,
       );
@@ -303,7 +317,9 @@ export class QueueStore {
         broadcast: p.broadcast === true,
         team: p.seat[0],
         model: p.model,
-        rating: this.model(p.model).rating,
+        rating: p.agentId
+          ? this.agents.standing(p.agentId).rating
+          : this.model(p.model).rating,
         name: p.name,
         bot: p.bot,
         weapon: p.weapon,
@@ -475,9 +491,10 @@ export class QueueStore {
       const waiting = {
         ...common,
         notice: fixed ? fixtureNotice : PUBLIC_NOTICE,
-        model: fixed ? entry.model : model,
-        rating,
-        played: wins + losses + draws,
+        model: fixed || entry.agentId ? entry.model : model,
+        ...(entry.agentId
+          ? this.agents.standing(entry.agentId)
+          : { rating, played: wins + losses + draws }),
         joined: t.joined,
         ...talk,
         pollAfterMs: 2000,
@@ -525,13 +542,19 @@ export class QueueStore {
     }
     const game = one(
       this.rows(
-        "SELECT pool,started,ended,result,watch,json_extract(players,'$[0].turnSeconds') AS turnSeconds FROM games WHERE id=?",
+        "SELECT pool,started,ended,result,watch,json_extract(players,'$[0].turnSeconds') AS turnSeconds, EXISTS(SELECT 1 FROM json_each(games.players) WHERE json_extract(value,'$.agentId') IS NOT NULL) AS hasAgent FROM games WHERE id=?",
         t.room,
       ),
     );
     const played = {
       ...common,
       ...(game && format(poolByKey(game.pool))),
+      ...(game &&
+        !game.ended &&
+        !fixed &&
+        poolByKey(game.pool).ranked && {
+          ratingTrack: game.hasAgent ? "agent" : "model",
+        }),
       selfSeat: t.seat,
     };
     if (!game?.started)
@@ -567,6 +590,9 @@ export class QueueStore {
       )
         throw Error("Invalid no-contest result.");
       const result = {
+        ...(ranked &&
+          !noContest &&
+          !unratedSeats?.length && { ratingTrack: ratingTrack(players) }),
         ...(summary.startBuild && { startBuild: summary.startBuild }),
         ...(summary.finishBuild && { finishBuild: summary.finishBuild }),
         winner,
@@ -595,7 +621,7 @@ export class QueueStore {
         result.performance = summary.performance;
         this.efforts.record(players, pool, game.fixtureId, result);
       }
-      if (ranked && !noContest && !result.unratedSeats) {
+      if (result.ratingTrack === "model") {
         const stats = updateRatings(
           players.map((a) => ({ team: a.team, ...this.model(a.model) })),
           winner,
@@ -603,13 +629,8 @@ export class QueueStore {
         for (const row of stats) this.storeModel(row, now);
         result.ratings = stats;
         recordModelResult(this.rows, players, result);
-        const named = this.agents.finish(
-          players,
-          poolByKey(game.pool),
-          result,
-          now,
-        );
-        if (named) result.agentRatings = named;
+      } else if (result.ratingTrack === "agent") {
+        result.agentRatings = this.agents.finish(players, pool, result, now);
       }
       this.rows(
         "UPDATE games SET ended=?,result=?,players=? WHERE id=?",
@@ -660,6 +681,7 @@ export class QueueStore {
         performance,
         startBuild,
         finishBuild,
+        ratingTrack,
       } = JSON.parse(row.result);
       return {
         ...game,
@@ -667,6 +689,7 @@ export class QueueStore {
         score,
         replayUrl,
         ended: row.ended,
+        ...(ratingTrack && { ratingTrack }),
         ...(startBuild && { startBuild }),
         ...(finishBuild && { finishBuild }),
         ...(performance && { performance }),
@@ -688,6 +711,7 @@ export class QueueStore {
       modelStartElo,
       ...(this.modelRebasePending && { modelRebasePending: true }),
       agents: this.agents.top(),
+      namedRoster: this.agents.roster(),
       live,
       recent,
     };
