@@ -1,4 +1,11 @@
-import { Box3, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from "three";
+import {
+  Box3,
+  Mesh,
+  MeshBasicMaterial,
+  SphereGeometry,
+  TorusGeometry,
+  Vector3,
+} from "three";
 import {
   box,
   cyl,
@@ -259,10 +266,26 @@ const skin = new MeshBasicMaterial({
   opacity: 0.3,
   depthWrite: false,
 });
-// The shield around a courier, with two highlights so it reads as a bubble.
-export function bubbleShell(parent) {
+const glint = new MeshBasicMaterial({ color: 0xd9f8ff });
+// One band for each hit point the shield has left, so its strength can be
+// counted from any distance. The last one also has a thinner film.
+const thin = skin.clone();
+thin.opacity = 0.17;
+const hoop = new TorusGeometry(0.69, 0.034, 6, 36).rotateX(Math.PI / 2);
+const bands = [
+  [0.53, 0],
+  [0.53, Math.PI / 2],
+];
+// The shield around a courier, with highlights so it reads as a bubble.
+export function bubbleShell(parent, strength = bands.length) {
   const g = group(parent);
-  const shell = new Mesh(film, skin);
+  const shell = new Mesh(film, strength > 1 ? skin : thin);
+  for (const [y, tilt] of bands.slice(0, strength)) {
+    const band = new Mesh(hoop, glint);
+    band.position.y = y;
+    band.rotation.set(tilt ? 0.42 : -0.3, 0, tilt);
+    g.add(band);
+  }
   shell.position.y = 0.53;
   g.add(shell);
   for (const [x, y, z, w, h] of [
@@ -270,8 +293,8 @@ export function bubbleShell(parent) {
     [-0.45, 0.82, 0.34, 0.07, 0.12],
     [0.42, 0.2, 0.4, 0.1, 0.06],
   ]) {
-    const glint = box(g, 0xffffff, x, y, z, w, h, 0.06, 0.025);
-    glint.castShadow = glint.receiveShadow = false;
+    const shine = box(g, 0xffffff, x, y, z, w, h, 0.06, 0.025);
+    shine.castShadow = shine.receiveShadow = false;
   }
   return g;
 }

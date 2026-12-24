@@ -274,9 +274,9 @@ function judge(b) {
       lead += a - c;
       if (Math.abs(a - c) > 1) throw Error("One team has the longer walk.");
       if (ours.name !== first) continue;
-      if (Math.min(a, c) < opening)
+      if (Math.min(a, c) < opening(b))
         throw Error("The first objective is too close to home.");
-      if (!sameRound(a, c)) throw Error("One team opens a round ahead.");
+      if (!sameRound(b, a, c)) throw Error("One team opens a round ahead.");
     }
     if (Math.abs(lead) > 1) throw Error("One team has the longer walk.");
   }

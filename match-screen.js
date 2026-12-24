@@ -11,7 +11,11 @@ import {
   Route,
   X,
 } from "lucide";
-import { $, icon, safe, modal } from "./ui.js";
+import { boardTargets, pushLabel } from "./board-targets.js";
+import { floorKey } from "./board-guide.js";
+import { throwDamage } from "./catalog.js";
+import { occupied, surface, unitAt } from "./match-world.js";
+import { $, icon, safe, modal, toast } from "./ui.js";
 import { floorOf, same, connectorAt, has } from "./board.js";
 import { beltAt, isRubble, rampTeam } from "./ground.js";
 import { inside } from "./board-size.js";
@@ -27,6 +31,7 @@ import {
   titleBar,
   mission,
   activeLabel,
+  showProgress,
   syncPlayback,
   endControls,
   caption,
@@ -34,8 +39,12 @@ import {
   badge,
 } from "./match-hud.js";
 import { single, controls, createChat, actionName } from "./match-controls.js";
+import { noTargets } from "./gear-status.js";
 import { createResults } from "./match-result.js";
+import { matchCamera } from "./match-camera.js";
 import { matchEffects } from "./match-sound.js";
+import { asShown } from "./match-vitals.js";
+import { returnNote } from "./match-return.js";
 import "./match-screen.css";
 
 // Spectators and replays open on both floors. A player opens on their own floor
@@ -127,6 +136,7 @@ function createScreen(initial) {
     me,
     pins,
     canMove,
+    choices = [],
     aim,
     ping,
     sprint,
@@ -136,6 +146,7 @@ function createScreen(initial) {
     point,
     cancelSweep,
     press,
+    health,
     manualDeck = false;
   let floor =
     initial.board.floors > 1 && (!initial.selfSeat || savedFloors() === BOTH)
@@ -146,18 +157,33 @@ function createScreen(initial) {
     if (floor !== BOTH) floor = floorOf(p);
   };
   const results = createResults();
-  const viewport = createViewport($("#mp-board"), initial.board, {
-    inspect,
-    hover,
-    focusChanged: (id) => {
-      follow = id;
+  const viewport = createViewport(
+    $("#mp-board"),
+    initial.board,
+    {
+      inspect,
+      hover,
+      focusChanged: (id) => {
+        follow = id;
+      },
+      stepped(before, after) {
+        const { hurry, tempo, slow } = api.replay ?? {};
+        // Footsteps would rattle. Every play worth hearing has its full time.
+        if (!hurry) matchEffects(before, after, 0, tempo, slow);
+        if (!after.selfSeat) chat.stepped(before, after);
+      },
+      // Watching a broadcast, the panel pays out a hit when the board does. An
+      // instant replay doesn't take it back.
+      showed(run, clock) {
+        const { cue, again } = api.replay ?? {};
+        if (cue && !again) panel(asShown(state, run, clock, cue.at));
+      },
+      settled: () => results.settled(state, api),
+      grabbed: () => broadcast.release(),
     },
-    stepped(before, after) {
-      matchEffects(before, after);
-      if (!after.selfSeat) chat.stepped(before, after);
-    },
-    settled: () => results.settled(state, api),
-  });
+    { watching: !initial.selfSeat },
+  );
+  const broadcast = matchCamera(viewport, main);
   const chat = createChat({
     send: (args) => api.say(args),
     ping: (p) => {
@@ -168,10 +194,28 @@ function createScreen(initial) {
     mute: refreshMessages,
     focus: (at) => center(at),
   });
-  const interval = setInterval(() => clock(state), 210);
+  const interval = setInterval(() => {
+    clock(state);
+    if (api.replay) showProgress($("#mp-playback"), api.replay);
+  }, 210);
   const routes = () => (canMove && !aim && !ping ? state.options.routes : []);
-  const targets = () =>
-    aim && canMove ? (state.options.targets[aim] ?? []) : [];
+  const choicesFor = (key) =>
+    boardTargets(me, state.options, occupied(state), key);
+  const choiceAt = (p) => choices.find((c) => same(c.at, p));
+  const targets = () => choices.map((c) => c.at);
+  const choiceLabel = (choice) => {
+    if (!choice) return "";
+    if (choice.action === "throw") {
+      const landing = surface(state, choice.at);
+      const hit = unitAt(state, landing);
+      const drop = same(landing, choice.at) ? "" : " · ↓ L0";
+      const effect = hit
+        ? pushLabel(state.board, me.pos, landing) + " · both"
+        : "passenger";
+      return `Throw${drop} · ${effect} −${throwDamage} HP`;
+    }
+    return actionName(me, choice.action);
+  };
   const routeAt = (p) => routes().find((r) => same(r.to, p));
   const cost = (r) => routeText(me, r);
   function submit(args) {
@@ -193,6 +237,7 @@ function createScreen(initial) {
   }
   function center(at, id) {
     if (!at) return;
+    broadcast.release();
     if (id || api.replay) manualDeck = !id;
     goTo(at);
     viewport.lookAt(at, id);
@@ -200,9 +245,7 @@ function createScreen(initial) {
   }
   function tip(p) {
     const b = state.board;
-    const unit = [...state.seats, ...state.workers, ...state.patrol].find((a) =>
-      same(p, a.pos),
-    );
+    const unit = unitAt(state, p);
     const link = connectorAt(b, p),
       owner = rampTeam(b, p),
       belt = beltAt(b, p),
@@ -214,13 +257,16 @@ function createScreen(initial) {
     return [
       marker?.label ?? b.landmarks.find((l) => same(l.at, p))?.name,
       unit
-        ? (unit.kind === "picketer" ? patrolLabel(state, unit) : unit.name) +
+        ? (unit.kind === "picketer"
+            ? patrolLabel(state, unit)
+            : (unit.name ?? "Double")) +
           " · " +
           unit.hp +
           " HP"
         : "",
       link ? linkLabels[link] : owner ? "Team " + owner + " ramp" : "",
       belt ? "Belt " + belt : isRubble(b, p) ? "Rubble" : "",
+      has(b.fence ?? [], p) ? "Chain link · blocks walking" : "",
       crate >= 0 ? "Crate · " + state.crateHP[crate] + " HP" : "",
       has(state.pickups, p)
         ? "Box"
@@ -239,11 +285,9 @@ function createScreen(initial) {
   }
   // A Mortar hits more than the tile it is aimed at, so show that first.
   const shellAt = (p) =>
-    aim === "use" && me.gear === "Mortar" && p && has(targets(), p)
-      ? shell(p)
-      : null;
+    choiceAt(p)?.action === "use" && me.gear === "Mortar" ? shell(p) : null;
   // What a tap on a tile would do now.
-  const acts = (p) => !!ping || (aim ? has(targets(), p) : !!routeAt(p));
+  const acts = (p) => !!ping || !!choiceAt(p) || !!routeAt(p);
   // Two floors can share a spot on screen. Take the tile that does something,
   // then one with something on it, then the floor being played on.
   function meant(tiles) {
@@ -256,6 +300,7 @@ function createScreen(initial) {
   function hover(tiles) {
     if (selected || offered) return;
     const [p, other] = meant(tiles);
+    viewport.highlightGrid(other ? null : p);
     if (other) {
       viewport.highlight(null);
       $("#mp-hint").textContent =
@@ -273,7 +318,14 @@ function createScreen(initial) {
         : "";
     const label =
       p && inside(state.board, p)
-        ? [tileName(p), r ? cost(r) : "", mark ? areaText(mark) : "", tip(p)]
+        ? [
+            tileName(p),
+            r
+              ? cost(r)
+              : choiceLabel(choiceAt(p)) || (aim ? "Out of range" : ""),
+            mark ? areaText(mark) : "",
+            tip(p),
+          ]
             .filter(Boolean)
             .join(" · ")
         : contextual;
@@ -291,7 +343,9 @@ function createScreen(initial) {
       const r = !ping && !aim && routeAt(p);
       button.textContent =
         tileName(p) +
-        (r ? " · " + (r.sprint ? "Sprint" : "Walk") : ping ? " · " + ping : "");
+        (r
+          ? " · " + (r.sprint ? "Sprint" : "Walk")
+          : " · " + (ping || choiceLabel(choiceAt(p))));
       button.onpointerdown = (e) => e.preventDefault();
       button.onpointerenter = () => viewport.highlight(r || null);
       button.onclick = () => inspect([p], pointer);
@@ -336,10 +390,11 @@ function createScreen(initial) {
       paint();
       return api.say({ channel: "Team", ping: call, at: p });
     }
-    if (aim && has(targets(), p)) {
+    const choice = choiceAt(p);
+    if (choice) {
       if (shellAt(p) && pointer !== "mouse" && !same(selected, p))
         return previewShell(p);
-      return submit({ action: aim, target: p });
+      return submit({ action: choice.action, target: choice.target });
     }
     const r = routeAt(p);
     if (r) {
@@ -355,20 +410,37 @@ function createScreen(initial) {
     if (!r || (r.sprint && !shift && !sprint && !me.sprintLeft)) return;
     submit({ action: "move_path", steps: [dir], allowSprint: r.sprint });
   }
+  function focusTargets(options) {
+    if (options.length && !options.some(({ at }) => floorOf(at) === floor))
+      goTo(options[0].at);
+  }
   function action(key) {
     const t = state.options?.targets[key];
-    if (!t?.length) return;
-    if (key === "accept") return submit({ action: key, accept: !me.accept });
-    if (t.length === 1) return submit({ action: key, target: t[0] });
+    if (key === "accept" && t)
+      return submit({ action: key, accept: !me.accept });
+    if (!canMove || (key !== "gear" && !t?.length)) return;
+    if (
+      t?.length === 1 &&
+      (same(t[0], me.pos) ||
+        !["use", "use_utility", "throw", "jump", "grapple", "trample"].includes(
+          key,
+        ))
+    )
+      return submit({ action: key, target: t[0] });
+    const options = choicesFor(key);
+    if (!options.length)
+      return toast(
+        noTargets(state.options, key === "gear" ? "use" : key) + ".",
+      );
     ping = null;
     aim = aim === key ? null : key;
-    if (aim && !t.some((p) => floorOf(p) === floor)) goTo(t[0]);
+    if (aim) focusTargets(options);
     paint();
   }
   function deckBar() {
     const both =
       state.board.floors > 1
-        ? `<button data-deck="${BOTH}" aria-pressed="${floor === BOTH}" title="Show both floors">Both</button>`
+        ? `<button data-deck="${BOTH}" aria-pressed="${floor === BOTH}" aria-keyshortcuts="2" title="Show both floors [2]">Both</button>`
         : "";
     return (
       both +
@@ -379,8 +451,8 @@ function createScreen(initial) {
           const enemies = state.patrol.filter(
             (u) => u.pos && u.hp && floorOf(u.pos) === z,
           ).length;
-          const count = targets().filter((p) => floorOf(p) === z).length;
-          return `<button data-deck="${z}" aria-pressed="${floor === z}">${icon(Layers)}L${z}
+          const count = aim && targets().filter((p) => floorOf(p) === z).length;
+          return `<button data-deck="${z}" aria-keyshortcuts="${z}" title="Focus L${z} [${z}]" aria-pressed="${floor === z}">${icon(Layers)}L${z}
       ${enemies ? `<span class="mp-enemy-count" title="${enemies} picketers" aria-label="${enemies} picketers">!${enemies}</span>` : ""}
       ${count ? "<b>" + count + " targets</b>" : here.map((a) => badge(a.id)).join("")}
       </button>`;
@@ -394,13 +466,13 @@ function createScreen(initial) {
         ? ""
         : `<button title="Follow the active seat" id="mp-follow" aria-pressed="${follow === "active"}">${icon(Radio)}${follow ? "Following " + (follow === "active" ? "turn" : safe(actor(state, follow)?.chaser ? "Chaser" : follow)) : "Follow turn"}</button>`;
     if (aim || ping)
-      return `<b>${ping || actionName(me, aim)} · ${aim === "use" && ["Flamer", "Mortar"].includes(me.gear) ? "choose a tile, occupied or empty" : "choose a tile"}</b>
+      return `<b>${ping || actionName(me, aim)} · ${ping ? "Pick a tile" : "Pick a red tile"}</b>
       ${
         aim
           ? `<select aria-label="Choose target" id="mp-target"><option value="">${targets().length} targets</option>${targets()
               .map(
                 (p, i) =>
-                  `<option value="${i}">${tileName(p)} ${safe(tip(p))}</option>`,
+                  `<option value="${i}">${tileName(p)} · ${safe(choiceLabel(choices[i]))} ${safe(tip(p))}</option>`,
               )
               .join("")}</select>`
           : ""
@@ -411,8 +483,27 @@ function createScreen(initial) {
     return `${canMove ? routeKey({ ...me, sprintEnabled: true, sprintReason: state.options.sprintReason }) + '<button id="mp-route" aria-label="Preview routes">' + icon(Route) + "Routes</button>" : "<span>Drag to rotate · Shift-drag to pan · Pinch to zoom</span>"}${focus}`;
   }
   function report() {
-    const e = state.lastEvent;
-    return `<small>Match feed</small><p>${safe(caption(state))}</p>${me && e?.note ? "<p>" + safe(e.note) + "</p>" : ""}${e?.announcement ? "<b>" + safe(e.announcement) + "</b>" : ""}`;
+    const e = state.lastEvent,
+      back = returnNote(state, tileName);
+    return `<small>Match feed</small><p>${safe(caption(state))}</p>${back ? "<p>" + safe(back) + "</p>" : ""}${me && e?.note ? "<p>" + safe(e.note) + "</p>" : ""}${e?.announcement ? "<b>" + safe(e.announcement) + "</b>" : ""}`;
+  }
+  // Everything on the page that tells who is still up, and who has won.
+  function panel(s) {
+    const now = [...s.seats, ...s.patrol].map((u) => [u.hp, u.shieldHP]);
+    const known = now.join() + s.phase;
+    if (known === health) return;
+    if (!health?.endsWith(s.phase)) goals(s);
+    health = known;
+    $("#mp-head").innerHTML = titleBar(s, api.replay);
+    $("#mp-roster").innerHTML = activeLabel(s, follow);
+  }
+  function goals(s) {
+    const briefOpen = $("#mp-objectives details")?.open;
+    $("#mp-objectives").innerHTML =
+      mission(s, pins) +
+      (s.brief
+        ? `<details ${briefOpen ? "open" : ""}><summary>Public brief</summary><p>${safe(s.brief)}</p></details>`
+        : "");
   }
   function paint(frames) {
     const replay = api.replay;
@@ -422,19 +513,18 @@ function createScreen(initial) {
       state.phase === "playing" &&
       state.activeSeat === me.id &&
       !replay;
-    if (!canMove || !targets().length) aim = null;
+    if (!canMove) aim = null;
+    choices = canMove && !ping ? choicesFor(aim) : [];
+    if (aim && !choices.length) {
+      aim = null;
+      choices = choicesFor(null);
+    }
     pins = objectives(state);
     selected = null;
     offered = false;
-    $("#mp-head").innerHTML = titleBar(state, replay);
+    health = null;
+    panel(state);
     clock(state);
-    const briefOpen = $("#mp-objectives details")?.open;
-    $("#mp-objectives").innerHTML =
-      mission(state, pins) +
-      (state.brief
-        ? `<details ${briefOpen ? "open" : ""}><summary>Public brief</summary><p>${safe(state.brief)}</p></details>`
-        : "");
-    $("#mp-roster").innerHTML = activeLabel(state, follow);
     $("#mp-command").innerHTML = controls(state, {
       canMove,
       sprint,
@@ -466,9 +556,9 @@ function createScreen(initial) {
       $("#mp-target").onchange = (e) => {
         const i = e.target.value;
         if (i === "") return preview(null);
-        const target = targets()[Number(i)];
-        if (shellAt(target)) previewShell(target);
-        else submit({ action: aim, target });
+        const { action, at, target } = choices[Number(i)];
+        if (shellAt(at)) previewShell(at);
+        else submit({ action, target });
       };
     viewport.update(state, {
       floor,
@@ -478,7 +568,8 @@ function createScreen(initial) {
       routes: routes(),
       targets: targets(),
       frames,
-      speed: replay?.speed ?? 1,
+      speed: replay?.tempo ?? 1,
+      slow: replay?.slow,
     });
     if (aim || ping) hover([]);
   }
@@ -486,6 +577,8 @@ function createScreen(initial) {
     const b = e.target.closest("button");
     if (!b || b.disabled) return;
     const d = b.dataset;
+    if (d.camera != null || d.deck != null || d.follow || b.id === "mp-follow")
+      broadcast.release();
     if (d.matchTool === "results") return results.show(state, api);
     if (d.matchTool) return api[d.matchTool]();
     if (d.camera != null) {
@@ -526,6 +619,7 @@ function createScreen(initial) {
     if (r) {
       if (d.step) return r.step(Number(d.step));
       if (d.seek != null) return r.seek(Number(d.seek));
+      if (d.view) return r.watchAs(d.view);
       if (b.id === "mp-toggle") return r.toggle();
       if (b.id === "mp-rate") return r.rate(r.speed >= 4 ? 0.5 : r.speed * 2);
     }
@@ -557,6 +651,7 @@ function createScreen(initial) {
       e.target.closest("input,textarea,select,[contenteditable]")
     )
       return;
+    if (floorKey(e)) return;
     if (e.key === "Escape") {
       aim = ping = null;
       paint();
@@ -657,7 +752,7 @@ function createScreen(initial) {
     const { replay } = callbacks;
     point =
       replay && playPoint(next, replay.clip && replay.index === replay.start);
-    if (!state && replay?.clip && point) {
+    if (!state && replay?.clip && point && !replay.cue) {
       viewport.lookAt(point, "active");
       cancelSweep = cameraSweep(viewport.rotate);
     }
@@ -684,6 +779,20 @@ function createScreen(initial) {
       if (tracked?.pos) goTo(tracked.pos);
       else if (follow !== "active") viewport.lookAt(null);
     }
+    if (
+      !replay &&
+      me &&
+      changedFrame &&
+      !changed &&
+      state.lastEvent?.action === "swap" &&
+      state.lastEvent.seat === me.id
+    ) {
+      ping = null;
+      const options = choicesFor("gear");
+      aim = options.length ? "gear" : null;
+      focusTargets(options);
+    }
+    broadcast.direct(replay);
     paint(callbacks.frames ?? (callbacks.replay?.animated ? [next] : []));
   }
   const stopSweep = () => cancelSweep?.();

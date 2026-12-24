@@ -335,6 +335,68 @@
   font-size: 15px;
   margin-top: 8px;
 }
+#roster-link[hidden],
+#roster[hidden] {
+  display: none;
+}
+#roster {
+  scroll-margin-top: 24px;
+  margin-block: 36px;
+}
+#roster .agents-heading {
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 2px solid var(--ink);
+}
+#season-search {
+  width: min(100%, 285px);
+  padding: 10px 12px;
+  border: 1px solid #c4c4bc;
+  border-radius: 7px;
+  font: inherit;
+}
+#roster p {
+  margin-block: 12px 18px;
+}
+#season-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 305px), 1fr));
+  gap: 0 24px;
+}
+#season-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+#season-list li > :last-child {
+  text-align: right;
+}
+#season-list a {
+  font-size: 18px;
+  font-weight: 700;
+}
+#season-list span {
+  display: block;
+  color: #595b54;
+  font-size: 14px;
+  margin-top: 3px;
+}
+#season-list small {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+#season-list .season-debut {
+  background: #ffe5d4;
+  padding-inline: 12px;
+}
 .agents-private {
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -446,6 +508,12 @@
   }
   .agents-updates {
     gap: 0;
+  }
+  .agent-broadcasts .agents-heading {
+    flex-wrap: wrap;
+  }
+  .agents-heading:has(.results-button) h2 {
+    width: 100%;
   }
   .agents-heading small {
     font-size: 10px;

@@ -92,11 +92,13 @@ function chase(s, u, graph, order) {
       if (steps < 0) continue;
       const decoy = target.kind === "double";
       if (decoy && steps > 3) continue;
-      // A decoy or an immediate bump outranks any radio instruction.
+      // A reachable glass carrier outranks even a free bump or a decoy.
+      // Last Bus radio orders still defer to both.
       const requested =
         (order === "carrier" && target.parcel) ||
         (order === "convoy" && s.workers.some((w) => w.leader === target.id));
-      const priority = decoy ? 3 : !steps ? 2 : requested ? 1 : 0;
+      const glass = s.mode === "drill" && target.parcel;
+      const priority = glass ? 4 : decoy ? 3 : !steps ? 2 : requested ? 1 : 0;
       if (
         !best ||
         priority > best.priority ||
@@ -113,8 +115,11 @@ function chase(s, u, graph, order) {
 }
 
 function walk(s, u, path) {
+  let steps = 2;
   for (const to of path) {
-    if (!open(s, to)) break;
+    // Crossing the east fence takes the whole patrol phase.
+    steps -= distance(u.pos, to);
+    if (steps < 0 || !open(s, to)) break;
     u.pos = to;
     u.path.push(to);
     contact(s, u);
@@ -197,11 +202,11 @@ function bump(s, u, victim) {
   );
 }
 
-// One shared patrol phase after both couriers act. Keep the actual route
+// One shared patrol phase after the squad acts. Keep the actual route
 // and impacts on the frame so a replay never has to rerun pathfinding.
 export function patrolRound(s, order = "patrol") {
   if (!s.patrol.length) return;
-  const b = { ...s.board, crates: s.crates };
+  const b = { ...s.board, crates: s.crates, gateOpen: s.mission?.gateOpen };
   const graph = arenaGraph(b, "Picketer");
   const solid = new Set(
     [...b.walls, ...b.voids, ...b.crates].map((p) => tileIndex(b, p)),

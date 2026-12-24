@@ -5,62 +5,7 @@ import { landsAt } from "./effect-timing.js";
 import { hostModel } from "./host-models.js";
 import { performer, poseOf, reactions, roles } from "./host-moves.js";
 import { loudness } from "./lip-sync.js";
-import { expireTurn, lobbyState, seatRequest } from "./match-room.js";
-
-// A real room on an empty floor, with every frame a viewer would see.
-function match(mode, kit, stage) {
-  const room = lobbyState({ hostSeat: null, generate: { mode }, opener: "A" });
-  for (const { id } of room.state.seats) {
-    if (id === "A1" && kit)
-      seatRequest(room, id, false, "loadout", {
-        revision: room.revision,
-        bot: "Otto",
-        weapon: "Glock",
-        utility: "Bubble",
-        ...kit,
-      });
-    seatRequest(room, id, false, "ready", { revision: room.revision });
-  }
-  seatRequest(room, "host", false, "launch", { revision: room.revision });
-  const s = room.state;
-  s.board = { ...s.board, walls: [], voids: [], crates: [], props: [] };
-  Object.assign(s, {
-    crates: [],
-    crateHP: [],
-    pickups: [],
-    repairs: [],
-    boosts: [],
-    ammoPacks: [],
-  });
-  for (const u of s.patrol) u.pos = null;
-  stage(s, Object.fromEntries(s.seats.map((a) => [a.id, a])));
-  const frame = () => ({
-    ...room.state,
-    runId: room.runId,
-    seq: room.state.lastEvent?.seq ?? 0,
-  });
-  const m = { room, last: frame() };
-  const after = (change) => {
-    const before = m.last;
-    change();
-    m.last = frame();
-    return [before, m.last];
-  };
-  m.play = (action, target) =>
-    after(() =>
-      seatRequest(room, room.state.activeSeat, false, "play", {
-        action,
-        target,
-        revision: room.revision,
-      }),
-    );
-  m.expire = () => after(() => expireTurn(room, room.deadline));
-  return m;
-}
-const put = (seats, where) => {
-  for (const [id, pos] of Object.entries(where)) seats[id].pos = pos;
-};
-const apart = { A1: [5, 5], B1: [8, 5], A2: [1, 1], B2: [1, 10] };
+import { apart, match, put } from "./test-room.js";
 
 test("a knock-out gets a big reaction, as the blow connects", () => {
   const m = match("hill", { weapon: "Boomer" }, (s, seats) => {
@@ -108,6 +53,42 @@ test("running out of time is no play, and two dull rounds bore them", () => {
   while (m.room.state.round < 3) seen.push(eye.step(...m.play("wait"))?.play);
   assert.equal(seen.at(-1), "Quiet");
   assert.equal(seen.filter((p) => p === "Quiet").length, 1);
+});
+
+test("the big moments of the hosted scenarios get a reaction too", () => {
+  const seen = (mode, stage, end) => {
+    const m = match(mode, null, (s, seats) => {
+      for (const a of s.seats) a.hp = a.maxHP = 99;
+      stage(s, seats);
+    });
+    const plays = [];
+    while (!end(m.room.state)) {
+      for (const u of m.room.state.patrol) u.pos = null;
+      plays.push(reactionTo(...m.play("wait"))?.play);
+    }
+    return plays;
+  };
+  const drill = seen(
+    "drill",
+    (s, { A1, A2 }) => ([A1.pos, A2.pos] = s.board.plates),
+    (s) => s.mission.charge === 3,
+  );
+  assert.equal(drill.at(-1), "Unlock");
+  const overtime = seen(
+    "overtime",
+    (s, { A1 }) => (A1.pos = s.board.zones[0].tiles[4]),
+    (s) => s.mission.cleared === 1,
+  );
+  assert.equal(overtime.at(-1), "Wave clear");
+  const flights = seen(
+    "flights",
+    (s, { A1 }) => {
+      A1.parcel = true;
+      A1.pos = s.board.gates[s.flightPlan[0].gate].tiles[0];
+    },
+    (s) => s.mission.flight === 1,
+  );
+  assert.equal(flights.at(-1), "Departure");
 });
 
 test("every play names a reaction both hosts have, and none goes unused", () => {

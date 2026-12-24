@@ -18,21 +18,29 @@ import {
   makeArena,
   normalizeArena,
   generator,
+  newMap,
   recipes,
   themes,
   modes,
 } from "./arenas.js";
+import { clockVersion } from "./arena-clock.js";
 import { atFloor, floorOf, same } from "./board.js";
 import { groundTiles } from "./ground.js";
 import { priceArena } from "./route-budget.js";
-import { roomId, lockAt, lockedRooms, sizeTitles } from "./foundry/recipes.js";
+import {
+  lockAt,
+  lockedRooms,
+  presetMap,
+  roomId,
+  sizeTitles,
+} from "./foundry/recipes.js";
 import { convertMode } from "./foundry/convert.js";
 import { palette, paint, toggleRoom, cellsFor } from "./foundry/paint.js";
 import { downloadMap, readMapFile } from "./map-file.js";
 import "./foundry.css";
 
 const savedKey = "glhf-arenas-1";
-function library() {
+export function savedArenas() {
   try {
     const saved = JSON.parse(localStorage.getItem(savedKey) || "[]");
     return Array.isArray(saved) ? saved : [];
@@ -65,7 +73,12 @@ const recipeList = Object.fromEntries(
   Object.entries(recipes).map(([k, v]) => [k, v.title]),
 );
 // Seeds from before the current generator still rebuild the same map.
-const generators = { [generator]: "Current", 3: "Version 3", 2: "Original" };
+const generators = {
+  [generator]: "Current",
+  4: "Version 4",
+  3: "Version 3",
+  2: "Original",
+};
 
 export function openFoundry(initial, onUse, onShare) {
   let b = initial ? normalizeArena(initial) : makeArena(),
@@ -162,7 +175,7 @@ export function openFoundry(initial, onUse, onShare) {
   el("use").hidden = !onUse;
   el("share").hidden = !onShare;
   function savedOptions() {
-    const entries = library();
+    const entries = savedArenas();
     el("saved").innerHTML = entries.length
       ? options(entries.map((b) => b.title))
       : choices(["Saved arenas"]);
@@ -215,8 +228,8 @@ export function openFoundry(initial, onUse, onShare) {
     const recipe = value("recipe"),
       mode = value("mode");
     const opts = preset
-      ? { recipe, mode, seed: 1 }
-      : {
+      ? presetMap(recipe, mode)
+      : newMap({
           recipe,
           mode,
           size: value("size"),
@@ -231,7 +244,7 @@ export function openFoundry(initial, onUse, onShare) {
               : crypto.getRandomValues(new Uint32Array(1))[0],
           locks: keep ? b.locks : [],
           base: keep ? b : undefined,
-        };
+        });
     let next;
     try {
       next = makeArena(opts);
@@ -254,7 +267,7 @@ export function openFoundry(initial, onUse, onShare) {
   }
   function convert() {
     const cleared = groundTiles(b).length;
-    replace(convertMode(b, value("convert")));
+    replace(convertMode(b, value("convert"), clockVersion));
     status(
       "Converted to " +
         modes[b.mode] +
@@ -315,7 +328,7 @@ export function openFoundry(initial, onUse, onShare) {
                 b.price.legs[0] +
                 " rounds &nbsp; Rotation · " +
                 b.price.legs[1];
-      hint.innerHTML = `<strong>${b.roundCap} rounds</strong><p>${turns} turns · up to ${matchMinutes(b.roundCap, n, n)} min with agents</p><div>${cost}</div><small>${b.hash.slice(0, 8)} · ${b.width} × ${b.height} × 2</small>`;
+      hint.innerHTML = `<strong>${b.roundCap} rounds</strong><p>${turns} turns · up to ${matchMinutes(b.roundCap, n)} min at the default clock</p><div>${cost}</div><small>${b.hash.slice(0, 8)} · ${b.width} × ${b.height} × 2</small>`;
     } else hint.textContent = issue.message;
     hint.classList.toggle("bad", !valid);
     el("details").hidden = !routes || !valid;
@@ -550,14 +563,14 @@ export function openFoundry(initial, onUse, onShare) {
   };
   el("bot").onchange = draw;
   click("save", () => {
-    const next = [valid, ...library().filter((v) => v.hash !== valid.hash)];
+    const next = [valid, ...savedArenas().filter((v) => v.hash !== valid.hash)];
     writeLibrary(next);
     savedOptions();
     status("Saved in this browser. Sharing is optional.");
   });
-  click("load", () => replace(normalizeArena(library()[+value("saved")])));
+  click("load", () => replace(normalizeArena(savedArenas()[+value("saved")])));
   click("delete", () => {
-    const list = library(),
+    const list = savedArenas(),
       n = +value("saved");
     if (confirm("Remove " + list[n].title + " from this browser?")) {
       list.splice(n, 1);

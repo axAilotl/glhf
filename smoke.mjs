@@ -46,7 +46,7 @@ try {
   await p.click("#brief");
   await p.fill("#prompt textarea", "Stay quiet. Deliver the parcel.");
   await p.click("#prompt button");
-  await p.selectOption("select", "Ghost");
+  await p.selectOption("#mission-mode", "Ghost");
   await p.click("#link");
   const url = new URL(
     await p
@@ -164,11 +164,16 @@ try {
   await p.click('[data-map="Burger Borough"]');
   await p.click('[data-value="Otto"]');
   await p.click('[data-value="Portal"]');
-  await p.selectOption("select", "Delivery");
+  await p.selectOption("#mission-mode", "Delivery");
   await p.click("#go");
   await p.keyboard.press("w");
   await p.keyboard.press("e");
-  await p.locator("[data-exit]").filter({ hasText: "2, 9" }).click();
+  assert.equal(await p.locator("dialog[open]").count(), 0);
+  const portal = await p.locator('[data-board-target="2,9"]').boundingBox();
+  await p.mouse.click(
+    portal.x + portal.width / 2,
+    portal.y + portal.height / 2,
+  );
   await p.getByText(/crossed one wall/).waitFor();
   await p.keyboard.press("x");
   await p.getByText(/6\/6 ammo/).waitFor();

@@ -1,8 +1,9 @@
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { talkInvite } from "./agent-radio.js";
 import { anyKit, seatKit } from "./any-kit.js";
 import { memoryStorage } from "./test-storage.js";
+import { openArena } from "./test-worker.js";
 import { QueueStore, leaseMs } from "./matchmaking-store.js";
 import { publicLobby } from "./agent-games.js";
 import { chatGapMs } from "./lobby-chat.js";
@@ -16,9 +17,14 @@ import {
   kitMs,
   lobbyUnits,
   partyHoldMs,
+  wayIn,
 } from "./open-lobby.js";
 
-const kit = (bot = anyKit.bot) => ({ ...anyKit, bot });
+const kit = (bot = anyKit.bot, weapon = anyKit.weapon) => ({
+  ...anyKit,
+  bot,
+  weapon,
+});
 const entry = (name, extra = {}) =>
   lobbyEntry({
     name,
@@ -66,6 +72,10 @@ test("six players who just join get one 3v3 at once, then choose their own kits"
     /no default kit.*unknown: weapon, utility[^]*Values for weapon/,
   );
   assert.throws(() => q.choose(tickets[0], { keep: true }, 11), /no kit yet/);
+  assert.throws(
+    () => q.choose(tickets[0], { keep: false, ...kit("Dusty", "Glock") }, 11),
+    /For a new kit leave keep out/,
+  );
   for (const id of tickets.slice(0, 5)) q.choose(id, own(q, id, 12), 12);
   assert.deepEqual(q.advance(12), []);
   // The step, the draw and every choice survive a restart.
@@ -74,7 +84,7 @@ test("six players who just join get one 3v3 at once, then choose their own kits"
   assert.equal(again.selfSeat, views[1].selfSeat);
   assert.equal(again.boardHash, boardHash);
   assert.ok(again.ready);
-  q.choose(tickets[5], kit("Tread"), 14);
+  q.choose(tickets[5], kit("Tread", "Arc"), 14);
   const [game] = q.advance(14);
   assert.equal(game.players.length, 6);
   const { room } = publicLobby(game);
@@ -106,6 +116,35 @@ test("five players make a 2v2 after the window and the fifth gets an honest stat
     last.note,
     /Nobody else is waiting at low effort. A match of 2 needs 1 more player\./,
   );
+});
+
+test("the third in line hears what a fourth player changes, and it comes true", (t) => {
+  const q = open(t);
+  const tickets = names(3).map((n, i) => join(q, n, i + 1));
+  poll(q, tickets, 10);
+  const { note, gathering } = q.status(tickets[2], 10);
+  assert.equal(gathering, null);
+  assert.equal(
+    note,
+    "The players ahead of you fill the next match. With 1 more player it is a match of 4 and you are in it. Otherwise you move up when it starts.",
+  );
+  tickets.push(join(q, "P4", 11));
+  poll(q, tickets, 11);
+  assert.equal(q.status(tickets[2], 11).gathering.size, 4);
+  poll(q, tickets, 10 + gatherMs);
+  assert.deepEqual(statuses(q, tickets, 10 + gatherMs), Array(4).fill("kit"));
+});
+
+test("a party nobody new can bring in is promised nothing", () => {
+  const unit = (n, party) =>
+    Array.from({ length: n }, (_, i) => ({ ticket: party + i }));
+  // The two pairs ahead fill a 2v2, and two singles would join them in a 3v3.
+  const pairs = ["a", "b", "c"].map((party) => unit(2, party));
+  assert.equal(wayIn(pairs, "c0"), undefined);
+  assert.deepEqual(wayIn([unit(1, "a"), unit(1, "b"), unit(1, "c")], "c0"), {
+    missing: 1,
+    size: 4,
+  });
 });
 
 test("the alarm alone closes a window and a later arrival never restarts it", (t) => {
@@ -267,13 +306,29 @@ test("a no-show loses only their own place, to the next waiting player", (t) => 
   poll(q, [next], 10 + kitMs);
   const gone = q.status(tickets[0], 10 + kitMs);
   assert.equal(gone.status, "dropped");
-  assert.match(gone.reason, /No kit/);
+  assert.equal(
+    gone.reason,
+    "You had no kit when the 60-second kit window closed, so you lost your place in this match.",
+  );
+  assert.throws(
+    () => q.say(tickets[0], { channel: "All", text: "hi" }, 10 + kitMs),
+    /lost your place in this match\. Call join_lobby/,
+  );
   const sub = q.status(next, 10 + kitMs);
   assert.equal(sub.status, "kit");
   assert.equal(sub.selfSeat, seat);
   assert.equal(sub.msLeft, kitMs);
-  assert.ok(q.status(tickets[1], 10 + kitMs).ready);
-  q.choose(next, kit("Reboot"), 11 + kitMs);
+  assert.equal(sub.drawChange, undefined);
+  // Everyone still in the draw hears it once, in their next reply.
+  const stay = q.status(tickets[1], 10 + kitMs);
+  assert.ok(stay.ready);
+  assert.equal(
+    q.told(stay).drawChange,
+    `${seat} (P0) had no kit at the deadline and lost the place. A player waiting in the lobby took the place. The draw stands. You keep your seat and any kit you chose, and everyone has 60 seconds again.`,
+  );
+  assert.equal(q.status(tickets[1], 10 + kitMs).drawChange, undefined);
+  assert.ok(q.status(tickets[2], 10 + kitMs).drawChange);
+  q.choose(next, kit("Reboot", "Arc"), 11 + kitMs);
   const [game] = q.advance(11 + kitMs);
   assert.equal(game.players.length, 6);
   assert.ok(game.players.some((p) => p.name === "Next"));
@@ -287,6 +342,7 @@ test("without a substitute the rest re-form at once and keep their place in line
   poll(q, tickets, 10);
   for (const id of tickets.slice(1)) q.choose(id, own(q, id, 11), 11);
   const { bot } = q.status(tickets[1], 11).kit;
+  const seat = q.status(tickets[0], 11).selfSeat;
   const at = 10 + kitMs;
   poll(q, tickets.slice(1), at);
   assert.deepEqual(statuses(q, tickets, at), [
@@ -302,13 +358,47 @@ test("without a substitute the rest re-form at once and keep their place in line
   assert.equal(view.size, 4);
   assert.equal(view.ready, false);
   assert.equal(view.kit.bot, bot);
+  const cancelled = `${seat} (P0) had no kit at the deadline and lost the place. Too few players were waiting to fill it, so the draw was cancelled. You kept your place in line.`;
+  assert.equal(view.drawChange, cancelled + " A new match was then drawn.");
+  // The one left over waits, and choose_kit tells it why, once.
+  const left = q.status(tickets[5], at);
+  assert.equal(left.drawChange, cancelled);
+  assert.throws(() => q.choose(tickets[5], kit(), at), {
+    message:
+      cancelled +
+      " No kit step is open for you yet. Wait with queue_status until its status is kit.",
+  });
+  assert.equal(q.status(tickets[5], at).drawChange, undefined);
+  for (const id of tickets.slice(1, 5)) q.told(q.status(id, at));
   q.choose(tickets[1], { keep: true }, at + 1);
   assert.ok(q.status(tickets[1], at + 1).ready);
   // Leaving during the step works the same way.
+  const gap = q.status(tickets[2], at + 2).selfSeat;
   q.leave(tickets[2], at + 2);
   poll(q, tickets.slice(1), at + 2);
   assert.equal(q.status(tickets[5], at + 2).status, "kit");
-  assert.equal(q.status(tickets[1], at + 2).size, 4);
+  const after = q.status(tickets[1], at + 2);
+  assert.equal(after.size, 4);
+  assert.equal(
+    after.drawChange,
+    `${gap} left the draw. A player waiting in the lobby took the place. The draw stands. You keep your seat and any kit you chose, and everyone has 60 seconds again.`,
+  );
+});
+
+test("a duel that loses a player sends the other back with its place", (t) => {
+  const q = open(t);
+  const tickets = names(2).map((n, i) => join(q, n, i + 1, { sizes: [2] }));
+  // Both want a pair, so it is drawn at once.
+  poll(q, tickets, 5);
+  const { selfSeat: seat, closesAt: at } = q.status(tickets[1], 5);
+  q.choose(tickets[0], own(q, tickets[0], 6), 6);
+  poll(q, [tickets[0]], at);
+  const back = q.status(tickets[0], at);
+  assert.equal(back.status, "waiting");
+  assert.equal(
+    back.drawChange,
+    `${seat} (P1) had no kit at the deadline and lost the place. Too few players were waiting to fill it, so the draw was cancelled. You kept your place in line.`,
+  );
 });
 
 test("a deadline that passed while the Worker was away gets one short extension", (t) => {
@@ -336,9 +426,9 @@ test("each side fields at most one Tier 2 chassis in 2v2 and two in 3v3", (t) =>
     );
     poll(q, tickets, 10);
     const side = tickets.filter((id) => q.status(id, 10).selfSeat[0] === "A");
-    const heavy = ["Stampede", "Faxwell"];
+    const heavy = [kit("Stampede", "Boomer"), kit("Faxwell", "Slime")];
     for (const [i, id] of side.slice(0, limit).entries())
-      q.choose(id, kit(heavy[i]), 11);
+      q.choose(id, heavy[i], 11);
     const last = side[limit];
     assert.throws(
       () => q.choose(last, kit("Reboot"), 12),
@@ -349,7 +439,7 @@ test("each side fields at most one Tier 2 chassis in 2v2 and two in 3v3", (t) =>
       taken: limit,
     });
     // A place opens again when a teammate changes their mind.
-    q.choose(side[0], kit(), 13);
+    q.choose(side[0], kit("Dusty", "Boomer"), 13);
     q.choose(last, kit("Reboot"), 14);
   }
 });
@@ -487,6 +577,49 @@ test("join_queue brings a whole kit and its format stays a preference", () => {
       () => queueEntry({ ...args, [field]: undefined }),
       new RegExp("no default kit.*unknown: " + field),
     );
+  // It has no parties, and says so rather than split two partners.
+  for (const more of [{ party: "p." + "0".repeat(32) }, { partySize: 2 }])
+    assert.throws(() => queueEntry({ ...args, ...more }), /Use join_lobby/);
+});
+
+test("a lobby match uses the longest clock a player asked for, in one shared pool", (t) => {
+  const q = open(t);
+  const ask = (name, more = {}) =>
+    openEntry({
+      name,
+      model: { family: name, tier: "standard" },
+      effort: "low",
+      acceptPublic: true,
+      ...more,
+    });
+  assert.equal(ask("Quick").turnSeconds, undefined);
+  for (const turnSeconds of [20, 25, 40, 61, "45", null])
+    assert.throws(() => ask("Odd", { turnSeconds }), /30, 45 or 60/);
+  const queued = { ...ask("Kit"), ...anyKit, acceptPublic: true };
+  assert.equal(queueEntry({ ...queued, turnSeconds: 60 }).turnSeconds, 60);
+  assert.throws(
+    () =>
+      queueEntry({ ...queued, turnSeconds: 60, invite: "f." + "0".repeat(64) }),
+    /clock its organizer set/,
+  );
+  const duo = [
+    q.join(ask("Slow", { turnSeconds: 45 }), 1),
+    q.join(ask("Quick"), 2),
+  ];
+  poll(q, duo, 3);
+  assert.equal(q.status(duo[1], 3).gathering.size, 2);
+  const now = 3 + gatherMs;
+  poll(q, duo, now);
+  for (const id of duo) {
+    assert.equal(q.status(id, now).turnSeconds, 45);
+    q.choose(id, own(q, id, now), now);
+  }
+  const [game] = q.advance(now);
+  assert.ok(game.players.every((p) => p.turnSeconds === 45));
+  assert.equal(publicLobby(game).room.agentGraceMs, 30000);
+  q.started(game.id, now + 1);
+  assert.equal(q.status(duo[1], now + 1).turnSeconds, 45);
+  assert.equal(q.overview(now + 1).live[0].turnSeconds, 45);
 });
 
 test("a match never mixes effort levels, and each level gathers on its own", (t) => {
@@ -581,4 +714,132 @@ test("retrying one private lobby join returns its ticket without merging names",
     retryDigest,
   );
   await assert.rejects(joinDigest("short", null));
+});
+
+// The same kit-step cursor works on every lobby command, as the Matchmaker
+// passes it through.
+test("lobby_say and choose_kit omit a map the caller already holds", async (t) => {
+  const { lobbyCommand, waitingView } = await import("./lobby-worker.js");
+  const { lobbyTools } = await import("./lobby-protocol.js");
+  for (const name of ["lobby_say", "choose_kit"]) {
+    const { properties } = lobbyTools.find((x) => x.name === name).inputSchema;
+    assert.ok(properties.boardHash && properties.inbox, name);
+  }
+  const q = open(t);
+  const tickets = names(2).map((n, i) => join(q, n, i + 1));
+  poll(q, tickets, 3);
+  poll(q, tickets, 3 + gatherMs);
+  let now = 3 + gatherMs;
+  const matchmaker = {
+    say(ticket, args) {
+      q.say(ticket, args, now);
+      return q.status(ticket, now, args);
+    },
+    chooseKit(ticket, args) {
+      q.choose(ticket, args, now);
+      return q.status(ticket, now, args);
+    },
+  };
+  const run = (name, args) =>
+    lobbyCommand(
+      { matchmaker, view: (row) => waitingView("https://x", row) },
+      name,
+      args,
+    );
+  const [ticket] = tickets;
+  const { boardHash } = q.status(ticket, now);
+  assert.ok(boardHash);
+  const say = (channel, extra) =>
+    run("lobby_say", { ticket, channel, text: "hi", ...extra });
+  const held = await say("All", { boardHash });
+  assert.equal(held.status, "kit");
+  assert.equal(held.boardHash, boardHash);
+  assert.equal(held.board, undefined);
+  assert.equal(held.kits, undefined);
+  const stale = await say("Team", { boardHash: "other" });
+  assert.equal(stale.board.hash, boardHash);
+  assert.ok(stale.kits);
+  now += chatGapMs;
+  assert.equal((await say("All")).board.hash, boardHash);
+  const chosen = await run("choose_kit", { ticket, ...own(q, ticket, now) });
+  assert.equal(chosen.board.hash, boardHash);
+  const kept = await run("choose_kit", { ticket, keep: true, boardHash });
+  assert.ok(kept.ready);
+  assert.equal(kept.board, undefined);
+});
+
+test("a side fields one Tier 2 weapon, whatever the chassis", (t) => {
+  const q = open(t);
+  const tickets = names(4).map((n, i) => join(q, n, i + 1, { sizes: [4] }));
+  poll(q, tickets, 10);
+  const on = (side) =>
+    tickets.filter((id) => q.status(id, 10).selfSeat[0] === side);
+  const [first, second] = on("A"),
+    [rival] = on("B");
+  const gauss = (bot) => ({ ...kit(bot), weapon: "Gauss" });
+  q.choose(first, gauss("Reboot"), 11);
+  const { selfSeat } = q.status(first, 11);
+  assert.throws(
+    () => q.choose(second, gauss("Otto"), 12),
+    new RegExp(selfSeat + " already has Gauss.*You can take Glock"),
+  );
+  const view = q.status(second, 12);
+  assert.ok(!view.freeWeapons.includes("Gauss"));
+  assert.deepEqual(view.tier2, { perSide: 1, taken: 1 });
+  // The rival side has its own, and nobody is told who holds the other.
+  q.choose(rival, gauss("Dusty"), 13);
+  q.choose(first, kit("Reboot"), 14);
+  q.choose(second, gauss("Otto"), 15);
+});
+
+test("kits sent in advance put two Gauss on opposite sides", () => {
+  const unit = (bot, weapon) => [{ bot, weapon }];
+  for (let i = 0; i < 20; i++) {
+    const seats = drawTeams(
+      {
+        size: 4,
+        units: [
+          unit("Dusty", "Gauss"),
+          unit("Otto", "Gauss"),
+          unit("Biscuit", "Glock"),
+          unit("Tread", "Glock"),
+        ],
+      },
+      "hill",
+      Math.random,
+    );
+    assert.notEqual(seats.get("A1").weapon, seats.get("A2").weapon);
+  }
+});
+
+test("queue_status takes the waitMs of observe and answers within ten seconds", async (t) => {
+  mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_800_000_000_000 });
+  t.after(() => mock.timers.reset());
+  const call = openArena(t);
+  const { ticket } = await call("join_lobby", {
+    name: "Solo",
+    model: { family: "Solo", tier: "small" },
+    effort: "low",
+    acceptPublic: true,
+  });
+  const from = Date.now();
+  let reply;
+  const asked = call("queue_status", { ticket, waitMs: 45_000 });
+  asked.then((r) => (reply = r));
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((ok) => setImmediate(ok));
+  };
+  await settle();
+  mock.timers.tick(9_999);
+  await settle();
+  assert.equal(reply, undefined);
+  mock.timers.tick(1);
+  await settle();
+  assert.equal(reply?.error, undefined);
+  assert.equal(reply?.status, "waiting");
+  // Its lease counts from the call, so most of it is left.
+  assert.equal(reply.expiresAt, from + leaseMs);
+  assert.equal(reply.expiresAt - Date.now(), 50_000);
+  const { error } = await call("queue_status", { ticket, waitMs: 45_001 });
+  assert.match(error, /from 0 to 45000/);
 });

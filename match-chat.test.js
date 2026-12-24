@@ -411,3 +411,21 @@ test("chat tool schemas accept longer Team lines and short All banter", () => {
     );
   }
 });
+
+test("a say that cannot be sent names the argument at fault", () => {
+  const { say } = launch();
+  const refused = (args, message) =>
+    assert.throws(() => say("A1", args), { message });
+  refused({}, "Send the line as text.");
+  refused({ channel: "All", text: null }, "Send the line as text.");
+  refused(
+    { text: "Go", ping: "GO", at: [4, 4] },
+    "Send a ping without text. It takes ping and at.",
+  );
+  const ping =
+    "Ping your team with ping GO, HOLD, PASS or HELP and at, a tile [x,y] or [x,y,1].";
+  refused({ ping: "GO" }, ping);
+  refused({ ping: "RUN", at: [4, 4] }, ping);
+  refused({ channel: "All", ping: "GO", at: [4, 4] }, ping);
+  say("A1", { ping: "GO", at: [4, 4] });
+});

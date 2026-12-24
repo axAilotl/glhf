@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { lobbyState, seatRequest, seatView, expireTurn } from "./match-room.js";
 import { playMatch } from "./match.js";
 import { bots } from "./catalog.js";
@@ -36,11 +38,16 @@ function makeRoom({
     generate: { mode, ...(size && { size }), seed },
     controls: Object.fromEntries(ids.map((id) => [id, "Agent"])),
   });
-  const defaultTeamBots = ["Biscuit", "Otto", "Stampede"];
+  const defaultTeamKits = [
+    ["Biscuit", "Mortar"],
+    ["Otto", "Flamer"],
+    ["Stampede", "Arc"],
+  ];
   for (const s of r.state.seats) {
+    const [bot, weapon] = defaultTeamKits[Number(s.id[1]) - 1];
     const kit = kitBySeat?.(s.id) ?? {
-      bot: defaultTeamBots[Number(s.id[1]) - 1],
-      weapon: "Mortar",
+      bot,
+      weapon,
       utility: "Jetpack",
     };
     seatRequest(r, s.id, true, "loadout", { revision: r.revision, ...kit });
@@ -120,7 +127,9 @@ test("every mode and supported size preserves all legal routes, targets, area an
       const cr = compact.options.routes[i];
       assert.deepEqual(cr.to, fr.to);
       assert.deepEqual(cr.steps, fr.steps);
-      assert.equal(cr.cost, fr.cost);
+      // cost is stated only when rubble makes it differ from the steps.
+      assert.equal(cr.cost ?? cr.steps.length, fr.cost);
+      if (fr.cost === fr.steps.length) assert.equal(cr.cost, undefined);
       assert.equal(Boolean(cr.allowSprint), Boolean(fr.allowSprint));
       assert.equal(
         cr.stop ?? null,
@@ -156,13 +165,173 @@ test("every mode and supported size preserves all legal routes, targets, area an
   }
 });
 
+// Turn starts from four eval matches (1v1, 2v2 and 3v3): board, kits and
+// played actions only. Each position is rebuilt in a launched room.
+const evalPositions = JSON.parse(
+  gunzipSync(
+    readFileSync(new URL("fixtures/eval-positions.json.gz", import.meta.url)),
+  ),
+);
+const refused = ({ message }) =>
+  /available action|No \w+ target|aimed by direction|Blocked tile|Wait for your turn|No action left|Stuck in slime/.test(
+    message,
+  );
+function* evalTurnStarts() {
+  for (const { source, opener, board, seats, events } of evalPositions) {
+    const ids = seats.map((a) => a.id);
+    const r = lobbyState({
+      hostSeat: null,
+      opener,
+      ...(ids.length === 2 ? { duel: true } : { teamSize: ids.length / 2 }),
+      board,
+      controls: Object.fromEntries(ids.map((id) => [id, "Agent"])),
+    });
+    // These kits were recorded before a team fielded each weapon once. A room
+    // that was ready with such a lineup still starts.
+    for (const { id, bot, weapon, utility } of seats) {
+      const seat = r.state.seats.find((a) => a.id === id);
+      Object.assign(seat, { bot, weapon, utility, ready: true });
+      delete seat.needsKit;
+    }
+    seatRequest(r, "host", false, "launch", { revision: r.revision });
+    let i = 0,
+      active = null;
+    while (i < events.length && r.state.phase === "playing") {
+      if (r.state.activeSeat !== active) {
+        active = r.state.activeSeat;
+        yield { source, i, r };
+      }
+      const { action, target, sprint, accept } = events[i];
+      // The actions were recorded under older gear rules (Boinger's single
+      // 4 HP hit, tracks riding belts), so later positions drift from the
+      // recording while staying legal. Stop a match at the first recorded
+      // action the current rules refuse. Anything else is a real failure.
+      let frames;
+      try {
+        frames = playMatch(r.state, {
+          action,
+          target,
+          allowSprint: sprint,
+          accept,
+        });
+      } catch (error) {
+        if (!refused(error)) throw error;
+        break;
+      }
+      r.state = frames.at(-1);
+      r.revision += frames.length;
+      i += frames.length;
+    }
+  }
+}
+
+test("compact routes on real positions keep every destination, stay sendable and a third of the expanded size", (t) => {
+  let positions = 0,
+    routes = 0,
+    fullBytes = 0,
+    compactBytes = 0;
+  const allowed = new Set([
+    ...["to", "steps", "cost", "allowSprint", "stop", "tail", "fallDamage"],
+    ...["wouldDisable", "stomp", "split", "belt", "in", "foes"],
+  ]);
+  for (const { source, i, r } of evalTurnStarts()) {
+    const seat = r.state.activeSeat;
+    const boardHash = r.state.board.hash;
+    const full = seatView(r, seat, { boardHash });
+    const compact = seatView(r, seat, { compact: true, boardHash });
+    const where = source + " event " + i;
+    positions++;
+    routes += full.options.routes.length;
+    fullBytes += utf8Bytes(full.options.routes);
+    compactBytes += utf8Bytes(compact.options.routes);
+    // Same legal destinations in the same order, so routeGoal indices hold.
+    assert.deepEqual(
+      compact.options.routes.map((x) => x.to),
+      full.options.routes.map((x) => x.to),
+      where,
+    );
+    assert.deepEqual(compact.options.targets, full.options.targets, where);
+    for (const [k, fr] of full.options.routes.entries()) {
+      const cr = compact.options.routes[k];
+      for (const key of Object.keys(cr)) assert.ok(allowed.has(key), key);
+      assert.deepEqual(cr.steps, fr.steps, where);
+      assert.equal(cr.cost ?? cr.steps.length, fr.cost, where);
+      assert.equal(cr.cost === fr.steps.length, false, where);
+      assert.equal(cr.allowSprint ?? false, fr.allowSprint, where);
+      // Sent exactly as listed, a route lands where it says, unless the
+      // drop it previews disables the robot.
+      if (cr.wouldDisable) continue;
+      const end = playMatch(r.state, {
+        action: "move_path",
+        steps: cr.steps,
+        allowSprint: cr.allowSprint,
+      }).at(-1);
+      assert.deepEqual(end.seats.find((a) => a.id === seat).pos, cr.to, where);
+    }
+    for (const goal of compact.field.objectives)
+      for (const hint of [goal.route, goal.sprintRoute].filter(Boolean)) {
+        assert.ok(hint.stop !== null && hint.allowSprint !== false, where);
+        assert.ok(
+          compact.options.routes.some(
+            (x) =>
+              String(x.to) === String(hint.to) &&
+              (x.allowSprint ?? false) === (hint.allowSprint ?? false),
+          ),
+          where,
+        );
+      }
+    // The roster is static. With boardHash only field.players names seats.
+    assert.equal(compact.seats, undefined);
+    assert.ok(seatView(r, seat, { compact: true }).seats.length);
+    // One route per turn goes through the real play path as well.
+    const pick = compact.options.routes.findLast((x) => !x.wouldDisable);
+    if (pick) {
+      const room = structuredClone(r);
+      const { moveResult } = seatRequest(room, seat, true, "play", {
+        revision: room.revision,
+        action: "move_path",
+        steps: pick.steps,
+        ...(pick.allowSprint && { allowSprint: true }),
+      });
+      assert.deepEqual(moveResult.pos, pick.to, where);
+    }
+  }
+  t.diagnostic(JSON.stringify({ positions, routes, compactBytes, fullBytes }));
+  assert.ok(positions >= 30 && routes > 1000, positions + " " + routes);
+  assert.ok(compactBytes < fullBytes / 3, compactBytes + " " + fullBytes);
+});
+
+test("a compact route states cost only when rubble makes it differ from its steps", () => {
+  const { r } = makeRoom({
+    mode: "hill",
+    size: "large",
+    kitBySeat: (id) => ({
+      bot: { A1: "Dusty", A2: "Otto", B1: "Otto", B2: "Tread" }[id],
+      weapon: id[1] === "1" ? "Glock" : "Slime",
+      utility: "Bubble",
+    }),
+  });
+  const before = seatView(r, "A1").options.routes;
+  const step = before.find((x) => x.steps.length === 1 && x.to.length === 2);
+  // Dusty rolls on wheels, so one tile of rubble takes two moves.
+  r.state.board = { ...r.state.board, rubble: [step.to] };
+  const full = seatView(r, "A1").options.routes;
+  const compact = seatView(r, "A1", { compact: true }).options.routes;
+  const k = full.findIndex((x) => String(x.to) === String(step.to));
+  assert.equal(full[k].cost, 2);
+  assert.deepEqual(compact[k], { to: step.to, steps: step.steps, cost: 2 });
+  for (const [i, x] of full.entries())
+    assert.equal(compact[i].cost ?? compact[i].steps.length, x.cost);
+  assert.ok(compact.some((x) => x.cost === undefined));
+});
+
 test("special routes retain ledge fallDamage, Stampede stomp previews and Escort worker tails", () => {
   const { r } = makeRoom({
     mode: "hill",
     size: "large",
     kitBySeat: (id) => ({
       bot: id[1] === "1" ? "Stampede" : "Dusty",
-      weapon: "Chainsword",
+      weapon: id[1] === "1" ? "Chainsword" : "Glock",
       utility: "Jetpack",
     }),
   });
@@ -221,7 +390,7 @@ test("special routes retain ledge fallDamage, Stampede stomp previews and Escort
     mode: "escort",
     kitBySeat: (id) => ({
       bot: id === "A1" ? bots[0] : bots[1],
-      weapon: "Glock",
+      weapon: id === "A1" ? "Glock" : "Slime",
       utility: "Bubble",
     }),
   });
@@ -276,7 +445,7 @@ test("MCP defaults to compact views while full=true, compact=false and non-MCP k
   assert.ok(mcpUncompacted.workers.length > 0);
   assert.ok(mcpUncompacted.options.routes[0].path);
 
-  const step = mcpDefault.options.routes.find((rt) => rt.cost === 1);
+  const step = mcpDefault.options.routes.find((rt) => rt.steps.length === 1);
   const mcpPlay = (
     await invoke("A1", "play", {
       revision: r.revision,
@@ -486,4 +655,183 @@ test("off-turn agents follow teammate/opponent events and chat between turns wit
     summarizeEvents(frames, 0, "B").some((e) => e.note),
     false,
   );
+});
+
+test("walk summaries keep a caption only when something happened on the walk", () => {
+  const step = (seq, action, extra = {}) => ({
+    event: {
+      seat: "A1",
+      action,
+      message: "Robot moved " + action + ".",
+      round: 1,
+      seq,
+      revision: seq,
+      stop: null,
+      ...extra,
+    },
+  });
+  const [plain] = summarizeEvents(
+    [step(1, "north"), step(2, "east", { stop: "exhausted" })],
+    0,
+    "A",
+  );
+  assert.deepEqual(plain.steps, ["north", "east"]);
+  assert.equal(plain.message, undefined);
+  const [single] = summarizeEvents([step(1, "south")], 0, "A");
+  assert.equal(single.message, undefined);
+  const [fall] = summarizeEvents(
+    [step(1, "west"), step(2, "west", { stop: "fall", message: "Fell 1 HP." })],
+    0,
+    "A",
+  );
+  assert.equal(fall.stop, "fall");
+  assert.equal(fall.message, "Fell 1 HP.");
+});
+
+test("a seat without an inbox cursor gets the latest lines, not the whole log", () => {
+  const { r } = makeRoom({
+    mode: "hill",
+    size: "compact",
+    duel: true,
+    teamSize: 1,
+  });
+  for (let i = 0; i < 30; i++)
+    r.comms.push({
+      seat: "A1",
+      channel: "All",
+      text: "line " + i,
+      round: r.state.round,
+      seq: i,
+    });
+  const bare = seatView(r, "A1", { compact: true });
+  assert.equal(bare.comms.length, 12);
+  assert.equal(bare.comms.at(-1).text, "line 29");
+  assert.equal(bare.commsOmitted, 18);
+  assert.equal(bare.inbox, 30);
+  const all = seatView(r, "A1", { compact: true, inbox: 0 });
+  assert.equal(all.comms.length, 30);
+  assert.equal(all.commsOmitted, undefined);
+  assert.equal(seatView(r, "A1", { compact: true, inbox: 28 }).comms.length, 2);
+  assert.equal(seatView(r, "A1", { full: true }).comms.length, 30);
+});
+
+test("an off-turn inbox cursor behind returns the new lines, one ahead returns at once with the wait hint", async () => {
+  const { r, invoke } = makeRoom({ mode: "ctf", teamSize: 2 });
+  const start = (await invoke("A2", "observe", {})).payload;
+  await invoke("A1", "say", { channel: "Team", text: "Holding the ramp" });
+  const cursor = (inbox) => ({
+    revision: r.revision,
+    inbox,
+    boardHash: start.boardHash,
+  });
+  const behind = await invoke("A2", "observe", cursor(start.inbox), {
+    waitMs: 5000,
+  });
+  assert.equal(behind.waitTeam, undefined);
+  assert.equal(behind.payload.inbox, start.inbox + 1);
+  assert.deepEqual(
+    behind.payload.comms.map((c) => c.text),
+    ["Holding the ramp"],
+  );
+  assert.equal(behind.payload.waitHint, undefined);
+  const caughtUp = await invoke("A2", "observe", cursor(behind.payload.inbox), {
+    waitMs: 5000,
+  });
+  assert.equal(caughtUp.waitTeam, "A");
+  const ahead = await invoke(
+    "A2",
+    "observe",
+    cursor(behind.payload.inbox + 4),
+    { waitMs: 5000 },
+  );
+  assert.equal(ahead.waitTeam, undefined);
+  assert.equal(ahead.payload.inbox, behind.payload.inbox);
+  assert.match(ahead.payload.waitHint, /Send the current revision and inbox/);
+});
+
+test("steps cut from a long absence are counted, by both limits", async () => {
+  const { r, invoke } = makeRoom({ mode: "hill", size: "large", teamSize: 3 });
+  const start = (await invoke("A1", "observe", {})).payload;
+  const round = async (swaps) => {
+    for (let seat = 0; seat < 6; seat++) {
+      const who = r.state.activeSeat;
+      for (let i = 0; i < swaps; i++)
+        await invoke(who, "play", { revision: r.revision, action: "swap" });
+      await invoke(who, "play", { revision: r.revision, action: "wait" });
+    }
+  };
+  const observe = async (args) =>
+    (await invoke("A1", "observe", { boardHash: start.boardHash, ...args }))
+      .payload;
+  const caughtUp = (view, since) => {
+    const listed = view.events.reduce((n, e) => n + (e.steps?.length ?? 1), 0);
+    assert.equal(listed + (view.eventsOmitted ?? 0), r.revision - since);
+  };
+  await round(1);
+  const short = await observe({ revision: start.revision, since: start.seq });
+  caughtUp(short, start.revision);
+  assert.equal(short.eventsOmitted, undefined);
+  assert.equal(short.changes.length, 12);
+  assert.equal(short.changesOmitted, undefined);
+  // Eighteen more single steps pass the sixteen entries.
+  await round(2);
+  const entries = await observe({ revision: start.revision });
+  assert.equal(entries.events.length, 16);
+  assert.equal(entries.eventsOmitted, 14);
+  // And more than 48 steps pass the frames one reply reads.
+  await round(5);
+  const steps = await observe({ revision: start.revision, since: start.seq });
+  assert.equal(steps.eventsOmitted, 50);
+  caughtUp(steps, start.revision);
+  assert.equal(steps.changes, undefined);
+  assert.equal(steps.changesOmitted, 66);
+});
+
+test("boardHash leaves out only what the seat holds or the reply repeats", async () => {
+  const { r, invoke } = makeRoom({ mode: "dom", size: "grand", teamSize: 3 });
+  r.brief = "Friday shift.";
+  const id = r.state.activeSeat;
+  const first = (await invoke(id, "observe")).payload;
+  const { boardHash } = first;
+  const known = (await invoke(id, "observe", { boardHash })).payload;
+  const absent = (a, b) =>
+    Object.keys(a).filter(
+      (key) => a[key] !== undefined && b[key] === undefined,
+    );
+  assert.deepEqual(absent(first, known).sort(), [
+    "duel",
+    "roundCap",
+    "seats",
+    "teamSize",
+  ]);
+  for (const key of absent(first.field, known.field))
+    assert.ok(["key", "goal", "floorRule", "usable"].includes(key), key);
+  assert.equal(known.field.cap, first.roundCap);
+  assert.equal(known.field.players.length + 1, first.teamSize * 2);
+  // Everything else is the same reply, apart from the clock.
+  for (const key of Object.keys(known))
+    if (!["field", "now"].includes(key))
+      assert.deepEqual(known[key], first[key], key);
+  for (const key of Object.keys(known.field))
+    if (known.field[key] !== undefined && key !== "msLeft")
+      assert.deepEqual(known.field[key], first.field[key], key);
+});
+
+test("a held boardHash hides nothing a rematch or a queue seat has not read", async () => {
+  // queue_status and a rematch both leave a seat with the hash of a map whose
+  // match settings it has not read.
+  const { r, invoke } = makeRoom({ mode: "dom", size: "grand", teamSize: 3 });
+  const boardHash = r.state.board.hash;
+  const id = r.state.activeSeat;
+  r.brief = "Friday shift.";
+  r.opener = "B";
+  r.agentGraceMs = 15_000;
+  r.shiftLeads = { A: "A1", B: "B1" };
+  const view = (await invoke(id, "observe", { boardHash })).payload;
+  assert.equal(view.seats, undefined);
+  assert.equal(view.brief, "Friday shift.");
+  assert.equal(view.opener, "B");
+  assert.equal(view.agentGraceMs, 15_000);
+  assert.ok(view.leadRule);
+  assert.ok(view.field.ground);
 });

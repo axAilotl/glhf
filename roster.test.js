@@ -40,8 +40,7 @@ function launch(board, { kit, ...config } = {}) {
     if (kit)
       seatRequest(room, id, true, "loadout", {
         revision: room.revision,
-        ...seatKit(id),
-        ...kit,
+        ...kit(id),
       });
     readySeat(room, id, true);
   }
@@ -159,7 +158,9 @@ for (const [mode, map] of ["hill", "ctf", "dom"].flatMap((mode) => [
       const { canSend } = seatView(room, id);
       const play = {
         ...plan(room, id),
-        ...(freshTurn && canSend.teamCall ? { teamCall: "Covering " + id } : {}),
+        ...(freshTurn && canSend.teamCall
+          ? { teamCall: "Covering " + id }
+          : {}),
         ...(freshTurn && canSend.quip ? { quip: id + " was here." } : {}),
       };
       if (freshTurn && canSend.ping)
@@ -235,7 +236,10 @@ test("a disabled third courier returns on its own pad", () => {
 // and filling each caption and channel with three-byte characters.
 test("the busiest full-length 3v3 CTF fits every recording limit", (t) => {
   const { room, entries } = launch(large("ctf", { recipe: "duty", seed: 16 }), {
-    kit: { weapon: "Flamer", utility: "Bubble" },
+    kit: (id) => ({
+      ...seatKit(id),
+      weapon: ["Flamer", "Mortar", "Arc"][id[1] - 1],
+    }),
   });
   const cap = room.state.roundCap;
   const line = (n) => "荷".repeat(n);
@@ -303,7 +307,9 @@ test("the busiest full-length 3v3 CTF fits every recording limit", (t) => {
       public: [
         ...tape.public,
         ...Array.from({ length: 21 }, () => ({
-          ...tape.public.findLast((c) => c.seat === "A1" && c.channel === "Team" && !c.ping),
+          ...tape.public.findLast(
+            (c) => c.seat === "A1" && c.channel === "Team" && !c.ping,
+          ),
           seq: tape.events.length,
         })),
       ],
@@ -398,7 +404,12 @@ test("agents can create 3v3 privately and queue for it in hill, ctf and dom", ()
   const schema = (name) =>
     agentTools.find((t) => t.name === name).inputSchema.properties;
   assert.deepEqual(schema("join_queue").teamSize.enum, [1, 2, 3]);
-  assert.deepEqual(schema("create_room").humans.items.enum, six.slice(1));
+  assert.deepEqual(schema("create_room").humans.items.enum, [
+    ...six.slice(1),
+    "A4",
+    "A5",
+    "A6",
+  ]);
 });
 
 test("observations stay compact with six seats on a large map", (t) => {
@@ -434,12 +445,21 @@ for (const name of ["hill", "duel", "ctf", "escort"])
     assert.deepEqual(normalizeMatchTape(tape), tape);
     const timeless = ({ event, delta }) => {
       const { remaining, ...rest } = event ?? {};
-      const { lastEvent, ...patch } = delta;
+      // The best carries came later, beside everything a recording has.
+      const { lastEvent, bestCarry, ...patch } = delta;
       return { event: rest, delta: patch };
     };
-    const recorded = tape.deltas.map((delta, i) =>
-      timeless({ delta, event: tape.events[i - 1] }),
-    );
+    // The recording keeps the CTF words of its day. Its facts still hold.
+    const words = (text) =>
+      text
+        ?.replace("Flag aboard", "Parcel aboard")
+        .replace("banked a parcel", "captured the parcel");
+    const recorded = tape.deltas.map((delta, i) => {
+      const step = timeless({ delta, event: tape.events[i - 1] });
+      for (const key of ["message", "announcement"])
+        if (step.event[key]) step.event[key] = words(step.event[key]);
+      return step;
+    });
     const check = (room, plays, from) => {
       const played = [];
       for (const { seat, ...play } of plays)
@@ -467,7 +487,11 @@ for (const name of ["hill", "duel", "ctf", "escort"])
         a.maxMoves = 4;
         if (a.movesLeft) a.movesLeft = 4;
       }
-    assert.deepEqual(JSON.parse(JSON.stringify(initial)), tape.deltas[0]);
+    // Glock held 8 back then.
+    for (const a of [...room.state.seats, ...Object.values(initial.seats)])
+      if (a.weapon === "Glock") a.ammo = a.maxAmmo = 8;
+    const opening = JSON.parse(JSON.stringify(timeless({ delta: initial })));
+    assert.deepEqual(opening.delta, tape.deltas[0]);
     assert.equal(
       [room.state.activeSeat, ...room.state.nextSeats].join(" "),
       order[0],

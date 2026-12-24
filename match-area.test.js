@@ -93,7 +93,7 @@ function stage(weapon, overrides = {}, walls = []) {
   return s;
 }
 
-test("Chainsword hits both rivals in any of eight directions and spares its own team", () => {
+test("Chainsword hits everyone around it in any of eight directions, its own team included", () => {
   const ring = [
     [4, 4],
     [5, 4],
@@ -118,11 +118,15 @@ test("Chainsword hits both rivals in any of eight directions and spares its own 
     for (const a of next.seats)
       assert.equal(
         a.hp,
-        a.maxHP - (a.team === "B" ? kitStats.Chainsword.damage : 0),
+        a.maxHP - (a.id === "A1" ? 0 : kitStats.Chainsword.damage),
         String(a.pos),
       );
     const [effect] = matchGear(s, next);
-    assert.deepEqual(effect.hits.map((hit) => hit.id).sort(), ["B1", "B2"]);
+    assert.deepEqual(effect.hits.map((hit) => hit.id).sort(), [
+      "A2",
+      "B1",
+      "B2",
+    ]);
     // Clients that address an opponent explicitly still trigger the same sweep.
     const [aimed] = playMatch(s, { action: "use", target: ring[i + 1] });
     assert.deepEqual(aimed.seats, next.seats);
@@ -148,11 +152,16 @@ test("a spin on the upper deck respects blocked corners and never reaches downst
   }
   assert.throws(() => playMatch(s, { action: "use", target: [6, 6, 1] }));
   assert.throws(() => playMatch(s, { action: "use", target: [5, 6] }));
+  // Only the teammate beside it on the deck is in reach.
   const [next] = playMatch(s, { action: "use", target: [5, 5, 1] });
-  assert.ok(next.seats.every((a) => a.hp === a.maxHP));
+  for (const a of next.seats)
+    assert.equal(
+      a.maxHP - a.hp,
+      a.id === "A2" ? kitStats.Chainsword.damage : 0,
+    );
 });
 
-test("Bass retains its visible two-step footprint and requires a charge", () => {
+test("Bass hits visible allies and rivals within two steps, sparing its user and targets behind cover", () => {
   const s = stage("Bass", { B1: [7, 5], A2: [4, 5], B2: [5, 7] }, [[5, 6]]);
   const { area } = matchOptions(s);
   assert.ok(has(area, [7, 5]) && has(area, [4, 4]));
@@ -160,7 +169,12 @@ test("Bass retains its visible two-step footprint and requires a charge", () => 
   assert.throws(() => playMatch(s, { action: "use", target: [7, 6] }));
   const [next] = playMatch(s, { action: "use" });
   for (const a of next.seats)
-    assert.equal(a.hp, a.maxHP - (a.id === "B1" ? kitStats.Bass.damage : 0));
+    assert.equal(
+      a.hp,
+      a.maxHP - (["B1", "A2"].includes(a.id) ? kitStats.Bass.damage : 0),
+    );
+  const [effect] = matchGear(s, next);
+  assert.deepEqual(effect.hits.map((hit) => hit.id).sort(), ["A2", "B1"]);
   s.seats[0].ammo = 0;
   assert.equal(matchOptions(s).targets.use, undefined);
   assert.throws(() => playMatch(s, { action: "use" }));

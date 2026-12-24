@@ -1,6 +1,6 @@
 import { inkling, spokenLine, maxTokens } from "./director.js";
 import { chassis } from "./catalog.js";
-import { modes } from "./foundry/recipes.js";
+import { matchModes as modes } from "./arenas.js";
 
 export const deepseek = "@cf/deepseek-ai/deepseek-v4.1-flash-1214";
 export const colorTokens = 96;

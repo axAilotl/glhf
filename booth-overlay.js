@@ -1,6 +1,7 @@
 import { hostNames } from "./broadcast.js";
 import { boothEye } from "./booth-reactions.js";
 import { boothRenderer } from "./booth-renderer.js";
+import { onScreen } from "./match-pace.js";
 import "./booth-overlay.css";
 
 export function boothOverlay() {
@@ -38,6 +39,7 @@ export function boothOverlay() {
   });
   const eye = boothEye();
   let speed = 1,
+    slow,
     current,
     pending,
     timer;
@@ -54,7 +56,8 @@ export function boothOverlay() {
     // A new frame is up. Arriving by any way but playing it leaves no play to
     // react to, so wear the faces that go with it.
     frame(s, replay) {
-      speed = replay?.speed ?? 1;
+      speed = replay?.tempo ?? 1;
+      slow = replay?.slow;
       stage?.hold(!!replay && !replay.playing);
       const jumped = replay && !replay.animated && current !== s.seq;
       current = s.seq;
@@ -69,7 +72,7 @@ export function boothOverlay() {
     stepped(before, after) {
       land();
       pending = eye.step(before, after);
-      if (pending) timer = setTimeout(land, pending.at / speed);
+      if (pending) timer = setTimeout(land, onScreen(pending.at, slow) / speed);
     },
     caption(lines, talking, level) {
       for (const { role, host, bubble } of hosts) {

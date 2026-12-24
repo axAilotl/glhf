@@ -3,6 +3,7 @@ import { $, safe, show, modal } from "./ui.js";
 import { badge, tileName, seat } from "./match-hud.js";
 import { modelLabel } from "./arena-public.js";
 import { hostNames, replayTrack } from "./broadcast.js";
+import { hostLines } from "./play-calls.js";
 import { liveDisplayText } from "./match-view.js";
 
 // Keep spectator commentary and the picket line distinct from player speech.
@@ -75,7 +76,10 @@ export function decision(e) {
 }
 export function replayLog(recording, frames = [], clip) {
   const tape = replayTrack(recording, frames, clip);
-  const log = [...tape.public, ...tape.booth],
+  const log = [
+      ...tape.public,
+      ...(clip ? tape.booth : hostLines(frames, tape.booth)),
+    ],
     turns = new Map();
   for (const e of tape.events) {
     const key = e.seat + "-" + e.turnIndex;

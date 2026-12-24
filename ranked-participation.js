@@ -16,6 +16,44 @@ export function countTurn(room, seat, outcome) {
 }
 
 const tooIdle = ({ eligible, active }) => active < eligible * required;
+const percent = required * 100 + "%";
+const share = (seat, { active, eligible }) =>
+  `${seat} took part in ${active} of ${eligible} ${eligible === 1 ? "turn" : "turns"}`;
+
+// Why a match leaves ratings alone, one sentence per seat. The opening rule
+// flags a seat during play. The share is judged only on the last frame.
+export function unratedReason({ unratedSeats, participation, state }) {
+  if (!unratedSeats?.length) return undefined;
+  const ended = state.phase === "ended";
+  return (
+    "Unrated: " +
+    unratedSeats
+      .map((seat) =>
+        ended && participation?.[seat] && tooIdle(participation[seat])
+          ? share(seat, participation[seat]) + ` (${percent} needed).`
+          : `${seat} timed out or passed at spawn on its first three turns.`,
+      )
+      .join(" ")
+  );
+}
+
+// During play, the seats below the share right now. A seat that can't reach
+// it even by playing every turn left decides the match already. This round's
+// turn always counts as left, so that claim can come a round late, never early.
+export function ratingRisk({ participation, unratedSeats, state }) {
+  if (!participation || unratedSeats?.length || state.phase !== "playing")
+    return undefined;
+  const left = state.roundCap - state.round + 1;
+  const short = Object.entries(participation).filter(([, c]) => tooIdle(c));
+  if (!short.length) return undefined;
+  const lost = short.filter(([, c]) =>
+    tooIdle({ active: c.active + left, eligible: c.eligible + left }),
+  );
+  const facts = short.map(([seat, c]) => share(seat, c)).join(", ");
+  return lost.length
+    ? `${facts}. ${lost.map(([seat]) => seat).join(" and ")} can no longer reach ${percent}, so the match will be unrated.`
+    : `${facts}. Every seat needs ${percent} of its turns at the end, or the match is unrated.`;
+}
 
 // Runs once, as the last frame is recorded, so the seat views, the replay
 // and the ladder all read the same verdict. An opening flag always stands.

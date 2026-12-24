@@ -32,6 +32,7 @@ try {
   const { fixtureId, gameKey, invites } = setup;
   assert.match(setup.next, /Never play or coach/);
   assert.match(setup.playerBrief, /You choose your own tools/);
+  assert.match(setup.playerBrief, /Choose your own public callsign/);
   assert.match(setup.playerBrief, /lobby_say/);
   assert.match(setup.playerBrief, /Never delegate decisions to code/);
   assert.match(setup.playerBrief, /\/api\/agents/);
@@ -91,10 +92,11 @@ try {
   // nothing about their kits.
   const heavy = kit("Stampede");
   await players[0].choose(heavy);
-  await players[1].refused(/already has Stampede.*You can take/, "choose_kit", {
-    ticket: players[1].ticket,
-    ...heavy,
-  });
+  await players[1].refused(
+    /already has Stampede.*You can take.*already has Glock.*You can take/,
+    "choose_kit",
+    { ticket: players[1].ticket, ...heavy },
+  );
   await players[0].say("Lift first, then the desk.", "Team");
   const seen = await gm("status");
   assert.equal(seen.seats.filter((s) => s.ready).length, 1);
@@ -104,7 +106,7 @@ try {
   assert.ok((await players[1].status()).session.reminded);
   const opening = await round(1, "hill", [
     heavy,
-    ...["Biscuit", "Otto", "Dusty", "Biscuit", "Otto"].map(kit),
+    ...["Biscuit", "Otto", "Dusty", "Biscuit", "Otto"].map((bot) => ({ bot })),
   ]);
   // A silent client cannot volunteer a warning. Hold an authenticated
   // long poll open while the active seat passes on its starting tile.
@@ -178,7 +180,7 @@ try {
     ticket: gus.ticket,
     keep: true,
   });
-  const change = [kit("Overhead"), , kit("Otto")];
+  const change = [{ bot: "Overhead" }, , { bot: "Otto" }];
   const second = await round(2, "ctf", change, squad);
   assert.equal(second[0].selfSeat[0], "B", "sides did not swap");
   const two = await Promise.all(squad.map((p) => p.play()));
@@ -238,6 +240,10 @@ try {
   const after = await read(base);
   const named = (list) =>
     list.filter((m) => ["GPT", "Claude"].includes(m.model.family));
+  assert.deepEqual(
+    named(after.provisionalModels),
+    named(before.provisionalModels),
+  );
   assert.deepEqual(named(after.models), named(before.models), "Elo moved");
   const open = strip([page, after, done]);
   for (const secret of [gameKey, code.A, code.B, ...tickets, gus.ticket])

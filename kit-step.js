@@ -1,12 +1,14 @@
+import { leadView } from "./shift-lead.js";
 // Between seating and launch. Everyone sees the mode, map, sides and turn
 // order, then chooses a kit. Deadlines and choices are stored, so a restart
 // resumes the same step. Nothing here starts a room.
 import { makeArena } from "./arenas.js";
 import { chassisTier } from "./catalog.js";
 import {
-  chassisProblem,
   clashes,
   freeChassis,
+  freeWeapons,
+  kitProblem,
   requireFree,
   tierLimit,
 } from "./crew-rules.js";
@@ -20,7 +22,8 @@ export const leaseMs = 60000;
 const recoveryMs = 20_000;
 const latenessMs = 5_000;
 const rival = { A: "B", B: "A" };
-// Only the open lobby balances tiers. One of each chassis applies everywhere.
+// Only the open lobby balances tiers. One of each chassis and weapon applies
+// everywhere.
 const limitFor = ({ source, plan }) =>
   source === "lobby" ? tierLimit(plan.mode, plan.teamSize) : null;
 const matesOf = (crew, me) =>
@@ -147,38 +150,61 @@ export class KitStep {
     this.rows("UPDATE entries SET lineup=NULL WHERE lineup=?", id);
     this.#boards.delete(id);
   }
+  // A kit that this draw set aside is as good as new for the next one.
   dissolve(id) {
+    for (const { ticket, setAside } of this.members(this.open(id)))
+      if (setAside) this.#count(ticket, true);
     this.rows("UPDATE entries SET lineup=NULL WHERE lineup=?", id);
     this.rows("DELETE FROM lineups WHERE id=?", id);
     this.#boards.delete(id);
   }
   // Kits chosen in advance may not fit together on one side. The earliest
-  // arrivals keep theirs, the rest choose again. Someone who takes a place in
-  // an open step comes after the players already in it.
+  // arrivals keep theirs. The rest are set aside, and their owners choose again
+  // unless the reason goes away first. A kit that counts already comes before
+  // one set aside, and someone who takes a place in an open step comes last.
   settleKits(lineup, newcomers = []) {
-    const late = (p) => newcomers.includes(p.ticket);
+    const rank = (p) => (newcomers.includes(p.ticket) ? 2 : p.ready ? 0 : 1);
     const crew = this.members(lineup)
-      .filter((p) => p.ready)
-      .sort((a, b) => late(a) - late(b));
-    for (const side of ["A", "B"])
-      for (const { ticket } of clashes(
-        crew.filter((p) => p.seat[0] === side),
-        limitFor(lineup),
-      ))
-        this.rows("UPDATE entries SET ready=0 WHERE ticket=?", ticket);
+      .filter((p) => p.ready || p.setAside)
+      .sort((a, b) => rank(a) - rank(b));
+    for (const side of ["A", "B"]) {
+      const kits = crew.filter((p) => p.seat[0] === side);
+      const out = clashes(kits, limitFor(lineup));
+      for (const p of kits) this.#count(p.ticket, !out.includes(p));
+    }
+  }
+  // Kits set aside count again as soon as no teammate's kit rules them out.
+  recount(lineup) {
+    for (const { ticket } of this.members(lineup)) {
+      const crew = this.members(lineup);
+      const me = crew.find((p) => p.ticket === ticket);
+      if (me.setAside && !kitProblem(me, matesOf(crew, me), limitFor(lineup)))
+        this.#count(ticket, true);
+    }
+  }
+  // Whether a chosen kit counts. The mark on one set aside tells it from a kit
+  // that is only on offer again, such as last round's.
+  #count(ticket, counts) {
+    this.rows("UPDATE entries SET ready=? WHERE ticket=?", +counts, ticket);
+    const mark = counts
+      ? "json_remove(agent,'$.setAside')"
+      : "json_set(agent,'$.setAside',1)";
+    this.rows(`UPDATE tickets SET agent=${mark} WHERE id=?`, ticket);
   }
   // Runs in one synchronous turn with the read of the side's other kits.
   choose(lineup, ticket, args) {
     const crew = this.members(lineup);
     const me = crew.find((p) => p.ticket === ticket);
     if (args.keep !== undefined && args.keep !== true)
-      throw Error("Set keep to true, or send bot, weapon and utility.");
+      throw Error(
+        "keep takes only true, for the kit you already have. For a new kit leave keep out.",
+      );
     if (args.keep && !me.bot)
       throw Error("You have no kit yet. Choose a bot, a weapon and a utility.");
     if (args.keep && [args.bot, args.weapon, args.utility].some(Boolean))
       throw Error("Send keep or a new kit, not both.");
     const kit = requireKit(args.keep ? me : args);
-    requireFree(kit.bot, matesOf(crew, me), limitFor(lineup));
+    requireFree(kit, matesOf(crew, me), limitFor(lineup));
     this.rows(
       "UPDATE tickets SET agent=json_set(agent,'$.bot',?,'$.weapon',?,'$.utility',?) WHERE id=?",
       kit.bot,
@@ -186,7 +212,9 @@ export class KitStep {
       kit.utility,
       ticket,
     );
-    this.rows("UPDATE entries SET ready=1 WHERE ticket=?", ticket);
+    this.#count(ticket, true);
+    // A teammate may have been waiting for what this player just gave up.
+    this.recount(lineup);
   }
   board({ id, plan }) {
     if (!this.#boards.has(id)) this.#boards.set(id, makeArena(publicMap(plan)));
@@ -199,10 +227,14 @@ export class KitStep {
     const { mode, teamSize, seed } = lineup.plan;
     const limit = limitFor(lineup);
     const mates = matesOf(crew, me);
-    const clash = !me.ready && me.bot && chassisProblem(me.bot, mates, limit);
+    const clash = !me.ready && me.bot && kitProblem(me, mates, limit);
     const board = this.board(lineup);
     return {
+      // Set by the open lobby when a missed deadline or a departure changed
+      // this draw. Shown once.
+      ...(me.drawChange && { drawChange: me.drawChange }),
       selfSeat: me.seat,
+      ...leadView(lineup.plan.shiftLead, me.seat[0]),
       closesAt: lineup.closes,
       now,
       ...(lineup.closes
@@ -220,6 +252,7 @@ export class KitStep {
       // What your teammates have left for you, and why an earlier kit of yours
       // no longer fits.
       freeChassis: freeChassis(mates, limit),
+      freeWeapons: freeWeapons(mates),
       ...(clash && { clash }),
       ...(limit != null && {
         tier2: {

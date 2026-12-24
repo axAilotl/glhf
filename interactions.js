@@ -8,6 +8,31 @@ export { walkable } from "./mobility.js";
 function visible(s, p, limit) {
   return !!p && distance(s.pos, p) <= limit && clearLine(s.pos, p, terrain(s));
 }
+// Reuse the same sight and range checks as interact. The solo state already
+// carries the more involved gadget, landing and forced movement choices.
+export function soloTargets(s) {
+  if (s.phase !== "playing" || (s.turnRules === 2 && !s.actionsLeft)) return {};
+  const near = (p) => visible(s, p, 1);
+  const targets = {
+    help: s.workers.filter(near),
+    ask: s.visitors.filter(near),
+    special: s.specialExits,
+    shove: s.shoveTargets,
+    throw: s.throwTargets,
+  };
+  const gear = kitStats[s.gear];
+  if (s.cooldown || (gear.ammo && !s.ammo)) return targets;
+  if (gear.breakage) targets.break = s.crates.filter(near);
+  if (gadgetNames.includes(s.gear)) targets.use = s.targets;
+  else if (s.gear === s.weapon || s.gear === "Magnet") {
+    const points =
+      s.gear === "Magnet"
+        ? [s.parcel]
+        : [...s.visitors, ...(s.drones ?? []).map((u) => u.pos)];
+    targets.use = points.filter((p) => visible(s, p, gear.range));
+  } else targets.use = s.exits;
+  return targets;
+}
 function selectTarget(s, positions, range, target) {
   const available = positions
     .map((p, i) => ({ i, p }))

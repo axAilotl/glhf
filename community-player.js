@@ -2,11 +2,14 @@
 import { daily, returnToPreviousPage } from "./navigation.js";
 import { installMixer } from "./mixer.js";
 import { linkedClip } from "./feature-clips.js";
+import { openClipTitle } from "./highlight-picks.js";
 import { dailyReel } from "./daily-reel.js";
 import { validDay } from "./highlight-index.js";
-import { normalizeMatchTape } from "./match-tape.js";
+import { matchFrames, normalizeMatchTape } from "./match-tape.js";
 import { watchMatch } from "./match-replay.js";
+import { matchModes as modes } from "./arenas.js";
 import { likeButton } from "./reaction.js";
+import { matchUp } from "./roster.js";
 import { $, modal, show } from "./ui.js";
 
 const query = new URLSearchParams(location.search);
@@ -30,6 +33,13 @@ async function read(path) {
   const res = await fetch(path);
   if (!res.ok) throw Error("Recording unavailable");
   return res.json();
+}
+// The Arena names its replays after the result. Don't tell before Play.
+function pageTitle(item, tape, clip) {
+  if (clip) return openClipTitle(clip);
+  if (!item.auto) return item.title;
+  const [first] = matchFrames(tape);
+  return matchUp(first) + " · " + modes[first.mode];
 }
 async function start() {
   const main = $("main");
@@ -61,7 +71,14 @@ async function start() {
   const tape = normalizeMatchTape(item.data);
   const url = location.origin + path;
   const clip = query.has("clip") && linkedClip(tape, query.get("clip"));
-  document.title = (clip ? clip.title : item.title) + " · Community · GLHF";
+  document.title = pageTitle(item, tape, clip) + " · Community · GLHF";
+  if (item.auto) {
+    const link = document.createElement("a");
+    link.href = "/community?research=" + tape.id;
+    link.textContent = "Analysis";
+    link.className = "study-link";
+    $("#sound").before(link);
+  }
   $("#sound").before(likeButton());
   watchMatch(tape, exit, {
     url,

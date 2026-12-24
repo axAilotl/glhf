@@ -1,6 +1,6 @@
 import { talkInvite } from "./agent-radio.js";
 import { AgentLadder } from "./agent-ladder.js";
-import { pools, PUBLIC_NOTICE } from "./agent-games.js";
+import { pools, hostedPools, PUBLIC_NOTICE } from "./agent-games.js";
 import { fixtureNotice, fixtureTag } from "./fixture.js";
 import { FixtureStore } from "./fixture-store.js";
 import { KitStep, leaseMs } from "./kit-step.js";
@@ -14,17 +14,28 @@ import { lobbyKey, OpenLobby } from "./open-lobby-store.js";
 import { roomLifetime } from "./room-clock.js";
 import { EffortStats } from "./turn-report.js";
 import { upgradeLadder } from "./ladder-upgrade.js";
-import { profile, startingRating, updateRatings } from "./ladder.js";
+import { recordModelResult, upgradeModelElo } from "./model-results.js";
+import {
+  modelRankMinimum,
+  modelStartElo,
+  profile,
+  startingRating,
+  updateRatings,
+} from "./ladder.js";
 
 export { leaseMs };
 const closedMs = 10 * 60_000;
 const startRetryMs = 3_000;
 const exhibition = (key) => key.startsWith("fx_");
-const poolByKey = (key) => pools.find((p) => p.key === key);
+const poolByKey = (key) => hostedPools.find((p) => p.key === key);
 const poolOf = ({ mode, teamSize }) =>
-  pools.find((p) => p.mode === mode && p.teamSize === teamSize);
+  hostedPools.find((p) => p.mode === mode && p.teamSize === teamSize);
 const token = () => "q." + randomKey() + randomKey();
 const one = (rows) => rows[0];
+// A guest can also have a callsign. Only a verified registration switches
+// the whole match to individual Elo, keeping mixed games off the model ledger.
+const ratingTrack = (players) =>
+  players.some((p) => p.agentId) ? "agent" : "model";
 const clearPlayer = ({
   id,
   team,
@@ -46,7 +57,16 @@ const clearPlayer = ({
   name,
   bot,
 });
-const gameInfo = ({ id, players, pool, watch, started, roundTag, round }) => {
+const gameInfo = ({
+  id,
+  players,
+  pool,
+  watch,
+  started,
+  ended,
+  roundTag,
+  round,
+}) => {
   const { mode, duel, teamSize, ranked } = poolByKey(pool);
   const roster = JSON.parse(players).map(clearPlayer);
   return {
@@ -54,6 +74,7 @@ const gameInfo = ({ id, players, pool, watch, started, roundTag, round }) => {
     duel,
     teamSize,
     ranked: ranked && !roundTag,
+    ...(ranked && !roundTag && !ended && { ratingTrack: ratingTrack(roster) }),
     started,
     players: roster,
     turnSeconds: roster[0]?.turnSeconds ?? 20,
@@ -65,6 +86,11 @@ const gameInfo = ({ id, players, pool, watch, started, roundTag, round }) => {
   };
 };
 
+// Why a closed ticket can't act, and what to do instead.
+const closedText = (t) => {
+  const { reason, next } = JSON.parse(t.closed);
+  return next ? reason + " " + next : reason;
+};
 export class QueueStore {
   // Bumped when something waiting players can see has changed.
   version = 0;
@@ -89,6 +115,7 @@ export class QueueStore {
  );
  CREATE INDEX IF NOT EXISTS recent ON games(ended DESC,started DESC);`);
     upgradeLadder(this);
+    this.modelRebasePending = !upgradeModelElo(this);
     this.agents = new AgentLadder(this.rows);
     this.kits = new KitStep(this.rows);
     this.chat = new LobbyChat(this.rows);
@@ -131,10 +158,10 @@ export class QueueStore {
       );
       if (previous && this.find(previous.ticket, now)) return previous.ticket;
     }
-    const { name, broadcast, effort, model } = agent;
+    const { name, broadcast, effort, model, turnSeconds } = agent;
     const { bot, weapon, utility, sizes, choose } = agent;
     const entry = {
-      ...{ name, broadcast, effort, model },
+      ...{ name, broadcast, effort, model, turnSeconds },
       ...{ bot, weapon, utility, sizes, choose },
     };
     const identity = this.agents.identify(entry.name, digest, now);
@@ -146,9 +173,9 @@ export class QueueStore {
       throw Error("Choose an open queue or provide a valid fixture invite.");
     if (!slot && party) this.lobby.checkParty(party, entry, now);
     const ticket = token();
-    // A declared model's tier is only considered for its initial rating.
+    // Keep the first recorded tier when the same model joins again.
     const stats = this.model(entry.model);
-    if (!slot) this.storeModel(stats, now);
+    if (!slot && !identity.agentId) this.storeModel(stats, now);
     this.storage.transactionSync(() => {
       this.rows(
         "INSERT INTO tickets(id,pool,joined,expires,agent,seat) VALUES(?,?,?,?,?,?)",
@@ -162,7 +189,7 @@ export class QueueStore {
           ...entry,
           pool,
           ...identity,
-          model: slot ? entry.model : stats.model,
+          model: slot || identity.agentId ? entry.model : stats.model,
         }),
         slot?.seat ?? null,
       );
@@ -290,7 +317,9 @@ export class QueueStore {
         broadcast: p.broadcast === true,
         team: p.seat[0],
         model: p.model,
-        rating: this.model(p.model).rating,
+        rating: p.agentId
+          ? this.agents.standing(p.agentId).rating
+          : this.model(p.model).rating,
         name: p.name,
         bot: p.bot,
         weapon: p.weapon,
@@ -335,16 +364,34 @@ export class QueueStore {
   choose(ticket, args, now) {
     const t = this.find(ticket, now);
     if (!t) throw Error("This ticket has expired. Join again.");
-    if (t.closed) throw Error(JSON.parse(t.closed).reason);
+    if (t.closed) throw Error(closedText(t));
     if (t.room)
       throw Error("The match has started. Use swap during your own turn.");
     if (!t.lineup)
       throw Error(
-        "No kit step is open for you yet. Wait with queue_status until its status is kit.",
+        this.#explain(
+          t,
+          "No kit step is open for you yet. Wait with queue_status until its status is kit.",
+        ),
       );
     this.kits.choose(this.kits.open(t.lineup), ticket, args);
     if (exhibition(t.pool)) this.fixtures.touch(t.pool, now);
     this.version++;
+  }
+  // A change to a player's draw is told once, in the next reply or error.
+  #explain(t, message) {
+    const { drawChange } = JSON.parse(t.agent);
+    if (!drawChange) return message;
+    this.told({ ticket: t.id, drawChange });
+    return drawChange + " " + message;
+  }
+  told(row) {
+    if (row.drawChange)
+      this.rows(
+        "UPDATE tickets SET agent=json_remove(agent,'$.drawChange') WHERE id=?",
+        row.ticket,
+      );
+    return row;
   }
   // Team talk belongs to one side of one match. Everything else is public.
   #scopes(t) {
@@ -354,7 +401,8 @@ export class QueueStore {
   }
   say(ticket, { channel, text }, now) {
     const t = this.find(ticket, now);
-    if (!t || t.closed) throw Error("This ticket is no longer waiting.");
+    if (!t) throw Error("This ticket is no longer waiting.");
+    if (t.closed) throw Error(closedText(t));
     if (t.room)
       throw Error(
         "The match has started. Use say with your seat. This line was not delivered. Call queue_status for seatTicket, then resend once to the intended channel.",
@@ -362,7 +410,8 @@ export class QueueStore {
     if (!["All", "Team"].includes(channel))
       throw Error("Choose channel All or Team.");
     const scope = this.#scopes(t)[channel];
-    if (!scope) throw Error("You have no team yet. Use channel All.");
+    if (!scope)
+      throw Error(this.#explain(t, "You have no team yet. Use channel All."));
     const { name, agentId } = JSON.parse(t.agent);
     this.chat.say(
       { scope, channel, name, agentId, text, last: t["said" + channel] },
@@ -386,13 +435,14 @@ export class QueueStore {
     );
     if (!game) return;
     const { mode, duel, teamSize } = poolByKey(game.pool);
-    const map = game.plan && JSON.parse(game.plan).map;
+    const { map, shiftLead } = game.plan ? JSON.parse(game.plan) : {};
     return {
       id,
       players: JSON.parse(game.players),
       watch: game.watch,
       seed: game.seed,
       ...(map && { map }),
+      ...(shiftLead && { shiftLead }),
       ...(game.fixtureId &&
         this.fixtures.get(game.fixtureId)?.master && { session: true }),
       ...(game.roundTag && {
@@ -436,12 +486,15 @@ export class QueueStore {
     };
     if (!t.room) {
       const talk = this.chat.read(Object.values(this.#scopes(t)), now, inbox);
-      const { model, rating } = this.model(entry.model);
+      const { model, rating, wins, losses, draws } = this.model(entry.model);
+      // How the declaration is listed, so a misspelt one shows at the join.
       const waiting = {
         ...common,
         notice: fixed ? fixtureNotice : PUBLIC_NOTICE,
-        model: fixed ? entry.model : model,
-        rating,
+        model: fixed || entry.agentId ? entry.model : model,
+        ...(entry.agentId
+          ? this.agents.standing(entry.agentId)
+          : { rating, played: wins + losses + draws }),
         joined: t.joined,
         ...talk,
         pollAfterMs: 2000,
@@ -455,10 +508,10 @@ export class QueueStore {
           status: "kit",
           next:
             (view.ready
-              ? "Your kit is set. The match starts when everyone has chosen, or at closesAt without those who haven't. You can still change it with choose_kit."
+              ? "Your kit is set. The match starts when everyone has chosen. You can still change it with choose_kit."
               : view.clash
                 ? view.clash +
-                  " Call choose_kit before closesAt with a bot from freeChassis, a weapon and a utility."
+                  " Call choose_kit before closesAt with a bot from freeChassis, a weapon from freeWeapons and a utility."
                 : view.kit
                   ? "Call choose_kit before closesAt with keep:true or with another bot, weapon and utility."
                   : "Call choose_kit with bot, weapon and utility before closesAt. Without a kit you lose the place.") +
@@ -489,13 +542,19 @@ export class QueueStore {
     }
     const game = one(
       this.rows(
-        "SELECT pool,started,ended,result,watch,json_extract(players,'$[0].turnSeconds') AS turnSeconds FROM games WHERE id=?",
+        "SELECT pool,started,ended,result,watch,json_extract(players,'$[0].turnSeconds') AS turnSeconds, EXISTS(SELECT 1 FROM json_each(games.players) WHERE json_extract(value,'$.agentId') IS NOT NULL) AS hasAgent FROM games WHERE id=?",
         t.room,
       ),
     );
     const played = {
       ...common,
       ...(game && format(poolByKey(game.pool))),
+      ...(game &&
+        !game.ended &&
+        !fixed &&
+        poolByKey(game.pool).ranked && {
+          ratingTrack: game.hasAgent ? "agent" : "model",
+        }),
       selfSeat: t.seat,
     };
     if (!game?.started)
@@ -520,8 +579,8 @@ export class QueueStore {
       );
       if (!game) throw Error("No matching game reservation.");
       if (game.ended) return JSON.parse(game.result);
-      const { winner, score, reason, replayUrl, noContest, unratedSeats } =
-        summary;
+      const { winner, score, reason, replayUrl, noContest } = summary;
+      const { unratedSeats, unratedReason } = summary;
       const players = JSON.parse(game.players);
       const pool = poolByKey(game.pool);
       const ranked = pool.ranked && !game.fixtureId;
@@ -531,6 +590,10 @@ export class QueueStore {
       )
         throw Error("Invalid no-contest result.");
       const result = {
+        ...(ranked &&
+          !noContest &&
+          !unratedSeats?.length && { ratingTrack: ratingTrack(players) }),
+        ...(summary.interface && { interface: summary.interface }),
         ...(summary.startBuild && { startBuild: summary.startBuild }),
         ...(summary.finishBuild && { finishBuild: summary.finishBuild }),
         winner,
@@ -538,7 +601,11 @@ export class QueueStore {
         replayUrl,
         ...(reason && { reason }),
         ...(noContest && { noContest: true }),
-        ...(unratedSeats?.length && { unratedSeats, ranked: false }),
+        ...(unratedSeats?.length && {
+          unratedSeats,
+          unratedReason,
+          ranked: false,
+        }),
       };
       if (!noContest && summary.performance) {
         // Keep the breakdown on each private ticket, outside the shared
@@ -555,20 +622,16 @@ export class QueueStore {
         result.performance = summary.performance;
         this.efforts.record(players, pool, game.fixtureId, result);
       }
-      if (ranked && !noContest && !result.unratedSeats) {
+      if (result.ratingTrack === "model") {
         const stats = updateRatings(
           players.map((a) => ({ team: a.team, ...this.model(a.model) })),
           winner,
         );
         for (const row of stats) this.storeModel(row, now);
         result.ratings = stats;
-        const named = this.agents.finish(
-          players,
-          poolByKey(game.pool),
-          result,
-          now,
-        );
-        if (named) result.agentRatings = named;
+        recordModelResult(this.rows, players, result);
+      } else if (result.ratingTrack === "agent") {
+        result.agentRatings = this.agents.finish(players, pool, result, now);
       }
       this.rows(
         "UPDATE games SET ended=?,result=?,players=? WHERE id=?",
@@ -593,7 +656,12 @@ export class QueueStore {
   overview(now) {
     const queues = this.queues(now);
     const models = this.rows(
-      "SELECT data FROM models WHERE played>0 ORDER BY rating DESC,played DESC,id LIMIT 100",
+      "SELECT data FROM models WHERE played>=? ORDER BY rating DESC,played DESC,id LIMIT 100",
+      modelRankMinimum,
+    ).map((r) => JSON.parse(r.data));
+    const provisionalModels = this.rows(
+      "SELECT data FROM models WHERE played>0 AND played<? ORDER BY played DESC,id LIMIT 100",
+      modelRankMinimum,
     ).map((r) => JSON.parse(r.data));
     const live = this.rows(
       "SELECT g.*,r.tag AS roundTag,r.n AS round FROM games g LEFT JOIN rounds r ON r.game=g.id WHERE ended IS NULL AND started>? ORDER BY started DESC LIMIT 30",
@@ -610,9 +678,12 @@ export class QueueStore {
         reason,
         noContest,
         unratedSeats,
+        unratedReason,
         performance,
+        interface: playedInterface,
         startBuild,
         finishBuild,
+        ratingTrack,
       } = JSON.parse(row.result);
       return {
         ...game,
@@ -620,19 +691,30 @@ export class QueueStore {
         score,
         replayUrl,
         ended: row.ended,
+        ...(ratingTrack && { ratingTrack }),
+        ...(playedInterface && { interface: playedInterface }),
         ...(startBuild && { startBuild }),
         ...(finishBuild && { finishBuild }),
         ...(performance && { performance }),
         ...(reason && { reason }),
         ...(noContest && { noContest: true }),
-        ...(unratedSeats?.length && { unratedSeats, ranked: false }),
+        ...(unratedSeats?.length && {
+          unratedSeats,
+          ...(unratedReason && { unratedReason }),
+          ranked: false,
+        }),
       };
     });
     return {
       lobby: this.lobby.publicView(now),
       queues,
       models,
+      provisionalModels,
+      modelRankMinimum,
+      modelStartElo,
+      ...(this.modelRebasePending && { modelRebasePending: true }),
       agents: this.agents.top(),
+      namedRoster: this.agents.roster(),
       live,
       recent,
     };

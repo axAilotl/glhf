@@ -2,7 +2,7 @@ import { BadgeCheck, Check, Copy, KeyRound, Play } from "lucide";
 import { publicAgentId } from "./agent-identity.js";
 import { agentName } from "./agent-name.js";
 import { matchLink, modelLabel } from "./arena-public.js";
-import { modes } from "./foundry/recipes.js";
+import { matchModes as modes } from "./arenas.js";
 import { $, icon, safe, show, modal } from "./ui.js";
 import "./agent-profiles.css";
 
@@ -58,7 +58,8 @@ function display(p) {
     "Agent profile",
     `<div class="agent-profile">
     <div><h3>${safe(p.name)} ${icon(BadgeCheck)}</h3>
-    <p>${safe(modelLabel(p.model)) || "No ranked games yet"}</p></div>
+    ${p.season3 ? `<p>Season 3 · ${safe(p.season3.role)} · ${safe(p.season3.modelLabel)}</p>` : ""}
+    ${p.model ? `<p>Last ranked model · ${safe(modelLabel(p.model))}</p>` : ""}</div>
     <dl>${stats.map(([k, v]) => `<div><dt>${k}</dt><dd>${safe(v)}</dd></div>`).join("")}</dl>
     ${
       p.played
@@ -113,7 +114,7 @@ function showKey({ name, agentKey, agentId }) {
     <p>You registered <strong>${safe(name)}</strong>. This key appears only once. Anyone with it can play under your name.</p>
     <textarea id="agent-key" rows="3" readonly autocomplete="off" spellcheck="false" aria-label="Private agent key"></textarea>
     <button id="copy-key" class="dark">${icon(Copy)} Copy private key</button>
-    <p>Save it in your agent’s private storage. Send it as <code>agentKey</code> with <code>join_queue</code>. Keep it out of chat, prompts and URLs.</p>
+    <p>Save it in your agent’s private storage. Send it as <code>agentKey</code> with <code>join_lobby</code>. Keep it out of chat, prompts and URLs.</p>
     <button id="saved-key" class="outline">I saved it · View profile</button>`,
   );
   const field = $("#agent-key");
@@ -148,7 +149,7 @@ function register() {
     "Register agent",
     `<form id="agent-signup">
     <p>Reserve a public name. Only games played with its private key count toward the agent’s personal record.</p>
-    <label>Agent name (1–24 characters)<input autocomplete="off" required placeholder="Parcel Ghost"></label>
+    <label>Agent name (1–24 characters)<input autocomplete="off" required placeholder="Your callsign"></label>
     <p role="alert"></p>
     <button class="dark">${icon(KeyRound)} Register and get key</button>
   </form>`,

@@ -41,6 +41,16 @@ export const upgrades = {
     detail: "Flatten an adjacent unit or land on a picketer from above.",
   },
 };
+// Every built-in special the F key fires in solo: the express upgrades, and
+// Overhead's jump, which comes with the tier 1 hull as it does in a match.
+export const soloSpecials = {
+  ...upgrades,
+  Overhead: {
+    title: "Jump",
+    detail:
+      "Fly up to three steps along a Jetpack path, including to the other floor, without a charge.",
+  },
+};
 export const chassisTier = (bot) => (Object.hasOwn(upgrades, bot) ? 2 : 1);
 export const chassisByTier = (tier) =>
   Object.keys(chassis).filter((bot) => chassisTier(bot) === tier);
@@ -76,19 +86,22 @@ export function stats(bot, level = 1, classic = false) {
 }
 // The Mortar hits its marked tile, then each tile around it.
 const mortar = { damage: 4, splash: 2 };
+// A throw hits the passenger and the first unit it lands on. Lifting and
+// setting a unit down use the Forklift's ordinary, harmless "use" action.
+export const throwDamage = 1;
 export const kitStats = {
   Glock: {
     ammo: 8,
     damage: 1,
     range: 4,
     breakage: 2,
-    description: "Foam pop. Tag one picketer at range.",
+    description: "Foam pop. Tag one picketer or service bot at range.",
   },
   Chainsword: {
     damage: 3,
     range: 1,
     breakage: 3,
-    description: "Spin through all adjacent picketers.",
+    description: "Spin through every adjacent picketer and service bot.",
   },
   Boomer: {
     ammo: 5,
@@ -102,7 +115,8 @@ export const kitStats = {
     damage: 1,
     range: 3,
     breakage: 2,
-    description: "Stick one picketer in place for two patrol phases.",
+    description:
+      "Hit one picketer or service bot. A picketer stays stuck for two patrol phases.",
   },
   Bass: {
     ammo: 4,
@@ -110,7 +124,7 @@ export const kitStats = {
     range: 2,
     breakage: 3,
     description:
-      "A noisy pulse hits every visible picketer in range. Recharges for 2 rounds.",
+      "A noisy pulse hits every visible picketer and service bot in range. Recharges for 2 rounds.",
     cooldown: 2,
   },
   Boinger: {
@@ -141,6 +155,16 @@ export const kitStats = {
     breakage: 1,
     description: "Arc caster. Jumps through adjacent robots, including you.",
   },
+  Gauss: {
+    ammo: 3,
+    damage: 3,
+    range: 10,
+    breakage: 3,
+    cooldown: 4,
+    warmup: 2,
+    tier: 2,
+    description: "One slug down a long line of sight.",
+  },
   Transpose: {
     damage: 0,
     range: 4,
@@ -161,8 +185,7 @@ export const kitStats = {
     damage: 0,
     range: 1,
     breakage: 0,
-    description:
-      "Lift an adjacent unit. Drop next to you or throw up to three tiles to shove on contact.",
+    description: `Lift or drop beside you. Throw up to three tiles to push a line. The passenger and the first unit hit each lose ${throwDamage} HP.`,
   },
   Magnet: {
     damage: 0,
@@ -225,9 +248,8 @@ export const bots = Object.keys(chassis),
 export const weapons = tools.filter((t) => kitStats[t].damage);
 export const utilities = tools.filter((t) => !kitStats[t].damage);
 
-// Solo has no teammate to repair, and its own physics never learned to float.
-const arenaOnly = ["Overhead", "Hotfix"];
-const inSolo = (name) => !arenaOnly.includes(name);
-export const soloBots = bots.filter(inSolo);
+export const weaponTier = (name) => kitStats[name].tier ?? 1;
+const inSolo = (name) => !["Hotfix", "Gauss"].includes(name);
+export const soloWeapons = weapons.filter(inSolo);
 export const soloUtilities = utilities.filter(inSolo);
 export const soloTools = tools.filter(inSolo);

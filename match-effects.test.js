@@ -9,9 +9,10 @@ import {
   normalizeMatchTape,
 } from "./match-tape.js";
 import { matchOptions, playMatch } from "./match.js";
+import { knockOuts } from "./knock-outs.js";
 import { matchGear } from "./match-effects.js";
 import { coatFrames, coatMatch, slimed } from "./slime-coat.js";
-import { effectKinds } from "./effect-timing.js";
+import { effectKinds, landsAt } from "./effect-timing.js";
 import { effectSounds, recipes } from "./gear-sounds.js";
 import { utilities, weapons } from "./catalog.js";
 import { same } from "./board.js";
@@ -86,10 +87,14 @@ test("every weapon and utility gives its own effect and sound from a real turn",
     const escort = name === "Forklift";
     const m = match(
       escort ? "escort" : name === "Magnet" ? "ctf" : "hill",
-      { A1: weapon ? { weapon: name } : { utility: name } },
+      {
+        A1: weapon ? { weapon: name } : { utility: name },
+        A2: { bot: "Biscuit", weapon: name === "Slime" ? "Glock" : "Slime" },
+      },
       (s) => {
         if (escort) put(s, { A1: [5, 5], A2: [1, 1], P0: [6, 5] });
         else put(s, near);
+        for (const a of s.seats) a.cooldowns = {};
         // The only seat it works on is a hurt teammate.
         if (name === "Hotfix") {
           put(s, { A2: [6, 5], B1: [1, 1] });
@@ -193,14 +198,20 @@ test("a knocked out target is marked out, even when it respawns in the same fram
   assert.deepEqual(only(list, "Slime")[0].hits, [
     { id: "B1", at: [8, 5], out: true },
   ]);
-  assert.deepEqual(kinds(list), ["Slime"]);
+  assert.deepEqual(kinds(list), ["Slime", "back", "ko"]);
+  // The mark for its return waits for the hit and stands where it came back.
+  const [slime, back, ko] = list;
+  assert.deepEqual([ko.id, ko.team, ko.at], ["B1", "B", [8, 5]]);
+  assert.equal(ko.wait, slime.wait + landsAt("Slime"));
+  assert.deepEqual([back.id, back.team, back.at], ["B1", "B", b1.pos]);
+  assert.ok(back.wait > slime.wait + landsAt("Slime"));
 });
 
 test("Ask never looks like slime, whichever comes first", () => {
-  const start = () =>
+  const start = (first = "Slime", second = "Glock") =>
     match(
       "escort",
-      { A1: { weapon: "Slime" }, A2: { bot: "Biscuit", weapon: "Slime" } },
+      { A1: { weapon: first }, A2: { bot: "Biscuit", weapon: second } },
       (s) => {
         put(s, { A1: [5, 5], A2: [5, 7], P0: [5, 6] });
         Object.assign(s.patrol[0], { hp: 5, maxHP: 5 });
@@ -227,7 +238,7 @@ test("Ask never looks like slime, whichever comes first", () => {
   assert.deepEqual(kinds(play(m, "wait")), ["dissolve"]);
   assert.deepEqual(coated(m), [0, false]);
   // Slime on top of Ask does not change the recorded stun at all.
-  m = start();
+  m = start("Glock", "Slime");
   play(m, "ask", [5, 6]);
   play(m, "wait");
   play(m, "use", [5, 6]);
@@ -411,4 +422,17 @@ test("plain steps, waits and repeated frames have no gear effects", () => {
   assert.deepEqual(matchGear(null, m.live.at(-1)), []);
   assert.deepEqual(matchGear(m.live[0], m.live[0]), []);
   assert.equal(playMatch(m.room.state, { action: "wait" }).length, 1);
+});
+
+test("a knock-out is the other team's credit, never that of its own", () => {
+  const hits = ["A2", "B1"].map((id) => ({ id, at: [3, 3], out: true }));
+  const effects = [{ kind: "impact", wait: 0, at: [3, 3], hits }];
+  const outs = knockOuts(effects, (id) => id[0], "A");
+  assert.deepEqual(
+    outs.map(({ id, team, by }) => [id, team, by]),
+    [
+      ["A2", "A", null],
+      ["B1", "B", "A"],
+    ],
+  );
 });

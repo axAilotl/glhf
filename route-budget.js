@@ -1,14 +1,16 @@
 import { chassis, stats } from "./catalog.js";
 import { courierStats } from "./match-kit.js";
+import { shortCapture } from "./arena-clock.js";
 import { CONNECTORS, canRide } from "./board.js";
 import { drive, stepCost } from "./ground.js";
 import { arenaGraph, flood, tileIndex, tilePoint } from "./board-size.js";
-import { movementAllowance, spendStep } from "./movement-budget.js";
+import { extraMoves, movementAllowance, spendStep } from "./movement-budget.js";
 import { proveAccess, problem } from "./foundry/validate.js";
 import { escortProof, replayProof } from "./foundry/convoy.js";
 
 const ceiling = { hill: 20, ctf: 30, dom: 25, escort: 45 };
-export function clockFor(mode, legs) {
+// The first clock also decides which routes are refused, for every board.
+export function clockFor(mode, legs, version) {
   if (
     !Array.isArray(legs) ||
     legs.length !== { hill: 3, ctf: 1, dom: 2, escort: 2 }[mode] ||
@@ -41,6 +43,7 @@ export function clockFor(mode, legs) {
         ceiling[mode] +
         "). Move the objective or shorten the crossing.",
     );
+  if (mode === "ctf" && version >= 2) roundCap = shortCapture;
   return { roundCap, schedule };
 }
 
@@ -129,7 +132,7 @@ export function geometry(b, kind, graphs) {
       return { outbound, back, alt };
     });
     for (let i = 0; i < 3; i++)
-      checkFair(sides[0].outbound[i], sides[1].outbound[i], "Flag approach");
+      checkFair(sides[0].outbound[i], sides[1].outbound[i], "Parcel approach");
     checkFair(sides[0].back, sides[1].back, "Loaded return");
     return { sides, walk, length };
   }
@@ -170,7 +173,8 @@ const travels = (bot) =>
 export const kindOf = (bot) =>
   Object.keys(chassis).find((other) => travels(other) === travels(bot));
 // A board stores its clock and the times behind it, and its hash covers both.
-// These couriers at their original speeds set every published clock, so a
+// These couriers at their original speeds, and the board's own extra moves,
+// set every published clock, so a
 // faster Dusty or a new chassis leaves old boards and recordings alone. Every
 // other courier still has to walk the same fair routes, and the live times are
 // in `byBot` beside the clock.
@@ -183,7 +187,8 @@ export const clockBots = [
   "Faxwell",
   "Reboot",
 ];
-export const clockSpeed = (bot) => stats(bot).maxMoves;
+export const clockSpeed = (bot, board) =>
+  stats(bot).maxMoves + extraMoves(board);
 export function roundsFor(speed, steps) {
   const full = movementAllowance(fresh(speed), true);
   let rounds = 0,
@@ -243,9 +248,9 @@ export function priceArena(b) {
     };
     const longest = (paths) =>
       paths.reduce((a, c) => (g.length(c) > g.length(a) ? c : a));
-    byBot[bot] = timed(courierStats(bot).maxMoves);
+    byBot[bot] = timed(courierStats(bot, b).maxMoves);
     if (clockBots.includes(bot)) {
-      const times = (paced[bot] = timed(clockSpeed(bot)));
+      const times = (paced[bot] = timed(clockSpeed(bot, b)));
       const spent =
         b.mode === "ctf" ? [Math.max(...times.map(([o, r]) => o + r))] : times;
       spent.forEach((v, i) => (legs[i] = Math.max(legs[i] || 0, v)));
@@ -263,7 +268,7 @@ export function priceArena(b) {
       if (g.away) away[bot] = drawn(g.away);
     }
   }
-  const clock = clockFor(b.mode, legs);
+  const clock = clockFor(b.mode, legs, b.clockVersion);
   clock.schedule.forEach((s, i) => (s.name = b.zones[i].name));
   return { ...clock, price: { legs, byBot: paced }, byBot, routes, away };
 }

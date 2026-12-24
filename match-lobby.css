@@ -146,7 +146,7 @@
     linear-gradient(#777a6610 1px, transparent 1px), #eaeae1;
   background-size: 24px 24px;
   isolation: isolate;
-  padding: 30px 12px 20px;
+  padding: 48px 12px 20px;
   border-bottom: 1px solid var(--line);
 }
 .arena-art[data-map="warehouse"],
@@ -284,9 +284,22 @@
   padding: 9px;
   margin: 0;
 }
+/* As tall as an input, with room for the tail of a "y". */
+.mp-form select {
+  height: 38px;
+  padding-block: 0;
+}
 .mp-form textarea {
   resize: vertical;
   cursor: text;
+}
+.mp-form [role="alert"] {
+  margin: 0;
+  font-weight: 600;
+  color: #a5300c;
+}
+.mp-form [role="alert"]:empty {
+  display: none;
 }
 .mp-form .allow-maps {
   display: flex;
@@ -420,9 +433,6 @@ header button[hidden] {
     max-width: 320px;
     margin: auto;
   }
-  .arena-art {
-    padding-top: 34px;
-  }
   .mode-list button i {
     display: none;
   }
@@ -507,4 +517,53 @@ header button[hidden] {
     width: 42px;
     height: auto;
   }
+}
+.arena-picker {
+  margin: 0 20px;
+}
+.arena-picker p {
+  font-size: 14px;
+  line-height: 1.35;
+  margin-top: 9px;
+  color: #55574f;
+}
+.arena-picker .saved-arenas {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 10px;
+}
+#arena-preset {
+  flex-shrink: 0;
+  min-height: 32px;
+  color: #953107;
+}
+.arena-art .sketch-floors {
+  position: absolute;
+  right: 10px;
+  top: 9px;
+}
+.sheet-label {
+  flex-wrap: wrap;
+}
+.sheet-label > div {
+  min-width: 0;
+}
+@media (max-width: 390px) {
+  .arena-picker {
+    margin-inline: 12px;
+  }
+  .arena-picker .map-fields {
+    gap: 7px;
+  }
+  .arena-picker .map-fields select {
+    padding-inline: 4px;
+    font-size: 14px;
+  }
+}
+.mp-form .lead-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 8px;
+}
+.mp-form .lead-picker label {
+  min-width: 0;
 }

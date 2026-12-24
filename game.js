@@ -4,6 +4,7 @@ import {
   sprintReason,
   spendStep,
   movementAllowance,
+  noMoves,
 } from "./movement-budget.js";
 import {
   targets,
@@ -15,14 +16,15 @@ import {
   rememberMove,
 } from "./gadgets.js";
 import {
-  soloBots as bots,
+  bots,
   difficulties,
   kitStats,
-  weapons,
+  soloWeapons as weapons,
   soloUtilities as utilities,
   maps,
   preset,
   stats,
+  throwDamage,
 } from "./catalog.js";
 import {
   BOX_STEPS,
@@ -85,6 +87,7 @@ export const defaults = {
   boxCapacity: 2,
   patrolVersion: 2,
   turnRules: 2,
+  throwDamage,
   liveAI: true,
   difficulty: "Normal",
 };
@@ -382,7 +385,7 @@ export function step(
   s.speech = null;
   let msg;
   if (moving) {
-    if (!movementAllowance(s, allowSprint)) throw Error("No moves left.");
+    if (!movementAllowance(s, allowSprint)) throw Error(noMoves(s));
     const movement = walk(s, dirs[action]);
     spendStep(s, allowSprint);
     if (split) s.stepsTaken++;

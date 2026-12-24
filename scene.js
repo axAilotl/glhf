@@ -1,4 +1,5 @@
 import {
+  inBounds,
   WIDTH,
   HEIGHT,
   CONNECTORS,
@@ -14,9 +15,34 @@ import {
   dropPin,
   landing,
   linkLabels,
-  underlay,
+  openClearance,
   upperRim,
 } from "./decks.js";
+import {
+  BOTH,
+  alphaSeal,
+  coveredAbove,
+  createFade,
+  deckHits,
+  fadedPiece,
+  fadedTerrain,
+  level,
+  onDeck,
+  paleShadow,
+  pieceHit,
+} from "./deck-fade.js";
+import { boardGuide } from "./board-guide.js";
+import {
+  Bot,
+  Copy,
+  Flag,
+  HardHat,
+  Megaphone,
+  Package,
+  createElement,
+} from "lucide";
+import { soloChoices, targetLabel, aimPanel } from "./solo-aim.js";
+import { toast } from "./ui.js";
 import { tiers } from "./patrol.js";
 import { boardOrbit } from "./orbit.js";
 import {
@@ -47,33 +73,18 @@ import {
   effectLabel,
   carriedPiece,
 } from "./gadget-layers.js";
-import { soloBots, soloTools, upgrades } from "./catalog.js";
+import { bots, soloTools, landsSafely, soloSpecials } from "./catalog.js";
+import { specialKind } from "./mobility.js";
 import { floorDetail, prop, scenery } from "./environments.js";
 import { floorColor, isTheme, themeIds, themes } from "./themes.js";
 import * as T from "three";
+import { createRenderer, lightScene } from "./look.js";
 import { robot, gear, group, box, cyl } from "./models.js";
-const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = T.PCFShadowMap;
+const renderer = createRenderer();
 const canvas = renderer.domElement;
 const scene = new T.Scene(),
   cam = new T.OrthographicCamera();
-const sun = new T.DirectionalLight(0xfff6e6, 2.18);
-sun.position.set(-4.5, 15, 3);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, {
-  left: -10,
-  right: 10,
-  top: 10,
-  bottom: -10,
-  near: 0.1,
-  far: 24,
-});
-sun.shadow.normalBias = 0.012;
-const rim = new T.DirectionalLight(0xfff4dd, 2.5);
-rim.position.set(2, 4, -5);
-scene.add(sun, rim, new T.HemisphereLight(0xfffaff, 0xe4d9cd, 1.65));
+lightScene(scene, "solo", { reach: 10 });
 const world = group(scene);
 const floor = new T.Mesh(
   new T.PlaneGeometry(50, 50),
@@ -82,6 +93,13 @@ const floor = new T.Mesh(
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 scene.add(floor);
+const gl = renderer.getContext(),
+  fade = createFade(gl.getParameter(gl.SAMPLES)),
+  pale = paleShadow(),
+  toward = new T.Vector3(),
+  seal = alphaSeal();
+seal.visible = false;
+scene.add(seal);
 function view(camera, w, h, size, at, from) {
   if (canvas.width !== Math.floor(w) || canvas.height !== Math.floor(h))
     renderer.setSize(w, h, false);
@@ -104,16 +122,56 @@ function view(camera, w, h, size, at, from) {
       sign.position.z = -0.379 * Math.sin(yaw);
     }
     cutaway(yaw);
+    if (last.floors === 2) {
+      camera.getWorldDirection(toward).negate();
+      fade.update(
+        pieces
+          .filter(({ node }) => node)
+          .map(({ node }, id) => ({
+            id,
+            at: node.getWorldPosition(new T.Vector3()),
+          })),
+        0,
+        Infinity,
+        selectedFloor,
+      );
+      fade.look(toward);
+      for (const { node, marker, pos } of pieces) {
+        const p = node
+          ? node.getWorldPosition(new T.Vector3())
+          : new T.Vector3(pos[0] - midX, level(pos), pos[1] - midZ);
+        if (node) p.y += 0.55;
+        marker.hidden = node?.visible === false || !roofed(p);
+        if (marker.hidden) continue;
+        if (!marker.firstChild) {
+          const shape = markerIcons[marker.dataset.piece];
+          marker.append(shape ? createElement(shape) : "You");
+        }
+        p.project(camera);
+        marker.style.left = (p.x + 1) * 50 + "%";
+        marker.style.top = (1 - p.y) * 50 + "%";
+      }
+    }
   }
   renderer.render(scene, camera);
 }
 let board = false,
   selectedFloor = 0;
-const walkers = [],
+const shown = (p) => onDeck(selectedFloor, p);
+const markerIcons = {
+  worker: HardHat,
+  picketer: Megaphone,
+  bot: Bot,
+  double: Copy,
+  parcel: Package,
+  dock: Flag,
+};
+const pieces = [],
+  walkers = [],
   meters = [],
   targets = [];
 export const thumbs = {};
-for (const name of [...soloBots, ...soloTools, ...themeIds]) {
+for (const name of [...bots, ...soloTools, ...themeIds]) {
   world.clear();
   if (isTheme(name)) {
     scene.background = new T.Color(themes[name].sky);
@@ -126,7 +184,7 @@ for (const name of [...soloBots, ...soloTools, ...themeIds]) {
       [0, 1.75, -4],
       [0.5, 2.25, 6],
     );
-  } else if (soloBots.includes(name)) {
+  } else if (bots.includes(name)) {
     robot(world, name, "Glock");
     const quadruped = name === "Biscuit";
     view(
@@ -154,8 +212,12 @@ for (const name of [...soloBots, ...soloTools, ...themeIds]) {
 scene.background = null;
 const el = document.querySelector("#stage");
 el.append(canvas);
+canvas.setAttribute("aria-label", "Isometric mission board");
+const guide = boardGuide(el, WIDTH, HEIGHT);
 const midX = (WIDTH - 1) / 2,
-  midZ = (HEIGHT - 1) / 2;
+  midZ = (HEIGHT - 1) / 2,
+  center = [midX, midZ];
+const roofed = (p) => coveredAbove(p, toward, center, fade, last, last.crates);
 let frame,
   pawn,
   pawnParts,
@@ -180,9 +242,13 @@ function render() {
       h,
       last.pos[0] - midX + (pawn?.position.x ?? 0),
       last.pos[1] - midZ + (pawn?.position.z ?? 0),
-      { deck: selectedFloor },
+      {
+        above: last.floors === 2 ? openClearance : 0,
+        playerY: level(last.pos) + (pawn?.position.y ?? 0),
+      },
     );
     view(cam, w * ratio, h * ratio, size, at, from);
+    guide.draw(cam, w, h, selectedFloor, last.pos);
     if (activeCaption) placeCaption();
   } else if (model) {
     model.rotation.y = angle;
@@ -235,6 +301,8 @@ function cutaway(yaw) {
     wall.height = height;
     for (const { batch, index, matrix } of wall.instances) {
       transform.makeScale(1, height, 1).multiply(matrix);
+      // Shrink a wall toward the floor it stands on.
+      transform.elements[13] += wall.base * (1 - height);
       batch.setMatrixAt(index, transform);
       batch.instanceMatrix.needsUpdate = true;
     }
@@ -254,7 +322,7 @@ export function setFloor(z) {
   if (
     !board ||
     z === selectedFloor ||
-    (z !== 0 && !(z === 1 && last.floors === 2))
+    (z !== 0 && !((z === 1 || z === BOTH) && last.floors === 2))
   )
     return;
   selectedFloor = z;
@@ -264,6 +332,7 @@ export function setFloor(z) {
 // Keep map inspection separate from action dispatch. The game, replay and
 // keyboard controls all get the same camera, including its manual floor choice.
 function landingAt(s, p) {
+  if (aim) return;
   const gadget = gadgetAt(s, p);
   if (gadget) return gadget;
   if (
@@ -273,18 +342,24 @@ function landingAt(s, p) {
   )
     return { name: "portal", kind: s.gear, label: s.gear + " landing" };
   if (has(s.specialExits ?? [], p) && !has(s.workers, p)) {
-    const kind = s.bot === "Stampede" ? "trample" : "Grapple";
+    const kind = specialKind(s.bot);
     return {
       name: "special",
       kind,
-      label: kind === "trample" ? "Trample" : "Built-in grapple",
+      label:
+        kind === "trample"
+          ? "Trample"
+          : kind === "Grapple"
+            ? "Built-in grapple"
+            : soloSpecials[s.bot].title,
     };
   }
 }
 function inspect(e) {
+  const marked = guide.pick(e);
+  if (marked) return { tile: marked };
   const b = canvas.getBoundingClientRect(),
-    ray = new T.Raycaster(),
-    p = new T.Vector3();
+    ray = new T.Raycaster();
   ray.setFromCamera(
     {
       x: ((e.clientX - b.left) * 2) / b.width - 1,
@@ -292,10 +367,15 @@ function inspect(e) {
     },
     cam,
   );
-  let obj = ray.intersectObjects(targets, true)[0]?.object;
-  while (obj && !obj.userData.target) obj = obj.parent;
-  if (obj) {
-    const hit = obj.userData.target;
+  const hit = pieceHit(
+    ray,
+    targets,
+    selectedFloor,
+    roofed,
+    aim ? choiceAt : undefined,
+  );
+  if (hit) {
+    if (choiceAt(hit.tile)) return hit;
     const destination = landingAt(last, hit.tile);
     if (destination)
       return {
@@ -305,19 +385,21 @@ function inspect(e) {
       };
     return hit;
   }
-  ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), 0), p);
-  const tile = atFloor(
-    [Math.round(p.x) + midX, Math.round(p.z) + midZ],
-    selectedFloor,
+  const tiles = deckHits(ray.ray, center, selectedFloor, last, roofed);
+  const home = (p) => floorOf(p) === floorOf(last.pos);
+  const active = tiles.filter(
+    (p) => choiceAt(p) || routeAt(p) || landingAt(last, p),
   );
+  const tile = active.find(home) ?? active[0] ?? tiles.find(home) ?? tiles[0];
+  if (choiceAt(tile)) return { tile };
   const at = (q) => same(q, tile);
   const destination = landingAt(last, tile);
   if (destination) return { tile, ...destination };
   const lower = atFloor(tile, 0);
-  if (selectedFloor && has(last.drops ?? [], lower)) {
+  if (floorOf(tile) && has(last.drops ?? [], lower)) {
     const cost = has(last.visitors, lower)
       ? "Trample"
-      : upgrades[last.bot]
+      : landsSafely(last.bot)
         ? "Safe landing"
         : "−1 HP";
     return { tile, label: "Drop to L0 · " + cost };
@@ -325,7 +407,7 @@ function inspect(e) {
   const link = connectorAt(last, tile);
   if (link) {
     const allowed = canRide(last.bot, link);
-    const direction = selectedFloor ? "L0" : "L1";
+    const direction = floorOf(tile) ? "L0" : "L1";
     const detail = !allowed
       ? "Unavailable for " + last.bot
       : at(last.pos) && last.connector?.allowed === false
@@ -352,6 +434,21 @@ function inspect(e) {
               : null;
   return { tile, label };
 }
+let choices = [],
+  aim;
+const choiceAt = (p) => choices.find((choice) => same(choice.at, p));
+export function aimAt(action) {
+  if (aim === action || !action) aim = null;
+  else {
+    const available = soloChoices(last, action);
+    if (!available.length) return toast("No targets in range.");
+    aim = action;
+    if (!available.some(({ at }) => shown(at)))
+      selectedFloor = floorOf(available[0].at);
+  }
+  draw(last);
+}
+
 let routes = [],
   previewed,
   pending;
@@ -362,20 +459,19 @@ const routeAt = (tile) => routes.find((r) => same(r.to, tile));
 function highlight(route) {
   if (route === previewed) return;
   previewed = route;
-  drawPath(pathLayer, last.pos, route, (p) => floorOf(p) === selectedFloor);
+  drawPath(pathLayer, last.pos, route, shown, level);
   render();
 }
 // A Mortar hits more than the tile it is aimed at, so show that first.
 const shellAt = ({ name, tile }) =>
-  name === "gadget" && last.gear === "Mortar" ? shell(tile) : null;
+  (name === "gadget" || choiceAt(tile)?.action === "use") &&
+  last.gear === "Mortar"
+    ? shell(tile)
+    : null;
 function highlightShell(mark) {
   if (same(previewed?.at, mark.at)) return;
   previewed = mark;
-  drawBlast(
-    pathLayer,
-    blastTiles(last, mark),
-    (p) => floorOf(p) === selectedFloor,
-  );
+  drawBlast(pathLayer, blastTiles(last, mark), shown, level);
   render();
 }
 function preview(route) {
@@ -392,7 +488,7 @@ function previewShell(mark) {
   pending = mark;
   highlightShell(mark);
   offer(mark.at.slice(0, 2) + " · " + areaText(mark), "Fire here", () =>
-    act("gadget", mark.at),
+    act("use", mark.at),
   );
 }
 // What is about to happen, with a button to go ahead.
@@ -408,8 +504,10 @@ function offer(text, label, submit) {
   commit.onclick = submit;
   panel.append(commit);
 }
-const act = (name, tile) =>
-  document.dispatchEvent(new CustomEvent(name, { detail: [...tile] }));
+const act = (action, target) =>
+  document.dispatchEvent(
+    new CustomEvent("tile-action", { detail: { action, target } }),
+  );
 function submitRoute(route) {
   if (!routes.includes(route)) return;
   document.dispatchEvent(
@@ -420,6 +518,10 @@ function submitRoute(route) {
 }
 function prepareRoutes(s) {
   routes = [];
+  choices = [];
+  guide.root.hidden = !board;
+  guide.highlight(null);
+  guide.targets([]);
   pending = previewed = null;
   pathLayer.clear();
   const button = document.querySelector("#route-focus");
@@ -430,21 +532,23 @@ function prepareRoutes(s) {
   )
     return;
   document.querySelector("#route-preview").replaceChildren();
-  const candidates = movementRoutes(s).filter(
-    (r) => floorOf(r.to) === selectedFloor,
+  choices = soloChoices(s, aim);
+  if (!aim) routes = movementRoutes(s).filter((r) => shown(r.to));
+  guide.targets(choices.map(({ at }) => at));
+  for (const { at } of choices)
+    if (shown(at))
+      markTile(world, "target", at[0] - midX, at[1] - midZ, level(at) + 0.15);
+  aimPanel(
+    s,
+    aim,
+    choices,
+    ({ action, target }) => {
+      const mark = shellAt({ tile: target });
+      if (mark) previewShell(mark);
+      else act(action, target);
+    },
+    () => aimAt(null),
   );
-  // On a shared target the marked move wins. Aim restores direct equipment taps.
-  const aim = document.querySelector("#aim");
-  aim.hidden = !candidates.some((r) => landingAt(s, r.to));
-  if (aim.hidden) aim.setAttribute("aria-pressed", "false");
-  aim.onclick = () => {
-    aim.setAttribute(
-      "aria-pressed",
-      String(aim.getAttribute("aria-pressed") !== "true"),
-    );
-    draw(s);
-  };
-  if (aim.getAttribute("aria-pressed") !== "true") routes = candidates;
   keyboardRoutes(button, routes, preview, submitRoute);
   world.add(pathLayer);
 }
@@ -461,16 +565,16 @@ function tap(e) {
   if (mark && e.pointerType !== "mouse" && !same(pending?.at, tile))
     return previewShell(mark);
   if (pending) preview(null);
+  const choice = choiceAt(tile);
+  if (choice) return act(choice.action, choice.target);
+  if (aim) return toast("Pick a red tile or cancel to move.");
   if (name === "climb")
     return document.querySelector('[data-action="climb"]')?.click();
-  if (
-    selectedFloor !== floorOf(last.pos) &&
-    !["special", "portal", "gadget"].includes(name)
-  )
-    return;
-  if (name) {
-    return act(name, tile);
-  }
+  if (name === "special") return act("special", tile);
+  if (name === "portal" || name === "gadget") return act("use", tile);
+  if (name === "toss") return act("throw", tile);
+  if (name) return toast("No action in range with this gear.");
+  if (floorOf(tile) !== floorOf(last.pos)) return;
   const x = tile[0] - last.pos[0],
     y = tile[1] - last.pos[1];
   if (Math.abs(x) + Math.abs(y) === 1) {
@@ -483,6 +587,7 @@ const tooltip = document.createElement("span");
 tooltip.setAttribute("role", "tooltip");
 tooltip.className = "route-tip";
 canvas.addEventListener("pointerleave", () => {
+  guide.highlight(null);
   if (board && !pending) highlight(null);
 });
 Object.assign(tooltip.style, {
@@ -503,27 +608,43 @@ canvas.addEventListener("pointermove", (e) => {
   if (!board || e.buttons || e.pointerType !== "mouse") return;
   const hit = inspect(e);
   const { tile } = hit;
+  guide.highlight(inBounds(tile) ? tile : null);
+  const choice = choiceAt(tile);
   const effect = effectLabel(last, tile);
   const route = routeAt(tile);
   const mark = route ? null : shellAt(hit);
   if (mark) highlightShell(mark);
   else highlight(route);
   const label = [
-    route ? routeText(last, route) : null,
-    route && landingAt(last, tile) ? "Aim for " + hit.label : hit.label,
+    route
+      ? routeText(last, route)
+      : choice
+        ? targetLabel(last, choice, hit.label)
+        : aim
+          ? "Out of range"
+          : null,
+    !choice &&
+      (route && landingAt(last, tile)
+        ? "Select an action for " + hit.label
+        : hit.label),
     mark ? areaText(mark) : null,
     effect,
   ]
     .filter(Boolean)
     .join(" · ");
-  canvas.style.cursor = hit.name ? "pointer" : "";
-  tooltip.hidden = !label;
-  if (!label) return;
-  tooltip.textContent =
-    label +
-    " · " +
-    tile.slice(0, 2) +
-    (last.floors === 2 ? " · L" + selectedFloor : "");
+  canvas.style.cursor =
+    choice || route || (!aim && landingAt(last, tile)) || hit.name === "climb"
+      ? "pointer"
+      : "";
+  tooltip.hidden = !inBounds(tile);
+  if (tooltip.hidden) return;
+  tooltip.textContent = [
+    last.floors === 2 ? "L" + floorOf(tile) : "",
+    tile.slice(0, 2).join(","),
+    label,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   tooltip.style.left =
     Math.max(
       0,
@@ -574,13 +695,11 @@ function memoryLabel(unit) {
   );
 }
 
-function buildBoard(s) {
-  const terrain = new T.Group();
+function buildDeck(s, z, terrain, layer) {
   const { deck } = themes[s.theme];
-  if (selectedFloor) {
-    underlay(terrain, s);
+  if (z) {
     for (const [x, y] of s.drops ?? [])
-      dropPin(group(terrain, x - midX, 0, y - midZ), !!upgrades[s.bot]);
+      dropPin(group(terrain, x - midX, 0, y - midZ), landsSafely(s.bot));
   }
   const loose = loosePositions(s);
   const workers = [];
@@ -602,17 +721,15 @@ function buildBoard(s) {
     ...(s.ammoPacks ?? []),
     ...(s.exits ?? []),
     ...(s.specialExits ?? []),
-    ...CONNECTORS.flatMap((key) => s[key] ?? []).map((p) =>
-      atFloor(p, selectedFloor),
-    ),
-  ].filter((p) => p && floorOf(p) === selectedFloor);
+    ...CONNECTORS.flatMap((key) => s[key] ?? []).map((p) => atFloor(p, z)),
+  ].filter((p) => p && floorOf(p) === z);
   for (let x = 0; x < WIDTH; x++)
     for (let y = 0; y < HEIGHT; y++) {
-      const point = atFloor([x, y], selectedFloor);
+      const point = atFloor([x, y], z);
       const at = (p) => same(p, point);
       if (s.voids.some(at)) continue;
       const tile = group(terrain, x - midX, 0, y - midZ);
-      if (selectedFloor) upperRim(tile, point, s.voids, deck);
+      if (z) upperRim(tile, point, s.voids, deck);
       const danger = at(s.threat?.tile) || at(s.threat?.source);
       const watched = s.sight.some(at);
       const color = danger
@@ -654,10 +771,15 @@ function buildBoard(s) {
           .filter(([px, py]) => Math.abs(x - px) <= 1 && Math.abs(y - py) <= 1)
           .map(([px, py]) => [x - px, y - py]);
         if (neighbors.length) {
-          obstacle.userData.wall = { neighbors, instances: [], height: 1 };
+          obstacle.userData.wall = {
+            neighbors,
+            instances: [],
+            height: 1,
+            base: z * openClearance,
+          };
           walls.push(obstacle.userData.wall);
         }
-        prop(obstacle, s.theme, x, y, selectedFloor);
+        prop(obstacle, s.theme, x, y, z);
         // Tilted and nested parts lower with the rest of their obstacle.
         const { wall } = obstacle.userData;
         if (wall)
@@ -684,9 +806,14 @@ function buildBoard(s) {
       const occupied = idx !== -1 || at(s.pos) || loose.some(at);
       if (item) pickup(tile, item, occupied);
       const link = connectorAt(s, point);
-      if (link) connector(tile, link, point, occupied, danger, watched);
+      if (link)
+        connector(tile, link, point, occupied, danger, watched, openClearance);
       const destination = landingAt(s, point);
-      if (destination && !["gadget", "toss"].includes(destination.name))
+      if (
+        shown(point) &&
+        destination &&
+        !["gadget", "toss"].includes(destination.name)
+      )
         landing(
           tile,
           destination.kind,
@@ -703,7 +830,7 @@ function buildBoard(s) {
         );
       const boxIndex = s.crates.findIndex(at);
       if (boxIndex !== -1) {
-        const g = group(world, x - midX, 0, y - midZ);
+        const g = group(layer, x - midX, 0, y - midZ);
         mark(
           breakable(g),
           "crate",
@@ -714,7 +841,7 @@ function buildBoard(s) {
       }
       const helper = s.workers.findIndex(at);
       if (helper !== -1) {
-        const g = group(world, x - midX, 0, y - midZ);
+        const g = group(layer, x - midX, 0, y - midZ);
         const { crew, bar } = worker(g, s.workerHP[helper]);
         workers.push({ node: g, pos: point, kind: "worker" });
         mark(
@@ -726,7 +853,7 @@ function buildBoard(s) {
         meters.push(bar);
       }
       if (idx !== -1) {
-        const g = group(world, x - midX, 0, y - midZ);
+        const g = group(layer, x - midX, 0, y - midZ);
         const unit = s.patrol[idx],
           pos = s.visitors[idx];
         const { person, sign, bar } = picketer(
@@ -756,20 +883,58 @@ function buildBoard(s) {
         const goo = build ? slimeCoat(group(person), build) : null;
         walkers.push({ person, sign, unit, pos, goo, build });
       }
-      if (at(s.pos)) player(group(world, x - midX, 0, y - midZ), s);
+      if (at(s.pos)) player(group(layer, x - midX, 0, y - midZ), s);
     }
   const actors = gadgetLayer(
     s,
-    selectedFloor,
+    z,
     terrain,
-    world,
+    layer,
     midX,
     midZ,
     mark,
     meters,
+    !aim && (selectedFloor === BOTH || selectedFloor === z),
   );
-  batchTerrain(terrain, world, batches);
   return [...actors, ...workers];
+}
+
+function buildBoard(s) {
+  const stacked = s.floors === 2;
+  seal.visible = stacked;
+  const terrain = new T.Group(),
+    actors = [];
+  for (const z of stacked ? [0, 1] : [0]) {
+    const base = z * openClearance;
+    const layer = group(world, 0, base, 0);
+    actors.push(...buildDeck(s, z, group(terrain, 0, base, 0), layer));
+    if (stacked)
+      layer.traverse((node) => {
+        if (node.isMesh) node.material = fadedPiece(node.material);
+      });
+  }
+  batchTerrain(terrain, world, batches, stacked ? fadedTerrain : undefined);
+  if (stacked) {
+    for (const batch of batches) batch.customDepthMaterial = pale;
+    // A covered objective stays locatable without lighting the floor above it.
+    for (const { node, kind, pos } of [
+      { node: pawn, kind: "you" },
+      ...walkers.map((w) => ({ node: w.person, kind: "picketer" })),
+      ...actors,
+      { kind: "parcel", pos: s.parcel },
+      { kind: "dock", pos: s.dock },
+    ]) {
+      if (!node && !pos) continue;
+      const marker = document.createElement("i");
+      marker.className = "deck-covered";
+      marker.dataset.piece = kind;
+      marker.setAttribute("aria-hidden", "true");
+      marker.hidden = true;
+      el.insertBefore(marker, guide.root);
+      pieces.push({ node, marker, pos });
+    }
+  }
+  return actors;
 }
 
 export function draw(s, speed = 1) {
@@ -777,20 +942,40 @@ export function draw(s, speed = 1) {
   tooltip.hidden = true;
   if (s.phase === "setup" || !board) orbit.reset();
   board = s.phase !== "setup";
+  if (before !== s || !document.querySelector("#solo-aim")) {
+    aim = null;
+    if (
+      s.phase === "playing" &&
+      before?.runId === s.runId &&
+      s.lastEvent?.actor === "Human" &&
+      s.lastEvent.action === "swap" &&
+      document.querySelector("#solo-aim")
+    ) {
+      const options = soloChoices(s, "gear");
+      if (options.length) {
+        aim = "gear";
+        if (!options.some(({ at }) => shown(at)))
+          selectedFloor = floorOf(options[0].at);
+      }
+    }
+  }
   if (!board || s.floors !== 2) selectedFloor = 0;
   else if (
     before?.runId !== s.runId ||
     (before?.seq && !s.seq) ||
-    floorOf(before?.pos) !== floorOf(s.pos)
+    (selectedFloor !== BOTH && floorOf(before?.pos) !== floorOf(s.pos))
   )
     selectedFloor = floorOf(s.pos);
   document.querySelectorAll("[data-floor-view]").forEach((button) => {
     button.setAttribute(
       "aria-pressed",
-      String(Number(button.dataset.floorView) === selectedFloor),
+      String(button.dataset.floorView === String(selectedFloor)),
     );
   });
   floor.visible = !board;
+  seal.visible = false;
+  for (const { marker } of pieces) marker.remove();
+  pieces.length = 0;
   cancelAnimationFrame(frame);
   stopEffects();
   world.clear();
@@ -845,7 +1030,7 @@ function placeCaption() {
   const walker = id == null ? null : walkers.find((w) => w.unit.id === id);
   const origin = bot ? last.pos : (walker?.pos ?? at);
   if (!origin) return;
-  const offDeck = floorOf(origin) !== selectedFloor;
+  const offDeck = !shown(origin);
   const text =
     (offDeck ? "L" + floorOf(origin) + " · " : "") + activeCaption.text;
   if (node.textContent !== text) node.textContent = text;
@@ -859,7 +1044,7 @@ function placeCaption() {
   const moving = bot ? pawn : walker?.person;
   const p = new T.Vector3(
     x - midX + (moving?.position.x ?? 0),
-    1.58 + (moving?.position.y ?? 0),
+    level(origin) + 1.58 + (moving?.position.y ?? 0),
     z - midZ + (moving?.position.z ?? 0),
   ).project(cam);
   node.style.left =

@@ -2,8 +2,16 @@
 .board-frame {
   container-type: inline-size;
 }
+#mp-board {
+  --desk: 56px;
+}
 .board-frame:has(#mp-booth:not([hidden])) #mp-board {
-  bottom: 56px;
+  bottom: var(--desk);
+}
+/* The stands go on behind the hosts. The board itself stays clear of them. */
+.watching .board-frame:has(#mp-booth:not([hidden])) #mp-board {
+  bottom: 0;
+  padding-bottom: var(--desk);
 }
 #mp-booth {
   position: absolute;
@@ -122,8 +130,8 @@
   }
 }
 @container (width < 800px) {
-  .board-frame:has(#mp-booth:not([hidden])) #mp-board {
-    bottom: 78px;
+  #mp-board {
+    --desk: 78px;
   }
   #mp-booth {
     gap: 16px;
@@ -144,9 +152,28 @@
     bottom: 13px;
   }
 }
+/* Room for one speaker at a time. The hosts go first. A player who is speaking
+   right now takes the place of words the hosts have already said. This needs a
+   plan that keeps the lines apart. Without one a player's line goes up to the
+   top, or it would be over before the hosts are. */
+@container (width < 500px) {
+  #mp-booth:not([hidden]) ~ #mp-caption:not([hidden]) {
+    bottom: 8px;
+  }
+  .match-screen:not(.has-pilot)
+    #mp-booth:has(p:not([hidden]))
+    ~ #mp-caption:not([hidden]) {
+    top: 48px;
+    bottom: auto;
+  }
+  .has-pilot #mp-booth:has(p:not([hidden])) ~ #mp-caption:not(.aloud),
+  .has-pilot #mp-booth:has(~ #mp-caption.aloud:not([hidden])) p {
+    display: none !important;
+  }
+}
 @container (width < 460px) {
-  .board-frame:has(#mp-booth:not([hidden])) #mp-board {
-    bottom: 156px;
+  #mp-board {
+    --desk: 156px;
   }
   #mp-booth {
     gap: 9px;
@@ -163,10 +190,6 @@
     width: 100%;
     flex: 1;
     padding: 7px;
-  }
-  #mp-booth:has(p:not([hidden])) ~ #mp-caption:not([hidden]) {
-    top: 48px;
-    bottom: auto;
   }
   .booth-host p::after,
   .booth-host.color p::after {

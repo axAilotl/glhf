@@ -1,5 +1,6 @@
 import { stomp, stompPlan } from "./match-stomp.js";
 import { offset, atFloor, floorOf, same } from "./board.js";
+import { inside } from "./board-size.js";
 import { landsSafely } from "./catalog.js";
 import {
   matchPathSteps,
@@ -11,11 +12,12 @@ import { adjacent, followStep, line, planConvoy, park } from "./escort.js";
 import {
   burn,
   contact,
-  damage,
   floorTile,
+  obstacle,
   open,
   surface,
   unitAt,
+  wound,
 } from "./match-world.js";
 import { cardinal } from "./units.js";
 import { observeClimb } from "./match-patrol.js";
@@ -69,12 +71,24 @@ export function pathCost(s, a, steps) {
   }
   return cost;
 }
+// What stands in the way of a step that cannot be walked.
+export function blocker(s, a, step) {
+  if (step === "climb" && !canClimb(s.board, a.pos, a))
+    return `climb at ${a.pos}: no connector you can use`;
+  const next =
+    step === "climb"
+      ? atFloor(a.pos, 1 - floorOf(a.pos))
+      : offset(a.pos, cardinal[directions.indexOf(step)]);
+  if (!inside(s.board, next)) return step + ": map edge";
+  const to = surface(s, next);
+  return `${step} to ${to}: ${unitAt(s, to)?.id ?? obstacle(s, to)}`;
+}
 // A ledge stomp resolves before the attacker takes the landing hit, even
 // when it costs its last HP. An empty Stampede landing stays safe.
 const landingLoss = (a, impact) => (impact || !landsSafely(a.bot) ? 1 : 0);
 function arrive(s, a, fall, impact) {
   if (fall && landingLoss(a, impact)) {
-    damage(s, a, 1);
+    wound(s, a, 1);
     if (impact) s.lastEvent.message += " Stampede took 1 fall damage.";
   }
   const effect = a.hp ? contact(s, a) : "Disabled";
@@ -164,35 +178,62 @@ export function rideBelt(s) {
 
 // Preview and execution both use walkMatch, including follower positions,
 // interrupted sprints, connectors and pickup effects on the remaining budget.
-export function routes(s) {
+// endFacts(state, courier) adds what holds once a route has been walked.
+export function routes(s, endFacts) {
   const a = courier(s);
   if (a.stun) return [];
-  const allowance = movementAllowance(a, true);
-  const fewest = new Map([[String(a.pos), 0]]),
+  const allowance = movementAllowance(a, true),
+    longest = matchPathSteps(s.board);
+  // A drop costs HP and ends the command, so it never stands in for a walk to
+  // the same tile. It is listed beside the walk when it takes fewer steps, or
+  // fewer moves over rubble.
+  const walks = new Map([[String(a.pos), 0]]),
+    drops = new Map(),
     result = [];
+  // A walk goes on from a place: its tile and where its line of workers
+  // stands, which frees some tiles and blocks others.
+  const tailOf = (state, u) => line(state, u).map((w) => w.pos);
+  const placeOf = (to, tail) => [to, ...tail].join(" ");
+  const passed = new Map([[placeOf(a.pos, tailOf(s, a)), 0]]);
+  const beaten = ({ to, fall }, place, n) =>
+    fall
+      ? n >= walks.get(String(to)) || n >= drops.get(String(to))
+      : n >= passed.get(place);
   // Candidates settle by movement spent, then in the order they were found.
   // Only a shorter path can reopen a tile, to stay within one command.
   const rings = [];
   const explore = (row) => {
-    if (row.steps.length >= matchPathSteps) return;
+    if (row.steps.length >= longest) return;
     const actor = courier(row.state);
     for (const dir of directions) {
       const move = destination(row.state, actor, dir);
-      if (!move || row.steps.length + 1 >= fewest.get(String(move.to)))
-        continue;
+      if (!move) continue;
+      const convoy = move.fall ? [] : planConvoy(row.state, actor, move.to);
+      if (!convoy) continue;
+      const tail = convoy.map((w) => w.at);
+      const place = placeOf(move.to, tail);
+      if (beaten(move, place, row.steps.length + 1)) continue;
       const cost = row.cost + move.cost;
-      if (cost <= allowance) (rings[cost] ??= []).push({ row, dir, move });
+      if (cost <= allowance)
+        (rings[cost] ??= []).push({ row, dir, move, place });
     }
   };
   explore({ state: s, steps: [], path: [], cost: 0 });
   for (let cost = 1; cost < rings.length; cost++)
-    for (const { row, dir, move } of rings[cost] ?? []) {
+    // Walks first, so a drop is held against every walk of the same cost.
+    for (const { row, dir, move, place } of (rings[cost] ?? []).sort(
+      (p, q) => p.move.fall - q.move.fall,
+    )) {
       const key = String(move.to),
+        fewest = move.fall ? drops : walks,
         steps = [...row.steps, dir];
-      if (steps.length >= fewest.get(key)) continue;
+      if (beaten(move, place, steps.length)) continue;
+      // Another way to a listed tile only matters if it can go on from there.
+      const last = cost === allowance || steps.length === longest;
+      if (last && fewest.has(key)) continue;
       const actor = courier(row.state),
         next = copyMatch(row.state);
-      if (walkMatch(next, dir, true)) continue;
+      walkMatch(next, dir, true);
       const end = courier(next),
         event = next.lastEvent;
       const allowSprint = !!row.sprint || event.sprint || !!actor.sprintLeft;
@@ -207,13 +248,16 @@ export function routes(s) {
         sprintLeft: end.sprintLeft,
         actionsLeft: end.actionsLeft,
         stop: event.stop,
-        tail: line(next, end).map((w) => w.pos),
+        tail: tailOf(next, end),
       };
+      if (!fewest.has(key)) Object.assign(route, endFacts?.(next, end));
+      const belt = drive(a.bot).belts && beltAt(s.board, move.to);
+      if (belt) route.belt = belt;
+      if (move.fall || !end.hp) route.wouldDisable = !end.hp;
       if (row.tailPath || line(row.state, actor).length)
         route.tailPath = [...(row.tailPath ?? []), route.tail];
       if (move.fall) {
         route.fallDamage = landingLoss(actor, move.impact);
-        route.wouldDisable = !end.hp;
         if (move.impact) {
           const { victim, loss, to } = move.impact;
           route.stomp = { id: victim.id, damage: loss, knockback: to ?? null };
@@ -222,7 +266,11 @@ export function routes(s) {
           route.split = line(row.state, actor).map((w) => w.name);
       }
       if (!fewest.has(key)) result.push(route);
-      fewest.set(key, steps.length);
+      if (!(fewest.get(key) <= steps.length)) fewest.set(key, steps.length);
+      // A picketer only stops the step that comes into its reach, so another
+      // way to the same tile can still go on.
+      if (!move.fall && event.stop !== "threat")
+        passed.set(place, steps.length);
       if (!event.stop) explore({ ...route, state: next });
     }
   return result;

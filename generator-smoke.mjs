@@ -5,8 +5,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { generateMission } from "./mission-generator.js";
 import { normalizeMap } from "./shared-map.js";
-import { generator, makeArena, normalizeArena } from "./arenas.js";
+import { clockVersion } from "./arena-clock.js";
+import { makeArena, newMap, normalizeArena } from "./arenas.js";
 import { convertMode } from "./foundry/convert.js";
+import { presetMap } from "./foundry/recipes.js";
 
 const base = new URL(process.argv[2] || "http://127.0.0.1:8787");
 assert.ok(
@@ -23,6 +25,96 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e));
 const click = (selector) => page.click(selector);
 const seeded = { seed: 0xffffffff, theme: "city", floors: 2, density: "dense" };
+
+// Quick setup uses the same generators and submits the board shown in the preview.
+async function quickSetup() {
+  await page.goto(base.href);
+  const sketch = () =>
+    page.locator("#map-sketch").evaluate((el) => el.toDataURL());
+  const previous = await sketch();
+  await page.selectOption("#mission-mode", "Ghost");
+  await page.selectOption("#quick-theme", seeded.theme);
+  await page.selectOption("#quick-floors", "2");
+  await page.selectOption("#quick-density", seeded.density);
+  await page.fill("#quick-seed", String(seeded.seed));
+  await click("#roll-map");
+  const config = await page.evaluate(() => JSON.parse(localStorage.config));
+  assert.equal(config.goal, "Ghost");
+  assert.deepEqual(
+    normalizeMap(config),
+    normalizeMap({ ...generateMission(seeded), count: 7 }),
+  );
+  const lower = await sketch();
+  assert.ok(previous !== lower);
+  await page.reload();
+  assert.equal(await page.inputValue("#quick-seed"), String(seeded.seed));
+  assert.equal(await page.inputValue("#quick-density"), seeded.density);
+  assert.ok(lower === (await sketch()));
+  await click('[data-sketch="1"]');
+  assert.ok(lower !== (await sketch()));
+  await click("#roll-map");
+  assert.notEqual(await page.inputValue("#quick-seed"), String(seeded.seed));
+  assert.ok(lower !== (await sketch()));
+  await click("#map");
+  await click('[data-map="Dock 01"]');
+  await page.selectOption("#mission-mode", "Delivery");
+
+  await page.goto(new URL("/multiplayer", base).href);
+  await page.selectOption("#agent-clock", "60");
+  await page.selectOption("[data-seat=A2]", "Agent");
+  await page.fill("#mp-brief", "All aboard!");
+  await click('[data-mode="ctf"]');
+  assert.equal(
+    await page.locator('#quick-recipe option[value="packing"]').count(),
+    0,
+  );
+  await page.selectOption("#quick-recipe", "ridge");
+  await page.selectOption("#quick-size", "grand");
+  await page.selectOption("#quick-theme", "forest");
+  await click("#roll-map");
+  assert.equal(await page.inputValue("#quick-theme"), "forest");
+  const before = await sketch();
+  await click('[data-sketch="1"]');
+  assert.ok(before !== (await sketch()));
+  await click('[data-mode="escort"]');
+  await page.selectOption("#quick-theme", "cyberpunk");
+  for (const size of ["compact", "grand"]) {
+    await page.selectOption("#quick-size", size);
+    const expected = makeArena(
+      newMap({ mode: "escort", size, theme: "cyberpunk" }),
+    );
+    assert.ok(
+      (await page.textContent(".sheet-label small")).includes(
+        expected.hash.slice(0, 8),
+      ),
+    );
+    assert.equal(
+      await page.textContent("#max-minutes"),
+      String(expected.roundCap * 2),
+    );
+  }
+  assert.equal(await page.inputValue("#agent-clock"), "60");
+  assert.equal(await page.inputValue("[data-seat=A2]"), "Agent");
+  assert.equal(await page.inputValue("#mp-brief"), "All aboard!");
+  await click("#open-foundry");
+  await click("#fy-save");
+  await click("#fy-use");
+  const saved = await page.textContent(".sheet-label small");
+  await click("#arena-preset");
+  await page.selectOption("#quick-saved", "saved-0");
+  assert.equal(await page.textContent(".sheet-label small"), saved);
+  const created = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/arena" && r.ok(),
+  );
+  await click("#create-arena");
+  const room = await (await created).json();
+  assert.equal(room.boardHash.slice(0, 8), saved.slice(-8));
+  assert.equal(room.clockChoice, 60);
+  await page
+    .locator(".ready-panel")
+    .getByText(/60s per turn for everyone/)
+    .waitFor();
+}
 
 async function editor() {
   await page.goto(base.href);
@@ -131,12 +223,7 @@ async function convert() {
   await page.fill("#fy-seed", "42");
   await click("#fy-roll");
   const price = () => page.textContent("#fy-price");
-  const board = makeArena({
-    recipe: "ridge",
-    size: "grand",
-    seed: 42,
-    generatorVersion: generator,
-  });
+  const board = makeArena(newMap({ recipe: "ridge", size: "grand", seed: 42 }));
   assert.ok((await price()).includes(board.hash.slice(0, 8)));
   await page.fill("#fy-name", "Trust issues");
   await page.locator("#fy-name").blur();
@@ -144,7 +231,7 @@ async function convert() {
   for (const mode of ["escort", "ctf"]) {
     await page.selectOption("#fy-convert", mode);
     await click("#fy-convert-go");
-    const next = convertMode(named, mode);
+    const next = convertMode(named, mode, clockVersion);
     assert.ok((await price()).includes(next.hash.slice(0, 8)), mode);
     assert.equal(await page.inputValue("#fy-mode"), mode);
     assert.equal(await page.inputValue("#fy-name"), "Trust issues");
@@ -158,9 +245,16 @@ async function foundry() {
   await page.selectOption("#fy-recipe", "merger");
   await click("#fy-roll");
   const random = Number(await page.inputValue("#fy-seed"));
-  const hash = (seed, generatorVersion = generator) =>
-    makeArena({ mode: "ctf", seed, generatorVersion }).hash.slice(0, 8);
-  assert.ok((await page.textContent("#fy-price")).includes(hash(random)));
+  const hash = (seed, generatorVersion) =>
+    makeArena(newMap({ mode: "ctf", seed, generatorVersion })).hash.slice(0, 8);
+  const price = await page.textContent("#fy-price");
+  assert.ok(price.includes(hash(random)) && price.startsWith("20 rounds"));
+  await click("#fy-preset");
+  const preset = makeArena(presetMap("merger", "ctf"));
+  assert.equal(preset.roundCap, 20);
+  assert.ok(
+    (await page.textContent("#fy-price")).includes(preset.hash.slice(0, 8)),
+  );
   const seed = random === 42 ? 43 : 42;
   await page.fill("#fy-seed", String(seed));
   await click("#fy-roll");
@@ -182,12 +276,13 @@ async function foundry() {
 }
 
 try {
+  await quickSetup();
   await coOp(await editor());
   await convert();
   await foundry();
   assert.deepEqual(errors, []);
   console.log(
-    "Solo rolls, undo, saved seeds, MCP preview, apply and move, in-place mode conversion, Foundry routes and lobby hash passed",
+    "Quick setup previews, saved maps and room clock, solo rolls, undo, MCP edits, mode conversion and Foundry routes passed",
   );
 } finally {
   await client.close();

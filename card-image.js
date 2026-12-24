@@ -42,7 +42,7 @@ export async function sharedImage(req, env, post) {
   if (!(await post.preview())) return missing();
   if (req.method === "HEAD") return new Response(null, { headers: png });
   const key = new URL(req.url);
-  key.pathname = "/_cards/v1" + key.pathname;
+  key.pathname = "/_cards/v2" + key.pathname;
   const cache = caches.default;
   const hit = await cache.match(key.href);
   if (hit) return new Response(hit.body, { headers: png });

@@ -1,6 +1,9 @@
 import { LAYERS, CONNECTORS, atFloor } from "../board.js";
 import { GROUND, headings } from "../ground.js";
 import { inside, tileIndex, tilePoint, arenaGraph } from "../board-size.js";
+import { clockOf } from "../arena-clock.js";
+import { movementOf } from "../movement-budget.js";
+import { chuteName, parcelName } from "../modes/scenarios.js";
 import { settingsFor, recipes, axes } from "./recipes.js";
 
 const propNames = new Set([
@@ -59,7 +62,8 @@ export function validateShape(board) {
     layout: recipes[spec.recipe].title,
     title: label(board.title ?? board.layout, 60),
     generatorVersion,
-    movementVersion: 1,
+    movementVersion: movementOf(board),
+    ...clockOf(board),
     attempt,
     ...symmetry(board),
   };
@@ -115,11 +119,14 @@ export function validateShape(board) {
   b.flags = {};
   b.chutes = {};
   if (flag)
-    for (const k of ["flags", "chutes"])
+    for (const [k, nameOf] of [
+      ["flags", parcelName],
+      ["chutes", chuteName],
+    ])
       for (const side of ["A", "B"]) {
         const p = point(board[k]?.[side]);
         b[k][side] = p;
-        requireClear(p, side + " " + k);
+        requireClear(p, nameOf(side));
       }
   b.zones = [];
   if (control) {

@@ -9,6 +9,7 @@ import {
 } from "./session-activity.js";
 import { has } from "./board.js";
 import { anyWalk, readySeat } from "./any-kit.js";
+import { openRoom } from "./test-worker.js";
 
 function start(mode, seed = 1, duel = false) {
   const r = lobbyState({
@@ -269,7 +270,12 @@ test("one early warning per open turn and one rejection alert per revision", () 
   assert.equal(r.deadline, deadline);
   assert.equal(r.revision, revision);
   const v = seatView(r, "A1", { compact: true });
-  assert.ok(v.options.routes.every((route) => Number.isFinite(route.cost)));
+  assert.ok(
+    v.options.routes.every(
+      (route) =>
+        route.steps.length && Number.isFinite(route.cost ?? route.steps.length),
+    ),
+  );
   play(r, anyWalk(v.field).play.steps[0]);
   assert.equal(r.alerts.A1, undefined);
   assert.equal(warningAt(r), Infinity);
@@ -338,4 +344,26 @@ test("a partner's dispatch clears a standing hold alert at once", () => {
   assert.equal(r.state.dispatched, r.state.round);
   assert.equal(r.alerts[other], undefined);
   assert.ok(r.alertVersion > version);
+});
+
+test("a second refused play states what happened and advises nothing", async () => {
+  const { send } = await openRoom({ mode: "hill" });
+  const { revision } = await send("A1", "observe");
+  const stale = await send("A1", "play", { revision: 0, action: "wait" });
+  assert.equal(stale.attention, undefined);
+  const { attention, error } = await send("A1", "play", {
+    revision,
+    action: "use",
+    target: [0, 0],
+  });
+  assert.equal(attention.kind, "rejections");
+  assert.equal(
+    attention.detail,
+    `More than one play was refused at revision ${revision}. A refused play changes nothing and the clock keeps running.`,
+  );
+  assert.ok(error.endsWith(attention.detail));
+  // The alert outlives a swap, so it names the revision it is about.
+  const swapped = await send("A1", "play", { revision, action: "swap" });
+  assert.equal(swapped.revision, revision + 1);
+  assert.deepEqual(swapped.attention, attention);
 });

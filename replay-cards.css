@@ -1,0 +1,190 @@
+.replay-card,
+.replay-pace {
+  position: absolute;
+  z-index: 6;
+  color: var(--paper);
+  background: var(--ink);
+}
+.replay-card[hidden],
+.replay-pace[hidden] {
+  display: none;
+}
+.replay-card {
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -58%);
+  width: min(620px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 18px 22px;
+  border-left: 6px solid var(--orange);
+  display: grid;
+  gap: 12px;
+}
+.replay-card h3 {
+  font:
+    italic 800 clamp(30px, 5cqw, 52px) / 1 "Barlow Condensed",
+    sans-serif;
+}
+.match-screen .replay-card small {
+  color: #ffc198;
+  font-size: 13px;
+}
+.replay-card p {
+  font-size: 17px;
+  margin: 0;
+}
+.card-teams {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+.card-teams ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 10px;
+  border-left: 4px solid var(--team);
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 9px;
+}
+.card-teams li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.card-teams li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.card-teams small {
+  display: block;
+}
+.card-teams strong {
+  font:
+    italic 800 28px / 1 "Barlow Condensed",
+    sans-serif;
+}
+.match-screen .replay-card button {
+  color: var(--ink);
+  background: var(--paper);
+  padding: 9px 16px;
+}
+.replay-pace {
+  top: 50px;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font:
+    italic 800 20px / 1 "Barlow Condensed",
+    sans-serif;
+}
+.replay-pace.hurry {
+  background: var(--orange);
+  color: var(--ink);
+}
+/* The picture is not live. Say so for as long as it lasts. */
+.replay-pace.again {
+  background: var(--paper);
+  color: var(--ink);
+  border-left: 6px solid var(--orange);
+  padding: 9px 16px;
+  font-size: 28px;
+}
+/* A caption at the bottom of the board would stick out from under the card. The
+   comms list has the line. A phone has the card at the top. */
+@media (min-width: 501px) {
+  .board-frame:has(.replay-card:not([hidden])) #mp-caption {
+    display: none;
+  }
+}
+/* For screen readers only. */
+.replay-news {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.match-view {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.match-view button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+/* A phone has room for one strip under the buttons. It leaves on its own, so
+   the board is in view while the hosts open the match. */
+@media (max-width: 500px) {
+  .replay-card {
+    inset: 46px 6px auto;
+    transform: none;
+    width: auto;
+    padding: 8px 10px;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 4px 10px;
+  }
+  .replay-card h3 {
+    font-size: 20px;
+  }
+  .replay-card p,
+  .match-screen .replay-card small,
+  .match-screen .replay-card .seat-badge {
+    display: none;
+  }
+  .card-teams {
+    grid-row: 2;
+    gap: 8px;
+  }
+  .card-teams ul {
+    gap: 0;
+    padding-left: 6px;
+  }
+  .card-teams li b {
+    display: block;
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .card-teams strong {
+    font-size: 18px;
+  }
+  .match-screen .replay-card button {
+    grid-area: 1 / 2 / 3 / 3;
+    align-self: center;
+  }
+  .replay-card:not([hidden], :has(button:not([hidden]))) {
+    animation: replay-card-leave 200ms 1800ms forwards;
+  }
+  /* The round bar lies right above the board. Cover its round and turn. */
+  .replay-pace {
+    inset: auto auto 100% 0;
+    min-width: 148px;
+    min-height: 38px;
+    font-size: 17px;
+    background: #272a2c;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .replay-card:has(button:not([hidden])) {
+    animation: replay-card 260ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  @keyframes replay-card {
+    from {
+      opacity: 0;
+      translate: -24px 0;
+    }
+  }
+}
+@keyframes replay-card-leave {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}

@@ -1,6 +1,7 @@
 // Milliseconds at normal speed: how long each effect lasts and when it lands.
 // Pictures, sounds and follow-up effects all read the same clock, so `tempo`
-// slows every one of them together.
+// slows every one of them together. A third number is when the moment has been
+// seen: the match goes on from there while the smoke and confetti clear.
 const tempo = 1.5;
 const clock = {
   Glock: [420, 120],
@@ -12,6 +13,7 @@ const clock = {
   Flamer: [640, 240],
   Mortar: [640, 520],
   Arc: [480, 60],
+  Gauss: [560, 200],
   Transpose: [460, 230],
   Double: [560, 120],
   Forklift: [440, 360],
@@ -35,16 +37,24 @@ const clock = {
   bump: [380, 0],
   fall: [520, 350],
   dissolve: [520, 0],
+  block: [360, 0],
   pop: [340, 0],
   fizzle: [420, 0],
+  back: [600, 0],
+  ko: [940, 0, 420],
+  deliver: [1200, 0, 560],
+  score: [760, 0, 360],
   pickup: [420, 0],
   ride: [320, 0],
   rubble: [400, 0],
   rescue: [480, 0],
-  won: [950, 0],
+  won: [950, 0, 400],
 };
 // A hover courier crosses each tile of a push at this pace.
 export const slideMs = 260;
 export const effectKinds = Object.keys(clock);
 export const lengthOf = (kind) => clock[kind][0] * tempo;
 export const landsAt = (kind) => (clock[kind]?.[1] ?? 0) * tempo;
+export const settlesAt = (kind) => (clock[kind][2] ?? clock[kind][0]) * tempo;
+// When an effect connects within its step.
+export const hitsAt = (effect) => effect.wait + landsAt(effect.kind);

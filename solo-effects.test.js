@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { soloUtilities, weapons } from "./catalog.js";
+import { soloUtilities, soloWeapons as weapons } from "./catalog.js";
 import { LAYERS } from "./board.js";
 import { seed } from "./patrol.js";
 import { startRun, makeEvent, playEvent } from "./run.js";

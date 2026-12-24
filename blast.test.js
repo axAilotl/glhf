@@ -33,7 +33,7 @@ function room(mode, stage) {
     seatRequest(r, id, false, "loadout", {
       revision: r.revision,
       bot: id[1] === "1" ? "Reboot" : "Faxwell",
-      weapon: "Mortar",
+      weapon: id[1] === "1" ? "Mortar" : "Glock",
       utility: "Bubble",
     });
     readySeat(r, id, false);
@@ -100,13 +100,13 @@ test("a shell covers nine tiles on one floor and leaves out walls, gaps and the 
   ]);
 });
 
-test("4 in the middle and 2 around it hit friend, foe, shooter, bubble and crates alike", () => {
+test("4 in the middle and 2 around it hit friend, foe, shooter, shield and crates alike", () => {
   let s = room("hill", (s, { A1, A2, B1, B2 }) => {
     A1.pos = [5, 5];
     B1.pos = [6, 6];
     A2.pos = [7, 7];
     B2.pos = [6, 6, 1];
-    A2.shield = 9;
+    Object.assign(A2, { shield: 9, shieldHP: 2 });
     s.crates = [
       [6, 5],
       [5, 7],
@@ -121,7 +121,8 @@ test("4 in the middle and 2 around it hit friend, foe, shooter, bubble and crate
   assert.equal(s.marks[0].remaining, 1);
   s = land(s);
   assert.equal(s.round, 3);
-  assert.deepEqual(hp(s), { A1: 5, B1: 3, A2: 5, B2: 7 });
+  assert.deepEqual(hp(s), { A1: 5, B1: 3, A2: 7, B2: 7 });
+  assert.deepEqual(s.lastEvent.shieldHits, [{ id: "A2", remaining: 0 }]);
   assert.deepEqual(s.crates, [
     [5, 7],
     [8, 6],

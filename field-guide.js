@@ -1,3 +1,10 @@
+import { operationGoals, operationBrief } from "./modes/brief.js";
+import {
+  chuteName,
+  isCoop,
+  isScenario,
+  parcelName,
+} from "./modes/scenarios.js";
 // Facts about the board for one seat: distances, legal route prefixes, every
 // player's public kit and status, hazards and what each legal action would do.
 // Nothing here picks a target or a play. The server's current options remain
@@ -6,15 +13,17 @@ import { CONNECTORS, atFloor, canRide, floorOf, has, same } from "./board.js";
 import { sizeOf } from "./drives.js";
 import { drive, linkAt, BELT_RIDE } from "./ground.js";
 import { arenaGraph, flood, tileIndex, tilePoint } from "./board-size.js";
-import { occupied } from "./match-world.js";
+import { returnTiles } from "./match-return.js";
+import { occupied, unitAt } from "./match-world.js";
 import { zoneStatus } from "./modes/zones.js";
 import { actionEffects } from "./action-effects.js";
-import { crateHP } from "./gear-facts.js";
+import { crateHP, gearFacts } from "./gear-facts.js";
+import { kitStats, weaponReadyNextTurn } from "./match-kit.js";
 import { incoming } from "./blast.js";
-import { line } from "./escort.js";
-import { remainingWalk, returnRound } from "./modes/ctf.js";
+import { adjacent, line, lineEndText } from "./escort.js";
+import { noCarries, remainingWalk, returnRound } from "./modes/ctf.js";
 import {
-  dispatchWarning,
+  dispatchPreview,
   domination,
   rotation,
   turnsLeft,
@@ -24,14 +33,17 @@ import { heardLines } from "./heard-lines.js";
 const rules = {
   hill: "At round close, the only team standing in the active meeting scores 1. An empty or contested meeting scores 0. Tied at the cap, sole final control wins.",
   dom: "At round close, a branch with one team on it becomes theirs. Each owned branch pays 1, also when empty. A branch with both teams on it pays nobody and keeps its owner. Tied at the cap, more paying branches wins.",
-  ctf: "The rival flag on your own chute scores 1. A lead at round close wins. Equal captures in a round return both flags and play goes on. At the cap, a sole carrier wins, then the shorter carrier walk to its own chute. Equal progress draws.",
+  ctf: "The rival parcel on your own chute scores 1. A lead at round close wins. Equal captures in a round return both parcels and play goes on. At the cap with equal captures, the lower bestCarry wins. No carry loses to any carry. Equal or none draws.",
 };
 
 function escortGoal(s, objectives) {
   const { boardNext } = objectives.find((g) => g.kind === "bus");
   const carrier = s.seats.find((a) => a.parcel);
+  const lost = s.workers.filter((w) => !w.hp && !w.aboard).length;
   return [
-    s.aboard + "/4 workers aboard, at least 2 needed.",
+    s.aboard + "/4 workers aboard.",
+    lost && lost + " lost.",
+    "The goal is all 4 aboard when the bus leaves. Fewer than 2 aboard loses.",
     boardNext && "One step along the bus route pulls " + boardNext + " aboard.",
     s.dispatched
       ? "Parcel dispatched. The bus leaves at the close of R" +
@@ -45,7 +57,7 @@ function escortGoal(s, objectives) {
     .join(" ");
 }
 
-function escortBrief(s, objectives) {
+function escortBrief(s, me, objectives) {
   const workers = s.workers.map(
     ({ id, name, pos, hp, leader, group, order, aboard }) => ({
       id,
@@ -73,10 +85,14 @@ function escortBrief(s, objectives) {
   const next = s.seats.find((a) => a.id === s.nextSeats[0]);
   const patrolAfter =
     s.turnIndex % s.seats.length && next?.hp ? next.id : s.activeSeat;
+  const dispatchWarning =
+    s.seats.some((a) => a.parcel && same(s.dock, a.pos)) &&
+    dispatchPreview(s).warning;
+  const end = line(s, me).at(-1);
   return {
     goal: escortGoal(s, objectives),
-    ...(s.seats.some((a) => a.parcel && same(s.dock, a.pos)) &&
-      s.aboard < 2 && { dispatchWarning: dispatchWarning(s) }),
+    ...(end && { helpFrom: lineEndText(end) }),
+    ...(dispatchWarning && { dispatchWarning }),
     workers,
     patrol,
     ...(patrol.length > 0 && { patrolAfter }),
@@ -84,7 +100,8 @@ function escortBrief(s, objectives) {
   };
 }
 
-function goals(s) {
+function goals(s, me) {
+  if (isScenario(s.mode)) return operationGoals(s, me.team);
   const b = s.board;
   if (s.mode === "hill" || s.mode === "dom")
     return b.zones.flatMap((z, i) => {
@@ -111,13 +128,14 @@ function goals(s) {
       const holder = carrier && s.seats.find((a) => a.id === carrier);
       const pos = at ?? holder?.pos;
       const remaining = holder && remainingWalk(s, holder);
+      const onChute = unitAt(s, b.chutes[team]);
       return [
         ...(pos
           ? [
               {
                 kind: "flag",
                 team,
-                name: team + " flag",
+                name: parcelName(team),
                 tiles: [pos],
                 carrier,
                 ...(holder && {
@@ -129,7 +147,13 @@ function goals(s) {
               },
             ]
           : []),
-        { kind: "chute", team, name: team + " chute", tiles: [b.chutes[team]] },
+        {
+          kind: "chute",
+          team,
+          name: chuteName(team),
+          tiles: [b.chutes[team]],
+          ...(onChute && { occupants: [onChute.id] }),
+        },
       ];
     });
   return [
@@ -182,6 +206,10 @@ function diagrams(s, me, targets) {
   for (const key of Object.values(supplyKinds)) mark(s[key], "$");
   mark(s.crates, "%");
   for (const z of targets) mark(z.tiles, "*");
+  if (s.board.fence) {
+    mark(s.board.fence, "=");
+    if (!s.mission.gateOpen) mark([s.board.gate], "|");
+  }
   for (const k of CONNECTORS)
     for (const p of s.board[k])
       mark(
@@ -245,7 +273,13 @@ function routeHints(me, routes) {
     hints[key] = r;
   }
   const { route, sprintRoute } = hints;
-  const hint = ({ to, steps, stop }) => ({ to, steps, stop });
+  const hint = ({ to, steps, stop, cost, wouldDisable }) => ({
+    to,
+    steps,
+    stop,
+    cost,
+    wouldDisable,
+  });
   return {
     ...(route && { route: { ...hint(route), allowSprint: false } }),
     ...(sprintRoute &&
@@ -301,9 +335,26 @@ function convoyGuide(s, me, routes, bus) {
   if (followers.length) bus.followers = followers;
 }
 
+// Once you lead a line, help and follow reach from its end, not from beside
+// you. field.helpFrom names the end. A route that only puts you beside a free
+// worker goes. The cheapest route after which the end stands beside it with
+// your action unspent replaces the others and is marked routeJoins.
+function joinGuide(s, me, routes, objective) {
+  const tail = line(s, me);
+  if (!objective.interact || !tail.length) return;
+  const [at] = objective.tiles;
+  const reach =
+    !adjacent(at, tail.at(-1).pos) &&
+    routes.find((r) => r.actionsLeft > 0 && adjacent(at, r.tail.at(-1)));
+  for (const key of ["route", "sprintRoute"])
+    if (reach || adjacent(at, objective[key]?.to)) delete objective[key];
+  if (reach)
+    Object.assign(objective, routeHints(me, [reach]), { routeJoins: true });
+}
+
 function walking(s, me, routes) {
   if (!me.pos || !me.hp) return () => ({});
-  const b = { ...s.board, crates: s.crates };
+  const b = { ...s.board, crates: s.crates, gateOpen: s.mission?.gateOpen };
   const graph = arenaGraph(
     b,
     me.bot,
@@ -400,7 +451,7 @@ function supplies(s) {
 }
 
 // Every tile that will cost HP, whoever or whatever stands on it now.
-function hazards(s) {
+function hazards(s, me) {
   const shells = incoming(s.board, s.marks, s.round).map(
     ({ at, landsAfterRound, tiles: [center, ...around] }) => ({
       kind: "Mortar",
@@ -412,6 +463,8 @@ function hazards(s) {
       }),
     }),
   );
+  const here = ({ tiles, around }) =>
+    me.pos && has([...tiles, ...(around?.tiles ?? [])], me.pos);
   const fires = new Map();
   for (const { at, remaining } of s.fires) {
     const last = s.round + remaining - 1;
@@ -425,7 +478,7 @@ function hazards(s) {
       damage: 1,
       tiles,
     })),
-  ];
+  ].map((h) => (here(h) ? { ...h, you: true } : h));
 }
 
 // Public for every seat. An absent entry means none or not applicable.
@@ -435,7 +488,7 @@ function status(a, round) {
     ...(a.utility === "Jetpack" && { charges: a.jetCharges }),
     ...(a.bot === "Reboot" && { special: a.resetReady }),
     ...(Object.keys(a.cooldowns).length && { cooldowns: a.cooldowns }),
-    ...(a.shield && { shield: a.shield }),
+    ...(a.shield && { shield: a.shield, shieldHP: a.shieldHP }),
     ...(a.stun && { stun: a.stun }),
     ...(a.burned === round && { burnedThisRound: true }),
     ...(a.flag && { flag: a.flag }),
@@ -450,16 +503,36 @@ const kit = ({ bot, weapon, utility }) => ({
   weapon,
   utility,
 });
+// What a rival's weapon does and whether it can fire on that robot's next
+// turn. Utilities deal no damage. Stomps depend on the victim's chassis. A
+// shape says the range is not every tile in sight within it.
+const reach = (a) => {
+  const { shape } = gearFacts[a.weapon];
+  return {
+    damage: kitStats[a.weapon].damage,
+    range: kitStats[a.weapon].range,
+    ...(shape && { shape }),
+    readyNextTurn: weaponReadyNextTurn(a),
+  };
+};
+
+// Every route names the objectives its end tile is part of, by their index in
+// field.objectives.
+export const placeRoutes = (routes, objectives) =>
+  routes.map((r) => {
+    const at = objectives.flatMap((g, i) => (has(g.tiles, r.to) ? [i] : []));
+    return at.length ? { ...r, in: at } : r;
+  });
 
 export function fieldGuide(
   s,
   me,
   options,
-  { deadline, revision, spawnIdle, alerts, comms = [] },
+  { deadline, spawnIdle, alerts, comms = [], sent },
   routeGoal,
 ) {
   const active = s.activeSeat === me.id;
-  const targets = goals(s);
+  const targets = goals(s, me);
   const walk = walking(s, me, options.routes);
   const objectives = targets.map((g, i) => {
     const objective = { ...g, ...walk(g, i === routeGoal) };
@@ -467,18 +540,19 @@ export function fieldGuide(
       objective.relation = g.team === me.team ? "own" : "rival";
     if (g.kind === "next") Object.assign(objective, rotation(s, me, objective));
     if (g.kind === "bus") convoyGuide(s, me, options.routes, objective);
+    if (g.kind === "worker") joinGuide(s, me, options.routes, objective);
     return objective;
   });
   const scoreIfClosedNow = { ...s.score };
   for (const g of objectives)
     if (g.paysIfClosedNow) scoreIfClosedNow[g.paysIfClosedNow]++;
   const idle = spawnIdle?.[me.id];
-  const damage = hazards(s);
+  const damage = hazards(s, me);
   const damaged = s.crates.flatMap((at, i) =>
     s.crateHP[i] < crateHP ? [{ at, hp: s.crateHP[i] }] : [],
   );
   const ground = groundRules(s.board, me);
-  const heard = heardLines(s, me, comms);
+  const heard = heardLines(s, me, comms, sent);
   return {
     seat: me.id,
     yourTurn: active,
@@ -488,14 +562,17 @@ export function fieldGuide(
     round: s.round,
     cap: s.roundCap,
     score: s.score,
+    ...(s.mode === "ctf" && { bestCarry: s.bestCarry ?? noCarries() }),
     ...(active && { msLeft: Math.max(0, deadline - Date.now()) }),
     ...(idle && {
       idleAtSpawn: { turns: idle.turns, timeouts: idle.timeouts },
     }),
     ...(heard.length && { heard }),
     ...(s.mode === "escort"
-      ? escortBrief(s, objectives)
-      : { goal: rules[s.mode] }),
+      ? escortBrief(s, me, objectives)
+      : isScenario(s.mode)
+        ? operationBrief(s, me)
+        : { goal: rules[s.mode] }),
     ...(["hill", "dom"].includes(s.mode) && { scoreIfClosedNow }),
     ...(s.mode === "dom" && { domination: domination(s) }),
     ...(objectives.some((g) => g.climbAt) && {
@@ -527,8 +604,13 @@ export function fieldGuide(
         hp: a.hp,
         maxHP: a.maxHP,
         ...status(a, s.round),
+        ...(a.team !== me.team && { reach: reach(a) }),
         ...(s.mode === "ctf" && a.team === me.team && { accept: a.accept }),
       })),
+    // Boards without this list bring robots back on their home pads.
+    ...(s.board.returns && {
+      returns: { A: returnTiles(s, "A"), B: returnTiles(s, "B") },
+    }),
     ...(s.doubles.length && {
       decoys: s.doubles.map(({ id, owner, pos, hp, steps }) => ({
         id,
@@ -557,7 +639,8 @@ export function fieldGuide(
     ...(ground && { ground }),
     key:
       "x east from 0, y south from 0. @ you + ally X rival o decoy " +
-      (s.mode === "escort" ? "W worker P picketer C Chaser " : "") +
+      (isCoop(s.mode) ? "W worker P picketer C Chaser " : "") +
+      (s.mode === "drill" ? "= fence | locked gate " : "") +
       "* objective # wall ~ gap % crate $ supply ! fire M Mortar mark m rest of its blast E elevator R ramp S stairs L ladder. Lowercase connectors are closed to your chassis." +
       groundKey(s.board),
     ...diagrams(s, me, targets),

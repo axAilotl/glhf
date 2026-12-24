@@ -1,5 +1,5 @@
 import { goals } from "./game.js";
-import { genres, modes } from "./foundry/recipes.js";
+import { matchGenres as genres, matchModes as modes } from "./arenas.js";
 import { $ } from "./ui.js";
 
 export function replayFilters(apply) {

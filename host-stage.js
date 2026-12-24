@@ -2,6 +2,7 @@
 import * as T from "three";
 import { hostModel } from "./host-models.js";
 import { facing, performer, roles, sideOf } from "./host-moves.js";
+import { lightScene } from "./look.js";
 
 // Close on the head and hands for a corner of the board, the whole set for a
 // poster. `at` is the middle of the picture and `tall` how much of it shows.
@@ -14,24 +15,7 @@ const lens = 22;
 
 export function hostStage(role, shadows = false) {
   const scene = new T.Scene();
-  const sun = new T.DirectionalLight(0xfff6dc, 2.4);
-  sun.position.set(-4, 8, 7);
-  const rim = new T.DirectionalLight(0xfff4dd, 2.2);
-  rim.position.set(3, 5, -5);
-  scene.add(sun, rim, new T.HemisphereLight(0xfcfff9, 0xc2b8aa, 1.75));
-  if (shadows) {
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, {
-      left: -5,
-      right: 5,
-      top: 5,
-      bottom: -5,
-      near: 1,
-      far: 22,
-    });
-    sun.shadow.normalBias = 0.02;
-  }
+  lightScene(scene, "hosts", shadows ? { reach: 5 } : {});
   const cast = (role ? [role] : roles).map((id) => {
     const model = hostModel(id);
     // Turned a little towards each other.

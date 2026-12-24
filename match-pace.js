@@ -2,15 +2,15 @@
 // and their sounds all follow this clock, so a step is never cut off by the
 // next one and a whole path arriving in one poll still plays tile by tile.
 import { distance, floorOf, same } from "./board.js";
-import { landsAt, lengthOf, slideMs } from "./effect-timing.js";
+import { hitsAt, lengthOf, settlesAt, slideMs } from "./effect-timing.js";
+import { pieces } from "./frame-facts.js";
 import { matchGear } from "./match-effects.js";
 
 export const walkMs = 320;
 const dashMs = 230,
   rideMs = 480,
   climbMs = 720;
-const units = (s) => [...s.seats, ...s.patrol, ...s.workers, ...s.doubles];
-const spot = (s, id) => units(s).find((u) => u.id === id)?.pos;
+const spot = (s, id) => pieces(s).find((u) => u.id === id)?.pos;
 
 // Being carried and being knocked out both leave a piece without a tile.
 const unmoved = (a, b) => (a && b ? same(a, b) : !a && !b);
@@ -49,8 +49,8 @@ function glideOf(before, after, id) {
 export function matchStep(before, after) {
   const effects = matchGear(before, after);
   const turn = corner(before, after);
-  const moved = units(after).some((u) => !unmoved(spot(before, u.id), u.pos));
-  const climbed = units(after).some((u) => {
+  const moved = pieces(after).some((u) => !unmoved(spot(before, u.id), u.pos));
+  const climbed = pieces(after).some((u) => {
     const from = spot(before, u.id);
     return from && u.pos && floorOf(from) !== floorOf(u.pos);
   });
@@ -69,18 +69,33 @@ export function matchStep(before, after) {
           : moved
             ? walkMs
             : 0;
+  const until = (lasts) =>
+    Math.max(walk, 120, ...effects.map((e) => e.wait + lasts(e.kind)));
   return {
     before,
     after,
     effects,
     corner: turn,
     walk,
-    length: Math.max(
-      walk,
-      120,
-      ...effects.map((e) => e.wait + lengthOf(e.kind)),
-    ),
+    // The next step may start after `length`. The last sparks are gone by `end`.
+    length: until(settlesAt),
+    end: until(lengthOf),
   };
+}
+
+// Slow motion is a stretch of a step, not a speed for all of it. These two turn
+// the time of a step into time on screen and back. Pictures, sounds, hosts and
+// the plan all use them, so they stay together.
+export const onScreen = (ms, slow) =>
+  !slow || ms <= slow.from
+    ? ms
+    : ms + (Math.min(ms, slow.to) - slow.from) * (1 / slow.rate - 1);
+export function inStep(ms, slow) {
+  if (!slow || ms <= slow.from) return ms;
+  const inside = slow.from + (ms - slow.from) * slow.rate;
+  return inside <= slow.to
+    ? inside
+    : ms - (slow.to - slow.from) * (1 / slow.rate - 1);
 }
 
 // Where a piece goes during one step, as legs with a start and end time.
@@ -104,15 +119,15 @@ export function legsOf(step, id) {
       slide: true,
     }));
   const e = step.after.lastEvent;
-  // Keep a stomp survivor on its tile until impact. A knocked-out unit
-  // that respawns immediately is still marked out in the recorded hit.
+  // Keep a stomp or Boinger survivor on its tile until impact. A knocked-out
+  // unit that respawns immediately is still marked out in the recorded hit.
   const impact = step.effects.find(
     (f) =>
-      ["trample", "Jetpack", "fall"].includes(f.kind) &&
+      ["trample", "Jetpack", "fall", "Boinger"].includes(f.kind) &&
       f.hits?.some((h) => h.id === id && !h.out),
   );
   if (impact && b) {
-    const from = impact.wait + landsAt(impact.kind);
+    const from = hitsAt(impact);
     return [
       { a, b, from, to: Math.min(from + slideMs, step.length), slide: true },
     ];

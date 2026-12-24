@@ -151,11 +151,19 @@
 .session button {
   font-size: 15px;
 }
+.session-add .lead-picker {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
 .session-add {
+  flex-wrap: wrap;
   align-items: end;
   margin-top: 16px;
 }
 .session-add select {
+  max-width: 100%;
   display: block;
   font:
     600 16px Barlow,

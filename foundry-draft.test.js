@@ -81,6 +81,13 @@ const golden = {
     "carousel/hill/compact": "b19fefb2009a9e7d",
     "carousel/ctf/large": "b1e211992c3b0234",
   },
+  // The other sizes build the tiles of version 4. See grand-pace.test.js.
+  5: {
+    "merger/ctf/grand": "36ed59878272b6c9",
+    "duty/dom/grand": "06edf6181bd354a7",
+    "ridge/hill/grand": "5f1e116892417b37",
+    "carousel/dom/grand": "f0c2cbf98bb924ce",
+  },
 };
 for (const [version, digests] of Object.entries(golden))
   test(`version ${version} seeds still build the same boards`, () => {

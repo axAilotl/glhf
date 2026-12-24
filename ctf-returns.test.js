@@ -35,11 +35,17 @@ test("double capture gives both returning flags to waiting rivals once, after th
     s.seats[i + 2].pos = board.flags[rival];
   }
   s = play(s, "south");
+  assert.equal(s.lastEvent.message, "A1 moved south. Capture.");
+  assert.equal(s.lastEvent.announcement, "A1 captured the parcel for A.");
   s = play(pass(s, 1), "south");
   assert.deepEqual(s.score, { A: 1, B: 1 });
   assert.ok(s.seats.every((a) => !a.flag));
   assert.ok(Object.values(s.flags).every((f) => !f.at && !f.carrier));
   s = pass(s, 3);
+  assert.equal(
+    s.lastEvent.announcement,
+    "Double capture! Both parcels returned.",
+  );
   assert.equal(s.round, 2);
   assert.equal(s.flags.A.carrier, "B2");
   assert.equal(s.flags.B.carrier, "A2");
@@ -49,7 +55,7 @@ test("double capture gives both returning flags to waiting rivals once, after th
   );
   assert.ok(Object.values(s.flags).every((f) => !f.at && !f.returnRound));
   s = pass(s, 2);
-  assert.equal(matchOptions(s).sprintReason, "Flag aboard");
+  assert.equal(matchOptions(s).sprintReason, "Parcel aboard");
   const next = pass(s, 2);
   assert.deepEqual(next.flags, s.flags);
   assert.deepEqual(next.score, { A: 1, B: 1 });
@@ -63,7 +69,9 @@ function dropped() {
   s.seats[0].pos = offset(stand, [-1, 0]);
   s.seats[1].pos = offset(stand, [-1, -1]);
   s.seats[2].pos = offset(stand, [0, 1]);
-  const stolen = play(play(s, "east"), "north");
+  const taken = play(s, "east");
+  assert.equal(taken.lastEvent.message, "A1 moved east. Parcel aboard.");
+  const stolen = play(taken, "north");
   const loose = play(pass(stolen, 1), "shove", stolen.seats[0].pos);
   return play(pass(loose, 1), "north");
 }
@@ -78,6 +86,7 @@ test("timed and defender returns both pick up under an opposing courier", () => 
   const timed = pass(beforeClose, 1);
   assert.equal(timed.round, 4);
   const defended = play(pass(s, 2), "east");
+  assert.equal(defended.lastEvent.message, "B1 moved east. Parcel returned.");
   assert.equal(defended.round, 2);
   for (const returned of [timed, defended]) {
     assert.equal(returned.flags.B.carrier, "A2");
@@ -97,5 +106,11 @@ test("the wrong floor, a defending seat and a post-cap return cannot grant posse
   assert.deepEqual(returned.flags.B.at, board.flags.B);
   const capped = dropped();
   capped.roundCap = 3;
-  assert.equal(pass(capped, 10).winner, "draw");
+  // A1 carried this parcel before it was dropped. Without that, only a return
+  // to A2 on the empty stand could give anybody a carry.
+  capped.bestCarry = { A: null, B: null };
+  const end = pass(capped, 10);
+  assert.equal(end.flags.B.carrier, null);
+  assert.deepEqual(end.bestCarry, { A: null, B: null });
+  assert.equal(end.winner, "draw");
 });

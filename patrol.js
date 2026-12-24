@@ -1,6 +1,7 @@
 import { inside as onBoard, tileIndex } from "./board-size.js";
 import { resistsPush } from "./catalog.js";
 import { loosePositions, fall, surface, openTile } from "./units.js";
+import { drive } from "./ground.js";
 import {
   offset as add,
   tileId as key,
@@ -443,16 +444,26 @@ function pushCourier(s, i) {
   const away = [from[0] - source[0], from[1] - source[1]];
   // Mass changes displacement only. A resisted hit still deals damage.
   const held = s.turnRules === 2 && resistsPush(s.bot, s.patrol[i].tier);
-  const landing = held
+  const step = (at, d) => surface(s, add(at, d));
+  const d = held
     ? null
-    : [away, ...directions]
-        .map((d) => surface(s, add(from, d)))
-        .find((p) => openTile(s, p));
+    : [away, ...directions].find((d) => openTile(s, step(from, d)));
+  const landing = d && step(from, d);
   const dropped = !s.parcel && !!landing;
   if (dropped) s.parcel = from;
-  if (landing) {
-    s.pos = landing;
-    if (floorOf(from) !== floorOf(landing)) fall(s, from, landing);
+  // A hover drive keeps sliding the same way, as in a match, until a tile is
+  // taken or it has dropped to the floor below.
+  const slide = [];
+  for (let n = drive(s.bot).slide ?? 1, at = from; d && n > 0; n--) {
+    const to = step(at, d);
+    if (!openTile(s, to)) break;
+    s.pos = to;
+    slide.push(to);
+    if (floorOf(at) !== floorOf(to)) {
+      fall(s, at, to);
+      break;
+    }
+    at = to;
   }
   s.integrity = Math.max(0, s.integrity - 1);
   s.impact = {
@@ -461,6 +472,7 @@ function pushCourier(s, i) {
     source,
     dropped,
     ...(held ? { held: true } : {}),
+    ...(slide.length > 1 ? { slide } : {}),
   };
   return dropped
     ? "Shoved! Recover the dropped parcel."

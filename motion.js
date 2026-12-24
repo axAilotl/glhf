@@ -1,5 +1,6 @@
 import { same, floorOf, connectorAt } from "./board.js";
-import { clearance } from "./decks.js";
+import { openClearance } from "./decks.js";
+import { level } from "./deck-fade.js";
 import { box } from "./models.js";
 import { createStage, stageActor } from "./effect-stage.js";
 import { soloGear, soloId } from "./solo-effects.js";
@@ -63,21 +64,28 @@ export function animateTurn(
 ) {
   const start = performance.now();
   const borrowed = new Map([
-    ["me", stageActor(s.pos, pawn, { ...parts, model })],
+    ["me", stageActor(s.pos, pawn, { ...parts, model }, level(s.pos))],
   ]);
   for (const w of walkers)
     borrowed.set(
       soloId("picketer", w.unit.id),
-      stageActor(w.pos, w.person, { goo: w.goo, build: () => w.build }),
+      stageActor(
+        w.pos,
+        w.person,
+        { goo: w.goo, build: () => w.build },
+        level(w.pos),
+      ),
     );
   for (const a of actors)
     borrowed.set(
       soloId(a.kind, a.id) ?? a.kind + a.pos,
-      stageActor(a.pos, a.node),
+      stageActor(a.pos, a.node, {}, level(a.pos)),
     );
   const props = group(world, -midX, 0, -midZ);
   const driven = stage.play(soloGear(old, s), props, {
-    deck: floorOf(s.pos),
+    deck: 0,
+    both: s.floors === 2,
+    gap: openClearance,
     find: (id) => borrowed.get(id),
     ghost: (id, parent) => rebuild(old, id, parent),
     facing,
@@ -93,7 +101,9 @@ export function animateTurn(
         ? s.jump
         : null;
   const crossing = trip ? travel(s, trip, pawn) : null;
-  const moving = !trip && !s.jump && adjacent(old.pos, s.pos);
+  // A hover chassis shoved from where it stood glides the whole slide.
+  const slid = !!s.impact?.slide && same(old.pos, s.impact.from);
+  const moving = !trip && !s.jump && (slid || adjacent(old.pos, s.pos));
   const dx = moving ? old.pos[0] - s.pos[0] : 0,
     dz = moving ? old.pos[1] - s.pos[1] : 0;
   // Ordinary footsteps animate one edge. Only recorded jumps interpolate
@@ -159,12 +169,11 @@ export function animateTurn(
   };
 }
 
-// Anchor the new deck at y=0. Ascending pieces emerge through it and
-// descents arrive from the same height as the recessed deck in the overview.
+// The pawn is parented to its destination deck. Start it on its old one.
 function travel(s, { from, to, kind }, pawn) {
   const x = from[0] - to[0],
     z = from[1] - to[1];
-  const y = (floorOf(from) - floorOf(to)) * clearance;
+  const y = level(from) - level(to);
   const link = kind === "climb" && connectorAt(s, from);
   if (link === "elevators")
     box(pawn, 0x00cdfa, 0, -0.044, 0, 0.956, 0.114, 0.956);

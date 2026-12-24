@@ -21,6 +21,16 @@ test("feedback publishes only the fields explicitly submitted", () => {
     feedbackPost({ ...input, author: "player" }, origin, true),
   );
 });
+test("feedback can name the public player endpoint, but no room's own", () => {
+  const about = (text) => feedbackPost({ ...input, text }, origin).text;
+  const text = "The tools at /mcp/play lack a map.";
+  assert.equal(about(text), text);
+  for (const path of ["/mcp/arena/", "/mcp/players", "/room/play"])
+    assert.throws(
+      () => about("The tools at " + path + " lack a map."),
+      /private/,
+    );
+});
 test("feedback needs explicit consent and excludes room credentials and unrelated URLs", () => {
   for (const patch of [
     { public: false },

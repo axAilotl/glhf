@@ -17,6 +17,14 @@ export function toast(text) {
   $("[role=status]").textContent = text;
   timer = setTimeout(() => ($("[role=status]").textContent = ""), 3000);
 }
+// A dialog covers the page and its toasts, so a form in one shows why it was
+// refused.
+export function refusal(text) {
+  const spot = modal.open && modal.querySelector("form [role=alert]");
+  if (!spot) return toast(text);
+  spot.textContent = text;
+  spot.scrollIntoView({ block: "nearest" });
+}
 export function textPrompt(title, label, initial, limit, submit) {
   show(
     title,

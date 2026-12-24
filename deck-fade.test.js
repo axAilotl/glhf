@@ -1,7 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Group, Vector3 } from "three";
-import { createFade, fadedPiece, fadedTerrain } from "./deck-fade.js";
+import { Group, Raycaster, Vector3 } from "three";
+import {
+  BOTH,
+  coveredAbove,
+  createFade,
+  deckHits,
+  fadedPiece,
+  fadedTerrain,
+  level,
+  pieceHit,
+} from "./deck-fade.js";
 import { openClearance as gap } from "./decks.js";
 import { box, group } from "./primitives.js";
 
@@ -79,6 +88,14 @@ test("focus glides between units and then rests", () => {
   assert.equal(fade.seenAt(roof), 0);
 });
 
+test("picking keeps each viewport's own cutaways when a second board renders", () => {
+  const p = at(0, 0, 0);
+  const first = settled([{ id: "me", at: p }], "me");
+  const second = settled([{ id: "B1", at: above(p) }], "B1");
+  assert.equal(second.seenAt(above(p)), 1);
+  assert.equal(first.seenAt(above(p)), 0);
+});
+
 test("fading copies a shared material once and leaves the original alone", () => {
   const { material } = box(group(new Group()), 0x123456, 0, 0, 0, 1, 1, 1);
   for (const faded of [fadedTerrain, fadedPiece]) {
@@ -89,4 +106,79 @@ test("fading copies a shared material once and leaves the original alone", () =>
   }
   assert.notEqual(fadedTerrain(material), fadedPiece(material));
   assert.equal(material.alphaToCoverage, false);
+});
+
+test("a focused deck stays solid and the opposite deck and pieces stay translucent", () => {
+  const below = { id: "A1", at: at(0, 0, 0) };
+  const roof = above(below.at);
+  const units = [below, { id: "B1", at: roof }];
+  const fade = settled(units, "A1");
+  assert.equal(fade.seenAt(roof), 0);
+  for (const deck of [1, 0]) {
+    fade.update(units, "A1", 0, deck);
+    for (const terrain of [true, false]) {
+      const parts = units.map((unit) =>
+        fade.seenAt(unit.at.clone().add(at(0, terrain ? 0 : 0.6, 0)), terrain),
+      );
+      assert.equal(parts[deck], 1);
+      assert.ok(parts[1 - deck] > 0 && parts[1 - deck] < 1);
+    }
+  }
+  fade.update(units, "A1", 0, BOTH);
+  assert.equal(fade.seenAt(roof), 0);
+  assert.equal(fade.seenAt(at(7, gap, 0)), 0.375);
+});
+
+test("the same ray reaches the focused floor or both visible tiles on a shared board", () => {
+  const board = { floors: 2, width: 30, height: 22, voids: [], walls: [] };
+  const center = [14.5, 10.5];
+  const ray = new Raycaster(
+    at(0, 0, 0).addScaledVector(toward, 8),
+    toward.clone().negate(),
+  ).ray;
+  const fade = settled([], null);
+  const roofed = (p) => coveredAbove(p, toward, center, fade, board, []);
+  const hits = (deck) => deckHits(ray, center, deck, board, roofed);
+  const lower = [15, 11],
+    upper = [17, 13, 1];
+  assert.equal(level(lower), 0);
+  assert.equal(level(upper), gap);
+  assert.deepEqual(hits(0), [lower]);
+  assert.deepEqual(hits(1), [upper]);
+  assert.deepEqual(hits(BOTH), [upper, lower]);
+  fade.update([{ id: "B1", at: at(2, gap, 2) }], null, Infinity);
+  assert.deepEqual(hits(BOTH), [upper]);
+  board.voids.push(upper);
+  assert.deepEqual(hits(BOTH), [lower]);
+});
+
+test("aiming at a model uses the focused deck and skips bystanders and hidden pieces", () => {
+  const bodies = [0, 1].map((z) => {
+    const body = new Group();
+    body.position.y = gap * z;
+    body.userData.target = { tile: z ? [2, 2, 1] : [2, 2] };
+    box(body, 0x123456, 0, 0.5, 0, 1, 1, 1);
+    body.updateMatrixWorld(true);
+    return body;
+  });
+  const ray = new Raycaster(at(0, 8, 0), at(0, -1, 0));
+  const hit = (deck, eligible, roof = false) =>
+    pieceHit(ray, bodies, deck, () => roof, eligible)?.tile;
+  assert.deepEqual(hit(0), [2, 2]);
+  assert.deepEqual(hit(1), [2, 2, 1]);
+  assert.deepEqual(hit(BOTH), [2, 2, 1]);
+  assert.deepEqual(
+    hit(BOTH, (p) => !p[2]),
+    [2, 2],
+  );
+  assert.equal(
+    hit(0, () => false),
+    undefined,
+  );
+  bodies[1].children[0].visible = false;
+  assert.deepEqual(hit(BOTH), [2, 2]);
+  bodies[1].children[0].visible = true;
+  bodies[1].visible = false;
+  assert.equal(hit(1), undefined);
+  assert.equal(hit(BOTH, undefined, true), undefined);
 });

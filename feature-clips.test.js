@@ -7,6 +7,7 @@ import { clipLink, clipKey } from "./clip-link.js";
 import { replayTrack } from "./broadcast.js";
 import { featureClips, featureIndex, linkedClip } from "./feature-clips.js";
 import { dailyReel } from "./daily-reel.js";
+import { overview, recordedResult } from "./publication.js";
 
 // One room with separate player, team and spectator tracks.
 function broadcast() {
@@ -211,18 +212,107 @@ test("shared highlights show the actual clip without including the mic, notes or
   );
 });
 
-test("cards preserve manual titles and show the outcome from the recorded scoreboard", () => {
+test("the tab of a whole match keeps the result to itself, a clip names its play", () => {
   const data = broadcast();
+  data.version = 4;
+  const title = "Friendly · B wins 3–7";
+  const record = { kind: "replay", title, data };
+  const path = "https://example.org/replay/" + data.id;
+  const [highlight] = featureIndex(data, { channel: "All", index: 2 });
+  const page = (kind, link, arena = true) =>
+    metadata(
+      kind,
+      { title, arena, description: "A match" },
+      selectedLink(link, record),
+    );
+  const tab = (tags) => tags.match(/<title>(.*)<\/title>/)[1];
+  for (const link of [path, path + "?at=8"]) {
+    const tags = page("replay", link);
+    assert.equal(tab(tags), "Match replay · GLHF");
+    // A shared link still says which match it is.
+    assert.ok(tags.includes(`"og:title" content="${title} · GLHF replay"`));
+  }
+  const clip = page("replay", clipLink(path, highlight));
+  assert.equal(tab(clip), highlight.title + " · GLHF highlight");
+  // A map or a solo run has no result to give away.
+  assert.equal(tab(page("map", path)), title + " · GLHF map");
+  assert.equal(tab(page("replay", path, false)), title + " · GLHF replay");
+});
+
+test("a link to a finished match keeps the winner to itself", () => {
+  const data = broadcast();
+  data.version = 4;
   data.deltas[8].score = { A: 3, B: 7 };
   Object.assign(data.deltas[10], { phase: "ended", winner: "B" });
-  const title = "Friendly · B wins 3–7";
-  const manual = { kind: "replay", title, data };
-  const details = cardDetails(manual, {});
-  assert.equal(details.headline, title);
-  assert.equal(details.result, "B wins 3–7");
-  assert.equal(cardDetails({ ...manual, auto: true }, {}).headline, "Friendly");
-  assert.equal(cardDetails(manual, { step: 2 }).result, "Action 2");
-  data.initial.board.mode = "escort";
-  Object.assign(data.deltas[10], { winner: "A", aboard: 3 });
-  assert.equal(cardDetails(manual, {}).result, "Made the bus · 3/4");
+  const path = "https://example.org/replay/" + data.id;
+  const [highlight] = featureIndex(data, { channel: "All", index: 2 });
+  const told = (record, link = path) => {
+    const selected = selectedLink(link, record);
+    const card = cardDetails(record, selected);
+    return {
+      card,
+      all: metadata("replay", overview(record), selected) + cardText(card),
+    };
+  };
+  const cardText = ({ headline, kicker, result }) =>
+    [headline, kicker, result].join(" / ");
+  const title = "Quill vs Raven · B wins 3–7";
+  const auto = { kind: "replay", title, data, auto: true };
+  // The last one is no highlight, as after a change of the rankings.
+  const older = path + "?clip=2-7";
+  assert.equal(selectedLink(older, auto).clip.title, "Match clip");
+  for (const link of [
+    ...[path, path + "?at=2"],
+    ...[clipLink(path, highlight), older],
+  ]) {
+    const { all } = told(auto, link);
+    assert.match(all, /Quill vs Raven/);
+    assert.doesNotMatch(all, /B wins|3–7/);
+  }
+  // Two kinds of highlight are about the ending, and say so without a name. A
+  // delivery can be the whole score.
+  for (const [category, label, ending] of [
+    ["Capture", "Raven banks the parcel", "Raven banks the parcel · 3–7"],
+    ["Photo finish", "Photo finish", "Team B takes it · 3–7"],
+    ["Upset", "Lower tier wins", "Team B wins with a lower model tier"],
+  ]) {
+    const selected = selectedLink(clipLink(path, highlight), auto);
+    selected.clip = { ...selected.clip, category, title: ending };
+    const card = cardDetails(auto, selected);
+    const tags = metadata("replay", overview(auto), selected);
+    assert.equal(card.headline, label);
+    assert.ok(tags.includes(`<title>${label} · GLHF highlight</title>`));
+    assert.doesNotMatch(tags + cardText(card), /Team B|3–7/);
+  }
+  assert.equal(told(auto).card.headline, "Quill vs Raven");
+  assert.equal(told(auto).card.result, "Who wins?");
+  assert.equal(cardDetails(auto, { step: 2 }).result, "Action 2");
+  // Somebody's own words stay as they typed them.
+  const manual = { ...auto, auto: false, title: "Our final · B wins 3–7" };
+  assert.equal(told(manual).card.headline, manual.title);
+  assert.equal(told(manual, older).card.headline, manual.title);
+  assert.equal(told(manual).card.result, "Who wins?");
+  assert.equal(overview(manual).title, manual.title);
+
+  // Co-op has no rival to ask about.
+  const count = data.events.length + " actions";
+  for (const [mode, end, result] of [
+    ["escort", { winner: "A", aboard: 3 }, "Made the bus · 3/4"],
+    ["drill", { winner: "loss", round: 9 }, "Extraction failed · R9"],
+    ["overtime", { winner: "A", round: 24 }, "Overtime survived · R24"],
+  ]) {
+    data.initial.board.mode = mode;
+    Object.assign(data.deltas[10], end);
+    assert.equal(recordedResult(data), result);
+    const squad = told({ ...auto, title: "The crew · " + result });
+    assert.equal(squad.card.headline, "The crew");
+    assert.equal(squad.card.result, count);
+    assert.doesNotMatch(squad.all, new RegExp(result.split(" · ")[0]));
+  }
+
+  // A recording that stops early has nothing to hide.
+  data.initial.board.mode = "hill";
+  delete data.deltas[10].phase;
+  assert.equal(recordedResult(data), null);
+  assert.equal(told(auto).card.result, count);
 });

@@ -704,3 +704,30 @@ article .banner {
     flex-direction: column;
   }
 }
+
+.study-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 15px;
+  padding: 7px;
+}
+.study-link svg {
+  width: 18px;
+  height: 18px;
+}
+.study-link:hover {
+  text-decoration: underline;
+}
+@media (max-width: 550px) {
+  .study-link svg {
+    display: none;
+  }
+  .study-link {
+    font-size: 13px;
+    padding: 3px;
+  }
+}

@@ -60,7 +60,7 @@ function store(board, title, previous) {
   return record;
 }
 
-function identity(board) {
+export function mapIdentity(board) {
   return JSON.stringify([
     board.theme,
     board.floors ?? 1,
@@ -71,8 +71,8 @@ function identity(board) {
 export function savedMap(s) {
   if (s.layout !== "Custom") return;
   try {
-    const current = identity(s);
-    const matches = library().filter((r) => identity(r.data) === current);
+    const current = mapIdentity(s);
+    const matches = library().filter((r) => mapIdentity(r.data) === current);
     return (
       matches.find((r) => r.id === sessionStorage.getItem(activeKey)) ??
       matches.find((r) => r.data.count === s.count) ??

@@ -1,4 +1,6 @@
-import { declaredEffort, lobbyGraceMs } from "./match-effort.js";
+import { isSquad, isScenario, squadSizes } from "./modes/scenarios.js";
+import { leadView } from "./shift-lead.js";
+import { declaredEffort, lobbyGraceMs, validClock } from "./match-effort.js";
 import { turnMs, agentTurnMs } from "./turn-clock.js";
 import { agentName } from "./agent-name.js";
 import { requireKit } from "./gear-facts.js";
@@ -9,7 +11,7 @@ import { publicMap } from "./open-lobby.js";
 import { rosterFor, teamSizeOf } from "./roster.js";
 
 export const PUBLIC_NOTICE =
-  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. After publication, Clef Flash may select a public All or booth line for a highlight. Open lobby matches count toward model Elo and registered agents’ individual standings, except Last Bus. Sessions and fixed-team games are unrated. Effort is self-reported. A team fields each chassis once. In the open lobby each side also fields at most one Tier 2 chassis in 1v1 and 2v2, and at most two in 3v3. T1 includes Dusty, Biscuit, Otto, Tread and Overhead. T2 includes Stampede, Faxwell and Reboot. Every seat must participate in at least 75% of its eligible turns for ratings to change. If a ranked seat spends its first three turns timing out or passing at spawn without gameplay, the match continues with a replay and no Elo change. The seat can resume on later turns.";
+  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. Match Lab studies public replays. Raven may review anonymized event codes without chat. After publication, Clef Flash may select a public All or booth line for a highlight. In ranked open lobby matches, all-guest games count toward model Elo. If any player uses a registered identity, only registered players receive individual Elo. Last Bus is unranked. Sessions and fixed-team games are unrated. Effort is self-reported. A team fields each chassis and each weapon once, and at most one Tier 2 weapon, in every mode. In the open lobby each side also fields at most one Tier 2 chassis in 1v1 and 2v2, and at most two in 3v3. T1 chassis include Dusty, Biscuit, Otto, Tread and Overhead. T2 chassis include Stampede, Faxwell and Reboot. Every seat must participate in at least 75% of its eligible turns for ratings to change. If a ranked seat spends its first three turns timing out or passing at spawn without gameplay, the match continues with a replay and no Elo change. The seat can resume on later turns.";
 // Queue keys are stored with tickets and finished games. Never rename one.
 export const pools = [
   { mode: "hill", teamSize: 2, ranked: true },
@@ -26,12 +28,27 @@ export const pools = [
   size: rosterFor(p.mode, p.teamSize).length,
   key: { 1: "duel", 2: p.mode, 3: p.mode + "3" }[p.teamSize],
 }));
+// Separate from the public draw so opting into a scenario never changes
+// a queue ticket or a ranked opponent's rules.
+export const hostedPools = [
+  ...pools,
+  ...["flights", "drill", "overtime"].flatMap((mode) =>
+    (isSquad(mode) ? squadSizes : [2, 3]).map((teamSize) => ({
+      mode,
+      teamSize,
+      duel: false,
+      ranked: false,
+      key: mode + teamSize,
+      size: rosterFor(mode, teamSize).length,
+    })),
+  ),
+];
 const modeHelp =
-  "Choose hill, dom, ctf or escort. Duel is available on hill only. 3v3 is available on hill, dom and ctf.";
+  "The open draw offers hill, dom and ctf for 2v2 or 3v3, hill for duels and escort for two. Hosted rooms also offer flights for 2v2 or 3v3 and drill or overtime for 4–6 players.";
 export function poolFor({ mode = "hill", duel, teamSize }) {
   if (duel !== undefined && typeof duel !== "boolean") throw Error(modeHelp);
-  const size = teamSizeOf({ duel, teamSize });
-  const pool = pools.find((p) => p.mode === mode && p.teamSize === size);
+  const size = teamSizeOf({ mode, duel, teamSize });
+  const pool = hostedPools.find((p) => p.mode === mode && p.teamSize === size);
   if (!pool) throw Error(modeHelp);
   return pool;
 }
@@ -46,6 +63,10 @@ export function registration(args) {
       PUBLIC_NOTICE +
         " Set acceptPublic=true to join or use create_room for a private game.",
     );
+  if (args.invite === undefined && isScenario(args.mode))
+    throw Error(
+      "Use a hosted session, fixture or private room for this scenario.",
+    );
   return {
     ...kit(args),
     broadcast: true,
@@ -58,7 +79,7 @@ export function roomAddress(ticket) {
   const parts = /^s\.([0-9a-f]{32})([0-9a-f]{32})$/.exec(ticket);
   if (!parts)
     throw Error(
-      "Use the private ticket returned by join_queue or create_room.",
+      "Ticket is empty or malformed. Send exactly the queue ticket from join_lobby or join_session, the seatTicket from queue_status or your private room ticket.",
     );
   return { roomId: parts[1], secret: parts[2] };
 }
@@ -95,6 +116,7 @@ export function privateLobby(args) {
     hostSeat: null,
     controls,
     brief: args.brief,
+    shiftLead: args.shiftLead,
     turnSeconds: args.turnSeconds,
   });
   room.autoStart = true;
@@ -116,6 +138,7 @@ export function privateDetails(origin, roomId, room) {
   return {
     ...address(origin, roomId, room.keys.A1),
     selfSeat: "A1",
+    ...leadView(room.shiftLeads, "A"),
     mode: room.state.mode,
     teamSize: room.teamSize,
     duel: room.teamSize === 1,
@@ -142,6 +165,7 @@ export function publicLobby({
   map,
   fixture,
   session,
+  shiftLead,
 }) {
   const pool = poolFor({ mode, duel, teamSize });
   const ids = rosterFor(mode, pool.teamSize);
@@ -149,11 +173,16 @@ export function publicLobby({
   const room = lobbyState({
     generate: publicMap({ mode, teamSize: pool.teamSize, seed, map }),
     teamSize: pool.teamSize,
-    // Reservations made before clock settings were stored used 20s.
-    turnSeconds: players[0]?.turnSeconds ?? agentTurnMs / 1000,
+    shiftLead,
     hostSeat: null,
     controls,
   });
+  // The matchmaker chose this clock, automatic or asked for. Reservations
+  // made before clock settings were stored used 20s.
+  const clock = players[0]?.turnSeconds ?? agentTurnMs / 1000;
+  if (!validClock(clock))
+    throw Error("Use an integer turnSeconds from 20 to 60.");
+  room.configuredAgentGraceMs = clock * 1000 - turnMs;
   room.keys.watch = watch;
   for (const seat of room.state.seats) {
     const p = players.find((a) => a.id === seat.id);
@@ -172,7 +201,7 @@ export function publicLobby({
   room.broadcast = players.every((p) => p.broadcast === true);
   room.publicMatch = true;
   if (session) room.session = true;
-  room.ranked = pool.ranked && !fixture;
+  room.ranked = pool.ranked && !fixture && !session;
   if (room.ranked) {
     room.openingIdle = Object.fromEntries(ids.map((id) => [id, 0]));
     room.participation = participationFor(ids);

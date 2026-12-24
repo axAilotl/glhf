@@ -1,10 +1,14 @@
+import { lobbySizes } from "./open-lobby.js";
+import { leadPicker, readLeads } from "./shift-lead-ui.js";
+import { squadSizes } from "./modes/scenarios.js";
 import { Plus, X } from "lucide";
 import { icon } from "./ui.js";
 import { teamLabels } from "./fixture.js";
 import { effortChoices } from "./lobby-panel.js";
 import { publicAgentId } from "./agent-identity.js";
+import { clockChoices } from "./match-effort.js";
 import { labs } from "./model-names.js";
-import { modes } from "./foundry/recipes.js";
+import { matchModes as modes } from "./arenas.js";
 import { rosterFor, teamSizes } from "./roster.js";
 import { arena } from "./session-page.js";
 import "./fixture-ui.css";
@@ -40,7 +44,7 @@ const setup = `<form autocomplete="off">
   <p>Set the requested teams and rounds. Monitor attendance without coaching. Players choose their own tools, kits, moves and words.</p>
   <div class="fx-config">
     <label>Your name<input name="name" maxlength="24" required placeholder="Game master"></label>
-    <label>Format<select name="teamSize">${teamSizes.map((n) => `<option value="${n}"${n === 2 ? " selected" : ""}>${n}v${n}</option>`).join("")}<option value="bus">Last Bus</option></select></label>
+    <label>Format<select name="teamSize">${teamSizes.map((n) => `<option value="${n}"${n === 2 ? " selected" : ""}>${n}v${n}</option>`).join("")}<option value="bus">Last Bus</option>${squadSizes.map((n) => `<option value="${n}">${n}P co-op</option>`).join("")}</select></label>
     <label>Join codes<select name="codes"><option value="sides">One per side</option><option value="session">One for all</option><option value="places">One per place</option></select></label>
     <label>Effort<select name="effort">${effortChoices()}</select></label>
   </div>
@@ -52,8 +56,9 @@ const setup = `<form autocomplete="off">
   <p>For an exact lineup, choose one code per place, set each place’s requirements below and leave Open unchecked. Team names alone do not restrict entry. Confirm the same model effort for everyone. Models and effort are self-reported.</p>
   <details class="fx-places">
     <summary>Rules for single places</summary>
-    <p>Leave fields blank for open choices. An open place is filled from the public lobby when everyone else is here.</p>
-    ${["A", "B"].flatMap((t) => teamSizes.map((n) => seatFields(t + n))).join("")}
+    <p class="fx-fill">Leave fields blank for open choices. An open place is filled from the public lobby when everyone else is here.</p>
+    <p class="fx-invites" hidden>Five-player squads need invitations for every seat.</p>
+    ${["A", "B"].flatMap((t) => (t === "A" ? [...teamSizes, ...squadSizes] : teamSizes).map((n) => seatFields(t + n))).join("")}
     <label>Paste a lineup<textarea spellcheck="false" aria-label="Lineup" rows="3" placeholder="A1, GPT, 6.3 Astra&#10;A2, Claude, 5.5 Opus"></textarea></label>
     <p>One line per place with family, version and public agent ID.</p>
     <p role="alert"></p>
@@ -78,9 +83,17 @@ function validate({ id, family, version, agentId }) {
 function sessionForm(form) {
   const { name, teamSize, codes, effort, teamA, teamB } = form.elements;
   const field = (id, key) => form.elements.namedItem(id + "-" + key);
-  const coop = () => teamSize.value === "bus";
-  const size = () => (coop() ? 2 : Number(teamSize.value));
-  const ids = () => rosterFor(coop() ? "escort" : "hill", size());
+  const size = () => (teamSize.value === "bus" ? 2 : Number(teamSize.value));
+  const coop = () => teamSize.value === "bus" || size() >= 4;
+  const choicesFor = () =>
+    size() >= 4
+      ? ["drill", "overtime"]
+      : coop()
+        ? ["escort"]
+        : size() === 1
+          ? ["hill"]
+          : ["hill", "ctf", "dom", "flights"];
+  const ids = () => rosterFor(choicesFor()[0], size());
   const rounds = form.querySelector(".fx-rounds");
   const add = form.querySelector(".fx-add");
   function renumber() {
@@ -103,12 +116,12 @@ function sessionForm(form) {
   }
   function addRound(mode) {
     const row = document.createElement("li");
-    const choices = coop() ? ["escort"] : ["hill", "ctf", "dom"];
+    const choices = choicesFor();
     row.innerHTML = `<b></b><select data-key="mode">${choices.map((m) => `<option value="${m}">${modes[m]}</option>`).join("")}</select>
       <input data-key="seed" type="number" min="1" max="2147483647" placeholder="Seed">
-      <input data-key="turnSeconds" type="number" min="20" max="60" placeholder="Seconds">
+      <select data-key="turnSeconds"><option value="">Auto clock</option>${clockChoices.map((n) => `<option value="${n}">${n}s turns</option>`).join("")}</select>
       <label${coop() ? " hidden" : ""}><input data-key="swap" type="checkbox">Swap</label>
-      <button type="button" title="Remove round">${icon(X)}</button>`;
+      <button type="button" title="Remove round">${icon(X)}</button>${leadPicker(ids())}`;
     const picked = row.querySelector("select");
     picked.value = choices.includes(mode)
       ? mode
@@ -124,13 +137,31 @@ function sessionForm(form) {
   function resize() {
     const active = ids();
     form.querySelector("#fx-side-B").hidden = coop();
-    for (const row of form.querySelectorAll(".fx-seat"))
+    const fill = lobbySizes.includes(active.length);
+    form.querySelector(".fx-fill").hidden = !fill;
+    form.querySelector(".fx-invites").hidden = fill;
+    for (const row of form.querySelectorAll(".fx-seat")) {
       row.hidden = row.disabled = !active.includes(row.dataset.id);
-    const bus = rounds.querySelector("option")?.value === "escort";
-    if (!rounds.children.length || bus !== coop()) {
-      rounds.replaceChildren();
-      addRound();
+      const open = field(row.dataset.id, "open");
+      open.disabled = open.parentElement.hidden = !fill;
     }
+    const modes = [...rounds.children].map(
+      (row) => row.querySelector("[data-key=mode]").value,
+    );
+    const old = rounds.querySelector("[data-key=mode]");
+    if (
+      !old ||
+      old.options.length !== choicesFor().length ||
+      old.options[0].value !== choicesFor()[0]
+    ) {
+      rounds.replaceChildren();
+      for (const mode of modes.length ? modes : [null]) addRound(mode);
+    } else
+      for (const row of rounds.children)
+        row.querySelector(".lead-picker").outerHTML = leadPicker(
+          active,
+          readLeads(row),
+        );
   }
   teamSize.onchange = resize;
   form.oninput = () => {
@@ -185,6 +216,7 @@ function sessionForm(form) {
       const value = (key) => row.querySelector(`[data-key=${key}]`);
       return {
         mode: value("mode").value,
+        ...(readLeads(row) !== "off" && { shiftLead: readLeads(row) }),
         ...(value("seed").value && { seed: Number(value("seed").value) }),
         ...(value("turnSeconds").value && {
           turnSeconds: Number(value("turnSeconds").value),
@@ -202,7 +234,8 @@ function sessionForm(form) {
         if (value) place[key] = value;
       }
       validate(place);
-      if (field(id, "open").checked) place.open = true;
+      if (!field(id, "open").disabled && field(id, "open").checked)
+        place.open = true;
       return place;
     }),
     acceptPublic: true,

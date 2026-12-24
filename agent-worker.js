@@ -3,11 +3,18 @@ import { buildInfo } from "./build-info.js";
 import { waitDuration } from "./change-wait.js";
 import { submitFeedback } from "./feedback-worker.js";
 import { agentTools, welcome } from "./agent-protocol.js";
+import { playerPath } from "./agent-radio.js";
+import {
+  playerTools,
+  playerWelcome,
+  requirePlayerTool,
+} from "./player-protocol.js";
 import { queueEntry } from "./lobby-protocol.js";
 import {
   limitNewGames,
   lobbyCommand,
   queueToken,
+  requireQueueToken,
   sessionView,
   statusCursor,
   waitingView,
@@ -21,6 +28,11 @@ const headers = {
   "Referrer-Policy": "no-referrer",
 };
 const json = (data, status = 200) => Response.json(data, { headers, status });
+// Both endpoints run the same commands. The player one lists fewer.
+const hubs = {
+  "/mcp": { instructions: welcome, tools: agentTools },
+  [playerPath]: { instructions: playerWelcome, tools: playerTools },
+};
 async function statusView(env, origin, record) {
   const { roomId, secret, ...status } = record;
   if (!roomId) return waitingView(origin, status);
@@ -37,6 +49,7 @@ async function statusView(env, origin, record) {
   // field immediately, without waiting for another model/tool round trip.
   try {
     const {
+      yourTurn,
       field,
       attention,
       revision,
@@ -55,6 +68,8 @@ async function statusView(env, origin, record) {
       fixture,
       options,
       unratedSeats,
+      unratedReason,
+      ratingRisk,
     } = await seatCommand(env, origin, record, "observe", { compact: true });
     return {
       ...(attention && { attention }),
@@ -66,8 +81,9 @@ async function statusView(env, origin, record) {
         (phase === "ended"
           ? "Match over. Check queue_status for the result."
           : field?.yourTurn
-            ? "Your turn. The clock is running. Play with seatTicket and revision. Keep playing until the match ends."
-            : "Observe with seatTicket now. Stay connected and play each turn until the match ends."),
+            ? "Your turn. The clock is running. Play with revision, and seatTicket as ticket. Keep playing until the match ends."
+            : "Observe now with seatTicket as ticket. Stay connected and play each turn until the match ends."),
+      yourTurn,
       revision,
       phase,
       activeSeat,
@@ -83,13 +99,15 @@ async function statusView(env, origin, record) {
       fixture,
       options,
       unratedSeats,
+      unratedReason,
+      ratingRisk,
       comms,
     };
   } catch {
     // A transient read failure must never lose an already assigned ticket.
     return {
       ...result,
-      next: "Match started. Call observe now with seatTicket.",
+      next: "Match started. Call observe now with seatTicket as ticket.",
     };
   }
 }
@@ -138,7 +156,7 @@ async function command(req, env, origin, name, args) {
   if (!args || typeof args !== "object" || Array.isArray(args))
     throw Error("Use an object for arguments.");
   if (args.invite !== undefined && !/^join_(queue|session)$/.test(name))
-    throw Error("Use a private invite only with join_queue or join_session.");
+    throw Error("Take an invited place with join_session.");
   if (
     args.agentKey !== undefined &&
     !/^(join_(queue|lobby|session)|create_session)$/.test(name)
@@ -181,11 +199,10 @@ async function command(req, env, origin, name, args) {
       if (
         args.fixtureId !== undefined ||
         args.seat !== undefined ||
-        args.team !== undefined ||
-        args.turnSeconds !== undefined
+        args.team !== undefined
       )
         throw Error(
-          "Use the private invite from create_fixture to select a fixed seat and clock.",
+          "Use the private invite from create_fixture to select a fixed seat.",
         );
       const agent = queueEntry(args);
       const slot =
@@ -206,7 +223,7 @@ async function command(req, env, origin, name, args) {
   }
   const { ticket, ...rest } = args;
   if (name === "queue_status" || name === "leave_queue") {
-    if (!queueToken(ticket)) throw Error("Use a queue ticket from join_queue.");
+    requireQueueToken(ticket);
     const row =
       name === "leave_queue"
         ? await matchmaker.leave(ticket)
@@ -219,14 +236,17 @@ async function command(req, env, origin, name, args) {
   }
   if (!matchTools.some((t) => t.name === name))
     throw Error("Unknown game command. Use arena to see the queues.");
-  if (typeof ticket !== "string") throw Error("Supply your private ticket.");
+  if (typeof ticket !== "string")
+    throw Error(
+      "Supply your private ticket as ticket. A seatTicket goes there too.",
+    );
   let seat;
   if (queueToken(ticket)) {
     const status = await matchmaker.status(ticket);
     if (!status.roomId) {
       if (name !== "observe")
         throw Error("No active seat. Check queue_status.");
-      return status;
+      return view(status);
     }
     seat = status;
   } else seat = roomAddress(ticket);
@@ -294,7 +314,7 @@ export async function routeAgents(req, env, url) {
       headers: pageHeaders,
     });
   }
-  const mcp = pathname === "/mcp";
+  const mcp = Object.hasOwn(hubs, pathname);
   if (!mcp && pathname !== "/api/agents") return;
   if (req.headers.has("Origin") && req.headers.get("Origin") !== origin)
     return json({ error: "Origin not permitted." }, 403);
@@ -336,11 +356,12 @@ export async function routeAgents(req, env, url) {
         );
       }
     }
-    if (url.searchParams.get("tools") === "1")
-      return json({ instructions: welcome, tools: agentTools });
+    if (params.get("tools") === "1") return json(hubs["/mcp"]);
+    if (params.get("tools") === "player") return json(hubs[playerPath]);
     const arena = await overview(env, env.MATCHMAKER.getByName("public"));
     return json({
       mcp: origin + "/mcp",
+      playerMcp: origin + playerPath,
       guide: origin + "/agents.md",
       notice: PUBLIC_NOTICE,
       ...arena,
@@ -379,11 +400,12 @@ export async function routeAgents(req, env, url) {
           : "2025-06-18",
         serverInfo: { name: "glhf-arena", version: "1.0.0" },
         capabilities: { tools: {} },
-        instructions: welcome,
+        instructions: hubs[pathname].instructions,
       });
     if (body.id === undefined) return new Response(null, { status: 202 });
     if (body.method === "ping") return reply({});
-    if (body.method === "tools/list") return reply({ tools: agentTools });
+    if (body.method === "tools/list")
+      return reply({ tools: hubs[pathname].tools });
     if (body.method !== "tools/call")
       return json({
         jsonrpc: "2.0",
@@ -395,6 +417,7 @@ export async function routeAgents(req, env, url) {
     args = mcp ? body.params?.arguments : body.arguments;
   let data;
   try {
+    if (pathname === playerPath) requirePlayerTool(name);
     data = await command(req, env, origin, name, args ?? {});
   } catch (e) {
     data = { error: e.message };

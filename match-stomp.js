@@ -1,3 +1,4 @@
+import { isCoop } from "./modes/scenarios.js";
 import { offset } from "./board.js";
 import { cardinal } from "./units.js";
 import { stompDamage } from "./match-kit.js";
@@ -5,12 +6,14 @@ import { damage, displace, open } from "./match-world.js";
 
 // Occupied landings share one rule across adjacent Trample, Jetpack and
 // ledge drops. A survivor needs a free tile before the attacker can commit.
+// A shield stops all three, so a shielded unit is never a landing.
 export function stompPlan(s, actor, victim, path = []) {
   if (
     actor.bot !== "Stampede" ||
     !victim?.hp ||
+    victim.shield ||
     victim.id === actor.id ||
-    (s.mode === "escort" && victim.team)
+    (isCoop(s.mode) && victim.team)
   )
     return;
   const loss = victim.kind === "courier" ? stompDamage(victim.bot) : victim.hp;
@@ -39,7 +42,7 @@ export function stompPlan(s, actor, victim, path = []) {
 
 export function stomp(s, { victim, loss, to }) {
   damage(s, victim, loss);
-  // Trample overcomes anchoring and shields. Preserve normal displacement
+  // Trample overcomes anchoring. Preserve normal displacement
   // effects (cargo drops, fire, pickups) before the attacker lands.
   if (to) displace(s, { u: victim, to, fall: false });
   return ` ${victim.id} lost ${loss} HP${to ? " and was knocked to " + to : " and was disabled"}.`;

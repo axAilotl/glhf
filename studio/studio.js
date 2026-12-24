@@ -1,10 +1,10 @@
 // A workbench for Hal and Pip, for promotion and for judging their moves. The
 // game never links here and the build leaves it out: run `npx vite` and open
 // /studio/. `studio/export.mjs` presses the same buttons from a terminal.
-import * as T from "three";
 import { hostNames } from "../broadcast.js";
 import { performer, reactions, roles } from "../host-moves.js";
 import { hostStage } from "../host-stage.js";
+import { createRenderer } from "../look.js";
 import { loudness } from "../lip-sync.js";
 import { voiceData } from "../voice-data.js";
 import { hostVoices } from "../voices.js";
@@ -12,14 +12,7 @@ import { bundle } from "./bundle.js";
 
 const $ = (s) => document.querySelector(s);
 const canvas = $("#set");
-const renderer = new T.WebGLRenderer({
-  canvas,
-  alpha: true,
-  antialias: true,
-  preserveDrawingBuffer: true,
-});
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = T.PCFShadowMap;
+const renderer = createRenderer({ canvas, preserveDrawingBuffer: true });
 let stage,
   size,
   frozen = false,
@@ -163,7 +156,7 @@ $("#exchange").onsubmit = (e) => {
 for (const button of document.querySelectorAll("[data-save]"))
   button.onclick = () => download(button.dataset.save);
 $("[name=anchor]").value =
-  "Flag banked. Team A leads one to nothing with two rounds left.";
+  "Parcel banked. Team A leads one to nothing with two rounds left.";
 $("[name=color]").value = "Do they get a receipt for that, Hal?";
 build();
 

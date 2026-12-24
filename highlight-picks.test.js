@@ -1,12 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { dailyReel } from "./daily-reel.js";
+import { featureClips } from "./feature-clips.js";
 import {
+  clipLabel,
   highlightRanks,
   highlights,
   isFeature,
   quoteClip,
   quoteClips,
+  rankedPlays,
   reelFor,
 } from "./highlight-picks.js";
 import { playPoint } from "./highlight-camera.js";
@@ -36,7 +39,13 @@ function tape(id, count = 12, mode = "hill") {
   };
   return {
     id,
-    initial: { board: { mode, zones: [{ name: "Terminal" }] } },
+    initial: {
+      board: {
+        mode,
+        zones: [{ name: "Terminal" }],
+        chutes: { A: [20, 1], B: [20, 9] },
+      },
+    },
     deltas: [first, ...Array.from({ length: count }, () => ({}))],
     events: Array.from({ length: count }, (_, i) => ({
       seq: i + 1,
@@ -73,6 +82,10 @@ test("a reel uses captured results, objective changes and multiple different gam
   );
   assert.equal(reel.at(-1).clip.title, "Team B takes Terminal");
   assert.deepEqual(plays, original);
+  // An upset on air is about ratings. The sticker of this clip is about tiers,
+  // and the stored code stays as it is, so old links keep working.
+  assert.equal(clipLabel(reel[0].clip), "Lower tier wins");
+  assert.equal(clipLabel(reel[1].clip), "Capture");
   delete seats[0].model;
   assert.equal(highlights(over)[0].category, "Photo finish");
 });
@@ -121,6 +134,114 @@ test("recorded booth picks and multi-tag plays stay short and separate", () => {
   assert.deepEqual(highlights(saved, 1), list.slice(0, 1));
   delete saved.booth;
   assert.deepEqual(highlights(saved), list.slice(0, 1));
+});
+
+test("of two equal plays the winner's goes first, and then the later one", () => {
+  const game = tape("tie", 24);
+  const twice = (seq, seat, disabled) =>
+    Object.assign(game.events[seq - 1], { seat, disabled });
+  twice(4, "A1", ["B1", "B2"]);
+  twice(12, "B1", ["A1", "A2"]);
+  const order = (winner) => {
+    game.deltas[24] = { phase: "ended", winner };
+    return rankedPlays(game).flatMap((p) => (p.end < 24 ? [p.end] : []));
+  };
+  assert.deepEqual(order("A"), [4, 12]);
+  assert.deepEqual(order("B"), [12, 4]);
+  assert.deepEqual(order("draw"), [12, 4]);
+});
+
+test("a quote among the clips leaves the winner's play ahead of its equal", () => {
+  const game = tape("quoted", 24, "dom");
+  Object.assign(game.deltas[0], { owners: ["A"], score: { A: 0, B: 1 } });
+  game.deltas[4] = { score: { A: 5, B: 1 } };
+  game.deltas[14] = { owners: ["B"] };
+  game.deltas[24] = { phase: "ended", winner: "A" };
+  game.public = [{ seq: 20, seat: "A1", channel: "All", text: "Good game!" }];
+  const clips = featureClips(game, { channel: "All", index: 0 });
+  assert.deepEqual(
+    clips.map((c) => [c.category, c.score]),
+    [
+      ["Hot mic", 94],
+      ["Lead change", 86],
+      ["Takeover", 86],
+    ],
+  );
+});
+
+test("a play belongs to the team it pays, not to whoever ended the round", () => {
+  const game = tape("payout", 24, "dom");
+  game.deltas[0].owners = ["A"];
+  game.initial.board.zones.push({ name: "Atrium" });
+  game.deltas[0].owners = ["A", "B"];
+  // On a step of team A each team takes a zone, and team B does so earlier.
+  game.deltas[6] = { owners: ["B", "B"] };
+  game.deltas[14] = { owners: ["A", "B"] };
+  game.deltas[24] = { phase: "ended", winner: "B", score: { A: 4, B: 9 } };
+  const [first, second] = rankedPlays(game);
+  assert.equal(first.score, second.score);
+  assert.equal(first.title, "Team B takes Terminal");
+  assert.equal(second.title, "Team A takes Terminal");
+});
+
+test("every kind of payout is the play of the team that gains by it", () => {
+  // Each is played on a step of the other team.
+  const sides = (mode, change, { won, start = { A: 0, B: 0 } } = {}) =>
+    ["A", "B"].map((side) => {
+      const rival = side === "A" ? "B" : "A";
+      const game = tape("sides", 12, mode);
+      const { seats } = game.deltas[0];
+      if (won === "Upset")
+        for (const a of Object.values(seats))
+          if (a.team === side) a.model = { tier: "small" };
+      const on = ({ A, B }) => (side === "A" ? { A, B } : { A: B, B: A });
+      game.deltas[0].score = on(start);
+      game.deltas[8] = {
+        score: on(change),
+        ...(won && { phase: "ended", winner: side }),
+      };
+      for (const e of game.events) e.seat = rival + "1";
+      const play = rankedPlays(game).find((p) => p.end === 8);
+      assert.equal(play.side, side, play.category);
+      return play.category;
+    });
+  const twice = (category) => [category, category];
+  const paid = { A: 1, B: 0 };
+  assert.deepEqual(sides("ctf", paid), twice("Capture"));
+  assert.deepEqual(sides("flights", paid), twice("Departure"));
+  assert.deepEqual(sides("hill", paid), twice("Lead change"));
+  // The bell pays both of them, and one goes in front.
+  assert.deepEqual(
+    sides("dom", { A: 9, B: 8 }, { start: { A: 6, B: 7 } }),
+    twice("Lead change"),
+  );
+  assert.deepEqual(
+    sides("hill", { A: 3, B: 2 }, { won: "Photo finish" }),
+    twice("Photo finish"),
+  );
+  assert.deepEqual(
+    sides("hill", { A: 9, B: 2 }, { won: "Upset" }),
+    twice("Upset"),
+  );
+});
+
+test("the hosts signing off is no praise for the last play", () => {
+  const game = tape("goodbye", 24, "dom");
+  game.deltas[0].owners = ["A"];
+  game.deltas[2] = { score: { A: 9, B: 4 } };
+  game.deltas[24] = { phase: "ended", winner: "A", owners: ["B"] };
+  const cheer = (seq) => {
+    game.booth = [{ seq, channel: "Booth", host: "color", text: "And done." }];
+    return rankedPlays(game);
+  };
+  const [last] = cheer(24);
+  assert.equal(last.category, "Takeover");
+  assert.equal(last.score, 86);
+  // On any other step it still counts, by itself too.
+  const [{ category, score }] = cheer(10).filter((p) => p.end === 10);
+  assert.deepEqual([category, score], ["Booth pick", 60]);
+  delete game.deltas[24].owners;
+  assert.ok(cheer(24).every((p) => p.end !== 24));
 });
 
 test("timeouts and no-op turns alone cannot earn a highlight", () => {

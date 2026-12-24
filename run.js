@@ -10,6 +10,9 @@ export function startRun(config, runId = crypto.randomUUID()) {
 export function restoreRun(initial, runId) {
   const legacy = initial.turnRules !== 2 || !initial.boxSteps;
   const s = { ...launch(initial, legacy, initial.maxMoves), runId, seq: 0 };
+  // Earlier command logs and linked rooms can lift the same passenger
+  // repeatedly. Replaying a damaging throw could remove a later target.
+  if (!initial.throwDamage) s.throwDamage = s.initial.throwDamage = 0;
   if (initial.patrolVersion !== 2) {
     s.patrolVersion = s.initial.patrolVersion = 1;
     s.liveAI = s.initial.liveAI = false;

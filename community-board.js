@@ -6,7 +6,7 @@ const ink = "#313743";
 // A gallery tab can be older than the theme of a newly published board.
 const unknown = ["#e2e1da", "#8b9097", "#53585f"];
 
-export function previewBoard(canvas, board) {
+export function previewBoard(canvas, board, level) {
   const ctx = canvas.getContext("2d");
   function polygon(color, ...points) {
     ctx.beginPath();
@@ -16,7 +16,12 @@ export function previewBoard(canvas, board) {
     ctx.fillStyle = color;
     ctx.fill();
   }
-  drawBoard(board, (s, x, y) => ctx.setTransform(s, 0, 0, s, x, y), polygon);
+  drawBoard(
+    board,
+    (s, x, y) => ctx.setTransform(s, 0, 0, s, x, y),
+    polygon,
+    level,
+  );
 }
 
 // Emit only projected coordinates and palette colors. The 520 × 284 fragment
@@ -43,12 +48,11 @@ export function boardArt(board) {
   return svg;
 }
 
-function drawBoard(board, place, polygon) {
+function drawBoard(board, place, polygon, level = floorOf(board.start)) {
   const tileId = String,
     w = board.width ?? WIDTH,
     h = board.height ?? HEIGHT,
     scale = (WIDTH + HEIGHT) / (w + h);
-  const level = floorOf(board.start);
   const [floor, wall, side] = isTheme(board.theme)
     ? themes[board.theme].preview
     : unknown;
@@ -83,7 +87,21 @@ function drawBoard(board, place, polygon) {
     for (const p of Object.values(board.flags))
       cells.set(tileId(p), "packageAt");
   }
-  if (!board.mode || board.mode === "escort")
+  if (board.mode === "drill") {
+    for (const p of board.fence) cells.set(tileId(p), "fence");
+    cells.set(tileId(board.gate), "gate");
+    cells.set(tileId(board.keyAt), "packageAt");
+    for (const p of board.plates) cells.set(tileId(p), "zone");
+  }
+  if (board.mode === "flights") {
+    for (const g of board.gates)
+      for (const p of g.tiles) cells.set(tileId(p), "dock");
+    for (const p of board.displays) cells.set(tileId(p), "lift");
+    for (const p of board.customs) cells.set(tileId(p), "zone");
+    for (const p of Object.values(board.depots))
+      cells.set(tileId(p), "packageAt");
+  }
+  if (!board.mode || board.mode === "escort" || board.mode === "drill")
     for (const key of ["start", "dock", "packageAt"])
       cells.set(tileId(board[key]), key);
 
@@ -123,6 +141,15 @@ function drawBoard(board, place, polygon) {
       if (cell === "walls") {
         block(19.5, 8, 20, wall, side, side);
         polygon("#080d2944", 0, -18.7, 19.5, -28, 19.5, -8, 0, 1.3);
+      } else if (cell === "fence" || cell === "gate") {
+        block(
+          16,
+          8,
+          10,
+          cell === "gate" ? "#f27830" : "#aebbc4",
+          "#687683",
+          ink,
+        );
       } else if (cell === "crates" || cell === "packageAt") {
         block(15, 8, 16, colors[cell] || "#ed9b4b", "#cd7736", "#a65722");
         polygon("#fff2b4", -9, -27, -5, -29, 10, -22, 6, -20);

@@ -4,6 +4,7 @@ import { atFloor, distance, floorOf, has, same } from "./board.js";
 import { blastTiles } from "./blast.js";
 import { kitStats } from "./catalog.js";
 import { landsAt } from "./effect-timing.js";
+import { knockOuts } from "./knock-outs.js";
 import { lane } from "./match-effects.js";
 import { slimed, soloVictim } from "./slime-coat.js";
 
@@ -289,6 +290,7 @@ export function soloGear(old, s) {
   if (old.integrity > 0 && s.integrity > old.integrity)
     add("heal", { id: "me", at: s.pos });
   if (s.phase === "won") add("won", { at: s.pos });
+  effects.push(...knockOuts(effects));
   return effects;
 }
 const rider = (carry, p) => soloId(carry.kind, carry.unit.id) ?? "worker" + p;

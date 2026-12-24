@@ -8,15 +8,16 @@ import { isRubble } from "./ground.js";
 import { adjacent } from "./escort.js";
 import { slimed } from "./slime-coat.js";
 import { landsAt, slideMs } from "./effect-timing.js";
+import { pieces } from "./frame-facts.js";
 import { weapons } from "./catalog.js";
-import { areaRivals, isRadial } from "./match-area.js";
+import { areaHits, isRadial, punchLine } from "./match-area.js";
 import { jump } from "./match-kit.js";
+import { knockOuts } from "./knock-outs.js";
 
 const actions = new Set(["shove", "throw", "ask", "box", "handoff", "special"]);
 const flights = new Set(["Portal", "Jetpack", "Grapple"]);
-const everyone = (s) => [...s.seats, ...s.patrol, ...s.workers, ...s.doubles];
-const find = (s, id) => everyone(s).find((u) => u.id === id);
-const unitAt = (s, p) => everyone(s).find((u) => u.pos && same(u.pos, p));
+const find = (s, id) => pieces(s).find((u) => u.id === id);
+const unitAt = (s, p) => pieces(s).find((u) => u.pos && same(u.pos, p));
 
 // The tiles between two points on one row or column, ending at the target.
 export function lane(from, to) {
@@ -32,7 +33,7 @@ function circuit(s, from, target) {
   const units = [start],
     arcs = [[from, target]];
   for (const u of units)
-    for (const v of everyone(s))
+    for (const v of pieces(s))
       if (
         (v.team || v.kind === "double") &&
         !units.includes(v) &&
@@ -60,7 +61,7 @@ export function matchGear(before, after) {
   if (!e || !a) return [];
   const out = (id) => !!e.disabled?.includes(id);
   const lost = new Map();
-  for (const u of everyone(before)) {
+  for (const u of pieces(before)) {
     const next = find(after, u.id);
     if (u.hp && (out(u.id) || (next && next.hp < u.hp))) lost.set(u.id, u);
   }
@@ -111,9 +112,20 @@ export function matchGear(before, after) {
     } else if (isRadial(gear))
       primary = add(gear, {
         ...single,
-        hits: claim(areaRivals(before, a, [...lost.values()])),
+        hits: claim(areaHits(before, a, [...lost.values()])),
       });
-    else if (gear === "Flamer") {
+    else if (gear === "Boinger") {
+      // Everyone hit along the line. The glove reaches the farthest of them,
+      // or the end of the line. Older one-target shots hit only the target.
+      const d = [
+        Math.sign(target[0] - from[0]),
+        Math.sign(target[1] - from[1]),
+      ];
+      const tiles = [target, ...punchLine(before, from, d)];
+      const hits = claim(tiles.map((p) => unitAt(before, p)));
+      const reach = hits.at(-1)?.at ?? punchLine(before, from, d).at(-1);
+      primary = add(gear, { ...single, to: reach ?? target, hits });
+    } else if (gear === "Flamer") {
       const tiles = lane(from, target);
       primary = add(gear, {
         ...single,
@@ -233,9 +245,11 @@ export function matchGear(before, after) {
   const flown =
     e.action === "climb" || ["Transpose", ...flights].includes(primary?.kind);
   const riding = ["throw", "Forklift"].includes(primary?.kind);
-  for (const u of everyone(before)) {
+  for (const u of pieces(before)) {
     const next = find(after, u.id);
-    const pushed = ["shove", "throw"].includes(e.action) && u.id !== a.id;
+    const pushed =
+      (["shove", "throw"].includes(e.action) || primary?.kind === "Boinger") &&
+      u.id !== a.id;
     if (u.id === primary?.carry?.id && riding) {
       claim([u]);
       continue;
@@ -280,13 +294,37 @@ export function matchGear(before, after) {
     const at = out(u.id) || !next.pos ? u.pos : next.pos;
     add("dissolve", { id: u.id, at, gone: out(u.id) }, fresh ? hit + 120 : 0);
   }
+  // A shield rings when a hit reaches it and bursts there if that broke it.
+  // The event keeps the hits: a shield can also run out within the same step.
+  const rest = (id) =>
+    (out(id) ? null : find(after, id)?.pos) ?? find(before, id).pos;
+  const bursts = new Map();
+  for (const { id, remaining } of e.shieldHits ?? []) {
+    const blasted = e.blasts?.some((b) => b.hits.some((h) => h.id === id));
+    const wait = blasted ? late : e.from ? 90 : hit;
+    add("block", { id, at: rest(id) }, wait);
+    if (!remaining) bursts.set(id, wait);
+  }
   for (const u of before.seats)
     if (u.shield && !find(after, u.id).shield && u.pos)
-      add("pop", { id: u.id, at: out(u.id) ? u.pos : find(after, u.id).pos });
+      add("pop", { id: u.id, at: rest(u.id) }, bursts.get(u.id));
+  // A knocked-out robot can come back anywhere on the board, so point it out.
+  const back = e.respawn && find(after, e.respawn);
+  if (back?.pos)
+    add(
+      "back",
+      { id: back.id, at: back.pos, team: back.team },
+      out(back.id) ? late : 0,
+    );
+  const teamOf = (id) => before.seats.find((u) => u.id === id)?.team;
+  effects.push(
+    ...knockOuts(effects, teamOf, teamOf(e.seat)),
+    ...rewards(before, after, e.from ? arrival : hit),
+  );
   for (const u of before.doubles)
     if (u.pos && !find(after, u.id)?.pos)
       add("fizzle", { id: u.id, at: u.pos }, late);
-  for (const u of everyone(before)) {
+  for (const u of pieces(before)) {
     const next = find(after, u.id);
     if (u.hp > 0 && !out(u.id) && next?.pos && next.hp > u.hp)
       add(
@@ -302,6 +340,39 @@ export function matchGear(before, after) {
   if (e.from && isRubble(before.board, e.to)) add("rubble", { at: e.to }, 160);
   return effects;
 }
+// What the step was worth, where it was earned. `at` is when it connects.
+function rewards(before, after, at) {
+  const e = after.lastEvent;
+  const rewards = [];
+  const add = (kind, fields) => rewards.push({ kind, wait: at, ...fields });
+  const { seats, zoneIndex, board } = before;
+  const spot = seats.find((u) => u.id === e.seat).pos;
+  if (after.dispatched && !before.dispatched)
+    add("deliver", { at: spot, team: "A", text: "*" });
+  for (const team of ["A", "B"]) {
+    const points = after.score[team] - before.score[team];
+    if (points <= 0) continue;
+    if (before.mode === "ctf")
+      add("deliver", {
+        at: e.to ?? e.target ?? spot,
+        team,
+        text: "+" + points,
+      });
+    const paid = board.zones?.filter((_, i) =>
+      before.mode === "hill" ? i === zoneIndex : after.owners[i] === team,
+    );
+    if (["hill", "dom"].includes(before.mode))
+      for (const { tiles } of paid)
+        add("score", { at: middle(tiles), tiles, team, points: 1 });
+  }
+  if (after.phase === "ended" && before.phase !== "ended")
+    for (const { pos: p, team } of after.seats)
+      if (p && team === after.winner) add("won", { at: p });
+  return rewards;
+}
+const middle = (tiles) => tiles[Math.floor(tiles.length / 2)];
+// Points are paid when a walk ends, not when it starts.
+const arrival = 300;
 const trips = (effect) =>
   !!effect?.recoil; /* flights, swaps and tramples move the courier */
 const landing = ({ voids }, p) =>

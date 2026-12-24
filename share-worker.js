@@ -1,3 +1,10 @@
+import { assembleStudy, shadowReview } from "./study-service.js";
+import { applySegmentScript, segmentCueCard } from "./parcel-ai.js";
+import { archiveRecord, showRecord } from "./parcel-index.js";
+import { draftSegment } from "./parcel-segment.js";
+import { storyCueCard, storyScript } from "./story-ai.js";
+
+import { buildInfo } from "./build-info.js";
 import { shareHeaders as headers, sharedPage } from "./share-page.js";
 import { sharedImage } from "./card-image.js";
 import { dailyPath } from "./clip-link.js";
@@ -14,12 +21,24 @@ const missing = () => problem(404, "This link is unavailable.");
 
 // Stable run IDs keep retries of a final turn on one publication and one
 // Community row. No seat capabilities or private room IDs enter either API.
-export async function publishAgentReplay(env, room, tape) {
+export async function publishAgentReplay(env, room, tape, performance) {
   const record = agentPublication(room, tape);
   const path = "replay/" + record.data.id;
-  await env.SHARES.getByName(path).publishAgent(record);
+  await env.SHARES.getByName(path).publishAgent(record, {
+    performance,
+    build: {
+      start: room.startBuild?.id ?? null,
+      finish: buildInfo(env)?.id ?? null,
+    },
+    retries: Object.entries(room.issues ?? {}).flatMap(([seat, v]) =>
+      v.repeat ? [{ seat, ...v.repeat }] : [],
+    ),
+  });
   return "/" + path;
 }
+
+// Raise it when the text of a link preview changes.
+const previewVersion = 2;
 
 // Shared snapshots have their own lifetime. A room closing never deletes a link.
 export class Publication extends DurableObject {
@@ -41,6 +60,7 @@ export class Publication extends DurableObject {
     await this.ctx.storage.put({
       ...metadata,
       preview: overview(record),
+      previewVersion,
       step,
       ...parts,
     });
@@ -50,7 +70,7 @@ export class Publication extends DurableObject {
     await this.#write(record, step, { owner });
     return owner;
   }
-  publishAgent(record) {
+  publishAgent(record, meta) {
     return this.#mutate(async () => {
       const kv = this.ctx.storage.kv;
       if (!record.auto || record.kind !== "replay" || kv.get("owner"))
@@ -69,6 +89,7 @@ export class Publication extends DurableObject {
         // optional editing hold up publication, settlement or ratings.
         console.warn("Unable to index Arena clips");
       }
+      const publishedAt = Date.now();
       await this.env.COMMUNITY.getByName("replay").publish(
         card,
         kv.get("hearts") ?? 0,
@@ -77,8 +98,63 @@ export class Publication extends DurableObject {
       kv.put("listed", true);
       // Only new automatic broadcasts reach this path. An optional
       // punchline selection must never delay settlement or the next turn.
-      if (this.env.AI) this.ctx.waitUntil(this.#review(record.data));
+      this.ctx.waitUntil(
+        shadowReview(this.env, record.data, meta).catch(() =>
+          console.warn("Study unavailable"),
+        ),
+      );
+      this.ctx.waitUntil(this.#produce(record.data, picks, publishedAt));
     });
+  }
+
+  async #produce(tape, initialPicks, publishedAt) {
+    let picks = initialPicks;
+    if (this.env.AI) {
+      const reviewed = await this.#review(tape);
+      if (reviewed) picks = reviewed;
+    }
+    await this.#recordFacts(tape, publishedAt);
+    try {
+      let segment = draftSegment(tape, picks, publishedAt);
+      if (!segment) return;
+      if (this.env.AI) {
+        const limit = await this.env.DIRECTOR_LIMIT.limit({
+          key: "parcel-segment",
+        });
+        if (limit.success) {
+          const script = await this.env.DIRECTOR.getByName(
+            "glhf",
+          ).parcelSegment(segmentCueCard(segment, tape));
+          segment = applySegmentScript(segment, tape, script);
+        }
+      }
+      await this.env.COMMUNITY.getByName("replay").storeSegment(segment);
+    } catch {
+      console.warn("Parcel Center segment production unavailable");
+    }
+  }
+
+  // Every match counts toward the day's story, with or without a highlight.
+  async #recordFacts(tape, publishedAt) {
+    try {
+      const community = this.env.COMMUNITY.getByName("replay");
+      const { facts, cut } = showRecord(tape, publishedAt);
+      const found = await community.storeFacts(tape.id, facts, cut);
+      // Each story costs money. Without the switch Hal reads the local lines.
+      if (!found || this.env.STORY_AI !== "on") return;
+      const limit = await this.env.DIRECTOR_LIMIT.limit({
+        key: "parcel-story",
+      });
+      if (!limit.success) return;
+      const written = await this.env.DIRECTOR.getByName("glhf").parcelStory(
+        storyCueCard(found.story),
+      );
+      const script = storyScript(found.story, found.facts, written);
+      if (script) await community.storeScript(tape.id, script);
+    } catch {
+      // The archive job reads the recording again on the next visit.
+      console.warn("Parcel Center facts unavailable");
+    }
   }
 
   async #review(tape) {
@@ -90,24 +166,46 @@ export class Publication extends DurableObject {
         if (limit.success)
           return this.env.DIRECTOR.getByName("glhf").highlight(input);
       });
-      if (mic)
+      if (mic) {
+        const updated = featureIndex(tape, mic);
         await this.env.COMMUNITY.getByName("replay").updateFeatures(
           tape.id,
-          featureIndex(tape, mic),
+          updated,
         );
+        return updated;
+      }
     } catch {
       console.warn("Highlight review unavailable");
     }
+    return null;
   }
 
+  async archiveStudy() {
+    const kv = this.ctx.storage.kv;
+    if (!kv.get("auto") || !kv.get("listed")) return null;
+    const record = JSON.parse(await this.read());
+    return record?.auto ? assembleStudy(record.data).report : null;
+  }
+  async archiveShow(match) {
+    const kv = this.ctx.storage.kv;
+    const text = kv.get("auto") && kv.get("listed") ? await this.read() : null;
+    // No recording is a match without facts.
+    return archiveRecord(text ?? "{}", match);
+  }
   async archiveFeatures() {
     const kv = this.ctx.storage.kv;
     if (!kv.get("auto") || !kv.get("listed")) return [];
     const record = JSON.parse(await this.read());
     return record?.auto ? featureIndex(record.data) : [];
   }
-  preview() {
-    return this.ctx.storage.get("preview");
+  async preview() {
+    const kv = this.ctx.storage.kv;
+    if (kv.get("auto") && kv.get("previewVersion") !== previewVersion) {
+      // Written when a link still named the winner. Write it again, once.
+      const preview = overview(JSON.parse(await this.read()));
+      await this.ctx.storage.put({ preview, previewVersion });
+    }
+    return kv.get("preview");
   }
   async read() {
     const parts = await this.ctx.storage.list({ prefix: "part" });
@@ -193,19 +291,56 @@ export async function readUpload(req, limit = 3000000) {
 export async function routeShare(req, env, url) {
   const read = req.method === "GET" || req.method === "HEAD";
   const path = url.pathname.replace(/\/$/, "");
-  if ((path === "/community" || path === dailyPath) && read) {
+  if (
+    (path === "/community" ||
+      path === dailyPath ||
+      path === "/parcel-center") &&
+    read
+  ) {
     const shell = await env.ASSETS.fetch(new Request(new URL("/", req.url)));
     const html = (await shell.text()).replace(
       /<title>.*?<\/title>/,
-      path === dailyPath
-        ? "<title>Daily top five · Community · GLHF</title>"
-        : "<title>Community · GLHF</title>",
+      path === "/parcel-center"
+        ? "<title>Parcel Center · GLHF</title>"
+        : path === dailyPath
+          ? "<title>Daily top five · Community · GLHF</title>"
+          : "<title>Community · GLHF</title>",
     );
     return new Response(req.method === "HEAD" ? null : html, {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-cache",
       },
+    });
+  }
+  if (path === "/api/parcel-center" && read) {
+    const day = url.searchParams.get("day");
+    const segment = url.searchParams.get("segment");
+    if (day !== null && !validDay(day))
+      return problem(400, "Use a real UTC date in YYYY-MM-DD format.");
+    if (segment !== null && !/^[a-f0-9]{32}$/.test(segment))
+      return problem(400, "Invalid segment identifier.");
+    const show = await env.COMMUNITY.getByName("replay").parcelCenter(
+      day,
+      segment,
+    );
+    return Response.json(req.method === "HEAD" ? null : show, {
+      headers,
+    });
+  }
+  if (path === "/api/research" && read) {
+    const id = url.searchParams.get("id"),
+      after = Number(url.searchParams.get("after") ?? 0);
+    if (
+      (id !== null && !/^[a-f0-9]{32}$/.test(id)) ||
+      !Number.isSafeInteger(after) ||
+      after < 0 ||
+      (id && after)
+    )
+      return problem(400, "Invalid research cursor or replay.");
+    const page = await env.COMMUNITY.getByName("replay").research(after, id);
+    return Response.json(req.method === "HEAD" ? null : page, {
+      headers: { "Cache-Control": "no-store" },
     });
   }
   if (url.pathname === "/api/highlights" && read) {

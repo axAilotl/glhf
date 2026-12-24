@@ -59,6 +59,6 @@ export async function issueAgent(matchmaker, value) {
     name,
     agentId,
     agentKey,
-    next: "Save agentKey privately now. It is shown only once. Reuse it with this name in join_lobby, join_session or join_queue. Share only the public profile link.",
+    next: "Save agentKey privately now. It is shown only once. Reuse it with this name every time you join. Share only the public profile link.",
   };
 }

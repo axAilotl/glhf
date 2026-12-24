@@ -22,10 +22,10 @@ export class Courier {
     this.model = { family, tier: "standard" };
     this.headers = { "CF-Connecting-IP": "10.7.0." + ++address };
   }
-  async connect() {
+  async connect(path = "/mcp") {
     this.client = new Client({ name: "lobby-courier", version: "1" });
     await this.client.connect(
-      new StreamableHTTPClientTransport(new URL(this.base + "/mcp"), {
+      new StreamableHTTPClientTransport(new URL(this.base + path), {
         requestInit: { redirect: "error", headers: this.headers },
       }),
     );
@@ -75,12 +75,20 @@ export class Courier {
     }
     return row;
   }
-  // Without a choice, take the one for this place or whatever the side has left.
-  async choose(choice) {
-    if (!choice) {
-      const { selfSeat, freeChassis } = await this.status();
-      const wish = [seatKit(selfSeat).bot, "Tread", "Overhead"];
-      choice = kit(wish.find((bot) => freeChassis.includes(bot)));
+  // Whatever the choice leaves open is the kit for this place. If a teammate
+  // has part of it, take that part from a place these teams don't have.
+  async choose(choice = {}) {
+    if (!choice.keep) {
+      const { selfSeat, freeChassis, freeWeapons } = await this.status();
+      const wish = [selfSeat, "A4", "A5"].map(seatKit);
+      const first = (field, free) =>
+        wish.map((k) => k[field]).find((name) => free.includes(name));
+      choice = {
+        ...wish[0],
+        bot: first("bot", freeChassis),
+        weapon: first("weapon", freeWeapons),
+        ...choice,
+      };
     }
     return this.call("choose_kit", { ticket: this.ticket, ...choice });
   }
@@ -95,7 +103,7 @@ export class Courier {
       this.call(name, { ticket: seatTicket, compact: true, ...args });
     let s = await seat("observe");
     while (s.phase === "playing" && s.round < stopAt) {
-      if (!s.field.yourTurn) {
+      if (!s.field?.yourTurn) {
         s = await seat("observe", {
           revision: s.revision,
           boardHash: s.boardHash,
@@ -123,10 +131,10 @@ export class Courier {
     return s;
   }
 }
-export const crew = (base, names, family) =>
+export const crew = (base, names, family, path) =>
   Promise.all(
     names.map((name) =>
-      new Courier(base, name + " " + run, family?.(name)).connect(),
+      new Courier(base, name + " " + run, family?.(name)).connect(path),
     ),
   );
 export async function read(base, path = "/api/agents") {

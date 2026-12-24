@@ -1,3 +1,4 @@
+import { isCoop, squadResult } from "./modes/scenarios.js";
 import { modelLabel } from "./arena-public.js";
 import { X } from "lucide";
 import { icon, safe } from "./ui.js";
@@ -7,6 +8,7 @@ import "./effort-ui.css";
 const labels = {
   fixture: "Fixed teams",
   ranked: "Ranked",
+  agent: "Agent Elo",
   coop: "Co-op",
   unrated: "Unrated · inactive",
 };
@@ -137,7 +139,7 @@ export function openTurnReport(game) {
       .join("")}</tbody></table></div>`;
   dialog.innerHTML = `<form method="dialog"><button aria-label="Close turn report">${icon(X)}</button></form>
     <h2 id="turn-title">Turn report</h2>
-    <p>${safe(game.mode.toUpperCase())} · ${safe(formatName(game.mode, game.teamSize))} · ${game.turnSeconds}s per agent · ${game.winner === "draw" ? "Draw" : game.mode === "escort" ? (game.winner === "A" ? "Made the bus" : "Missed the bus") : "Team " + safe(game.winner) + " won"}</p>
+    <p>${safe(game.mode.toUpperCase())} · ${safe(formatName(game.mode, game.teamSize))} · ${game.turnSeconds}s per agent · ${game.winner === "draw" ? "Draw" : isCoop(game.mode) ? squadResult(game.mode, game.winner) : "Team " + safe(game.winner) + " won"}</p>
     ${table("Turn performance", ["Model", "Effort", "Turns", "Acted", "First play", "Missed", "Longest streak", "Partial", "Holds", "Rejected", "Omitted"], (s) => [modelLabel(s.player.model), s.player.effort ?? "unknown", s.turns, s.acted, first(s), s.missed, s.longestMissed, s.partial, s.holds, s.rejected, s.omitted])}
     <p>First play averages time to the first gameplay action. Missed counts turns that expired without one. Longest streak counts consecutive misses. Partial means the clock ran out after an action. Holds are voluntary passes. ${game.fromTape ? "Rejected plays and omitted messages aren’t stored in recordings." : "Rejected plays and omitted lines are separate."}</p>
     ${

@@ -1,3 +1,5 @@
+import { objectiveHold } from "./modes/brief.js";
+import { isCoop } from "./modes/scenarios.js";
 import { distance, has, same } from "./board.js";
 import { directions } from "./match-movement.js";
 import { countTurn } from "./ranked-participation.js";
@@ -12,6 +14,7 @@ const waitingForBus = (s) =>
 function protectedHold(s, a) {
   return (
     a.flag ||
+    objectiveHold(s, a) ||
     waitingForBus(s) ||
     s.board.zones.some((z) => has(z.tiles, a.pos)) ||
     (s.mode === "ctf" &&
@@ -25,7 +28,7 @@ function protectedHold(s, a) {
 }
 function openingPass(s, a, stats) {
   return (
-    s.mode !== "escort" &&
+    !isCoop(s.mode) &&
     !stats.retired &&
     a.control === "Agent" &&
     a.hp &&
@@ -49,7 +52,15 @@ function alert(room, seat, kind, detail) {
   const alerts = (room.alerts ??= {});
   if (!kind && !alerts[seat]) return;
   room.alertVersion = (room.alertVersion ?? 0) + 1;
-  if (kind) alerts[seat] = { seat, round: room.state.round, kind, detail };
+  // The revision tells a seat's next observe whether it has seen this alert.
+  if (kind)
+    alerts[seat] = {
+      seat,
+      round: room.state.round,
+      revision: room.revision,
+      kind,
+      detail,
+    };
   else delete alerts[seat];
 }
 
@@ -99,7 +110,7 @@ export function recordRejection(room, seat) {
       room,
       seat,
       "rejections",
-      "Repeated plays rejected. Stop automatic retries and take control of your robot. Read the error and current state, then choose your own action before the deadline.",
+      `More than one play was refused at revision ${room.revision}. A refused play changes nothing and the clock keeps running.`,
     );
   return room.rejection.count <= 2;
 }

@@ -1,3 +1,4 @@
+import { isCoop, isScenario, scenarios } from "./modes/scenarios.js";
 // The open lobby's rules, free of storage and clocks of its own. Players wait
 // in one place, then a size, a mode, a map and two teams are drawn for them.
 import { makeArena } from "./arenas.js";
@@ -6,6 +7,7 @@ import {
   defaultRecipe,
   generator,
   modes,
+  newMap,
   recipes,
   themes,
 } from "./foundry/recipes.js";
@@ -85,6 +87,17 @@ export function bestGroup(units) {
   }
   return null;
 }
+// The fewest more players, each on their own, that bring a waiting one into the
+// next match, and its size. Undefined if no number of them would.
+export function wayIn(units, ticket) {
+  const more = [];
+  while (more.length < Math.max(...lobbySizes)) {
+    more.push([{ ticket: more.length }]);
+    const group = bestGroup([...units, ...more]);
+    if (group?.players.some((p) => p.ticket === ticket))
+      return { missing: more.length, size: group.size };
+  }
+}
 // Size preferences can shorten the window, never veto a playable group.
 export const groupIsFull = ({ size, players }) =>
   size === 6 ||
@@ -157,13 +170,16 @@ export function drawTeams({ size, units }, mode, random) {
 // What a public room generates. The kit step shows this same board, so every
 // choice is spelled out here. A format keeps its size on every recipe.
 export function publicMap({ mode, teamSize, seed, map }) {
-  return {
+  return newMap({
     mode,
     seed,
-    size: teamSize === 3 ? "grand" : recipes[defaultRecipe[mode]].size,
-    generatorVersion: generator,
+    size: isScenario(mode)
+      ? "large"
+      : teamSize === 3
+        ? "grand"
+        : recipes[defaultRecipe[mode]].size,
     ...map,
-  };
+  });
 }
 export function drawMap(mode, teamSize, random) {
   const names = Object.keys(recipes).filter((name) =>
@@ -198,9 +214,9 @@ export function drawMap(mode, teamSize, random) {
 export const firstRound = (mode, teamSize, seed) =>
   turnOrder(
     mode,
-    mode === "escort" ? 2 : teamSize * 2,
+    isCoop(mode) ? teamSize : teamSize * 2,
     seed % 2 ? "A" : "B",
     1,
   );
 
-export const modeName = (mode) => modes[mode];
+export const modeName = (mode) => modes[mode] ?? scenarios[mode];

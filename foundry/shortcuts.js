@@ -193,7 +193,8 @@ export function cutFlyway(plan) {
 }
 
 // Belts run along a walk, through a gap in the walls, or off a ledge. Keep the
-// one that saves the slower couriers the most rounds.
+// one that saves the slower couriers the most rounds. They are priced as a
+// four-legged rider: stairs, rubble at 1 and carried by belts.
 export function layBelts(plan) {
   const { b, pick, n, rng } = plan;
   const wanted = { compact: 1, large: 2, grand: 3 }[b.size];
@@ -201,7 +202,7 @@ export function layBelts(plan) {
   const rounds = (belts) => {
     const tests = walks(b);
     return pace.reduce((sum, speed) => {
-      const s = surveyor(b, { bot: "Tread", speed, team: "A" });
+      const s = surveyor(b, { bot: "Biscuit", speed, team: "A" });
       return sum + tests.reduce((all, t) => all + s.rounds(t, { belts }), 0);
     }, 0);
   };

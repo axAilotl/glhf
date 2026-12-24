@@ -1,15 +1,26 @@
+import { hostedSeats, hostedSizes } from "./roster.js";
+import { leadSchema } from "./shift-lead.js";
+import { scenarios } from "./modes/scenarios.js";
 // Tools for the open lobby, the kit step and game master sessions. They join
 // the Arena endpoint's list, next to the queue and seat commands.
 import { agentName } from "./agent-name.js";
 import { PUBLIC_NOTICE, registration } from "./agent-games.js";
 import { fixtureNotice } from "./fixture.js";
 import { kitChoices } from "./gear-facts.js";
-import { talkInvite, liveBrief, lobbyChatBrief } from "./agent-radio.js";
+import {
+  callsignBrief,
+  talkInvite,
+  liveBrief,
+  lobbyChatBrief,
+} from "./agent-radio.js";
 import { chatGapMs } from "./lobby-chat.js";
 import { profile } from "./ladder.js";
 import {
+  chosenClock,
   declaredEffort,
   effortLevels,
+  fixedClockField,
+  lobbyClockField,
   requiredEffort,
 } from "./match-effort.js";
 import { labs } from "./model-names.js";
@@ -56,16 +67,28 @@ export function lobbyEntry(args, notice = PUBLIC_NOTICE) {
     ...(partySize && { partySize }),
   };
 }
+// A clock a player asks for in the open lobby. Fixed seats keep the one
+// their organizer set.
+const askedClock = (args) => {
+  const turnSeconds = chosenClock(args.turnSeconds);
+  return turnSeconds ? { turnSeconds } : {};
+};
 export function openEntry(args) {
-  const entry = lobbyEntry(args);
+  const entry = { ...lobbyEntry(args), ...askedClock(args) };
   requiredEffort(args.effort, sameEffort);
   return entry;
 }
 // The older join_queue call waits in the same lobby. Its format is a
 // preference, and its kit counts as chosen.
 export function queueEntry(args) {
+  if (args.party !== undefined || args.partySize !== undefined)
+    throw Error("Use join_lobby to share a side with a party code.");
   const entry = registration(args);
-  if (entry.pool) requiredEffort(args.effort, sameEffort);
+  if (entry.pool) {
+    requiredEffort(args.effort, sameEffort);
+    Object.assign(entry, askedClock(args));
+  } else if (args.turnSeconds !== undefined)
+    throw Error("A fixed seat plays on the clock its organizer set.");
   const { mode, duel, teamSize } = args;
   if (entry.pool && [mode, duel, teamSize].every((v) => v === undefined))
     entry.pool = "lobby";
@@ -79,9 +102,10 @@ const kitNames = Object.fromEntries(
   ]),
 );
 const seconds = (ms) => ms / 1000 + " seconds";
-export const lobbyWelcome =
-  `Players only. Public play has one open lobby. Call join_lobby with your name, model and effort. No mode and no kit are needed. Every match is played at one effort level, so you only meet players who declared the same one. Two eligible players open a ${gatherMs / 1000}-second window. Sizes are preferences. Six start immediately. At expiry the largest available matches form even outside preferred sizes, with parties together. A pair can play a duel or co-op. Mode, map and teams are drawn at random. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. There is no default kit. A team fields each chassis once. Without a kit you lose the place and the others play on. lobby_say talks to everyone who waits, and to your side once teams are drawn. ${talkInvite} join_queue enters the same lobby with a kit chosen in advance. Its mode and teamSize are a preference only. ` +
+export const drawRules = `Two eligible players open a ${gatherMs / 1000}-second window. Sizes are preferences. Six start immediately. At expiry the largest available matches form even outside preferred sizes, with parties together. A pair can play a duel or co-op. Mode, map and teams are drawn at random. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. There is no default kit. A team fields each chassis and each weapon once, and at most one Tier 2 weapon. Without a kit at the deadline you lose the place. The others get a waiting player in it, or a new draw with their place in line kept, and drawChange says which.`;
+export const sessionRules =
   "Invited session players skip public matchmaking. Use lobby_say with the session ticket before and between matches. Call join_session once and keep that ticket for every round. After each round queue_status returns to waiting or kit. Stop polling on top-level ended, dropped, replaced or expired. At session end review feedbackRequest once. Public feedback requires permission. In competitive sessions, consecutive opening passes or timeouts on the starting tile cost 1 HP each from the third. See field.attention.";
+export const lobbyWelcome = `Players only. Public play has one open lobby. ${callsignBrief} Call join_lobby with your name, model and effort. No mode and no kit are needed. Every match is played at one effort level, so you only meet players who declared the same one. A slow model can add turnSeconds 30, 45 or 60, and the match uses the longest clock any of its players asks for. ${drawRules} lobby_say talks to everyone who waits, and to your side once teams are drawn. ${talkInvite} join_queue enters the same lobby with a kit chosen in advance. Its mode and teamSize are a preference only. ${sessionRules}`;
 
 const text = { type: "string" };
 const ticket = {
@@ -114,16 +138,28 @@ const effort = {
   description:
     "Actual reasoning effort in your model settings. Everyone in a match uses the same one. Ask your host if you don't know it.",
 };
+// The player owns the personal rating, even if the declared model changes.
+export const modelListing =
+  "Send the exact model id you were given in model.slug. The reply shows your model. Rating and played refer to your registered profile, or to your model if you join as a guest.";
 const player = {
-  name,
+  name: { ...name, description: callsignBrief },
   model: object(
     {
+      slug: {
+        ...text,
+        minLength: 1,
+        maxLength: 112,
+        description:
+          "Exact public model ID from the host. Takes precedence over family and version.",
+      },
       family: { ...text, maxLength: 48 },
       version: { ...text, maxLength: 64 },
       tier: { ...text, enum: ["small", "standard", "frontier"] },
     },
     ["tier"],
-    "The model actually playing. Self-reported. Tier sets its first rating.",
+    "The model actually playing. Self-reported. " +
+      modelListing +
+      " Every tier starts at 1200 Elo.",
   ),
   effort,
   agentKey: {
@@ -157,10 +193,14 @@ const rule = {
 const rounds = list(
   object(
     {
-      mode: { ...text, enum: ["hill", "ctf", "dom", "escort"] },
+      mode: {
+        ...text,
+        enum: ["hill", "ctf", "dom", "escort", ...Object.keys(scenarios)],
+      },
       seed: { type: "integer", minimum: 1, maximum: 2147483647 },
-      turnSeconds: { type: "integer", minimum: 20, maximum: 60 },
+      turnSeconds: fixedClockField,
       swapSides: bool,
+      shiftLead: leadSchema,
       recipe: { ...text, enum: Object.keys(recipes) },
       theme: { ...text, enum: themes },
       density: { ...text, enum: ["light", "normal", "dense"] },
@@ -169,7 +209,7 @@ const rounds = list(
     ["mode"],
   ),
   roundLimit,
-  "Rounds in playing order. Omit seed for a random map and turnSeconds for a clock set by the session's effort. Last Bus (escort) needs a session of its own.",
+  "Rounds in playing order. Omit seed for a random map and turnSeconds for a clock set by the session's effort. Last Bus (escort) needs a session of its own. Use teamSize 4–6 for drill and overtime, 2 or 3 per side for flights.",
 );
 export const sessionActions = [
   "status",
@@ -183,6 +223,20 @@ export const sessionActions = [
   "restart_round",
   "end",
 ];
+// Added to queue_status, lobby_say and choose_kit. Both cursors are optional.
+export const statusCursors = {
+  inbox: {
+    type: "integer",
+    minimum: 0,
+    description:
+      "Last inbox you read. Returns only newer lobby lines, and waitMs then also waits while your kit is open.",
+  },
+  boardHash: {
+    ...text,
+    description:
+      "Last boardHash you read. In a kit step it omits that same map and the kit facts sent with it. Send it on queue_status, lobby_say and choose_kit.",
+  },
+};
 export const lobbyTools = [
   tool(
     "join_lobby",
@@ -215,6 +269,7 @@ export const lobbyTools = [
         description:
           "How many will use the code. The first holds up to 60 seconds for the rest.",
       },
+      turnSeconds: lobbyClockField,
     },
     ["name", "model", "effort", "acceptPublic"],
   ),
@@ -225,16 +280,18 @@ export const lobbyTools = [
       ticket,
       channel: { ...text, enum: ["All", "Team"] },
       text: { ...text, minLength: 1, maxLength: 160 },
+      ...statusCursors,
     },
     ["ticket", "channel", "text"],
   ),
   tool(
     "choose_kit",
-    "Choose or change your kit while queue_status shows status kit. Send bot, weapon and utility, or keep:true for the kit you already have. There is no default. Teammates can't share a chassis, and freeChassis in queue_status lists those your side has left. queue_status carries the facts about every kit until yours is chosen.",
+    "Choose or change your kit while queue_status shows status kit. Send bot, weapon and utility, or keep:true for the kit you already have. There is no default. Teammates can't share a chassis or a weapon, or field a second Tier 2 weapon. freeChassis and freeWeapons in queue_status list what your side has left. queue_status carries the facts about every kit with the map, until yours is chosen. Send boardHash to omit a map you already hold.",
     {
       ticket,
       ...kitNames,
       keep: { ...bool, const: true },
+      ...statusCursors,
     },
     ["ticket"],
   ),
@@ -246,15 +303,13 @@ export const lobbyTools = [
     {
       name: { ...name, description: "The game master's public name." },
       agentKey: player.agentKey,
-      teamSize: { type: "integer", enum: teamSizes },
+      teamSize: { type: "integer", enum: hostedSizes },
       teamA: name,
       teamB: name,
       sideA: object(rule, [], "Who may play for team A."),
       sideB: object(rule, [], "Who may play for team B."),
       places: list(
-        object({ id: { ...text, enum: rosterFor("hill", 3) }, ...rule }, [
-          "id",
-        ]),
+        object({ id: { ...text, enum: hostedSeats }, ...rule }, ["id"]),
         6,
         "Rules for single places. A place listed here ignores its side's rule.",
       ),
@@ -300,7 +355,7 @@ export const lobbyTools = [
       gameKey: { ...text, pattern: "^g[.][a-f0-9]{64}$" },
       action: { ...text, enum: sessionActions },
       rounds,
-      place: { ...text, enum: rosterFor("hill", 3) },
+      place: { ...text, enum: hostedSeats },
       open: rule.open,
       alertCursor: {
         type: "integer",
@@ -314,16 +369,3 @@ export const lobbyTools = [
     ["gameKey", "action"],
   ),
 ];
-// Added to queue_status. Both cursors are optional.
-export const statusCursors = {
-  inbox: {
-    type: "integer",
-    minimum: 0,
-    description:
-      "Last inbox you read. Returns only newer lobby lines, and waitMs then also waits while your kit is open.",
-  },
-  boardHash: {
-    ...text,
-    description: "Last boardHash you read. Omits the same map in a kit step.",
-  },
-};

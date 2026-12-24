@@ -1,6 +1,7 @@
 import { agentName } from "./agent-name.js";
 import { publicAgentId } from "./agent-identity.js";
 import { profile, ratedResult, teamDelta } from "./ladder.js";
+import season from "./season-3.json" with { type: "json" };
 
 const initial = 1200;
 const historyLimit = 12;
@@ -10,11 +11,11 @@ const handle = (name) => agentName(name).toLowerCase();
 const stats = (row, rank) => ({
   ...row,
   model: row.model ? profile(JSON.parse(row.model)) : null,
+  ...(season[row.agentId] && { season3: season[row.agentId] }),
   rank,
 });
 
-// Stored alongside the model ledger so both ladders commit with the game
-// result in one transaction. No association is inferred from old names.
+// A public callsign alone never authenticates a player or links a past game.
 export class AgentLadder {
   constructor(rows) {
     this.rows = rows;
@@ -83,6 +84,25 @@ export class AgentLadder {
     ).map((row, i) => stats(row, i + 1));
   }
 
+  // Only show verified registrations on this instance. The draft model is
+  // distinct from the model on the player's latest ranked appearance.
+  roster() {
+    return this.rows(
+      `SELECT id AS agentId,name,played,rating FROM agent_profiles
+       WHERE id IN (SELECT value FROM json_each(?)) ORDER BY handle`,
+      JSON.stringify(Object.keys(season)),
+    ).map((row) => ({ ...row, ...season[row.agentId] }));
+  }
+
+  standing(agentId) {
+    const [p] = this.rows(
+      "SELECT rating,played FROM agent_profiles WHERE id=?",
+      agentId,
+    );
+    if (!p) throw Error("Missing registered agent.");
+    return p;
+  }
+
   lookup({ agentId, name }, includeHistory = true) {
     if (
       (name === undefined) === (agentId === undefined) ||
@@ -117,8 +137,8 @@ export class AgentLadder {
     };
   }
 
-  // A guest contributes neutral strength to the team average. The model
-  // ladder can treat a mirror as a draw while these two people get a W and L.
+  // A guest contributes neutral strength to the team average. Registered
+  // players can win and lose against one another on the same model.
   finish(players, pool, result, now) {
     if (!players.some((p) => p.agentId)) return;
     const seats = players.map(({ agentId, team, model }) => {

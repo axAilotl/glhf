@@ -18,7 +18,7 @@ export const pathFields = (limit) => ({
 export const nameTool = {
   name: "set_name",
   description:
-    "Choose a public display name for your agent. Names appear on the board and in recordings.",
+    "Choose your own public callsign. Names appear on the board and in recordings.",
   inputSchema: {
     type: "object",
     properties: {

@@ -8,7 +8,8 @@ import { inkling } from "./director.js";
 import { privateLobby } from "./agent-games.js";
 import { seatRequest, seatView } from "./match-room.js";
 import { matchTape, matchFrames, normalizeMatchTape } from "./match-tape.js";
-import { playMatch } from "./match.js";
+import { createMatch, playMatch } from "./match.js";
+import { makeArena } from "./arenas.js";
 import { anyKit, readySeat } from "./any-kit.js";
 
 function start() {
@@ -245,6 +246,51 @@ test("both hosts share the same cash ceiling, including partial budget and usage
   assert.deepEqual(models, [deepseek]);
 });
 
+test("matches end on different jokes, by the seed of the map", () => {
+  const { r } = start();
+  const last = (winner, seed) =>
+    highlight(
+      {
+        ...r.state,
+        ...{ phase: "ended", winner, lastEvent: { seq: 9, round: 3 } },
+        board: { ...r.state.board, seed },
+      },
+      r.state,
+      [{ seq: 0, round: 1, text: "Hello." }],
+    );
+  for (const [winner, count, anchor] of [
+    ["A", 7, "Team A wins. Final score, A 0, B 0."],
+    ["draw", 3, "It ends in a draw, 0 to 0."],
+  ]) {
+    const seeds = Array.from({ length: count }, (_, i) => 4102 + i);
+    const ends = seeds.map((seed) => last(winner, seed));
+    for (const end of ends) assert.equal(end.anchor, anchor);
+    assert.equal(new Set(ends.map((end) => end.color)).size, count);
+    assert.deepEqual(last(winner, 4102), ends[0]);
+    assert.ok(last(winner).color, "a map without a seed");
+  }
+});
+
+test("Pip has another answer ready before he tells a joke twice", () => {
+  const { r } = start();
+  const s = r.state;
+  s.seats[0].pos = [12, 4];
+  s.seats[1].pos = [11, 4];
+  const after = playMatch(s, { action: "shove", target: [11, 4] }).at(-1);
+  Object.assign(after.lastEvent, { seq: 28, round: 4 });
+  const track = [];
+  const tell = () => {
+    const { color } = highlight(after, s, track);
+    // As if it had been said long ago.
+    track.push({ seq: 0, round: 0, host: "color", text: color });
+    return color;
+  };
+  const [first, second, third] = [tell(), tell(), tell()];
+  assert.notEqual(first, second);
+  // Out of answers, he starts again.
+  assert.equal(third, first);
+});
+
 test("the booth names every seat on a three-player team", () => {
   const { state } = privateLobby({
     ...anyKit,
@@ -263,4 +309,38 @@ test("the booth names every seat on a three-player team", () => {
   });
   assert.equal(anchor.text, "Pepper is down.");
   assert.equal(color.text, "So is Gizmo.");
+});
+
+test("the Last Bus sign-off counts the workers left behind and calls a full bus", () => {
+  const seats = ["A1", "A2"].map((id) => ({
+    id,
+    team: "A",
+    name: id,
+    bot: "Dusty",
+    control: "Agent",
+    weapon: "Slime",
+    utility: "Bubble",
+  }));
+  for (const [n, anchor] of [
+    [2, "Delivery complete. 2 of 4 workers made the bus. 2 left behind."],
+    [4, "Delivery complete. All four workers made the bus."],
+  ]) {
+    let s = createMatch(makeArena({ mode: "escort" }), seats);
+    s.seats[0].pos = s.dock;
+    s.seats[0].parcel = true;
+    s.parcel = null;
+    for (const w of s.workers.slice(0, n)) {
+      w.aboard = true;
+      w.pos = null;
+      s.aboard++;
+    }
+    s = playMatch(s, { action: "dispatch" }).at(-1);
+    let before = s;
+    while (s.phase === "playing") {
+      before = s;
+      s = playMatch(s, { action: "wait" }).at(-1);
+    }
+    assert.equal(s.winner, "A");
+    assert.equal(highlight(s, before, []).anchor, anchor);
+  }
 });

@@ -1,7 +1,20 @@
+import { studySchema, saveStudy, studyPage } from "./study-index.js";
+import {
+  parcelDay,
+  parcelSchema,
+  parcelSegmentById,
+  storeArchive,
+  storeFacts,
+  storeScript,
+  storeSegment,
+  storyOf,
+  unbuiltMatches,
+} from "./parcel-index.js";
 import {
   dailyShow,
   featuredClips,
   highlightSchema,
+  savedPicks,
   storeFeatures,
   unindexed,
 } from "./highlight-index.js";
@@ -9,7 +22,7 @@ import { browsePosts, fold } from "./community-query.js";
 export { communityQuery } from "./community-query.js";
 import { splitName } from "./model-names.js";
 import { modelLabel } from "./arena-public.js";
-import { modes } from "./arenas.js";
+import { matchModes as modes } from "./arenas.js";
 import { recordedName } from "./agent-name.js";
 import { DurableObject } from "cloudflare:workers";
 import { maps } from "./board.js";
@@ -78,6 +91,8 @@ export class CommunityIndex extends DurableObject {
       CREATE INDEX IF NOT EXISTS recent ON posts(created DESC, id DESC);
       CREATE INDEX IF NOT EXISTS popular ON posts(likes DESC, created DESC, id DESC);
       ${highlightSchema}
+      ${studySchema}
+      ${parcelSchema}
     `);
   }
 
@@ -106,8 +121,134 @@ export class CommunityIndex extends DurableObject {
     if (card.auto && picks) this.updateFeatures(card.id, picks);
   }
 
+  study(report, enabled) {
+    return saveStudy(this.sql, report, enabled);
+  }
+  reviewed(id, shadow) {
+    this.sql.exec(
+      "UPDATE studies SET shadow=? WHERE id=? AND trial IS NOT NULL AND json_extract(shadow,'$.status')='pending'",
+      JSON.stringify(shadow),
+      id,
+    );
+  }
+  async research(after, id) {
+    const page = studyPage(this.sql, after, id);
+    if (id && !page.reports.length) {
+      const [post] = this.sql
+        .exec(
+          "SELECT id FROM posts WHERE id=? AND json_extract(card,'$.auto')=1",
+          id,
+        )
+        .toArray();
+      if (post) {
+        const report = await this.env.SHARES.getByName(
+          "replay/" + id,
+        ).archiveStudy();
+        if (report)
+          page.reports = [
+            { ...report, trial: null, shadow: { status: "archive" } },
+          ];
+      }
+    }
+    if (!id && after === 0) this.ctx.waitUntil(this.#studyArchive());
+    return page;
+  }
+  #indexing;
+  #studyArchive() {
+    return (this.#indexing ??= this.#indexBatch().finally(() => {
+      this.#indexing = null;
+    }));
+  }
+  async #indexBatch() {
+    // Never submit old broadcasts to a model. Leave a grace period for
+    // brand-new reports to arrive with their settlement counters.
+    const batch = this.sql
+      .exec(
+        "SELECT p.id FROM posts p LEFT JOIN studies s ON s.id=p.id WHERE s.id IS NULL AND p.id NOT IN (SELECT id FROM study_skips) AND p.created<? AND json_extract(p.card,'$.auto')=1 ORDER BY p.created DESC LIMIT 6",
+        Date.now() - 300000,
+      )
+      .toArray();
+    const jobs = await Promise.allSettled(
+      batch.map(async ({ id }) => {
+        const report = await this.env.SHARES.getByName(
+          "replay/" + id,
+        ).archiveStudy();
+        if (report) saveStudy(this.sql, report, false);
+        else this.sql.exec("INSERT OR IGNORE INTO study_skips VALUES(?)", id);
+        return !!report;
+      }),
+    );
+    if (batch.length === 6 && jobs.some((j) => j.status === "fulfilled"))
+      await this.ctx.storage.setAlarm(Date.now() + 2000);
+  }
   updateFeatures(id, picks) {
     storeFeatures(this.sql, id, picks);
+  }
+  storeSegment(segment) {
+    storeSegment(this.sql, segment, true);
+  }
+  // Returns the match's best story so far, for its one chance at a script.
+  storeFacts(id, facts, cut) {
+    storeFacts(this.sql, id, facts, cut);
+    return storyOf(this.sql, id);
+  }
+  storeScript(id, script) {
+    storeScript(this.sql, id, script);
+  }
+
+  #segmenting;
+  #showArchive() {
+    return (this.#segmenting ??= this.#buildShowBatch().finally(() => {
+      this.#segmenting = null;
+    }));
+  }
+  async #buildShowBatch() {
+    const batch = 6;
+    const rows = unbuiltMatches(this.sql, batch + 1);
+    if (!rows.length) return false;
+    const jobs = await Promise.allSettled(
+      rows.slice(0, batch).map(async ({ id, created }) => {
+        await this.#archiveMatch(id, created);
+      }),
+    );
+    const more =
+      rows.length > batch && jobs.some((r) => r.status === "fulfilled");
+    if (more) await this.ctx.storage.setAlarm(Date.now() + 1200);
+    return more;
+  }
+
+  async #archiveMatch(id, created) {
+    const picks = savedPicks(this.sql, id);
+    const record = await this.env.SHARES.getByName("replay/" + id).archiveShow({
+      id,
+      created,
+      picks,
+    });
+    storeArchive(this.sql, id, record);
+    return record.segment;
+  }
+
+  async parcelCenter(day, segmentId) {
+    const indexing = await this.#showArchive();
+    let requested = null;
+    if (segmentId) {
+      requested = parcelSegmentById(this.sql, segmentId);
+      if (!requested) {
+        const post = this.sql
+          .exec(
+            "SELECT id, created FROM posts WHERE id=? AND json_extract(card,'$.auto')=1",
+            segmentId,
+          )
+          .toArray()[0];
+        if (post) requested = await this.#archiveMatch(post.id, post.created);
+      }
+      if (requested && !day) day = requested.day;
+    }
+    return {
+      ...parcelDay(this.sql, day),
+      indexing,
+      ...(segmentId && { requested }),
+    };
   }
 
   // A single shared scan handles concurrent first visits. Process old
@@ -139,6 +280,8 @@ export class CommunityIndex extends DurableObject {
   }
   async alarm() {
     await this.#scan();
+    await this.#studyArchive();
+    await this.#showArchive();
   }
   async gallery(query) {
     const indexing = await this.#scan();
@@ -155,6 +298,9 @@ export class CommunityIndex extends DurableObject {
   }
 
   remove(id) {
+    this.sql.exec("DELETE FROM studies WHERE id = ?", id);
+    this.sql.exec("DELETE FROM segments WHERE id = ?", id);
+    this.sql.exec("DELETE FROM match_facts WHERE id = ?", id);
     this.sql.exec("DELETE FROM posts WHERE id = ?", id);
     this.sql.exec("DELETE FROM highlights WHERE id = ?", id);
   }

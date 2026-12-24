@@ -1,9 +1,12 @@
+import { isCoop } from "./modes/scenarios.js";
 // What Hal and Pip make of a play, and when it lands on screen. Derived from
 // two recorded frames like the effects and the pacing, so live matches,
 // spectators, replays and highlight shows all get the same performance.
-import { landsAt } from "./effect-timing.js";
-import { moment } from "./highlight-picks.js";
+import { hitsAt } from "./effect-timing.js";
+import { loosened, scored, sentHome } from "./frame-facts.js";
+import { activeZones, moment } from "./highlight-picks.js";
 import { follows, matchStep } from "./match-pace.js";
+import { presence } from "./modes/zones.js";
 
 // [size, Hal, Pip]. Size runs from 1 for a glance to 3 for leaving the seat.
 export const cues = {
@@ -20,12 +23,18 @@ export const cues = {
   Barrage: [3, "appalled", "spin"],
   Boarding: [2, "clap", "cheer"],
   Rescue: [2, "clap", "cheer"],
+  "Wave clear": [2, "clap", "cheer"],
+  Departure: [2, "clap", "cheer"],
   Dispatch: [2, "tap", "cheer"],
+  Unlock: [2, "tap", "cheer"],
   Assist: [2, "tap", "cheer"],
   "Point clear": [2, "tap", "cheer"],
   "Lead change": [2, "tap", "cheer"],
   Takeover: [2, "tap", "cheer"],
   "Flag run": [2, "lean", "cheer"],
+  "Loose parcel": [2, "appalled", "cheer"],
+  "Parcel back": [2, "clap", "cheer"],
+  Swap: [2, "appalled", "cheer"],
   "Tag out": [2, "appalled", "cheer"],
   "Own goal": [2, "appalled", "facepalm"],
   Blast: [2, "appalled", "cheer"],
@@ -33,7 +42,7 @@ export const cues = {
   Fall: [2, "appalled", "laugh"],
   Slimed: [1, "lean", "laugh"],
   Contact: [1, "lean", "perk"],
-  Relay: [1, "nod", "perk"],
+  Relay: [2, "nod", "cheer"],
   Pickup: [1, "nod", "perk"],
   Point: [1, "nod", "perk"],
   Hit: [1, "nod", "perk"],
@@ -46,11 +55,26 @@ const cue = (play, at = 0) => {
   return { play, size, at, anchor, color };
 };
 
+// A walk counts once it arrives. A flight has a walk's worth of ground to cover
+// too, but counts once it comes down, like anything else that connects.
+function arrival({ effects: [main], walk }) {
+  if (walk && !main?.recoil) return walk;
+  return main ? hitsAt(main) : 120;
+}
+
+// Trading places with a rival who stood on the point is as good as a shove.
+const tookOver = (before, after, side) =>
+  activeZones(after, before).some(
+    (z) =>
+      ![null, "contested", side].includes(presence(before, z)) &&
+      presence(after, z) === side,
+  );
+
 // Everyone a step disabled, and when the blow that did it connects.
 function knockout({ effects, walk }) {
   const blow = effects.find((e) => e.hits?.some((h) => h.out) || e.out);
   if (!blow) return walk || 120;
-  return blow.wait + landsAt(blow.kind);
+  return hitsAt(blow);
 }
 
 export function reactionTo(before, after) {
@@ -58,17 +82,16 @@ export function reactionTo(before, after) {
   if (!e || !follows(before, after)) return;
   if (after.phase === "ended" && before.phase !== "ended" && !after.noContest)
     return finish(before, after);
-  if (e.timeout) return cue("Timeout");
+  const out = e.disabled ?? [];
+  // The patrol can still take somebody out on a turn that nobody played.
+  if (e.timeout && !out.length) return cue("Timeout");
   const actor = before.seats.find((a) => a.id === e.seat);
-  if (!actor || e.action === "ride") return;
+  if (!actor || (e.action === "ride" && !out.length)) return;
   const step = matchStep(before, after);
-  const [main] = step.effects;
-  // A walk counts once it arrives, anything else once it connects.
-  const landed = step.walk || (main ? main.wait + landsAt(main.kind) : 120);
+  const landed = arrival(step);
   const found = [];
   const say = (play, at = landed) => found.push(cue(play, at));
 
-  const out = e.disabled ?? [];
   const own = (id) => id[0] === actor.team || id === "D" + actor.id;
   const [score, category] = moment(after, before) ?? [];
   if (category === "Boarding" && after.aboard === 4) say("All aboard");
@@ -81,6 +104,13 @@ export function reactionTo(before, after) {
   else if (category === "Contact")
     say(e.action === "throw" ? "Thrown" : "Contact");
   else if (category) say(category);
+  if (loosened(before, after).length) say("Loose parcel");
+  if (sentHome(before, after).length) say("Parcel back");
+  if (
+    step.effects[0]?.kind === "Transpose" &&
+    tookOver(before, after, actor.team)
+  )
+    say("Swap");
 
   const blasts = step.effects.filter((x) => x.kind === "impact");
   if (blasts.length) {
@@ -91,17 +121,12 @@ export function reactionTo(before, after) {
     );
   }
   const fall = step.effects.find((x) => x.kind === "fall");
-  if (fall) say("Fall", fall.wait + landsAt("fall"));
+  if (fall) say("Fall", hitsAt(fall));
   const hurt = step.effects.find(
     (x) => x.hits?.length || x.kind === "burn" || x.kind === "bump",
   );
-  if (hurt)
-    say(
-      hurt.kind === "Slime" ? "Slimed" : "Hit",
-      hurt.wait + landsAt(hurt.kind),
-    );
-  if (after.score.A !== before.score.A || after.score.B !== before.score.B)
-    say("Point");
+  if (hurt) say(hurt.kind === "Slime" ? "Slimed" : "Hit", hitsAt(hurt));
+  if (scored(before, after)) say("Point");
   return found.reduce((a, b) => (b.size > (a?.size ?? 0) ? b : a), undefined);
 }
 
@@ -113,10 +138,10 @@ function finish(before, after) {
     ? category
     : after.winner === "draw"
       ? "Draw"
-      : after.mode === "escort" && after.winner !== "A"
+      : isCoop(after.mode) && after.winner !== "A"
         ? "Loss"
         : "Win";
-  return cue(play, matchStep(before, after).walk || 120);
+  return cue(play, arrival(matchStep(before, after)));
 }
 
 // Two whole rounds without a real play send them looking for the clock.

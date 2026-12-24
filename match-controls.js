@@ -1,3 +1,4 @@
+import { gearStatus, noTargets } from "./gear-status.js";
 import {
   ArrowUp,
   ArrowRight,
@@ -22,8 +23,8 @@ import {
   radioBadge,
   feedRow,
 } from "./match-log.js";
-import { captionText, matchRadio } from "./match-radio.js";
-import { chatLimits } from "./match-view.js";
+import { matchRadio } from "./match-radio.js";
+import { captionText, chatLimits } from "./match-view.js";
 import { boothOverlay } from "./booth-overlay.js";
 import { kitDetails } from "./gear-facts.js";
 import { seat, shipPreview } from "./match-hud.js";
@@ -38,6 +39,8 @@ const labels = {
   throw: "Throw",
   break: "Break",
   handoff: "Handoff",
+  drop: "Drop cargo",
+  scan: "Scan",
   help: "Recruit",
   follow: "Follow",
   stay: "Stay",
@@ -46,6 +49,7 @@ const labels = {
   shove: "Shove",
 };
 export function actionName(a, key) {
+  if (key === "gear") return a.gear;
   if (key === "use_utility")
     return a.utility === "Forklift"
       ? a.carry
@@ -64,13 +68,6 @@ export function actionName(a, key) {
 export function single(options, dir) {
   return options.routes.find((r) => r.steps.length === 1 && r.steps[0] === dir);
 }
-function gearDetails(a, value) {
-  if (a.cooldowns[value]) return "Ready in " + a.cooldowns[value];
-  if (value === a.weapon)
-    return a.maxAmmo ? a.ammo + "/" + a.maxAmmo + " ammo" : "Melee";
-  if (value === "Jetpack") return a.jetCharges + "/3 charges";
-  return "Utility";
-}
 export function controls(s, { aim, sprint, canMove, replay }) {
   if (s.phase === "ended" || replay || !s.selfSeat) return "";
   const a = seat(s, s.selfSeat);
@@ -86,7 +83,7 @@ export function controls(s, { aim, sprint, canMove, replay }) {
       !(k === "use_utility" && a.gear === a.utility),
   );
   const parked = aim
-    ? splits?.[aim]
+    ? splits?.[aim === "gear" ? "use" : aim]
     : Object.values(splits ?? {}).find((row) => row.length);
   const actions = parts
     .map(
@@ -120,11 +117,11 @@ export function controls(s, { aim, sprint, canMove, replay }) {
      .map(
        (
          name,
-       ) => `<button data-do="swap" aria-pressed="${a.gear === name}" ${a.gear === name || !targets.swap ? "disabled" : ""} title="${safe(kitDetails(name))}">
-     ${a.gear === name ? "" : icon(Repeat)}<span>${name}<small>${gearDetails(a, name)}</small></span></button>`,
+       ) => `<button data-do="${a.gear === name ? "gear" : "swap"}" aria-pressed="${a.gear === name}" ${a.gear !== name && !targets.swap ? "disabled" : ""} title="${safe(kitDetails(name))}">
+     ${a.gear === name ? "" : icon(Repeat)}<span>${name}<small>${gearStatus(a, name)}</small></span></button>`,
      )
      .join("")}</div>
-   <div class="mp-acts">${actions || "<span>No targets in range</span>"}${accept}</div>
+   <div class="mp-acts">${actions || `<span>${noTargets(s.options)}</span>`}${accept}</div>
    ${parked?.length ? '<p class="dispatch-preview">Jump parks ' + safe(parked.join(", ")) + "</p>" : ""}
    ${targets.dispatch ? '<p class="dispatch-preview">' + shipPreview(s) + "</p>" : ""}
    <div class="mp-steps">${buttons}
@@ -141,8 +138,9 @@ export function createChat({ send, ping, mute, focus }) {
   const feed = spectatorFeed();
   const box = document.querySelector("#mp-caption");
   const booth = boothOverlay();
-  const radio = matchRadio((c) => {
+  const radio = matchRadio((c, aloud) => {
     box.hidden = !c;
+    box.classList.toggle("aloud", !!aloud);
     if (c)
       box.innerHTML =
         radioBadge(c) +

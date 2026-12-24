@@ -57,6 +57,11 @@ export function speechText(line) {
     ? line.text
     : clipText(line.text, chatLimits.liveDisplayChars).replace(/…$/, "");
 }
+// What a viewer can hear or read as a line. Notes and moves are for the feed.
+export const spokenChannels = ["Team", "All", "Picket", "Booth"];
+export const spokenLine = (c) => c.text && spokenChannels.includes(c.channel);
+// A script can send the same line to Team and All. It is one line all the same.
+export const lineId = (c) => c.seq + "/" + (c.host ?? c.seat) + "/" + c.text;
 
 // These are optional runner declarations. Never store arbitrary payloads or
 // reject a command because its source is unknown.
@@ -77,6 +82,7 @@ export function lineText(value, limit) {
   return value.trim();
 }
 export function messageText(value, limit) {
+  if (value == null) throw Error("Send the line as text.");
   rejectAgentKey(value);
   if (
     typeof value === "string" &&
@@ -193,13 +199,16 @@ function buildComms(log, s, id, args, seq, opts) {
     throw Error("Choose Team or All during play.");
   const entry = { seat: id, channel, round: s.round, at: seat.pos, seq };
   if (ping != null) {
+    if (args.text != null)
+      throw Error("Send a ping without text. It takes ping and at.");
     if (
       channel !== "Team" ||
-      args.text != null ||
       !["GO", "HOLD", "PASS", "HELP"].includes(ping) ||
       !inside(s.board, args.at)
     )
-      throw Error("Ping a team tile with GO, HOLD, PASS or HELP.");
+      throw Error(
+        "Ping your team with ping GO, HOLD, PASS or HELP and at, a tile [x,y] or [x,y,1].",
+      );
     entry.ping = ping;
     entry.at = args.at;
   } else {

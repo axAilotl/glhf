@@ -83,7 +83,7 @@ export function feedbackPost(input, origin, agent = false) {
       );
     rejectAgentKey(value);
     if (
-      /\b[sq]\.[a-f0-9]{64}|\b[a-f0-9]{48,}\b|\/(?:mcp|room)\/|\/multiplayer\/?#[a-f0-9]{32}\//i.test(
+      /\b[sq]\.[a-f0-9]{64}|\b[a-f0-9]{48,}\b|\/(?:mcp\/(?!play\b)|room\/)|\/multiplayer\/?#[a-f0-9]{32}\//i.test(
         value,
       )
     )

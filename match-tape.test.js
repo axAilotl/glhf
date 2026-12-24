@@ -5,6 +5,8 @@ import { matchFrames, matchTape, normalizeMatchTape } from "./match-tape.js";
 import { agentPublication, publication } from "./publication.js";
 import { exchange } from "./broadcast.js";
 import { readySeat } from "./any-kit.js";
+import { interfaceVersion } from "./build-info.js";
+import { studyMatch } from "./match-study.js";
 for (const mode of ["hill", "ctf", "dom", "escort"])
   test(
     mode +
@@ -324,24 +326,44 @@ test("the active seat owns one deadline through swaps and off-turn handoffs, inc
   assert.deepEqual(expireTurn(r, first - 1), []);
   entries.push(...expireTurn(r, first));
   assert.equal(r.state.activeSeat, "B1");
-  assert.equal(r.deadline, first + 15000);
+  assert.equal(r.deadline, first + 20000);
   assert.deepEqual(expireTurn(r, first), []);
   entries.push(
     ...call("A1", "play", { action: "accept", accept: true }).deltas,
   );
-  assert.equal(entries.at(-1).event.remaining, 15000);
-  assert.equal(r.deadline, first + 15000);
+  assert.equal(entries.at(-1).event.remaining, 20000);
+  assert.equal(r.deadline, first + 20000);
   while (r.deadline) entries.push(...expireTurn(r, r.deadline));
 
   const tape = normalizeMatchTape(matchTape(r, entries));
   assert.equal(tape.initial.clock, 15000);
   assert.equal(tape.initial.agentGraceMs, 5000);
+  // A match records the interface it was launched with. Older tapes have no
+  // number and still load, as version 1.
+  assert.equal(tape.initial.interface, interfaceVersion);
+  assert.equal(studyMatch(tape).interface, interfaceVersion);
+  const older = structuredClone(tape);
+  delete older.initial.interface;
+  assert.equal(normalizeMatchTape(older).initial.interface, undefined);
+  assert.equal(studyMatch(normalizeMatchTape(older)).interface, 1);
+  for (const wrong of [0, 1.5, "2", interfaceVersion + 1]) {
+    older.initial.interface = wrong;
+    assert.throws(() => normalizeMatchTape(older));
+  }
   const frames = Array.from(matchFrames(tape));
   assert.equal(frames[0].agentGraceMs, 5000);
   assert.equal(frames[3].lastEvent.timeout, true);
+  assert.equal(frames[3].sharedClock, true);
+  tape.events[3].remaining = 20001;
+  assert.throws(() => normalizeMatchTape(tape));
+  delete tape.initial.sharedClock;
   tape.events[3].remaining = 15001;
   assert.throws(() => normalizeMatchTape(tape));
   tape.events[3].remaining = 15000;
+  assert.equal(
+    matchFrames(normalizeMatchTape(tape)).next().value.sharedClock,
+    false,
+  );
   tape.events[0].remaining = 20001;
   assert.throws(() => normalizeMatchTape(tape));
 });

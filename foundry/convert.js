@@ -39,7 +39,9 @@ const finalists = { hill: 24, dom: 24, ctf: 24, escort: 60 };
 // again, and a supply moves only when nothing fits around it. Last Bus has no
 // rubble or belts, so those become plain floor, and everyone may climb its team
 // ramps. The result is deterministic and has passed the same proof as any generated map.
-export function convertMode(board, mode) {
+// A Capture gets the clock version asked for, since its terrain may come from a
+// mode that names none.
+export function convertMode(board, mode, clockVersion) {
   if (!Object.hasOwn(modes, mode)) throw Error("Choose a game mode.");
   if (board.mode === mode) return normalizeArena(board);
   let failure;
@@ -51,7 +53,7 @@ export function convertMode(board, mode) {
     [false, false],
     [false, true],
   ].entries()) {
-    const site = survey(strip(board, mode), moveSupplies);
+    const site = survey({ ...strip(board, mode), clockVersion }, moveSupplies);
     site.rng = random(board.seed ^ 0x6d0de5 ^ Math.imul(pass, 0x9e3779b1));
     site.bothFloors = bothFloors;
     const tried = { count: 0, reasons: new Map() };
@@ -260,10 +262,10 @@ const crowds = (pad, zone) =>
       Math.abs(p[1] - zone[1]) < 2,
   );
 const even = (a, c) => a.every((d, i) => Math.abs(d - c[i]) < 2);
-const rounds = (steps) =>
+const rounds = (site, steps) =>
   Math.max(
     ...clockBots.map((bot) =>
-      roundsFor(clockSpeed(bot), steps[kinds.indexOf(kindOf(bot))]),
+      roundsFor(clockSpeed(bot, site.b), steps[kinds.indexOf(kindOf(bot))]),
     ),
   );
 const reach = (steps) => steps.every(Number.isFinite);
@@ -342,7 +344,7 @@ function hill(site) {
             footprint(third),
           );
           if (!reach(two) || two[0] < 5) continue;
-          const legs = [rounds(one), rounds(two)];
+          const legs = [rounds(site, one), rounds(site, two)];
           if (!budget("hill", [3, ...legs])) continue;
           options.push({
             plan: { stops, legs },
@@ -362,7 +364,7 @@ function hill(site) {
         const open = Math.max(
           ...home.flatMap((p) =>
             stand(p).map((q) =>
-              rounds(site.steps(site.from(footprint(stops[0])), [q])),
+              rounds(site, site.steps(site.from(footprint(stops[0])), [q])),
             ),
           ),
         );
@@ -458,7 +460,7 @@ function dom(site) {
       const field = site.from(hubTiles(b, stops[1]));
       const open = Math.max(
         ...home.flatMap((p) =>
-          stand(p).map((q) => rounds(site.steps(field, [q]))),
+          stand(p).map((q) => rounds(site, site.steps(field, [q]))),
         ),
       );
       return open > 1 && budget("dom", [open, rotation]);
@@ -524,7 +526,7 @@ function ctf(site) {
           ...clockBots.map((bot) => {
             const k = kinds.indexOf(kindOf(bot));
             const [o, r] = captureTurns(
-              clockSpeed(bot),
+              clockSpeed(bot, site.b),
               out[k],
               Math.max(back[0][k], back[1][k]),
             );
@@ -544,7 +546,7 @@ function ctf(site) {
   }
   if (!options.length)
     site.missing ??=
-      "No flag, chute and home fit inside the round cap on both sides. Shorten a crossing.";
+      "No parcel, chute and home fit inside the round cap on both sides. Shorten a crossing.";
   return ranked(options);
 }
 

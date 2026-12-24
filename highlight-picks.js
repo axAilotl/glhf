@@ -1,8 +1,11 @@
+import { isCoop } from "./modes/scenarios.js";
 // Rank the captured frames. No turn simulation, inference, re-scoring or
 // audience-submitted text is used to decide who won.
 import { has } from "./board.js";
 import { adjacent } from "./escort.js";
 import { hostNames } from "./broadcast.js";
+import { banker } from "./frame-facts.js";
+import { decidingCarry, stepsAway } from "./modes/ctf.js";
 import { presence } from "./modes/zones.js";
 import { matchFrames } from "./match-tape.js";
 
@@ -25,7 +28,7 @@ const lineKey = (c) =>
 
 // The original captures predate source labels. Even there, boilerplate
 // with updated coordinates shouldn't win a bonus every turn.
-function freshLines(lines) {
+export function freshLines(lines) {
   const unique = new Map();
   for (const c of lines) {
     if (!c.text) continue;
@@ -109,7 +112,7 @@ function trade(s, before, player, old, losses) {
       (zone ? has(zone.tiles, victim.pos) : escorted.includes(player.id)),
   );
   if (!loss) return;
-  const finish = zone ? "takes " + zone.name : "banks the flag";
+  const finish = zone ? "takes " + zone.name : "banks the parcel";
   return [
     115,
     "Last stand",
@@ -118,12 +121,34 @@ function trade(s, before, player, old, losses) {
   ];
 }
 
-function activeZones(s, before) {
+export function activeZones(s, before) {
   if (s.mode !== "hill" && s.mode !== "dom") return [];
   return s.board.zones.filter(
     (z, i) => z.tiles && (s.mode === "dom" || i === before.zoneIndex),
   );
 }
+
+// Code and saved clips know a category by its key. People read its label. An
+// upset on air means that the lower rating won, and this clip goes by tiers.
+const labels = { "Flag run": "Parcel run", Upset: "Lower tier wins" };
+export const clipLabel = ({ category }) => labels[category] ?? category;
+// These two are about how a match ended, and their titles name the winner.
+const endings = ["Upset", "Photo finish"];
+// What a link and its page say before the play is seen: the kind of ending, or
+// the play without its score.
+export const openClipTitle = (clip) =>
+  endings.includes(clip.category)
+    ? clipLabel(clip)
+    : clip.title.replace(/ · \d+–\d+$/, "");
+// Clip titles are stored as they were made, and older CTF ones say flag. A
+// search for either word looks for both.
+export const clipSpellings = (words) => [
+  words,
+  words.replaceAll("parcel", "flag"),
+  words.replaceAll("flag", "parcel"),
+];
+
+const ahead = ({ score: { A, B } }) => (A > B ? "A" : "B");
 
 // Also how the booth weighs a play: [score, category, title].
 export function moment(s, before, call, booth, losses = []) {
@@ -131,11 +156,29 @@ export function moment(s, before, call, booth, losses = []) {
   const player = s.seats.find((a) => a.id === e.seat);
   const old = before.seats.find((a) => a.id === player.id);
   const side = player.team;
-  const lead = s.score.A > s.score.B ? "A" : "B";
+  const lead = ahead(s);
   const rival = lead === "A" ? "B" : "A";
   const { A, B } = s.score;
   if (s.phase === "ended" && upset(s))
     return [125, "Upset", "Team " + s.winner + " wins with a lower model tier"];
+  if (s.mode === "drill") {
+    if (s.winner === "A")
+      return [117, "Extraction", "Records delivered to the loading dock"];
+    if (s.mission.charge === 3 && before.mission.charge < 3)
+      return [107, "Unlock", "Three closes on both HVAC plates"];
+  }
+  if (s.mode === "overtime" && s.mission.cleared > before.mission.cleared)
+    return [
+      84 + s.mission.cleared * 5,
+      "Wave clear",
+      "Wave " +
+        s.mission.cleared +
+        " held · " +
+        s.seats.filter((a) => a.hp).length +
+        " still up",
+    ];
+  if (s.mode === "flights" && (A !== before.score.A || B !== before.score.B))
+    return [109, "Departure", "Gate delivery · " + A + "–" + B];
   const exchange = trade(s, before, player, old, losses);
   if (exchange) return exchange;
   if (s.aboard > before.aboard)
@@ -154,8 +197,11 @@ export function moment(s, before, call, booth, losses = []) {
     return [98, "Relay", player.name + " hands it off"];
   if (e.action === "dispatch")
     return [80, "Dispatch", player.name + " sends the bus"];
-  if (s.mode === "ctf" && (A !== before.score.A || B !== before.score.B))
-    return [113, "Capture", "Parcel banked · " + A + "–" + B];
+  if (s.mode === "ctf" && (A !== before.score.A || B !== before.score.B)) {
+    const by = banker(before, s)?.name;
+    const what = by ? by + " banks the parcel" : "Parcel banked";
+    return [113, "Capture", what + " · " + A + "–" + B];
+  }
   // Resolve this before the scoreboard checks. A different player can
   // end the round and trigger a payout without making the decisive move.
   if (["shove", "trample", "use", "use_utility", "throw"].includes(e.action)) {
@@ -194,18 +240,10 @@ export function moment(s, before, call, booth, losses = []) {
           ];
     }
   }
+  const finish = photoFinish(s);
+  if (finish) return [95, "Photo finish", finish];
   if (
-    s.phase === "ended" &&
-    Math.abs(A - B) <= 1 &&
-    ["A", "B"].includes(s.winner) &&
-    s.mode !== "escort"
-  )
-    return [
-      95,
-      "Photo finish",
-      "Team " + s.winner + " takes it · " + A + "–" + B,
-    ];
-  if (
+    !isCoop(s.mode) &&
     s.score[lead] > s.score[rival] &&
     before.score[lead] <= before.score[rival]
   )
@@ -218,7 +256,8 @@ export function moment(s, before, call, booth, losses = []) {
     const carrier = before.seats.find(
       (a) => a.flag && a.team !== side && e.disabled.includes(a.id),
     );
-    if (carrier) return [97, "Carrier down", carrier.name + " drops the flag"];
+    if (carrier)
+      return [97, "Carrier down", carrier.name + " drops the parcel"];
     return [
       e.disabled.length > 1 ? 90 : 68,
       "Tag out",
@@ -237,7 +276,7 @@ export function moment(s, before, call, booth, losses = []) {
       ];
   }
   if (player.flag && !old.flag)
-    return [63, "Flag run", player.name + " grabs the flag"];
+    return [63, "Flag run", player.name + " grabs the parcel"];
   if (["throw", "shove", "trample"].includes(e.action))
     return [55, "Contact", player.name + " · " + e.action];
   if (call) return [50, "On comms", "Team " + side + " on the radio"];
@@ -250,11 +289,46 @@ export function moment(s, before, call, booth, losses = []) {
     ];
 }
 
+// Won by a point or less. A tie that went to the closer carry was only close if
+// the carries were, because the best one may be many rounds old.
+function photoFinish({ phase, mode, winner, score, bestCarry }) {
+  const { A, B } = score;
+  if (
+    phase !== "ended" ||
+    isCoop(mode) ||
+    !["A", "B"].includes(winner) ||
+    Math.abs(A - B) > 1
+  )
+    return;
+  if (A !== B || !bestCarry) return `Team ${winner} takes it · ${A}–${B}`;
+  const carries = Object.values(bestCarry);
+  const near = Math.min(...carries),
+    far = Math.max(...carries);
+  if (!carries.includes(null) && far - near <= 2)
+    return `Team ${winner} carried it closer · ${stepsAway(near)} to ${far}`;
+}
+
+// Whose play it is. A step can pay out to a team that isn't on the move.
+function sideOf(category, s, before) {
+  if (endings.includes(category)) return s.winner;
+  // Both teams can be paid at one bell. Only one of them goes in front.
+  if (category === "Lead change") return ahead(s);
+  if (category === "Capture" || category === "Departure")
+    return ["A", "B"].find((t) => s.score[t] > before.score[t]);
+  if (category === "Takeover")
+    return s.owners.find((id, i) => id && id !== before.owners[i]);
+  return s.lastEvent.seat[0];
+}
+
+// The best play first. Of two that rank the same, the one of the team that won
+// the match, and then the later one.
+export const byRank = (a, b) =>
+  b.score - a.score || Number(!!b.won) - Number(!!a.won) || b.end - a.end;
+
 // Include the lead-in to a play and the call attached to its first step.
 // Bound both the number of frames and the number of recorded lines so a
 // round full of commentary doesn't turn a short into a second full replay.
-export function highlights(tape, limit = 4) {
-  if (limit <= 0) return [];
+export function rankedPlays(tape) {
   const picks = [];
   const fresh = freshLines(tape.public);
   const freshBooth = freshLines(tape.booth ?? []);
@@ -277,7 +351,9 @@ export function highlights(tape, limit = 4) {
       const booth = s.booth?.findLast(
         (c) => c.host === "color" && c.seq === e.seq && freshBooth(c),
       );
-      const pick = moment(s, before, pair, booth, losses);
+      // The hosts sign off on the last step, whatever was played on it.
+      const cheered = booth && s.phase !== "ended";
+      const pick = moment(s, before, pair, cheered, losses);
       if (pick) {
         let start = Math.max(1, e.seq - 4);
         if (pair) start = Math.min(start, call.seq, own.seq);
@@ -302,7 +378,8 @@ export function highlights(tape, limit = 4) {
             start,
             end: e.seq,
             round: e.round,
-            score: base + (teamwork ? 14 : 0) + (booth ? 12 : 0),
+            side: sideOf(category, s, before),
+            score: base + (teamwork ? 14 : 0) + (cheered ? 12 : 0),
             quote: quote?.text,
             speaker:
               quote &&
@@ -337,8 +414,24 @@ export function highlights(tape, limit = 4) {
     }
     before = s;
   }
+  return picks
+    .map((pick) => ({ ...pick, won: pick.side === before.winner }))
+    .sort(byRank);
+}
+
+// What the result card shows under the reason. A match that was won on the
+// closest carry has to show that carry, since any other play reads as the reason.
+export function playOfMatch(frames, plays) {
+  const { round, steps, carrier } = decidingCarry(frames) ?? {};
+  if (!carrier) return plays[0];
+  const title = `${carrier.name} gets the parcel to ${stepsAway(steps)} from the chute`;
+  return { round, title };
+}
+
+export function highlights(tape, limit = 4) {
   const best = [];
-  for (const p of picks.sort((a, b) => b.score - a.score || b.end - a.end)) {
+  if (limit <= 0) return best;
+  for (const p of rankedPlays(tape)) {
     if (
       best.some(
         (q) =>

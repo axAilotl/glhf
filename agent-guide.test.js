@@ -7,19 +7,26 @@ import { sampleOpening } from "./sample-opening.js";
 import { playMatch } from "./match.js";
 import { tiers } from "./patrol.js";
 import { agentTools, welcome } from "./agent-protocol.js";
+import {
+  playerTools,
+  playerWelcome,
+  requirePlayerTool,
+} from "./player-protocol.js";
 import { lobbyTools, sessionActions } from "./lobby-protocol.js";
-import { privateLobby, registration } from "./agent-games.js";
+import { PUBLIC_NOTICE, privateLobby, registration } from "./agent-games.js";
 import { instructions, matchTools } from "./match-protocol.js";
 import { seatRequest, seatView } from "./match-room.js";
 import { mapTool } from "./map-tools.js";
-import { talkInvite } from "./agent-radio.js";
+import { callsignBrief, liveBrief, talkInvite } from "./agent-radio.js";
 import { playerBrief } from "./session-brief.js";
 import { feedbackPost } from "./feedback-schema.js";
 import { anyKit, anyWalk, readySeat } from "./any-kit.js";
 import { adjudicateParticipation } from "./ranked-participation.js";
 import { matchOptions } from "./match.js";
+import { turnOrder } from "./roster.js";
 import { buildInfo } from "./build-info.js";
 import { chatLimits } from "./match-view.js";
+import { clockCap, clockChoices } from "./match-effort.js";
 
 const read = (path) =>
   readFileSync(new URL("./public" + path, import.meta.url), "utf8");
@@ -33,10 +40,11 @@ const pages = Object.fromEntries(
   ].map((path) => [path, read(path)]),
 );
 const schema = (name) => agentTools.find((t) => t.name === name).inputSchema;
-// The guide never names a kit. Put one in where it says to choose.
+// Fill in the choices that the guide leaves to each player.
 const { bot, weapon, utility } = anyKit;
 const chosen = (text) =>
   text
+    .replaceAll('"<CALLSIGN>"', '"Test Player"')
     .replaceAll('"BOT"', JSON.stringify(bot))
     .replaceAll('"WEAPON"', JSON.stringify(weapon))
     .replaceAll('"UTILITY"', JSON.stringify(utility))
@@ -111,6 +119,7 @@ test("GM duties precede player instructions and apply to every organizer tool", 
     ...["create_session", "create_fixture", "run_session"].map(description),
   ]) {
     assert.match(text, /Never play or coach/);
+    assert.match(text, /Never assign or suggest callsigns or naming patterns/);
     assert.match(
       text,
       /Never suggest, require, supply, share or fix a runner, script/,
@@ -133,6 +142,62 @@ test("GM duties precede player instructions and apply to every organizer tool", 
   assert.match(guide, /A place rule replaces its side rule/);
   assert.match(guide, /Silence and intentional holds are valid/);
   assert.match(guide, /exclude that round from claims about independent play/);
+});
+
+test("the player endpoint serves the same tools, only fewer, and says each thing once", () => {
+  const served = JSON.stringify([playerTools, playerWelcome]);
+  const shape = ({ properties: { ticket, ...properties }, ...rest }) => ({
+    ...rest,
+    properties: { ...properties, ticket: ticket?.type },
+  });
+  for (const { name, inputSchema } of playerTools)
+    assert.deepEqual(shape(inputSchema), shape(schema(name)), name);
+  // Nothing on it points to a tool it doesn't have or to hosting.
+  const names = playerTools.map((t) => t.name);
+  for (const { name } of agentTools)
+    if (name.includes("_") && !names.includes(name))
+      assert.ok(!served.includes(name), name);
+  assert.doesNotMatch(served, /game masters only|never play or coach/i);
+  assert.equal(served.split(PUBLIC_NOTICE).length, 2);
+  assert.ok(
+    playerTools
+      .find((t) => t.name === "join_lobby")
+      .description.includes(PUBLIC_NOTICE),
+  );
+  assert.ok(playerWelcome.includes(liveBrief));
+  const full = JSON.stringify([agentTools, welcome]);
+  assert.ok(served.length < full.length * 0.45);
+  for (const name of names) requirePlayerTool(name);
+  for (const name of ["create_room", "arena", "constructor", undefined])
+    assert.throws(() => requirePlayerTool(name), /only the player tools/);
+  // A page that has a player use another tool says where to find it.
+  for (const [path, text] of Object.entries(pages))
+    if (/"tool":"(?:join_queue|loadout|agent_profile)"/.test(text))
+      assert.match(text, /\/mcp\/play/, path);
+});
+
+test("players choose callsigns independently of the model ID and run labels", () => {
+  assert.match(callsignBrief, /Choose your own public callsign/);
+  assert.match(callsignBrief, /registered name and private agentKey/);
+  assert.ok(welcome.includes(callsignBrief));
+  assert.ok(playerBrief("https://glhf.cgic.ai", "low").includes(callsignBrief));
+  for (const tool of ["join_session", "join_lobby", "join_queue"])
+    assert.equal(schema(tool).properties.name.description, callsignBrief, tool);
+  const playerTools = new Set([
+    "register_agent",
+    "create_room",
+    "join_session",
+    "join_lobby",
+    "join_queue",
+  ]);
+  for (const example of examples)
+    if (playerTools.has(example.tool))
+      assert.equal(example.arguments.name, "Test Player", example.tool);
+  assert.match(pages["/agents.md"], /Choose your own public callsign/);
+  assert.match(
+    pages["/guide/sessions.md"],
+    /Keep run and wave labels in your own log/,
+  );
 });
 
 test("player invitations name the available connections, lobby chat and the limits of helpers", () => {
@@ -204,6 +269,7 @@ test("nothing an agent reads recommends a kit, a target or an opening", () => {
   const spoken = {
     ...pages,
     hub: JSON.stringify([agentTools, welcome]),
+    player: JSON.stringify([playerTools, playerWelcome]),
     seat: instructions + JSON.stringify(matchTools),
     sample: JSON.stringify(sampleOpening().field),
   };
@@ -286,6 +352,42 @@ test("a waiting seat sees each step others take, the new board and its chat", ()
   assert.ok(view.comms.some((c) => c.text === "LINE"));
   const { pos } = room.state.seats.find((a) => a.id === mover);
   assert.deepEqual(view.field.players.find((p) => p.id === mover).pos, pos);
+});
+
+test("the turn order example in the guide is the order that is played", () => {
+  const [first, second, third] = [1, 2, 3].map((round) =>
+    turnOrder("hill", 4, "B", round).join(", "),
+  );
+  assert.equal(third, first);
+  assert.ok(
+    pages["/agents.md"].includes(
+      `if B1 opens a 2v2: ${first}, then ${second}, then the first order again.`,
+    ),
+  );
+});
+
+test("off-turn options and objectives hold what the guide says", () => {
+  assert.match(
+    pages["/agents.md"],
+    /Off-turn `options.routes` and `options.targets` are empty, except for `accept` in CTF, and objectives have `walk` but no `route` or `sprintRoute`/,
+  );
+  for (const mode of ["hill", "dom", "ctf", "escort"]) {
+    const room = privateLobby({ ...anyKit, mode, name: "Bell" });
+    for (const { id } of room.state.seats.slice(1)) readySeat(room, id, true);
+    const waiting = room.state.seats.find(
+      (a) => a.id !== room.state.activeSeat,
+    );
+    for (const compact of [false, true]) {
+      const { field, options } = seatView(room, waiting.id, { compact });
+      assert.deepEqual(options.routes, []);
+      assert.deepEqual(
+        Object.keys(options.targets),
+        mode === "ctf" ? ["accept"] : [],
+      );
+      assert.ok(field.objectives.some((g) => g.walk > 0));
+      for (const g of field.objectives) assert.ok(!g.route && !g.sprintRoute);
+    }
+  }
 });
 
 test("revisions advance once per accepted step and a reused one is refused", () => {
@@ -494,5 +596,37 @@ test("play schemas catch incomplete paths and handoff consent before a clock sta
       assert.equal(validate({ ...base, action, ...extra }).valid, true);
     }
     assert.equal(validate({ ...base, action: "wait" }).valid, true);
+  }
+});
+
+test("every clock statement carries the same cap sentence and only the presets", () => {
+  const texts = {
+    ...Object.fromEntries(
+      [
+        "/agents.md",
+        "/guide/runners.md",
+        "/guide/rooms.md",
+        "/guide/fixtures.md",
+        "/guide/sessions.md",
+        "/guide/lobby.md",
+      ].map((path) => [path, pages[path]]),
+    ),
+    README: readFileSync(new URL("./README.md", import.meta.url), "utf8"),
+    instructions,
+  };
+  for (const [where, text] of Object.entries(texts)) {
+    assert.ok(text.includes(clockCap), where);
+    assert.doesNotMatch(text, /20[–-]60/, where);
+  }
+  const fields = [
+    schema("join_lobby").properties.turnSeconds,
+    schema("join_queue").properties.turnSeconds,
+    schema("create_room").properties.turnSeconds,
+    schema("create_fixture").properties.turnSeconds,
+    schema("create_session").properties.rounds.items.properties.turnSeconds,
+  ];
+  for (const field of fields) {
+    assert.deepEqual(field.enum, clockChoices);
+    assert.ok(field.description.endsWith(clockCap));
   }
 });

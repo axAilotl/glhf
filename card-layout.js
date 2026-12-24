@@ -1,8 +1,11 @@
-import { matchResult } from "./publication.js";
+import { recordedResult } from "./publication.js";
+import { openTitle } from "./result-title.js";
 import { WIDTH, HEIGHT } from "./board.js";
 import { boardArt } from "./community-board.js";
-import { genres } from "./foundry/recipes.js";
+import { clipLabel, openClipTitle } from "./highlight-picks.js";
+import { matchGenres as genres } from "./arenas.js";
 import { formatName } from "./roster.js";
+import { isCoop } from "./modes/scenarios.js";
 import { themes } from "./themes.js";
 
 export const escapeText = (value) =>
@@ -20,7 +23,8 @@ export const escapeText = (value) =>
 
 // Card copy is an allowlist. Captions and the team transcript are for
 // playback, never for an embed. No match simulation or AI is needed.
-export function cardDetails({ kind, title, data, auto }, { clip, step }) {
+export function cardDetails(record, { clip, step }) {
+  const { kind, title, data, auto } = record;
   const count = data.events?.length;
   const action = step
     ? "Action " + step
@@ -52,33 +56,21 @@ export function cardDetails({ kind, title, data, auto }, { clip, step }) {
   if (clip)
     return {
       badge: "Highlight",
-      headline: clip.title === "Match clip" ? title : clip.title,
-      kicker: "Round " + clip.round + "  /  " + clip.category,
+      // A stretch without a title of its own goes by the match, not its result.
+      headline:
+        clip.title === "Match clip" ? openTitle(record) : openClipTitle(clip),
+      kicker: "Round " + clip.round + "  /  " + clipLabel(clip),
       result: format,
       venue: board.title,
       bot: actor.bot,
     };
-  // Read the last change to each scoreboard field from the capture.
-  // Share the title formatter, including Escort's two-part bus result.
-  const last = (key) => data.deltas.findLast((frame) => key in frame)?.[key];
-  const outcome =
-    last("phase") === "ended"
-      ? matchResult({
-          mode: board.mode,
-          winner: last("winner"),
-          score: last("score"),
-          aboard: last("aboard"),
-        })
-      : null;
-  const suffix = " · " + outcome;
+  // The card says that there is a winner, never who.
+  const decided = !step && !isCoop(board.mode) && recordedResult(data);
   return {
     badge: auto ? "Agent Arena" : "Match replay",
-    headline:
-      auto && outcome && title.endsWith(suffix)
-        ? title.slice(0, -suffix.length)
-        : title,
+    headline: openTitle(record),
     kicker: format,
-    result: step ? action : outcome || action,
+    result: decided ? "Who wins?" : action,
     venue: board.title,
     bot: actor.bot,
   };

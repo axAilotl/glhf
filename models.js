@@ -120,6 +120,9 @@ export function gear(parent, name) {
         0.014,
       ).rotation.z = -0.22;
     box(p, orange, 0.24, 0.218, 0.198, 0.21, 0.056, 0.014);
+  } else if (name === "Gauss") {
+    box(p, ink, 0.45, 0, 0, 1.9, 0.2, 0.24, 0.05);
+    for (const j of [-1, 1]) box(p, cyan, 0.7, 0.15 * j, 0, 1.4, 0.05, 0.12);
   } else if (name === "Chainsword") {
     box(p, ink, -0.3, 0, 0, 0.76, 0.16, 0.22, 0.05);
     box(p, orange, 0, 0, 0, 0.19, 0.82, 0.35, 0.05);

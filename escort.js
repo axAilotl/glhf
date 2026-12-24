@@ -65,6 +65,7 @@ export function boardBus(s, w) {
   w.aboard = true;
   w.pos = null;
   s.aboard++;
+  if (s.dispatched && s.aboard === 4) s.departure = s.round;
   s.lastEvent.announcement = w.name + " boarded the bus.";
   return true;
 }
@@ -104,9 +105,28 @@ export function followStep(s, plan, burn) {
   return hit;
 }
 
+// help and follow reach a worker beside the end of your line, or beside you
+// if you lead nobody.
+const joinsAt = (s, a) => line(s, a).at(-1)?.pos ?? a.pos;
+const tile = (p) => JSON.stringify(p);
+export const lineEndText = (end) =>
+  "the end of your line: " + end.name + " at " + tile(end.pos);
+
+// Why help or follow cannot take this worker, when the reason is where it
+// stands. Other refusals return nothing.
+export function joinRefusal(s, a, action, target) {
+  if (action !== "help" && action !== "follow") return;
+  const w = s.workers.find((v) => v.hp && same(v.pos, target));
+  const kind = action === "help" ? !w?.group : w?.group === w?.id;
+  if (!w || w.leader || !kind || adjacent(w.pos, joinsAt(s, a))) return;
+  const end = line(s, a).at(-1);
+  return end
+    ? `${action} reaches a worker beside ${lineEndText(end)}. ${w.name} at ${tile(w.pos)} is not beside it.`
+    : `${action} reaches a worker beside you. ${w.name} at ${tile(w.pos)} is not.`;
+}
+
 export function escortOptions(s, a, add) {
-  const convoy = line(s, a);
-  const tail = convoy.at(-1)?.pos ?? a.pos;
+  const tail = joinsAt(s, a);
   for (const w of s.workers) {
     if (w.leader === a.id) add("stay", w.pos);
     if (w.leader || !adjacent(w.pos, tail)) continue;
@@ -119,11 +139,18 @@ export function escortOptions(s, a, add) {
       add("restart", partner.pos);
 }
 
+// A full bus leaves at this round's close. Otherwise the driver waits up
+// to two more rounds, even if a missing worker has already been lost.
+export const departureIfDispatched = (s) =>
+  s.aboard === 4 ? s.round : Math.min(s.roundCap, s.round + 2);
+// Living workers still off the bus. At departure they are left behind.
+export const offTheBus = (s) => s.workers.filter((w) => w.hp > 0 && !w.aboard);
+
 export function escortAction(s, a, action, target) {
   if (action === "dispatch") {
     a.parcel = false;
     s.dispatched = s.round;
-    s.departure = Math.min(s.roundCap, s.round + 2);
+    s.departure = departureIfDispatched(s);
     return "Parcel dispatched. Bus leaves after R" + s.departure + ".";
   }
   if (action === "restart") {
@@ -165,5 +192,18 @@ export function escortEnd(s, roundClosed) {
   if (!s.dispatched) return ["loss", "The parcel missed dispatch."];
   if (s.aboard < 2)
     return ["loss", "The bus left with fewer than two workers."];
-  return ["A", "Dispatched R" + s.dispatched + " · " + s.aboard + "/4 aboard."];
+  const left = offTheBus(s).length;
+  return [
+    "A",
+    "Dispatched R" +
+      s.dispatched +
+      " · " +
+      s.aboard +
+      "/4 aboard" +
+      (s.aboard === 4
+        ? " · Everyone made the bus."
+        : left
+          ? " · " + left + " left behind."
+          : "."),
+  ];
 }

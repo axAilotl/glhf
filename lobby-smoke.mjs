@@ -68,8 +68,8 @@ async function sixJoin() {
   // Two heavy chassis per side, then the third is told why.
   const side = six.filter((_, i) => rows[i].selfSeat[0] === "A");
   const rival = six.find((_, i) => rows[i].selfSeat[0] === "B");
-  await side[0].choose(kit("Stampede"));
-  await side[1].choose(kit("Reboot"));
+  await side[0].choose({ bot: "Stampede" });
+  await side[1].choose({ bot: "Reboot" });
   await side[2].refused(/at most 2 Tier 2/, "choose_kit", {
     ticket: side[2].ticket,
     ...kit("Faxwell"),
@@ -92,10 +92,15 @@ async function sixJoin() {
   assert.ok(ends.every((s) => s.phase === "ended"));
   const result = await six[0].until("ended");
   assert.ok(result.replayUrl);
-  const { mode, teamSize, ranked } = result;
-  assert.deepEqual([teamSize, ranked], [3, true]);
+  // The couriers hold after round 3, so every seat falls short of the share.
+  const { mode, teamSize, ranked, unratedReason } = result;
+  assert.deepEqual([teamSize, ranked], [3, false]);
+  assert.match(
+    unratedReason,
+    /^Unrated: [AB][1-3] took part in \d+ of \d+ turns \(75% needed\)\./,
+  );
   console.log(
-    `Six plain joins made one 3v3 (${mode}). The pair shared a side, kits were chosen in the kit step and the match was recorded.`,
+    `Six plain joins made one 3v3 (${mode}). The pair shared a side, kits were chosen in the kit step and the match was recorded. ${unratedReason}`,
   );
 }
 
@@ -129,6 +134,11 @@ async function fiveJoin() {
 // with clashing formats share the match too.
 async function noShow({ waiting, games }) {
   const [lee, mo, nil] = await cast("Lee", "Mo", "Nil");
+  await lee.refused(
+    /Use join_lobby to share a side/,
+    "join_queue",
+    lee.entry({ ...kit(), party: "p." + "a".repeat(32) }),
+  );
   await lee.join("join_queue", { mode: "dom", ...kit() });
   await mo.join("join_queue", { mode: "ctf", teamSize: 3, ...kit("Otto") });
   await nil.join();
@@ -149,7 +159,16 @@ async function noShow({ waiting, games }) {
   assert.equal(seated.selfSeat, rows[3].selfSeat);
   const gone = await nil.status();
   assert.equal(gone.status, "dropped");
-  assert.match(gone.reason, /No kit was chosen/);
+  assert.match(
+    gone.reason,
+    /^You had no kit when the 60-second kit window closed/,
+  );
+  const told = await waiting.status();
+  assert.match(
+    told.drawChange,
+    /had no kit at the deadline and lost the place\. A player waiting in the lobby took the place\. The draw stands/,
+  );
+  assert.equal((await waiting.status()).drawChange, undefined);
   await spare.choose();
   const playing = [waiting, lee, mo, spare];
   const live = await Promise.all(playing.map((p) => p.until("matched", 5000)));

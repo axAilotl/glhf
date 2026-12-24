@@ -9,6 +9,9 @@ import { domination, turnsLeft } from "./objective-status.js";
 import { bots, utilities, weapons } from "./catalog.js";
 import { random } from "./seed.js";
 import { anyKit, readySeat } from "./any-kit.js";
+import { open } from "./match-world.js";
+import { has, same } from "./board.js";
+import { shell } from "./blast.js";
 
 function start(mode, opener = "A") {
   const ids = mode === "escort" ? ["A1", "A2"] : ["A1", "B1", "A2", "B2"];
@@ -84,6 +87,48 @@ test("dispatch stays legal with a deadline warning and turns exclude already spe
   assert.deepEqual(bus(s).turnsLeft, { A1: 2, A2: 2 });
   s.seats[0].hp = 0;
   assert.deepEqual(turnsLeft(s), { A1: 0, A2: 2 });
+});
+
+test("the dispatch warning stays on until every living worker is aboard and names who would be left behind", () => {
+  let s = start("escort", "B");
+  s = play(s, "wait");
+  s.seats[0].pos = s.dock;
+  s.seats[0].parcel = true;
+  s.parcel = null;
+  for (const w of s.workers.slice(0, 2)) {
+    w.aboard = true;
+    w.pos = null;
+    s.aboard++;
+  }
+  const field = guide(s);
+  const preview = matchOptions(s).dispatch;
+  assert.equal(
+    field.dispatchWarning,
+    "Dispatch now fixes departure after R3. 2/4 aboard. The goal is all 4. Left behind unless aboard by then: Flo, Bo.",
+  );
+  assert.equal(preview.warning, field.dispatchWarning);
+  assert.equal(preview.departure, 3);
+  assert.deepEqual(
+    preview.waiting.map((w) => w.name),
+    ["Flo", "Bo"],
+  );
+  assert.match(field.goal, /^2\/4 workers aboard\. The goal is all 4 aboard/);
+  // A disabled worker cannot be left behind. With every living one aboard
+  // the warning is off and the goal reports the loss.
+  s.workers[2].hp = 0;
+  s.workers[3].aboard = true;
+  s.workers[3].pos = null;
+  s.aboard++;
+  assert.equal(guide(s).dispatchWarning, undefined);
+  assert.equal(matchOptions(s).dispatch.warning, null);
+  assert.deepEqual(matchOptions(s).dispatch.waiting, []);
+  assert.match(guide(s).goal, /^3\/4 workers aboard\. 1 lost\./);
+  s = play(s, "dispatch");
+  assert.equal(s.departure, 3);
+  while (s.phase === "playing") s = play(s, "wait");
+  assert.equal(s.round, 3);
+  assert.equal(s.winner, "A");
+  assert.equal(s.reason, "Dispatched R1 · 3/4 aboard.");
 });
 
 test("the Domination projection counts payouts, freezes contests and never mutates play", () => {
@@ -213,6 +258,43 @@ test("route and sprintRoute state their own price and never trade the action una
   assert.ok(far.sprintRoute.steps.length > far.route.steps.length);
 });
 
+test("Arc previews both flag drops including the shooter, without disarming anyone early", () => {
+  const s = start("ctf");
+  const [me, rival, friend] = s.seats;
+  Object.assign(me, {
+    bot: "Faxwell",
+    pos: [10, 8],
+    weapon: "Arc",
+    gear: "Arc",
+    flag: "B",
+    hp: 5,
+    maxHP: 5,
+  });
+  Object.assign(rival, { pos: [11, 8], flag: "A" });
+  friend.pos = [10, 9];
+  s.board = { ...s.board, walls: [], voids: [] };
+  s.crates = [];
+  Object.assign(s.flags.A, { at: null, carrier: rival.id });
+  Object.assign(s.flags.B, { at: null, carrier: me.id });
+  const before = structuredClone(s);
+  const { effects } = guide(s);
+  assert.deepEqual(s, before);
+  const shot = effects.use.results.find((r) => same(r.at, rival.pos));
+  assert.deepEqual(shot.drops, { A1: me.pos, B1: rival.pos });
+  assert.deepEqual(effects.drop.results[0].drops, { A1: me.pos });
+  assert.deepEqual(shot.flags, { A: rival.pos, B: me.pos });
+  const next = play(s, "use", { target: rival.pos });
+  assert.equal(next.seats[0].hp, 3);
+  assert.equal(next.seats[1].hp, 0);
+  assert.equal(next.seats[2].hp, 0);
+  for (const team of ["A", "B"]) {
+    assert.equal(next.flags[team].carrier, null);
+    assert.deepEqual(next.flags[team].at, shot.flags[team]);
+    assert.equal(next.flags[team].returnRound, 4);
+    assert.equal(next.flags[team].handoffRound, null);
+  }
+});
+
 test("effects list what each legal action costs and changes, without playing it", () => {
   const s = start("hill");
   const [me, rival, mate] = s.seats;
@@ -234,7 +316,7 @@ test("effects list what each legal action costs and changes, without playing it"
   assert.deepEqual(effects.use, {
     gear: "Bass",
     spends: { action: 1, ammo: 1, cooldown: 2 },
-    results: [{ at: [10, 8], hp: { B1: -2 }, out: ["B1"] }],
+    results: [{ at: [10, 8], hp: { B1: -2, A2: -2 }, out: ["B1", "A2"] }],
   });
   assert.deepEqual(effects.break.results, [
     { at: [9, 8], crates: [{ at: [9, 8], hp: 0 }] },
@@ -245,12 +327,18 @@ test("effects list what each legal action costs and changes, without playing it"
   // The same numbers come out of the real play.
   const next = play(s, "use", { target: [11, 8] });
   assert.equal(next.seats[1].hp, 0);
+  assert.equal(next.seats[2].hp, 0);
   assert.equal(next.seats[0].cooldowns.Bass, 2);
 });
 
 test("every seat's kit, status and hazards are in view for friend and rival", () => {
   const s = start("hill");
-  Object.assign(s.seats[1], { shield: 2, ammo: 1, cooldowns: { Slime: 1 } });
+  Object.assign(s.seats[1], {
+    shield: 2,
+    shieldHP: 1,
+    ammo: 1,
+    cooldowns: { Slime: 1 },
+  });
   s.fires = [{ at: [4, 4], remaining: 3, burned: 1 }];
   s.crates = [
     [9, 8],
@@ -265,8 +353,8 @@ test("every seat's kit, status and hazards are in view for friend and rival", ()
       ["Dusty", "Slime", "Bubble", 2],
     );
     assert.deepEqual(
-      [rival.shield, rival.ammo, rival.cooldowns],
-      [2, 1, { Slime: 1 }],
+      [rival.shield, rival.shieldHP, rival.ammo, rival.cooldowns],
+      [2, 1, 1, { Slime: 1 }],
     );
     assert.deepEqual(field.hazards, [
       { kind: "fire", burnsThroughRound: 3, damage: 1, tiles: [[4, 4]] },
@@ -308,7 +396,8 @@ test("a whole match with mixed kits reads cleanly and reading changes nothing", 
         const me = s.activeSeat;
         s = play(s, name, { target: at });
         assert.equal(told.spends.action, 1);
-        const hit = told.results?.find((r) => r.at === at);
+        // A fresh options read can construct a new array for the same tile.
+        const hit = told.results?.find((r) => same(r.at, at));
         // Still the same turn, so nothing else has touched the board.
         if (s.activeSeat === me && s.turnIndex === before.turnIndex)
           for (const u of s.seats)
@@ -335,4 +424,270 @@ test("carried flag shows the same route length to either observer", () => {
   assert.equal(read("B1"), read("A1"));
   a.pos = s.board.chutes.A;
   assert.equal(read("B1"), 0);
+});
+
+test("a chute names whoever stands on it, a teammate of the carrier too", () => {
+  const s = start("ctf");
+  const [me, , mate] = s.seats;
+  me.flag = "B";
+  Object.assign(s.flags.B, { carrier: me.id, at: null });
+  const chute = s.board.chutes.A;
+  const read = (id) =>
+    guide(s, id).objectives.find((g) => g.name === "A chute");
+  me.pos = [chute[0] + 1, chute[1]];
+  assert.equal(read("A1").walk, 1);
+  assert.ok(!("occupants" in read("A1")));
+  mate.pos = chute;
+  // Nothing else says why the last step is gone.
+  assert.deepEqual([read("A1").walk, read("A1").route], [0, undefined]);
+  for (const id of ["A1", "A2", "B1"])
+    assert.deepEqual(read(id).occupants, ["A2"]);
+  s.doubles = [{ id: "DB1", kind: "double", owner: "B1", pos: chute, hp: 1 }];
+  mate.pos = s.board.pads.A[1];
+  assert.deepEqual(read("A1").occupants, ["DB1"]);
+});
+
+// Seats that stand still beside each other so a weapon always has a target.
+function standoff(kits) {
+  const s = createMatch(
+    makeArena({ mode: "hill" }),
+    Object.entries(kits).map(([id, [bot, weapon]]) => ({
+      id,
+      team: id[0],
+      name: id,
+      bot,
+      control: "Agent",
+      weapon,
+      utility: "Bubble",
+    })),
+  );
+  for (const [a, b] of [
+    ["A1", "B1"],
+    ["A2", "B2"],
+  ]) {
+    const me = s.seats.find((u) => u.id === a);
+    const rival = s.seats.find((u) => u.id === b);
+    rival.pos = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]
+      .map(([dx, dy]) => [me.pos[0] + dx, me.pos[1] + dy])
+      .find((p) => open(s, p));
+    me.hp = me.maxHP = 99;
+  }
+  return s;
+}
+
+test("a rival's reach states its weapon and whether it fires on that robot's next turn", () => {
+  let s = standoff({
+    A1: ["Stampede", "Glock"],
+    B1: ["Dusty", "Boinger"],
+    A2: ["Tread", "Glock"],
+    B2: ["Biscuit", "Boomer"],
+  });
+  s.seats.find((a) => a.id === "B2").ammo = 1;
+  const reach = (id) => guide(s, "A1").players.find((a) => a.id === id).reach;
+  // Boinger's range is one straight line, which shape says.
+  assert.deepEqual(reach("B1"), {
+    damage: 2,
+    range: 2,
+    shape: "line",
+    readyNextTurn: true,
+  });
+  assert.deepEqual(reach("B2"), { damage: 2, range: 3, readyNextTurn: true });
+  // Allies carry no reach.
+  assert.equal(
+    guide(s, "A1").players.find((a) => a.id === "A2").reach,
+    undefined,
+  );
+  // What the view said while the rival waited is what the engine allows at
+  // the start of its next turn.
+  const said = {};
+  const seen = new Set();
+  for (let turn = 0; turn < 24; turn++) {
+    const id = s.activeSeat;
+    const { use } = matchOptions(s).targets;
+    if (id in said) {
+      assert.equal(!!use, said[id], `${id} turn ${turn}`);
+      seen.add(id + ":" + said[id]);
+      delete said[id];
+    }
+    // During the rival's own turn, next means the turn after this one. It
+    // cannot fire now and waits, so what the view says still holds then.
+    if (id[0] === "B" && !use) {
+      said[id] = reach(id).readyNextTurn;
+      if (said[id]) seen.add(id + ":true during its own turn");
+    }
+    s = id[0] === "B" && use ? play(s, "use", { target: use[0] }) : s;
+    s = s.activeSeat === id ? play(s, "wait") : s;
+    for (const b of ["B1", "B2"])
+      if (s.activeSeat !== b) said[b] = reach(b).readyNextTurn;
+  }
+  // Boinger alternates through its cooldown. Boomer runs out of ammo.
+  assert.deepEqual([...seen].sort(), [
+    "B1:false",
+    "B1:true",
+    "B1:true during its own turn",
+    "B2:false",
+    "B2:true",
+  ]);
+  const b1 = s.seats.find((a) => a.id === "B1");
+  b1.hp = 0;
+  assert.equal(reach("B1").readyNextTurn, false);
+  while (s.activeSeat !== "B1") s = play(s, "wait");
+  assert.equal(matchOptions(s).targets.use, undefined);
+});
+
+// A leader with one worker behind it and two free workers on either side.
+function crossing() {
+  const s = start("escort");
+  const a = s.seats[0];
+  const free = (p) => open(s, p) && !s.board.bus.some((q) => same(p, q));
+  const at = (p, [dx, dy]) => [p[0] + dx, p[1] + dy];
+  for (let y = 1; y < s.board.height - 1; y++)
+    for (let x = 1; x < s.board.width - 1; x++) {
+      const p = [x, y];
+      const tiles = [
+        p,
+        at(p, [0, -1]),
+        at(p, [-1, 0]),
+        at(p, [1, 0]),
+        at(p, [0, 1]),
+      ];
+      if (!tiles.every(free) || !free(at(p, [0, 2]))) continue;
+      const [mo, jo, flo, bo] = s.workers;
+      a.pos = p;
+      Object.assign(mo, { pos: tiles[1], leader: a.id, order: 1 });
+      jo.pos = tiles[2];
+      flo.pos = tiles[3];
+      bo.hp = 0;
+      bo.pos = null;
+      return s;
+    }
+  throw Error("No open crossing on the escort map.");
+}
+
+test("a leader's help reaches from the end of its line, and the guide routes that end beside the worker", () => {
+  const s = crossing();
+  const [mo, jo, flo] = s.workers;
+  const field = guide(s);
+  assert.equal(
+    field.helpFrom,
+    `the end of your line: Mo at ${JSON.stringify(mo.pos)}`,
+  );
+  assert.equal(matchOptions(s).targets.help, undefined);
+  const objectives = field.objectives.filter((g) => g.kind === "worker");
+  assert.deepEqual(
+    objectives.map((g) => [g.name, g.interact, g.walk]),
+    [
+      ["Jo", "help", 0],
+      ["Flo", "help", 0],
+    ],
+  );
+  for (const [w, g] of [
+    [jo, objectives[0]],
+    [flo, objectives[1]],
+  ]) {
+    assert.ok(g.route, w.name);
+    assert.equal(g.routeJoins, true);
+    assert.equal(g.sprintRoute, undefined);
+    const after = play(s, "move_path", g.route);
+    assert.ok(
+      matchOptions(after).targets.help.some((p) => same(p, w.pos)),
+      w.name,
+    );
+  }
+  assert.throws(
+    () => playMatch(s, { action: "help", target: jo.pos }),
+    (error) =>
+      error.message ===
+        `help reaches a worker beside the end of your line: Mo at ${JSON.stringify(mo.pos)}. Jo at ${JSON.stringify(jo.pos)} is not beside it.` &&
+      error.interaction === "help",
+  );
+  // Leading nobody, help reaches from beside you.
+  Object.assign(mo, { leader: null, order: 0 });
+  assert.equal(guide(s).helpFrom, undefined);
+  assert.ok(matchOptions(s).targets.help.some((p) => same(p, jo.pos)));
+  const [x, y] = s.seats[0].pos;
+  jo.pos = [x, y + 2];
+  assert.throws(() => playMatch(s, { action: "help", target: jo.pos }), {
+    message: `help reaches a worker beside you. Jo at ${JSON.stringify(jo.pos)} is not.`,
+  });
+});
+
+test("a refused target names the floor it is on, and a spent action says so", () => {
+  const s = start("hill");
+  const a = s.seats.find((u) => u.id === s.activeSeat);
+  const up = [];
+  for (let y = 0; y < s.board.height && !up.length; y++)
+    for (let x = 0; x < s.board.width; x++)
+      if (open(s, [x, y, 1])) {
+        up.push(x, y);
+        break;
+      }
+  a.pos = [up[0], up[1], 1];
+  assert.throws(
+    () => playMatch(s, { action: "wait", target: [up[0], up[1]] }),
+    {
+      message: `No wait target at ${JSON.stringify([up[0], up[1]])} on L0. ${JSON.stringify(a.pos)} is on L1.`,
+    },
+  );
+  a.actionsLeft = 0;
+  assert.throws(() => playMatch(s, { action: "box", target: a.pos }), {
+    message: "No action left this turn.",
+  });
+});
+
+test("an objective route carries the rubble cost of the same entry in options.routes", () => {
+  const s = start("hill");
+  const [x, y] = s.seats[0].pos;
+  const rubble = [];
+  for (let i = 0; i < s.board.width; i++)
+    for (let j = 0; j < s.board.height; j++)
+      if (Math.abs(i - x) + Math.abs(j - y) === 1 && open(s, [i, j]))
+        rubble.push([i, j]);
+  s.board = { ...s.board, rubble };
+  const { routes } = matchOptions(s);
+  let priced = 0;
+  for (const g of guide(s).objectives)
+    for (const way of [g.route, g.sprintRoute]) {
+      if (!way) continue;
+      const entry = routes.find((r) => String(r.steps) === String(way.steps));
+      assert.equal(way.cost, entry.cost);
+      assert.ok(way.cost > way.steps.length);
+      priced++;
+    }
+  assert.ok(priced > 0);
+});
+
+test("a hazard that covers your own tile is marked, for that seat alone", () => {
+  const s = start("hill");
+  const [me, , friend] = s.seats;
+  const shellAt = [me.pos[0] + 1, me.pos[1]];
+  s.fires = [
+    { at: me.pos, remaining: 3, burned: 1 },
+    { at: friend.pos, remaining: 2, burned: 1 },
+  ];
+  s.marks = [shell(shellAt)];
+  const marked = (id) =>
+    guide(s, id).hazards.map((h) => {
+      assert.ok(h.you === undefined || h.you === true);
+      return [h.kind, h.burnsThroughRound, h.you];
+    });
+  // The robot stands on the rim of the blast, not on its center.
+  const [blast] = guide(s, me.id).hazards;
+  assert.ok(!has(blast.tiles, me.pos) && has(blast.around.tiles, me.pos));
+  assert.deepEqual(marked(me.id), [
+    ["Mortar", undefined, true],
+    ["fire", 3, true],
+    ["fire", 2, undefined],
+  ]);
+  assert.equal(marked(friend.id)[1][2], undefined);
+  assert.equal(marked(friend.id)[2][2], true);
+  assert.ok(marked("B1").every(([, , you]) => !you));
+  // A knocked-out robot stands on nothing.
+  Object.assign(friend, { hp: 0, pos: null });
+  assert.ok(marked(friend.id).every(([, , you]) => !you));
 });

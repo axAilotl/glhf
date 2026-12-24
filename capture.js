@@ -11,6 +11,8 @@ import {
 import { actions, setup, dirs } from "./game.js";
 import { normalizeMap } from "./shared-map.js";
 import { lines } from "./patrol.js";
+import { longestRecharge } from "./mobility.js";
+import { drive } from "./ground.js";
 
 // Only the presentation layer is recorded. No forecasts, connection state or
 // extra copies of the briefing, commentary, speech and director's dialogue.
@@ -362,7 +364,7 @@ function decode(frame, initial, event) {
   s.resetReady ??= false;
   check(
     number(s.jetCharges, 3) &&
-      number(s.specialCooldown, 2) &&
+      number(s.specialCooldown, longestRecharge) &&
       typeof s.resetReady === "boolean",
   );
   check(
@@ -400,12 +402,17 @@ function decode(frame, initial, event) {
   }));
   if (s.phase === "won") check(s.parcel === null && same(s.pos, initial.dock));
   if (s.actionsLeft != null) check(number(s.actionsLeft, initial.maxActions));
-  const checkedImpact = ({ id, from, source, dropped, held }) => {
+  const checkedImpact = ({ id, from, source, dropped, held, slide }) => {
     check(
       unitId(id) &&
         inBounds(from) &&
         inBounds(source) &&
-        typeof dropped === "boolean",
+        typeof dropped === "boolean" &&
+        (slide === undefined ||
+          (Array.isArray(slide) &&
+            slide.length > 1 &&
+            slide.length <= (drive(initial.bot)?.slide ?? 1) &&
+            slide.every(inBounds))),
     );
     return {
       id,
@@ -413,6 +420,7 @@ function decode(frame, initial, event) {
       source,
       dropped,
       ...(held === true ? { held: true } : {}),
+      ...(slide ? { slide } : {}),
     };
   };
   if (s.impact !== null) s.impact = checkedImpact(s.impact);
@@ -477,6 +485,7 @@ export function* capturedFrames(tape) {
   const initial = setup({ ...saved, ...normalizeMap(saved) });
   check(saved.layout === "Custom" || maps.includes(saved.layout));
   initial.layout = saved.layout;
+  if (!saved.throwDamage) initial.throwDamage = 0;
   for (const key of ["maxHP", "maxMoves", "maxAmmo"]) {
     check(number(saved[key]) || (key === "maxAmmo" && saved[key] === null));
     initial[key] = saved[key];
