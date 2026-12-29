@@ -1,47 +1,14 @@
 import { sound as emit } from "./mixer.js";
-import { effectSounds } from "./gear-sounds.js";
+import { drivingSound } from "./drive-sounds.js";
+import { areaSounds, effectSounds } from "./gear-sounds.js";
 import { onScreen } from "./match-pace.js";
 import { matchOutcome } from "./match-outcome.js";
 import { matchGear } from "./match-effects.js";
 import { scored } from "./frame-facts.js";
+import { isRumble } from "./modes/scenarios.js";
 
-export function footstep(bot, t = 0, sound = emit) {
-  if (bot === "Dusty" || bot === "Faxwell" || bot === "Tread") {
-    sound(
-      "triangle",
-      bot === "Dusty" ? 140 : 75,
-      bot === "Dusty" ? 490 : 165,
-      0.24,
-      0.078,
-      t,
-    );
-    sound("noise", 1200, 380, 0.26, 0.14, t);
-    if (bot !== "Dusty")
-      for (let i = 0; i < 3; i++)
-        sound("noise", 2200, 450, 0.055, 0.22, t + i * 0.063);
-    return;
-  }
-  // Nothing touches the floor. Thrusters swell, lean in and settle.
-  if (bot === "Overhead") {
-    sound("sine", 150, 270, 0.26, 0.1, t);
-    sound("triangle", 300, 440, 0.22, 0.035, t);
-    sound("noise", 700, 1900, 0.26, 0.09, t + 0.02);
-    return;
-  }
-  const heavy = bot === "Stampede";
-  for (const d of [t, t + (heavy ? 0.13 : 0.087)]) {
-    sound(
-      "sine",
-      heavy ? 108 : 200,
-      heavy ? 34 : 54,
-      0.18,
-      heavy ? 0.38 : 0.2,
-      d,
-    );
-    sound("noise", heavy ? 950 : 1800, 350, 0.13, 0.23, d);
-    sound("triangle", heavy ? 380 : 680, 130, 0.063, 0.065, d + 0.025);
-  }
-}
+export const footstep = (bot, t = 0, sound = emit) =>
+  drivingSound(bot, t, sound);
 
 // Fire once per real transition. Redraws, camera changes, scrubbing, and
 // polling the same revision never manufacture extra footsteps or scores.
@@ -102,6 +69,7 @@ export function matchEffects(before, after, t = 0, tempo = 1, slow) {
     (before.round !== after.round || after.phase === "ended")
   )
     hit(0.18);
+  if (isRumble(after.mode)) areaSounds(before, after, sound, t);
   if (e.disabled?.length) sound("sawtooth", 350, 44, 0.53, 0.072, t + 0.17);
   if (after.phase === "ended" && before.phase !== "ended") {
     const { outcome } = matchOutcome(after);

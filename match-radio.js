@@ -25,6 +25,11 @@ import { lineMs, readMs, voiceRate } from "./speech-time.js";
 // own positions in the mix.
 const pans = { anchor: -0.4, color: 0.4 };
 const booth = (line) => line.channel === "Booth";
+// Sides stand from left to right in the order of their letters.
+const sidePan = (side, seats) => {
+  const sides = [...new Set(["A", "B", ...seats.map((a) => a.team)])].sort();
+  return -0.24 + (0.48 * sides.indexOf(side)) / (sides.length - 1);
+};
 // A caption that is only read has the box to itself for this share of its
 // reading time, and at least this many ms.
 const settled = 0.5,
@@ -223,7 +228,7 @@ export function matchRadio(caption, onBooth) {
       const pan = audio.createStereoPanner();
       pan.pan.value =
         pans[line.host] ??
-        (line.channel === "Picket" ? 0 : line.seat[0] === "A" ? -0.24 : 0.24);
+        (line.channel === "Picket" ? 0 : sidePan(line.seat[0], couriers));
       const gain = audio.createGain();
       gain.gain.value = voice.gain ?? 1;
       source.connect(pan).connect(gain).connect(bus.voices);

@@ -1,0 +1,135 @@
+.bot-builder {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 9px;
+  background: #f1f1ec;
+}
+#custom-chassis {
+  display: grid;
+  gap: 12px;
+}
+.bot-builder[hidden] {
+  display: none;
+}
+.build-step {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.build-step legend {
+  padding: 0 0 6px;
+  font: var(--display);
+  font-size: 18px;
+}
+.build-step > div {
+  display: grid;
+  gap: 5px;
+}
+.build-motion > div {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.build-frame {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.bot-builder .build-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 9px;
+  border: 1px solid #c4c6be;
+  border-radius: 7px;
+  background: white;
+  cursor: pointer;
+}
+.bot-builder .build-option:has(:checked) {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.bot-builder .build-option:has(:focus-visible) {
+  outline: 3px solid var(--orange);
+  outline-offset: 1px;
+}
+.bot-builder .build-option input[type="radio"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 2px 0 0;
+  accent-color: var(--orange);
+}
+.build-option > span {
+  min-width: 0;
+}
+.build-option b {
+  font-size: 15px;
+}
+.bot-builder .build-option small,
+.bot-builder .build-result small {
+  display: block;
+  font:
+    500 13px/1.3 Barlow,
+    sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.bot-builder .build-option .build-clash {
+  font-weight: 700;
+  color: #a5300c;
+}
+.bot-builder .build-option .build-clash[hidden] {
+  display: none;
+}
+.build-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.build-result > div:last-child {
+  flex: 1;
+  min-width: 0;
+}
+.build-picture {
+  flex: 0 0 150px;
+  height: 150px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 35%, #fff, #d9dbd2);
+}
+.build-picture[hidden] {
+  display: none;
+}
+.build-picture canvas {
+  display: block;
+}
+/* A refused build has no picture. Its place stays, so nothing jumps. */
+.refused .build-picture canvas {
+  visibility: hidden;
+}
+.build-stats {
+  font: var(--display);
+}
+.build-stats b {
+  font-size: 32px;
+}
+.build-stats b + b,
+.build-stats b:last-child {
+  margin-left: 8px;
+}
+.build-problem {
+  font-weight: 700;
+  line-height: 1.3;
+  color: #a5300c;
+}
+.build-problem:empty {
+  display: none;
+}
+@media (max-width: 420px) {
+  .build-picture {
+    flex-basis: 104px;
+    height: 120px;
+  }
+}

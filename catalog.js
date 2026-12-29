@@ -1,4 +1,4 @@
-import { sizeOf, driveOf, drives } from "./drives.js";
+import { chassisOf, isCustom, sizeOf, driveOf, drives } from "./drives.js";
 export { maps, stages, preset } from "./board.js";
 export const chassis = {
   Dusty: "Autonomous vacuum",
@@ -11,33 +11,23 @@ export const chassis = {
   Reboot: "Self-repairing returns clerk",
 };
 export { sizeOf, driveOf, drives };
-const starting = {
-  Dusty: [2, 4],
-  Biscuit: [3, 4],
-  Otto: [4, 3],
-  Tread: [5, 2],
-  Overhead: [3, 3],
-  Stampede: [9, 2],
-  Faxwell: [6, 3],
-  Reboot: [7, 3],
-};
 export const upgrades = {
   Faxwell: {
     deliveries: 1,
     title: "Zip line",
-    marshalOnly: true,
+    marshalOnly: chassisOf("Faxwell").marshalOnly,
     detail: "Unlimited grapple between floors at exposed ledges.",
   },
   Reboot: {
     deliveries: 2,
     title: "Factory reset",
-    marshalOnly: true,
+    marshalOnly: chassisOf("Reboot").marshalOnly,
     detail: "Repair 3 HP and block shoves for two rounds. Once per run.",
   },
   Stampede: {
     deliveries: 3,
     title: "Trample",
-    anchored: true,
+    anchored: chassisOf("Stampede").anchored,
     detail: "Flatten an adjacent unit or land on a picketer from above.",
   },
 };
@@ -51,36 +41,47 @@ export const soloSpecials = {
       "Fly up to three steps along a Jetpack path, including to the other floor, without a charge.",
   },
 };
-export const chassisTier = (bot) => (Object.hasOwn(upgrades, bot) ? 2 : 1);
+const leap = {
+  title: "Leap",
+  detail:
+    "Jump up to three steps along a Jetpack path on the same floor, over crates and gaps, without a charge. Then it recharges.",
+};
+// The special of any chassis in a mission, a custom one included, if it has one.
+export const soloSpecial = (bot) =>
+  soloSpecials[bot] ?? (chassisOf(bot)?.special === "leap" ? leap : undefined);
+export const chassisTier = (bot) => chassisOf(bot)?.tier ?? 1;
 export const chassisByTier = (tier) =>
   Object.keys(chassis).filter((bot) => chassisTier(bot) === tier);
 
 // A drop to the ground floor costs everyone else 1 HP.
-export const landsSafely = (bot) =>
-  !!(upgrades[bot] || drives[driveOf[bot]]?.floats);
+export const landsSafely = (bot) => !!chassisOf(bot)?.softLanding;
 
 export function shoveRule(bot) {
-  if (upgrades[bot]?.anchored) return "Holds ground against all picketers.";
-  if (upgrades[bot]?.marshalOnly) return "Only Marshals can move you.";
+  const { anchored, marshalOnly } = chassisOf(bot) ?? {};
+  if (anchored) return "Holds ground against all picketers.";
+  if (marshalOnly) return "Only Marshals can move you.";
   return "";
 }
 export function resistsPush(bot, tier) {
-  return !!(
-    upgrades[bot]?.anchored ||
-    (upgrades[bot]?.marshalOnly && tier < 3)
-  );
+  const { anchored, marshalOnly } = chassisOf(bot) ?? {};
+  return !!(anchored || (marshalOnly && tier < 3));
 }
-export const unlockedBot = (bot, wins) =>
-  (upgrades[bot]?.deliveries ?? 0) <= wins;
+// Deliveries before a mission can use a chassis. No number of them opens a name
+// that is not one.
+export const customDeliveries = 4;
+export function deliveriesFor(bot) {
+  if (isCustom(bot)) return customDeliveries;
+  return Object.hasOwn(chassis, bot)
+    ? (upgrades[bot]?.deliveries ?? 0)
+    : Infinity;
+}
+export const unlockedBot = (bot, wins) => deliveriesFor(bot) <= wins;
 export const difficulties = ["Easy", "Normal", "Hard"];
 export function stats(bot, level = 1, classic = false) {
-  const [hp, moves] = starting[bot];
+  const { hp, moves, tier } = chassisOf(bot);
   return {
     maxHP: hp + Number(level >= 2),
-    maxMoves: Math.min(
-      5,
-      moves - Number(classic) + Number(level >= 3 && !upgrades[bot]),
-    ),
+    maxMoves: moves - Number(classic) + Number(level >= 3 && tier === 1),
     maxActions: 1,
   };
 }
@@ -89,8 +90,23 @@ const mortar = { damage: 4, splash: 2 };
 // A throw hits the passenger and the first unit it lands on. Lifting and
 // setting a unit down use the Forklift's ordinary, harmless "use" action.
 export const throwDamage = 1;
-export const kitStats = {
+// How many rounds grease stays down, the one it is fired in included, and how
+// far a unit slips in it.
+export const greaseRounds = 2;
+export const slipTiles = 2;
+// Heals in a Health Pack, the turns of its wearer that Point Defense is up for,
+// and the moves of one Hyper Capacitor charge.
+export const packUses = 4;
+export const guardTurns = 2;
+export const boostMoves = 3;
+// traits say what an item is, for the rules that ask by kind:
+//   projectile: something flies to the target and can be stopped on the way.
+//   shell: it is marked now and lands as a later round closes.
+//   rolled: each hit does a random damage, from 1 to the item's number.
+//   fullTurn: it takes a turn in which its owner has not walked yet, and ends it.
+const gear = {
   Glock: {
+    traits: ["projectile"],
     ammo: 8,
     damage: 1,
     range: 4,
@@ -104,6 +120,7 @@ export const kitStats = {
     description: "Spin through every adjacent picketer and service bot.",
   },
   Boomer: {
+    traits: ["projectile"],
     ammo: 5,
     damage: 2,
     range: 3,
@@ -111,6 +128,7 @@ export const kitStats = {
     description: "A flying arcade disc. Hits one target.",
   },
   Slime: {
+    traits: ["projectile"],
     ammo: 6,
     damage: 1,
     range: 3,
@@ -142,6 +160,7 @@ export const kitStats = {
     description: "Lay a line of hot sauce. Burns on contact for three rounds.",
   },
   Mortar: {
+    traits: ["projectile", "shell"],
     ammo: 4,
     ...mortar,
     range: 5,
@@ -156,6 +175,7 @@ export const kitStats = {
     description: "Arc caster. Jumps through adjacent robots, including you.",
   },
   Gauss: {
+    traits: ["projectile"],
     ammo: 3,
     damage: 3,
     range: 10,
@@ -163,7 +183,47 @@ export const kitStats = {
     cooldown: 4,
     warmup: 2,
     tier: 2,
-    description: "One slug down a long line of sight.",
+    description:
+      "One slug down a long line of sight. Not ready in round 1. Recharges for 4 rounds.",
+  },
+  Treadfefer: {
+    traits: ["projectile"],
+    ammo: 2,
+    ...mortar,
+    range: 5,
+    breakage: 0,
+    cooldown: 3,
+    tier: 2,
+    description: `A rocket to any tile in sight on this floor. It lands at once. ${mortar.damage} damage on that tile and ${mortar.splash} on each of the eight around it. Hits everyone there, including workers and you. Crates take the same damage. Recharges for 3 rounds.`,
+  },
+  "Grease Gun": {
+    traits: ["projectile"],
+    ammo: 3,
+    damage: 1,
+    splash: 1,
+    range: 4,
+    breakage: 0,
+    cooldown: 2,
+    description: `Grease a tile in sight on this floor and the eight around it for ${greaseRounds} rounds, this one included. Everyone in it or coming into it loses 1 HP and slips up to ${slipTiles} tiles in a random direction, once a round. That includes workers and you. Hover drives do not slip. Recharges for 2 rounds.`,
+  },
+  Glizzy: {
+    traits: ["projectile", "rolled"],
+    ammo: 3,
+    damage: 3,
+    range: 4,
+    breakage: 2,
+    description:
+      "Aim north, east, south or west. A cone of ten tiles, 1 wide beside you and 4 wide at the far end. Hits everyone in sight in it, including workers. The damage is rolled for each of them.",
+  },
+  Powerfist: {
+    damage: 4,
+    range: 2,
+    breakage: 3,
+    cooldown: 4,
+    tier: 2,
+    melee: true,
+    description:
+      "Aim north, east, south or west. Hits everyone on the next two tiles in line, including workers, and pushes each of them one tile. Recharges for 4 rounds.",
   },
   Transpose: {
     damage: 0,
@@ -231,16 +291,57 @@ export const kitStats = {
     cooldown: 3,
     description: "Restore 3 HP to a hurt teammate in clear sight.",
   },
+  "Health Pack": {
+    damage: 0,
+    heal: 4,
+    range: 2,
+    breakage: 0,
+    description: "Restore 4 HP to a hurt teammate in clear sight. Four uses.",
+  },
+  "Point Defense": {
+    damage: 0,
+    range: 1,
+    breakage: 0,
+    cooldown: 3,
+    description: "Shoot down projectiles that would hit you or a teammate.",
+  },
+  "Hyper Capacitor": {
+    damage: 0,
+    range: 0,
+    breakage: 0,
+    cooldown: 3,
+    description: `${boostMoves} more moves this round. Recharges for 3 rounds.`,
+  },
+  Nanoassembler: {
+    traits: ["fullTurn"],
+    damage: 0,
+    range: 0,
+    breakage: 0,
+    description:
+      "Refill your weapon's ammo. It takes the whole round and can't be used after a move or an action.",
+  },
 };
-export function describeKit(d) {
+// The numbers alone. Solo agents and the arena rules read these rows whole.
+export const kitStats = Object.fromEntries(
+  Object.entries(gear).map(([name, { traits, ...item }]) => [name, item]),
+);
+const hasTrait = (trait) => (name) => !!gear[name]?.traits?.includes(trait);
+export const isShell = hasTrait("shell");
+export const isProjectile = hasTrait("projectile");
+export const isRolled = hasTrait("rolled");
+export const isFullTurn = hasTrait("fullTurn");
+// The damage of a hit as text, with the whole span where it is rolled.
+export const damageText = (name, { damage }) =>
+  (isRolled(name) ? "1–" : "") + damage;
+export function describeKit(name, d) {
   return (
-    (d.damage ? d.damage + " DMG · " : "") +
+    (d.damage ? damageText(name, d) + " DMG · " : "") +
     (d.range ? d.range + (d.range === 1 ? " tile · " : " tiles · ") : "") +
     d.description
   );
 }
 export const kits = Object.fromEntries(
-  Object.entries(kitStats).map(([name, d]) => [name, describeKit(d)]),
+  Object.entries(kitStats).map(([name, d]) => [name, describeKit(name, d)]),
 );
 export const bots = Object.keys(chassis),
   tools = Object.keys(kits);
@@ -249,7 +350,19 @@ export const weapons = tools.filter((t) => kitStats[t].damage);
 export const utilities = tools.filter((t) => !kitStats[t].damage);
 
 export const weaponTier = (name) => kitStats[name].tier ?? 1;
-const inSolo = (name) => !["Hotfix", "Gauss"].includes(name);
+// Gear that missions do not have, and why. Multiplayer and Practice have it.
+const noTeammates = "There are no teammates to heal.";
+export const notInMissions = {
+  Hotfix: noTeammates,
+  "Health Pack": noTeammates,
+  "Point Defense": "Nothing is fired at you.",
+};
+const inSolo = (name) => !Object.hasOwn(notInMissions, name);
 export const soloWeapons = weapons.filter(inSolo);
 export const soloUtilities = utilities.filter(inSolo);
+// Weapons that a mission opens after the first delivery.
+export const deliveryWeapons = soloWeapons.filter(
+  (name) => name === "Boinger" || weaponTier(name) === 2,
+);
+export const needsDelivery = (weapon) => deliveryWeapons.includes(weapon);
 export const soloTools = tools.filter(inSolo);

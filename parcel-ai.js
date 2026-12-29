@@ -3,8 +3,8 @@ import { isSquad, squadResult } from "./modes/scenarios.js";
 // Follows GLHF's strict prompt hygiene: only server-owned game facts, seat
 // codes, chassis and numeric scores reach the models. Player and venue names
 // are substituted locally after validation. Never runs on playback.
-import { deepseek, colorTokens } from "./broadcast-ai.js";
-import { chassis } from "./catalog.js";
+import { castName, deepseek, colorTokens } from "./broadcast-ai.js";
+import { chassisLabel } from "./drives.js";
 import { clipLabel } from "./highlight-picks.js";
 import { inkling, maxTokens, spokenLine } from "./director.js";
 import { matchModes as modes } from "./arenas.js";
@@ -12,7 +12,7 @@ import { matchModes as modes } from "./arenas.js";
 export function segmentCueCard(segment, tape) {
   const seats = Object.values(tape.deltas[0].seats);
   const robots = Object.fromEntries(
-    seats.map(({ id, bot }) => [id, `${bot} (${chassis[bot] || "courier"})`]),
+    seats.map(({ id, bot }) => [id, castName(bot)]),
   );
   const keyEvent = tape.events[segment.clip.keySeq - 1];
   const disabled = keyEvent?.disabled ?? [];
@@ -26,7 +26,7 @@ export function segmentCueCard(segment, tape) {
     hasComms: (segment.comms?.length ?? 0) > 0,
     commsChannels: [...new Set((segment.comms ?? []).map((c) => c.channel))],
     starSeat: segment.star?.seat || null,
-    starBot: segment.star?.bot || null,
+    starBot: chassisLabel(segment.star?.bot) || null,
     starTeam: segment.star?.team || null,
     action: keyEvent?.action || "play",
     disabled,

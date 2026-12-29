@@ -13,46 +13,38 @@ import { show, icon, toast, safe, modal, $ } from "./ui.js";
 import { matchFrames, normalizeMatchTape } from "./match-tape.js";
 import { spokenLine } from "./match-view.js";
 import { voiceRate } from "./speech-time.js";
+import { localStore } from "./local-store.js";
 import { share, openLinks } from "./sharing.js";
 import { matchModes as modes } from "./arenas.js";
 import { renderMatch, closeMatch } from "./match-screen.js";
 const title = (t) =>
   modes[t.initial.board.mode] + " · " + t.initial.board.title;
-const storeName = "matches";
-async function storage(method, arg) {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open("glhf-arena", 1);
-    request.onupgradeneeded = () =>
-      request.result.createObjectStore(storeName, { keyPath: "id" });
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const db = request.result;
-      const tx = db.transaction(
-        storeName,
-        method === "getAll" ? "readonly" : "readwrite",
-      );
-      const op = tx.objectStore(storeName)[method](...(arg ? [arg] : []));
-      tx.oncomplete = () => {
-        db.close();
-        resolve(op.result);
-      };
-      tx.onabort = () => {
-        db.close();
-        reject(tx.error);
-      };
-    };
-  });
-}
-export async function remember(tape) {
+// The lists of finished matches in this browser. Practice has its own, so it
+// never pushes out a real match, and nothing there can be shared.
+export const matchFilms = {
+  title: "Match replays",
+  about:
+    "The last 12 finished matches stay on this browser. New recordings include both team channels, pings and notes.",
+  links: true,
+  storage: localStore("glhf-arena"),
+};
+export const practiceFilms = {
+  title: "Practice matches",
+  about:
+    "The last 12 finished practice matches stay on this browser. Download one to keep it.",
+  links: false,
+  storage: localStore("glhf-practice"),
+};
+export async function remember({ storage }, tape) {
   try {
     await storage("put", tape);
-    const recent = await library();
+    const recent = await library(storage);
     for (const t of recent.slice(12)) await storage("delete", t.id);
   } catch {
     toast("Could not save locally. Download a copy to keep it.");
   }
 }
-const library = async () =>
+const library = async (storage) =>
   (await storage("getAll")).sort((a, b) => b.created.localeCompare(a.created));
 export function saveMatch(tape) {
   const link = document.createElement("a");
@@ -67,19 +59,20 @@ export function saveMatch(tape) {
 export function shareMatch(tape, options = {}) {
   share("replay", tape, { title: title(tape), ...options });
 }
-export async function matchLibrary(watch) {
-  const records = await library().catch(() => []);
-  const back = () => matchLibrary(watch);
+export async function matchLibrary(films, watch) {
+  const { storage } = films;
+  const records = await library(storage).catch(() => []);
+  const back = () => matchLibrary(films, watch);
   show(
-    "Match replays",
+    films.title,
     `<div class="mp-form">
- <p>The last 12 finished matches stay on this browser. New recordings include both team channels, pings and notes.</p>
- <div class="seat-pair"><button id="match-links" class="outline">${icon(Link2)} My links</button><a class="outline" href="/?library=replay">${icon(History)} Solo runs</a></div>
+ <p>${films.about}</p>
+ ${films.links ? `<div class="seat-pair"><button id="match-links" class="outline">${icon(Link2)} My links</button><a class="outline" href="/?library=replay">${icon(History)} Solo runs</a></div>` : ""}
  ${records.map((t, i) => `<div class="invite-line"><button data-watch-match="${i}" style="flex:1;text-align:left;justify-content:start">${icon(Play)}<span>${safe(title(t))}<small>${t.events.length} actions · ${new Date(t.created).toLocaleString()}</small></span></button><button title="Download" data-save-match="${i}">${icon(Download)}</button><button title="Delete" data-delete-match="${i}">${icon(Trash2)}</button></div>`).join("")}
  <label>Load match replay<input type="file" id="load-match" accept=".json,application/json"></label>
  <p id="match-error" role="alert"></p></div>`,
   );
-  $("#match-links").onclick = () => openLinks("replay", back);
+  if (films.links) $("#match-links").onclick = () => openLinks("replay", back);
   for (const [i, t] of records.entries()) {
     $('[data-watch-match="' + i + '"]').onclick = () => {
       modal.close();
@@ -141,7 +134,15 @@ const minutes = (ms) =>
 export function watchMatch(
   tape,
   exit,
-  { url, step = 0, reel, position = 0, speed = 1, view = savedView() } = {},
+  {
+    url,
+    step = 0,
+    reel,
+    position = 0,
+    speed = 1,
+    view = savedView(),
+    shareable = true,
+  } = {},
 ) {
   const clip = reel?.[position].clip;
   const clips = reel ?? highlights(tape).map((clip) => ({ tape, url, clip }));
@@ -156,6 +157,7 @@ export function watchMatch(
       position: index,
       speed: replay.speed,
       view: replay.view,
+      shareable,
     });
   }
   function full(step) {
@@ -165,6 +167,7 @@ export function watchMatch(
       step,
       speed: replay.speed,
       view: replay.view,
+      shareable,
     });
   }
   const frames = traceFrames(matchFrames(tape));
@@ -349,15 +352,19 @@ export function watchMatch(
     nextClip: () => playClip((position + 1) % clips.length),
     full: () => full(replay.index),
     download: () => saveMatch(tape),
-    share: () => {
-      replay.seek(replay.index);
-      shareMatch(
-        tape,
-        clip && url
-          ? { url: clipLink(url, clip) }
-          : { step: replay.index, url },
-      );
-    },
+    // Practice records itself as untimed, and stays in this browser.
+    ...(shareable &&
+      !tape.initial.untimed && {
+        share: () => {
+          replay.seek(replay.index);
+          shareMatch(
+            tape,
+            clip && url
+              ? { url: clipLink(url, clip) }
+              : { step: replay.index, url },
+          );
+        },
+      }),
     exit: () => {
       cancelTimer();
       music(false, theme);

@@ -15,26 +15,17 @@ import { ChangeWaiters, waitDuration, waitUntil } from "./change-wait.js";
 import { feedbackReply } from "./feedback-worker.js";
 import { feedbackTool } from "./feedback-schema.js";
 import { DurableObject } from "cloudflare:workers";
-import {
-  randomKey,
-  lobbyState,
-  seatRequest,
-  seatView,
-  expireTurn,
-} from "./match-room.js";
+import { randomKey, lobbyState, seatView, expireTurn } from "./match-room.js";
+import { answerSeat } from "./room-request.js";
 import { BroadcastDesk } from "./broadcast-desk.js";
 import { requestDirector } from "./director-worker.js";
-import {
-  buildRoomPayload,
-  keepsWaiting,
-  seatCursor,
-  SentReplies,
-} from "./compact-view.js";
+import { keepsWaiting, seatCursor, SentReplies } from "./compact-view.js";
 import { rememberRejection } from "./escort-issues.js";
 import { matchTape } from "./match-tape.js";
 import { unratedReason } from "./ranked-participation.js";
 import { instructions, matchTools } from "./match-protocol.js";
 import { publicLobby, privateLobby, privateDetails } from "./agent-games.js";
+import { placements } from "./publication.js";
 import { readUpload, publishAgentReplay } from "./share-worker.js";
 
 const headers = {
@@ -45,11 +36,14 @@ const json = (data, status = 200) => Response.json(data, { status, headers });
 const roomPath = /^\/(mcp\/)?arena\/([a-f0-9]{32})\/([a-f0-9]{32})$/;
 export async function routeArena(req, env, url) {
   if (
-    /^\/multiplayer\/?$/.test(url.pathname) &&
+    /^\/(multiplayer|practice)\/?$/.test(url.pathname) &&
     ["GET", "HEAD"].includes(req.method)
   ) {
     // Keep existing shared daily-show links, including their archive date.
-    if (url.searchParams.has("highlights")) {
+    if (
+      url.pathname.startsWith("/multiplayer") &&
+      url.searchParams.has("highlights")
+    ) {
       const target = new URL("/community?kind=highlight", url);
       const day = url.searchParams.get("day");
       if (day) target.searchParams.set("day", day);
@@ -110,6 +104,7 @@ async function settle(db, r, env) {
       ? await publishAgentReplay(env, r, tape, performance)
       : null;
     const { winner, score, reason } = r.state;
+    const places = tape && placements(r.state);
     await env.MATCHMAKER.getByName("public").finish(r.matchId, {
       winner,
       score,
@@ -120,6 +115,7 @@ async function settle(db, r, env) {
       finishBuild: buildInfo(env),
       unratedSeats: r.unratedSeats,
       unratedReason: unratedReason(r),
+      ...(places && { placements: places }),
       ...(tape && {
         performance,
         privateRejections: privateRejections(r),
@@ -330,19 +326,21 @@ export class MatchRoom extends DurableObject {
           refusedChain = e;
         }
       }
-      let result = {},
-        waitMs = 0,
-        error,
-        duplicate = false,
-        sentLine;
-      try {
-        if (refusedChain) throw refusedChain;
-        if (!args || typeof args !== "object")
-          throw Error("Provide an object.");
-        if (name === "replay" && !mcp && r.state.phase === "ended") {
-          return json(await recording(db, r));
-        }
-        if (name === "observe" && mcp) {
+      const previous = r.alertVersion;
+      const before = r.state;
+      let waitMs = 0;
+      const built = await answerSeat({
+        r,
+        who,
+        mcp,
+        name,
+        args,
+        refused: refusedChain,
+        choosePatrol: (input) =>
+          requestDirector(this.env, req, (d) => d.escort(input)),
+        recording: () => recording(db, r),
+        observe: () => {
+          if (!mcp) return;
           if (!wait) {
             const until = waitUntil(args.until);
             waitMs = waitDuration(args.waitMs);
@@ -362,72 +360,45 @@ export class MatchRoom extends DurableObject {
               return { pending: this.#waiters.wait(who[0], waitMs) };
             waitMs = 0;
           }
-        }
-        if (name !== "observe") {
-          const previous = r.alertVersion;
-          const before = r.state;
-          result = await seatRequest(r, who, mcp, name, args, (input) =>
-            requestDirector(this.env, req, (d) => d.escort(input)),
-          );
-          if (!result.preview) {
-            if (name === "play") {
-              if (result.moveResult?.omitted) countPlayIssue(r, who, "omitted");
-              await this.#desk.play(
-                r,
-                before,
-                result.deltas,
-                (card) =>
-                  requestDirector(
-                    this.env,
-                    req,
-                    (d) => d.booth(card),
-                    "booth:",
-                  ),
-                (job) => this.ctx.waitUntil(job),
-              );
-            }
-            await save(db, r, result);
-            this.#notify(r, previous);
-            const line = name === "say" && r.comms.at(-1);
-            sentLine = line || undefined;
-            if (line?.channel === "Team") {
-              this.#waiters.wake(line.seat[0]);
-              // Spectators of a broadcast read both teams.
-              if (r.broadcast) this.#waiters.wake("w");
-            } else this.#waiters.wakeAll();
-            await settle(db, r, this.env);
+          return { waitMs, sent: wait.sent };
+        },
+        commit: async (result) => {
+          if (name === "play") {
+            if (result.moveResult?.omitted) countPlayIssue(r, who, "omitted");
+            await this.#desk.play(
+              r,
+              before,
+              result.deltas,
+              (card) =>
+                requestDirector(this.env, req, (d) => d.booth(card), "booth:"),
+              (job) => this.ctx.waitUntil(job),
+            );
           }
-        }
-      } catch (e) {
-        error = e.message;
-        duplicate = !!e.duplicate;
-        // A rejected configuration must not leak partially changed room state.
-        r = await db.get("room");
-        // Count rejected plays and remember the first failed interaction without
-        // adding a frame, changing the deadline or waking other clients.
-        const counted =
-          name === "play" &&
-          r.state.phase === "playing" &&
-          countRejectedPlay(r, who, args);
-        const previous = r.alertVersion;
-        const changed = name === "play" && recordRejection(r, who);
-        if (rememberRejection(r, e) || counted || changed)
-          await db.put("room", r);
-        this.#notify(r, previous);
-      }
-      const built = await buildRoomPayload({
-        r,
-        who,
-        mcp,
-        name,
-        args,
-        result,
-        error,
-        duplicate,
-        sentLine,
-        waitMs,
-        sent: wait?.sent,
-        seatView,
+          await save(db, r, result);
+          this.#notify(r, previous);
+          const line = name === "say" && r.comms.at(-1);
+          if (line?.channel === "Team") {
+            this.#waiters.wake(line.seat[0]);
+            // Spectators of a broadcast read both teams.
+            if (r.broadcast) this.#waiters.wake("w");
+          } else this.#waiters.wakeAll();
+          await settle(db, r, this.env);
+        },
+        restore: async (e) => {
+          r = await db.get("room");
+          // Count rejected plays and remember the first failed interaction without
+          // adding a frame, changing the deadline or waking other clients.
+          const counted =
+            name === "play" &&
+            r.state.phase === "playing" &&
+            countRejectedPlay(r, who, args);
+          const last = r.alertVersion;
+          const changed = name === "play" && recordRejection(r, who);
+          if (rememberRejection(r, e) || counted || changed)
+            await db.put("room", r);
+          this.#notify(r, last);
+          return r;
+        },
         listFrames: async (afterSeq) =>
           Array.from(
             (
@@ -435,6 +406,8 @@ export class MatchRoom extends DurableObject {
             ).values(),
           ),
       });
+      if (built.pending) return built;
+      if (built.recording) return json(built.recording);
       if (built.waitTeam)
         return { pending: this.#waiters.wait(built.waitTeam, waitMs) };
       const payload = refusedChain
@@ -447,9 +420,9 @@ export class MatchRoom extends DurableObject {
       return mcp
         ? reply({
             content: [{ type: "text", text: JSON.stringify(payload) }],
-            isError: !!error,
+            isError: !!built.error,
           })
-        : json(payload, error ? 409 : 200);
+        : json(payload, built.error ? 409 : 200);
     };
     // Register under the lock so no move can slip between reading and
     // subscribing. Release it before waiting so players and alarms can act.

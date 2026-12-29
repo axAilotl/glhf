@@ -9,6 +9,7 @@ import {
   open,
   push,
   pushPlan,
+  settleSlips,
 } from "./match-world.js";
 import { cardinal } from "./units.js";
 
@@ -114,7 +115,7 @@ function chase(s, u, graph, order) {
     };
 }
 
-function walk(s, u, path) {
+function walk(s, u, path, roll) {
   let steps = 2;
   for (const to of path) {
     // Crossing the east fence takes the whole patrol phase.
@@ -122,12 +123,13 @@ function walk(s, u, path) {
     if (steps < 0 || !open(s, to)) break;
     u.pos = to;
     u.path.push(to);
-    contact(s, u);
-    if (!u.hp) break;
+    contact(s, u, roll);
+    settleSlips(s, roll);
+    if (!u.hp || !same(u.pos, to)) break;
   }
 }
 
-function patrol(s, u, i, graph, solid, posts) {
+function patrol(s, u, i, graph, solid, posts, roll) {
   const candidates = [...s.doubles, ...s.seats, ...s.workers].filter(
     (a) => a.hp && a.pos && !a.cover,
   );
@@ -173,11 +175,11 @@ function patrol(s, u, i, graph, solid, posts) {
       }
     }
   }
-  if (to) walk(s, u, [to]);
+  if (to) walk(s, u, [to], roll);
   return nearest();
 }
 
-function bump(s, u, victim) {
+function bump(s, u, victim, roll) {
   const name = u.chaser ? "Chaser" : u.name;
   const who =
     victim.kind === "worker"
@@ -189,8 +191,9 @@ function bump(s, u, victim) {
   const d = [victim.pos[0] - u.pos[0], victim.pos[1] - u.pos[1]];
   const plan = pushPlan(s, victim.pos, d, u.tier);
   const hp = victim.hp;
-  damage(s, victim, 1);
-  if (victim.hp && plan) push(s, plan);
+  damage(s, victim, 1, roll);
+  if (victim.hp && plan) push(s, plan, roll);
+  settleSlips(s, roll);
   return (
     name +
     " → " +
@@ -204,7 +207,7 @@ function bump(s, u, victim) {
 
 // One shared patrol phase after the squad acts. Keep the actual route
 // and impacts on the frame so a replay never has to rerun pathfinding.
-export function patrolRound(s, order = "patrol") {
+export function patrolRound(s, order = "patrol", roll) {
   if (!s.patrol.length) return;
   const b = { ...s.board, crates: s.crates, gateOpen: s.mission?.gateOpen };
   const graph = arenaGraph(b, "Picketer");
@@ -233,14 +236,14 @@ export function patrolRound(s, order = "patrol") {
     let victim;
     if (plan) {
       u.pursuit = plan.target.id;
-      walk(s, u, plan.path);
+      walk(s, u, plan.path, roll);
       if (adjacent(u.pos, plan.target.pos)) victim = plan.target;
     } else {
-      victim = patrol(s, u, i, graph, solid, posts);
+      victim = patrol(s, u, i, graph, solid, posts, roll);
     }
     if (!u.hp || !victim) continue;
     u.pursuit = victim.id;
-    hits.push(bump(s, u, victim));
+    hits.push(bump(s, u, victim, roll));
   }
   if (carrier && !carrier.parcel)
     hits.unshift(carrier.id + " dropped the parcel");

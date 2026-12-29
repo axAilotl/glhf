@@ -2,6 +2,7 @@
 // `play` has the mixer's signature: type, from Hz, to Hz, seconds, volume,
 // delay. Landing sounds wait for the picture using the same clock.
 import { landsAt } from "./effect-timing.js";
+import { closing, stageOf } from "./modes/rumble.js";
 
 const notes = (
   play,
@@ -51,6 +52,13 @@ export const recipes = {
       play("triangle", 78, 40, 0.2, 0.1, i * 0.125);
     }
   },
+  // A hum that charges, then a hard metal slam.
+  Powerfist(play, { hit }) {
+    play("sawtooth", 70, 260, 0.18, 0.09);
+    play("sine", 900, 1500, 0.16, 0.05);
+    thump(play, hit, 0.42);
+    play("square", 340, 120, 0.12, 0.08, hit);
+  },
   // Wound-up spring, then a comic boing.
   Boinger(play, { hit }) {
     play("triangle", 110, 900, 0.17, 0.2);
@@ -87,6 +95,25 @@ export const recipes = {
     play("sine", 140, 1900, 0.2, 0.12);
     play("noise", 5200, 300, 0.3, 0.5, hit);
   },
+  // A short hiss off the rail and the bang at its end.
+  Treadfefer(play, { hit }) {
+    play("noise", 2600, 900, hit, 0.3);
+    play("triangle", 240, 520, hit, 0.12);
+    play("noise", 1400, 90, 0.42, 0.56, hit);
+    play("sine", 180, 42, 0.4, 0.45, hit);
+  },
+  // Two pumps and a wet slap on the floor.
+  "Grease Gun"(play, { hit }) {
+    for (const t of [0, 0.12]) play("noise", 700, 1300, 0.08, 0.18, t);
+    squelch(play, hit, 0.2);
+  },
+  // Ten pops, far too fast.
+  Glizzy(play) {
+    for (let i = 0; i < 10; i++) {
+      play("noise", 3400 - i * 90, 700, 0.045, 0.24, i * 0.032);
+      play("triangle", 980, 260, 0.045, 0.1, i * 0.032);
+    }
+  },
   // Two slides crossing in the middle.
   Transpose(play) {
     play("sine", 330, 880, 0.3, 0.15);
@@ -114,7 +141,16 @@ export const recipes = {
     play("noise", 500, 2600, 0.24, 0.1);
     play("sine", 990, 330, 0.24, 0.15, hit);
   },
-  Jetpack(play, { hit }) {
+  Jetpack(play, { hit, leap }) {
+    // Six legs let go like springs, and land one pair after another.
+    if (leap) {
+      play("triangle", 130, 620, 0.2, 0.18);
+      play("noise", 900, 2800, 0.16, 0.16);
+      for (const d of [0, 0.045, 0.09])
+        play("noise", 1900, 420, 0.06, 0.22, hit + d);
+      thump(play, hit, 0.16);
+      return;
+    }
     play("noise", 230, 2600, 0.5, 0.32);
     play("sawtooth", 75, 220, 0.46, 0.04);
     thump(play, hit, 0.2);
@@ -139,6 +175,30 @@ export const recipes = {
     play("noise", 1300, 320, 0.08, 0.36, hit);
     play("sine", 260, 130, 0.09, 0.2, hit);
     play("triangle", 880, 880, 0.07, 0.07, hit + 0.12);
+  },
+  // A lid snapping open, a soft landing and two warm notes.
+  "Health Pack"(play, { hit }) {
+    play("noise", 2600, 900, 0.06, 0.24);
+    play("sine", 190, 110, 0.1, 0.24, hit);
+    notes(play, [587, 880], { volume: 0.11, long: 0.24, t: hit + 0.05 });
+  },
+  // A small turret spinning up and locking.
+  "Point Defense"(play, { hit }) {
+    play("sawtooth", 90, 420, hit, 0.05);
+    for (const d of [0, 0.09]) play("square", 1560, 1560, 0.05, 0.05, hit + d);
+  },
+  // A capacitor whine that lets go.
+  "Hyper Capacitor"(play, { hit }) {
+    play("sine", 300, 2100, hit, 0.12);
+    play("noise", 5200, 1200, 0.16, 0.26, hit);
+    play("sawtooth", 880, 220, 0.18, 0.05, hit);
+  },
+  // Many tiny hands at work, then a round going home.
+  Nanoassembler(play, { hit }) {
+    for (let i = 0; i < 9; i++)
+      play("triangle", 1500 + (i % 4) * 260, 1200, 0.03, 0.07, i * 0.045);
+    play("noise", 2200, 500, 0.07, 0.34, hit);
+    play("triangle", 300, 150, 0.09, 0.18, hit + 0.02);
   },
   // Reboot chime.
   special(play) {
@@ -191,6 +251,11 @@ export const recipes = {
     play("noise", 5200, 2800, 0.3, 0.18);
     play("triangle", 620, 240, 0.12, 0.1);
   },
+  // Feet going out from under somebody.
+  slip(play) {
+    play("sine", 380, 1150, 0.18, 0.13);
+    play("noise", 900, 240, 0.16, 0.14, 0.08);
+  },
   fall(play, { hit }) {
     play("triangle", 510, 65, 0.3, 0.12);
     thump(play, hit, 0.3);
@@ -218,6 +283,11 @@ export const recipes = {
     play("sine", 1320, 1180, 0.18, 0.16);
     play("noise", 5200, 3000, 0.04, 0.16);
   },
+  // Something shot out of the air.
+  intercept(play) {
+    play("square", 2400, 700, 0.05, 0.07);
+    play("noise", 4600, 900, 0.14, 0.24, 0.03);
+  },
   pop(play) {
     play("sine", 900, 1900, 0.05, 0.12);
     play("noise", 4200, 2400, 0.05, 0.14, 0.03);
@@ -238,6 +308,14 @@ export const recipes = {
     thump(play, 0.59, 0.5);
     for (let i = 0; i < 4; i++)
       play("triangle", 900 - i * 140, 240, 0.06, 0.1, 0.66 + i * 0.07);
+  },
+  // A short alarm, a drop, and steel doors meeting over it.
+  closed(play, { hit }) {
+    for (const d of [0, 0.16]) play("square", 620, 520, 0.12, 0.07, d);
+    play("sine", 420, 48, hit, 0.2, 0.12);
+    thump(play, hit, 0.5);
+    play("triangle", 300, 90, 0.3, 0.2, hit);
+    play("noise", 3200, 900, 0.1, 0.24, hit);
   },
   // An air horn over a rising chord.
   deliver(play) {
@@ -268,4 +346,20 @@ export function effectSounds(effects, play, t = 0) {
       { ...effect, hit: landsAt(effect.kind) / 1000 },
     );
   }
+}
+
+// The area of a rumble: an alarm when the next one is announced, and doors when
+// the round begins that it counts from.
+export function areaSounds(before, after, play, t = 0) {
+  const next = closing(after);
+  if (next && next.name !== closing(before)?.name)
+    for (const d of [0.3, 0.72]) {
+      play("sawtooth", 392, 622, 0.2, 0.06, t + d);
+      play("sawtooth", 622, 392, 0.2, 0.06, t + d + 0.2);
+    }
+  const stage = (s) => stageOf(s.board, s.round);
+  if (stage(after) <= stage(before)) return;
+  play("noise", 700, 120, 0.5, 0.4, t + 0.35);
+  play("sine", 130, 34, 0.5, 0.4, t + 0.4);
+  play("square", 220, 220, 0.3, 0.05, t + 0.4);
 }

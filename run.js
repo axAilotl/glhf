@@ -1,5 +1,6 @@
 import { rejectAgentKey } from "./private-text.js";
 import { agentName } from "./agent-name.js";
+import { eventDice, noDice } from "./dice.js";
 import { flashes } from "./gadgets.js";
 import { validateMap, BOX_STEPS } from "./board.js";
 import { launch, step } from "./game.js";
@@ -69,14 +70,18 @@ export function makeEvent(state, name, args, actor) {
   }
   return event;
 }
-export function playEvent(state, event, onPatrol) {
+// `roll` is for whoever plays an event first. An event that already has its
+// rolls is played with those. The event as it was played, rolls included, is
+// `lastEvent` of the result.
+export function playEvent(state, event, onPatrol, roll = noDice) {
   if (event.seq !== state.seq + 1 || event.round !== state.turn)
     throw Error("Run is out of order.");
+  const dice = eventDice(event, roll);
   const next =
     event.action === "set_name"
       ? {
           ...state,
-          ...flashes(),
+          ...flashes(state),
           agentName: agentName(event.agentName),
           bark: null,
           speech: null,
@@ -86,7 +91,7 @@ export function playEvent(state, event, onPatrol) {
       : event.action === "say"
         ? {
             ...state,
-            ...flashes(),
+            ...flashes(state),
             lastSpoke: state.tick,
             speech: { id: event.seq, text: event.text },
             jump: null,
@@ -100,12 +105,19 @@ export function playEvent(state, event, onPatrol) {
             event.director,
             typeof onPatrol === "function" ? onPatrol : undefined,
             event.sprint === true,
+            dice.roll,
           );
+  const rolls = dice.thrown();
   if (event.quip) {
     next.lastSpoke = state.tick;
     next.speech = { id: event.seq, text: event.quip };
   }
-  return { ...next, seq: event.seq, actor: event.actor, lastEvent: event };
+  return {
+    ...next,
+    seq: event.seq,
+    actor: event.actor,
+    lastEvent: rolls.length ? { ...event, rolls } : event,
+  };
 }
 export function describe(s) {
   const e = s.lastEvent;

@@ -1,6 +1,7 @@
 import { ChangeWaiters } from "./change-wait.js";
 import { DurableObject } from "cloudflare:workers";
 import { QueueStore } from "./matchmaking-store.js";
+import { sidesAmong } from "./session-rules.js";
 
 const cleanupMs = 3600000;
 const statusWaitMs = 10_000;
@@ -77,16 +78,18 @@ export class Matchmaker extends DurableObject {
   // Stop the room before recording anything. If that fails the round goes on.
   // The room settles the same no contest itself, should this be interrupted.
   async restart(fixtureId) {
-    const { id } = this.queue.fixtures.running(fixtureId);
+    const { id, players } = this.queue.fixtures.running(fixtureId);
     const reason = "The game master restarted the round.";
     const stopped = await this.env.ARENA.getByName(id).stopPublic(reason);
     if (stopped?.finished)
       throw Error("That round has already finished. Its result stands.");
+    const sides = sidesAmong(JSON.parse(players).map((p) => p.id));
     this.queue.finish(
       id,
       {
         winner: null,
-        score: stopped?.score ?? { A: 0, B: 0 },
+        score:
+          stopped?.score ?? Object.fromEntries(sides.map((side) => [side, 0])),
         reason,
         replayUrl: null,
         noContest: true,
@@ -150,9 +153,12 @@ export class Matchmaker extends DurableObject {
   async status(ticket, ms = 0, cursor = {}) {
     this.queue.checkIn(ticket, Date.now());
     await this.sync();
-    // A change to the draw is told once, in the reply that returns it.
-    const read = () =>
-      this.queue.told(this.queue.status(ticket, Date.now(), cursor));
+    // A change to the draw is told once, in the reply that returns it. A look
+    // that no player reads leaves it for the next one.
+    const read = () => {
+      const row = this.queue.status(ticket, Date.now(), cursor);
+      return cursor.peek ? row : this.queue.told(row);
+    };
     const row = read();
     if (!ms || !row.pollAfterMs) return row;
     // Unread talk, a changed draw or an unmade choice is worth an answer now.

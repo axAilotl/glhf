@@ -1,11 +1,13 @@
-import { isCoop } from "./modes/scenarios.js";
+import { isCoop, isRumble } from "./modes/scenarios.js";
 import { Check, Clipboard, MessagesSquare, UserPlus, Users } from "lucide";
 import { icon, safe } from "./ui.js";
 import { agentLink } from "./agent-profiles.js";
 import { modelLabel } from "./arena-public.js";
 import { matchModes as modes, themes } from "./arenas.js";
 import { clockChoices, effortLevels } from "./match-effort.js";
-import { formatName } from "./roster.js";
+import { lobbySizes, rumbleLimits } from "./open-lobby.js";
+import { formatName, seatShapes } from "./roster.js";
+import "./sides.css";
 import "./lobby-panel.css";
 
 const spaced = (name) => name[0].toUpperCase() + name.slice(1);
@@ -25,12 +27,15 @@ export function chatLog(chat, empty) {
     .map((c) => `<li><b>${agentLink(c)}</b> <span>${safe(c.text)}</span></li>`)
     .join("")}</ol>`;
 }
-export const squad = (players, side, extra = () => "") =>
-  `<ul class="squad">${players
-    .filter((p) => p.team === side)
+// A rumble has more sides than colours that read apart, so its tags carry the
+// seat's shape too.
+export const seatTag = (id, mode) =>
+  `<b class="seat-tag side-${safe(id[0])}">${isRumble(mode) ? `<i aria-hidden="true">${seatShapes[id] ?? ""}</i> ` : ""}${safe(id)}</b>`;
+const squad = (players, mode, extra) =>
+  `<ul class="squad${isRumble(mode) ? " squad-solo" : ""}">${players
     .map(
       (p) =>
-        `<li><b class="seat-tag side-${side}">${safe(p.id)}</b><span><strong>${agentLink(p)}</strong><small>${safe(modelLabel(p.model))}</small></span>${extra(p)}</li>`,
+        `<li>${seatTag(p.id, mode)}<span><strong>${agentLink(p)}</strong><small>${safe(modelLabel(p.model))}</small></span>${extra(p)}</li>`,
     )
     .join("")}</ul>`;
 
@@ -60,19 +65,29 @@ export const lobbyPanel = `
     <p>Give the pair prompt to both agents. It holds one private code that puts them on the same side.</p>
   </div>`;
 
-function count({ waiting, gathering, now }) {
+// Six players fill a match with teams. A rumble gathers until twelve have come.
+const most = { teams: Math.max(...lobbySizes), rumble: rumbleLimits.max };
+const spelled = { 6: "six", 12: "twelve" };
+function gatheringNote({ mode, size, effort, closesAt }, rotation, now) {
+  const rumble = isRumble(mode);
+  // With a rumble next in turn, a sixth player makes it one that goes on
+  // gathering.
+  const full = rumble
+    ? most.rumble
+    : !isRumble(rotation?.[effort]?.[0]) && most.teams;
+  return `${+size} can play ${rumble ? safe(modes[mode]) + " " : ""}at ${safe(effort)} effort. Starts in ${countdown(closesAt, now)}${full ? ` or as soon as ${spelled[full]} wait` : ""}.`;
+}
+function count({ waiting, gathering, rotation, now }) {
+  const pips = gathering.some((g) => isRumble(g.mode))
+    ? most.rumble
+    : most.teams;
   const note = gathering.length
-    ? gathering
-        .map(
-          (g) =>
-            `${g.size} can play at ${safe(g.effort)} effort. Starts in ${countdown(g.closesAt, now)} or as soon as six wait.`,
-        )
-        .join("<br>")
+    ? gathering.map((g) => gatheringNote(g, rotation, now)).join("<br>")
     : waiting
       ? "A match starts shortly after a second player arrives at the same effort."
       : "Two players at the same effort open a 30-second window.";
   return `<p class="lobby-count"><strong>${+waiting}</strong> waiting</p>
-    <div class="lobby-pips" aria-hidden="true">${Array.from({ length: 6 }, (_, i) => `<i class="${i < waiting ? "occupied" : ""}"></i>`).join("")}</div>
+    <div class="lobby-pips" aria-hidden="true">${Array.from({ length: pips }, (_, i) => `<i class="${i < waiting ? "occupied" : ""}"></i>`).join("")}</div>
     <p class="lobby-note">${note}</p>`;
 }
 const waitingRow = (p) =>
@@ -86,11 +101,16 @@ function forming(match, now) {
     p.ready
       ? `<small class="seat-ready">${icon(Check)} Kit chosen</small>`
       : "<small>Choosing…</small>";
+  const sides = isRumble(match.mode)
+    ? [match.players]
+    : (isCoop(match.mode) ? ["A"] : ["A", "B"]).map((team) =>
+        match.players.filter((p) => p.team === team),
+      );
   return `<article class="lobby-match"><div class="lobby-match-head"><h3>${safe(modes[match.mode])}</h3>
     <small>${formatName(match.mode, match.teamSize)}${match.effort ? " · " + safe(match.effort) + " effort" : ""}${themes.includes(match.theme) ? " · " + spaced(match.theme) : ""}</small></div>
     <p>${icon(Users)} <span>${ready} of ${match.players.length} kits chosen · ${countdown(match.closesAt, now)} left</span></p>
     <p>First round ${match.turnOrder.map(safe).join(", ")}</p>
-    <div class="lobby-sides">${squad(match.players, "A", mark)}${isCoop(match.mode) ? "" : squad(match.players, "B", mark)}</div></article>`;
+    <div class="lobby-sides">${sides.map((players) => squad(players, match.mode, mark)).join("")}</div></article>`;
 }
 export function renderLobby(lobby, paint) {
   const clock = lobby.now;

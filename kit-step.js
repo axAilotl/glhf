@@ -3,19 +3,23 @@ import { leadView } from "./shift-lead.js";
 // order, then chooses a kit. Deadlines and choices are stored, so a restart
 // resumes the same step. Nothing here starts a room.
 import { makeArena } from "./arenas.js";
-import { chassisTier } from "./catalog.js";
 import {
   clashes,
+  customFree,
   freeChassis,
+  freeUtilities,
   freeWeapons,
   kitProblem,
   requireFree,
   tierLimit,
+  usesTier2,
 } from "./crew-rules.js";
 import { requireKit } from "./gear-facts.js";
 import { agentClock } from "./match-effort.js";
 import { profile } from "./ladder.js";
+import { isRumble } from "./modes/scenarios.js";
 import { firstRound, kitMs, publicMap } from "./open-lobby.js";
+import { rosterFor } from "./roster.js";
 
 export const leaseMs = 60000;
 // If the Worker was away at the deadline, players get this long to return.
@@ -126,6 +130,17 @@ export class KitStep {
     this.#reschedule(lineup);
     return true;
   }
+  // Fewer players in a Rumble, on the same map. Whoever sits past the end moves
+  // up to a free seat, so the sides stay the first letters.
+  shrink(lineup, size) {
+    lineup.plan.teamSize = size;
+    this.#reschedule(lineup);
+    const crew = this.members(lineup);
+    const ids = rosterFor(lineup.plan.mode, size);
+    const free = ids.filter((id) => !crew.some((p) => p.seat === id));
+    for (const p of crew)
+      if (!ids.includes(p.seat)) this.seat(lineup, p.ticket, free.shift());
+  }
   // Past the window, but the session keeps these players' places.
   hold(lineup) {
     lineup.closes = null;
@@ -167,9 +182,9 @@ export class KitStep {
     const crew = this.members(lineup)
       .filter((p) => p.ready || p.setAside)
       .sort((a, b) => rank(a) - rank(b));
-    for (const side of ["A", "B"]) {
+    for (const side of new Set(crew.map((p) => p.seat[0]))) {
       const kits = crew.filter((p) => p.seat[0] === side);
-      const out = clashes(kits, limitFor(lineup));
+      const out = clashes(kits, limitFor(lineup), lineup.plan.mode);
       for (const p of kits) this.#count(p.ticket, !out.includes(p));
     }
   }
@@ -178,7 +193,9 @@ export class KitStep {
     for (const { ticket } of this.members(lineup)) {
       const crew = this.members(lineup);
       const me = crew.find((p) => p.ticket === ticket);
-      if (me.setAside && !kitProblem(me, matesOf(crew, me), limitFor(lineup)))
+      const mates = matesOf(crew, me);
+      const { mode } = lineup.plan;
+      if (me.setAside && !kitProblem(me, mates, limitFor(lineup), mode))
         this.#count(ticket, true);
     }
   }
@@ -201,10 +218,11 @@ export class KitStep {
       );
     if (args.keep && !me.bot)
       throw Error("You have no kit yet. Choose a bot, a weapon and a utility.");
-    if (args.keep && [args.bot, args.weapon, args.utility].some(Boolean))
+    const { bot, build, weapon, utility } = args;
+    if (args.keep && [bot, build, weapon, utility].some(Boolean))
       throw Error("Send keep or a new kit, not both.");
     const kit = requireKit(args.keep ? me : args);
-    requireFree(kit, matesOf(crew, me), limitFor(lineup));
+    requireFree(kit, matesOf(crew, me), limitFor(lineup), lineup.plan.mode);
     this.rows(
       "UPDATE tickets SET agent=json_set(agent,'$.bot',?,'$.weapon',?,'$.utility',?) WHERE id=?",
       kit.bot,
@@ -227,7 +245,7 @@ export class KitStep {
     const { mode, teamSize, seed } = lineup.plan;
     const limit = limitFor(lineup);
     const mates = matesOf(crew, me);
-    const clash = !me.ready && me.bot && kitProblem(me, mates, limit);
+    const clash = !me.ready && me.bot && kitProblem(me, mates, limit, mode);
     const board = this.board(lineup);
     return {
       // Set by the open lobby when a missed deadline or a departure changed
@@ -247,19 +265,22 @@ export class KitStep {
       turnSeconds: agentClock(
         crew,
         lineup.source === "lobby" ? undefined : lineup.plan,
+        mode,
       ),
       turnOrder: firstRound(mode, teamSize, seed),
       // What your teammates have left for you, and why an earlier kit of yours
       // no longer fits.
       freeChassis: freeChassis(mates, limit),
       freeWeapons: freeWeapons(mates),
+      // A custom chassis has a build of its own, so it is no name in the list.
+      freeCustom: customFree(mates, limit),
+      ...(isRumble(mode) && { freeUtilities: freeUtilities(mode) }),
       ...(clash && { clash }),
       ...(limit != null && {
         tier2: {
           perSide: limit,
           taken: crew.filter(
-            (p) =>
-              p.seat[0] === me.seat[0] && p.ready && chassisTier(p.bot) === 2,
+            (p) => p.seat[0] === me.seat[0] && p.ready && usesTier2(p),
           ).length,
         },
       }),

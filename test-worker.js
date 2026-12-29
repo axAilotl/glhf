@@ -100,33 +100,58 @@ export async function openRoom({ lobby, kits = {}, ...options } = {}) {
     fn(r.state, r);
     await db.put("room", r);
   }
+  // What the MCP client gets, with isError.
+  async function result(who, name, args = {}) {
+    const response = await object.fetch(
+      new Request(
+        `http://glhf.test/mcp/arena/${ctx.id.name}/${room.keys[who]}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name, arguments: args },
+          }),
+        },
+      ),
+    );
+    return (await response.json()).result;
+  }
   return {
+    result,
     entries: () => ctx.entries,
     read: () => db.get("room"),
     edit,
-    async send(who, name, args = {}) {
-      const response = await object.fetch(
-        new Request(
-          `http://glhf.test/mcp/arena/${ctx.id.name}/${room.keys[who]}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              jsonrpc: "2.0",
-              id: 1,
-              method: "tools/call",
-              params: { name, arguments: args },
-            }),
-          },
-        ),
-      );
-      const { result } = await response.json();
-      return JSON.parse(result.content[0].text);
+    async send(who, name, args) {
+      const { content } = await result(who, name, args);
+      return JSON.parse(content[0].text);
     },
     // Ends the open turn on its clock, with nobody calling.
     async expire() {
       await edit((_, r) => (r.deadline = Date.now() - 1));
       await object.alarm();
+    },
+  };
+}
+
+// One private room as the page reaches it: a POST per request, by seat key. The
+// first request makes the room.
+export function openPage() {
+  const db = storage();
+  const id = "0".repeat(32);
+  const object = new MatchRoom(context(id, db), { DIRECTOR_LIMIT: refuse });
+  return {
+    read: () => db.get("room"),
+    async request(body, key) {
+      const response = await object.fetch(
+        new Request("http://glhf.test/arena" + (key ? `/${id}/${key}` : ""), {
+          method: "POST",
+          body: JSON.stringify(body),
+        }),
+      );
+      return { status: response.status, data: await response.json() };
     },
   };
 }

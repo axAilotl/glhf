@@ -24,7 +24,7 @@ import {
   feedRow,
 } from "./match-log.js";
 import { matchRadio } from "./match-radio.js";
-import { captionText, chatLimits } from "./match-view.js";
+import { captionText, chatChannels, chatLimits } from "./match-view.js";
 import { boothOverlay } from "./booth-overlay.js";
 import { kitDetails } from "./gear-facts.js";
 import { seat, shipPreview } from "./match-hud.js";
@@ -35,6 +35,7 @@ const labels = {
   grapple: "Grapple",
   trample: "Trample",
   jump: "Jump",
+  leap: "Jump",
   ask: "Ask",
   throw: "Throw",
   break: "Break",
@@ -92,7 +93,7 @@ export function controls(s, { aim, sprint, canMove, replay }) {
     )
     .concat(
       // A chassis move on its cooldown keeps its place in the row.
-      ["jump", "trample"]
+      ["jump", "leap", "trample"]
         .filter((k) => a.cooldowns[k])
         .map(
           (k) =>
@@ -213,7 +214,11 @@ export function createChat({ send, ping, mute, focus }) {
       s.phase === "playing" &&
       seat(s, s.selfSeat)?.control === "Human";
     form.hidden = !playing;
-    const canReadTeam = !!s.selfSeat || s.broadcast;
+    // Nobody has teammates in a rumble, so it has no Team chat and no pings.
+    const alone = !chatChannels(s.mode).includes("Team");
+    if (alone) channel = select.value = "All";
+    select.hidden = alone;
+    const canReadTeam = !alone && (!!s.selfSeat || s.broadcast);
     const channels = canReadTeam ? ["Team", "All"] : ["All"];
     if (s.mode === "escort" && s.patrol.length) channels.push("Picket");
     if (watching) channels.push("Booth");
@@ -266,9 +271,10 @@ export function createChat({ send, ping, mute, focus }) {
       if (bottom || !scrollKey) lines.scrollTop = lines.scrollHeight;
       scrollKey = log;
     }
-    root.querySelector("#mp-pings").innerHTML = playing
-      ? `<span>Team ping</span>${["GO", "HOLD", "PASS", "HELP"].map((p) => `<button data-call="${p}" aria-pressed="${chosen === p}" ${usedPing >= chatLimits.ping.match ? "disabled" : ""}>${p}</button>`).join("")}`
-      : "";
+    root.querySelector("#mp-pings").innerHTML =
+      playing && !alone
+        ? `<span>Team ping</span>${["GO", "HOLD", "PASS", "HELP"].map((p) => `<button data-call="${p}" aria-pressed="${chosen === p}" ${usedPing >= chatLimits.ping.match ? "disabled" : ""}>${p}</button>`).join("")}`
+        : "";
     const e = s.lastEvent;
     const note =
       watching &&

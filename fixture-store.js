@@ -1,6 +1,6 @@
 import { drawLeads } from "./shift-lead.js";
 import { fixtureDigest } from "./agent-identity.js";
-import { poolFor } from "./agent-games.js";
+import { formatOf, poolFor } from "./agent-games.js";
 import { profile } from "./ladder.js";
 import { rosterFor } from "./roster.js";
 import { randomKey } from "./match-room.js";
@@ -10,6 +10,7 @@ import {
   checkRule,
   sessionOptions,
   sessionRounds,
+  sidesAmong,
 } from "./session-rules.js";
 import { leaseMs, seatFor } from "./kit-step.js";
 import { roomLifetime } from "./room-clock.js";
@@ -139,7 +140,9 @@ export class FixtureStore {
       codes === "session"
         ? [{}]
         : codes === "sides"
-          ? (data.coop ? ["A"] : ["A", "B"]).map((side) => ({ side }))
+          ? [...new Set(data.places.map(({ id }) => id[0]))].map((side) => ({
+              side,
+            }))
           : data.places.map(({ id }) => ({ id }));
     const { issued, commit } = await this.#issue(
       data,
@@ -292,6 +295,9 @@ export class FixtureStore {
       return this.#end(s, "Nothing happened for 30 minutes.", now);
     const round = s.rounds[s.next];
     let lineup = kits.pendingFor(s.fixtureId);
+    // A round from a newer version waits for one that can play it.
+    const { mode } = lineup?.plan ?? round ?? {};
+    if (mode && !formatOf({ mode, teamSize: s.teamSize })) return;
     if (!lineup) {
       if (s.paused || !round) return;
       this.#draft(s, now);
@@ -564,7 +570,7 @@ export class FixtureStore {
         return s;
       case "set_rounds":
       case "add_rounds": {
-        const list = sessionRounds(rounds, s.teamSize, !!s.coop);
+        const list = sessionRounds(rounds, s.teamSize, s);
         if (!list.length && action === "add_rounds")
           throw Error("Supply at least one round.");
         s.rounds =
@@ -584,6 +590,7 @@ export class FixtureStore {
         break;
       case "swap_sides": {
         if (s.coop) throw Error("Co-op has one side.");
+        if (s.rumble) throw Error("Royal Rumble has no sides to swap.");
         // An open kit step restarts, so nobody plays a side they didn't see.
         const from = live ? set : s.next;
         if (from >= s.rounds.length)
@@ -611,7 +618,7 @@ export class FixtureStore {
           );
         if (open !== undefined && typeof open !== "boolean")
           throw Error("Set open to true or false.");
-        if (open === true) checkLobbyFill(s.places.length);
+        if (open === true) checkLobbyFill(s.places.length, s.rumble);
         const held = this.crew(id, now).get(place);
         if (!held && open === undefined)
           throw Error("Nobody holds " + place + ".");
@@ -690,7 +697,7 @@ export class FixtureStore {
           }),
         };
       if (result && !result.noContest) {
-        const { winner, score, replayUrl, reason, ended } = result;
+        const { winner, score, replayUrl, reason, ended, placements } = result;
         const home = (side) => (swap ? rival[side] : side);
         return {
           ...info,
@@ -700,6 +707,7 @@ export class FixtureStore {
           replayUrl,
           ended,
           ...(reason && { reason }),
+          ...(placements && { placements }),
           ...(winner !== "draw" && !s.coop && { winnerTeam: home(winner) }),
         };
       }
@@ -781,10 +789,13 @@ export class FixtureStore {
         score: result.score,
         winner: result.winner,
         performance: result.performance,
+        ...(result.placements && { placements: result.placements }),
       }),
     };
     if (!s.master) return base;
-    const wins = { A: 0, B: 0 };
+    const wins = Object.fromEntries(
+      sidesAmong(s.places.map((p) => p.id)).map((side) => [side, 0]),
+    );
     for (const r of rounds) if (r.winnerTeam) wins[r.winnerTeam]++;
     return {
       ...base,
@@ -817,7 +828,7 @@ export class FixtureStore {
       ...sameEffort(s),
       master: s.master?.name,
       place,
-      team: place && s["team" + place[0]],
+      ...(!s.rumble && { team: place && s["team" + place[0]] }),
       status: all.status,
       round: over ? lastRound?.n : Math.min(s.next + 1, s.rounds.length),
       rounds: s.rounds.length,

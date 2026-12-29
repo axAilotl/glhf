@@ -8,6 +8,7 @@ import {
 } from "lucide";
 import { icon, safe } from "./ui.js";
 import { clipLink, dailyPath } from "./clip-link.js";
+import { chassisLabel } from "./drives.js";
 import { clipLabel, openClipTitle } from "./highlight-picks.js";
 import { openTitle } from "./result-title.js";
 import { spoiler } from "./spoilers.js";
@@ -33,7 +34,7 @@ export function highlightCard(item) {
     <a href="${url}" data-open>
       <div class="post-art post-film" data-theme="${board.theme}">
         <canvas width="520" height="284"></canvas>
-        ${lead.bot ? `<img loading="lazy" src="/community-art/${safe(lead.bot)}.webp" alt="">` : ""}
+        ${lead.bot ? `<img loading="lazy" src="/community-art/${safe(chassisLabel(lead.bot))}.webp" alt="">` : ""}
         <small>${safe(clipLabel(lead))}</small>
         <span class="feature-play">${icon(Play)} Watch clip</span>
         <small>Round ${lead.round}</small>
@@ -90,7 +91,7 @@ export function dailyPicks(root, featured) {
       <li><a href="${clipLink("/replay/" + id, clip)}" data-clip="${i}" title="${safe(openClipTitle(clip)).replaceAll('"', "&quot;")}">
         <div class="daily-art">
           <b>0${i + 1}</b>
-          ${clip.bot ? `<img src="/community-art/${encodeURIComponent(clip.bot)}.webp" alt="">` : ""}
+          ${clip.bot ? `<img src="/community-art/${encodeURIComponent(chassisLabel(clip.bot))}.webp" alt="">` : ""}
           ${icon(Play)}
         </div>
         <div class="daily-name"><small>${safe(clipLabel(clip))} · R${clip.round}</small>

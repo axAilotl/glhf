@@ -28,7 +28,7 @@ const missionMoved = (before, after) =>
 const pushes = new Set(["Contact", "Assist", "Point clear", "Fall"]);
 const unseen = new Set(["Timeout", "Dud", "Quiet"]);
 // The moments a step is remembered for, before any other effect in it.
-const peaks = ["ko", "deliver", "score"];
+const peaks = ["ko", "closed", "deliver", "score"];
 
 // `size` runs from 0 for nothing to 3, `play` names it as the booth does,
 // `landed` says whether it changed anything and `at` is when, in the time of
@@ -38,6 +38,7 @@ export function landing(before, after, step = matchStep(before, after)) {
   const cue = reactionTo(before, after);
   const landed =
     !!e.disabled?.length ||
+    !!e.closed?.length ||
     scored(before, after) ||
     cargoMoved(before, after) ||
     missionMoved(before, after) ||

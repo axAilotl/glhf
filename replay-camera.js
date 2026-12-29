@@ -86,10 +86,17 @@ export function createReplayCamera(frames, { level, calm = false } = {}) {
     if (entry.shot.kind === "wide") return wide;
     const e = after.lastEvent;
     const { others } = castOf(before, after);
+    // The closing floor takes robots all over the board, on somebody's turn that
+    // is not about them.
+    const lost = before.seats.filter((a) => e.closed?.includes(a.id) && a.pos);
+    if (lost.length && after.phase !== "ended" && !e.disabled?.length) {
+      const marks = lost.map((a) => mark(a.pos, level));
+      return { key: "closed:" + about, kind: "score", marks };
+    }
     // A match that ends, or a round that pays out, on somebody's quiet turn is
     // not about that somebody, unless that is who goes down.
     // The chute that ends a Capture is the play itself.
-    if (!others.length && !e.disabled?.length) {
+    if ((!others.length || e.closed) && !e.disabled?.length) {
       const points = scored(before, after);
       if (after.phase === "ended" && !(after.mode === "ctf" && points))
         return { key: "end", kind: "score", marks: winners(after) };

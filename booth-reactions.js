@@ -7,6 +7,8 @@ import { loosened, scored, sentHome } from "./frame-facts.js";
 import { activeZones, moment } from "./highlight-picks.js";
 import { follows, matchStep } from "./match-pace.js";
 import { presence } from "./modes/zones.js";
+import { lastStanding } from "./rumble-plays.js";
+import { idleTurn, isMate } from "./side-facts.js";
 
 // [size, Hal, Pip]. Size runs from 1 for a glance to 3 for leaving the seat.
 export const cues = {
@@ -15,6 +17,7 @@ export const cues = {
   "Photo finish": [3, "clap", "spin"],
   Capture: [3, "clap", "spin"],
   "All aboard": [3, "clap", "spin"],
+  [lastStanding]: [3, "clap", "spin"],
   Win: [3, "clap", "spin"],
   Draw: [2, "tie", "facepalm"],
   Loss: [2, "appalled", "facepalm"],
@@ -36,11 +39,17 @@ export const cues = {
   "Parcel back": [2, "clap", "cheer"],
   Swap: [2, "appalled", "cheer"],
   "Tag out": [2, "appalled", "cheer"],
+  Elimination: [2, "appalled", "cheer"],
+  "Floor closes": [2, "appalled", "laugh"],
   "Own goal": [2, "appalled", "facepalm"],
   Blast: [2, "appalled", "cheer"],
+  Rocket: [2, "appalled", "cheer"],
+  Spray: [2, "lean", "cheer"],
+  Intercept: [2, "clap", "cheer"],
   Thrown: [2, "appalled", "laugh"],
   Fall: [2, "appalled", "laugh"],
   Slimed: [1, "lean", "laugh"],
+  Slip: [1, "lean", "laugh"],
   Contact: [1, "lean", "perk"],
   Relay: [2, "nod", "cheer"],
   Pickup: [1, "nod", "perk"],
@@ -70,6 +79,9 @@ const tookOver = (before, after, side) =>
       presence(after, z) === side,
   );
 
+// What hits everybody in its way, by the call for it.
+const groupShots = { Treadfefer: "Rocket", Glizzy: "Spray" };
+
 // Everyone a step disabled, and when the blow that did it connects.
 function knockout({ effects, walk }) {
   const blow = effects.find((e) => e.hits?.some((h) => h.out) || e.out);
@@ -84,7 +96,7 @@ export function reactionTo(before, after) {
     return finish(before, after);
   const out = e.disabled ?? [];
   // The patrol can still take somebody out on a turn that nobody played.
-  if (e.timeout && !out.length) return cue("Timeout");
+  if (idleTurn(after) && !out.length) return cue("Timeout");
   const actor = before.seats.find((a) => a.id === e.seat);
   if (!actor || (e.action === "ride" && !out.length)) return;
   const step = matchStep(before, after);
@@ -92,13 +104,15 @@ export function reactionTo(before, after) {
   const found = [];
   const say = (play, at = landed) => found.push(cue(play, at));
 
-  const own = (id) => id[0] === actor.team || id === "D" + actor.id;
+  const own = (id) =>
+    isMate(before.seats, id, actor.team) || id === "D" + actor.id;
   const [score, category] = moment(after, before) ?? [];
   if (category === "Boarding" && after.aboard === 4) say("All aboard");
   else if (category === "Tag out") {
     if (out.every(own)) say("Own goal", knockout(step));
     else say(out.length > 1 ? "Wipeout" : "Tag out", knockout(step));
-  } else if (category === "Carrier down") say(category, knockout(step));
+  } else if (category === "Carrier down" || category === "Elimination")
+    say(category, knockout(step));
   // The first point of a match is a lead change too, and a smaller one.
   else if (category === "Lead change") say(score > 80 ? category : "Point");
   else if (category === "Contact")
@@ -120,8 +134,20 @@ export function reactionTo(before, after) {
       blasts[0].wait,
     );
   }
+  // One hit from these is like any other. A whole group is a play.
+  const [shot] = step.effects;
+  if (shot?.hits?.length > 1 && groupShots[shot.kind])
+    say(groupShots[shot.kind], hitsAt(shot));
+  const stopped = step.effects.find((x) => x.kind === "intercept");
+  if (stopped) say("Intercept", hitsAt(stopped));
+  if (e.closed) {
+    const closed = step.effects.find((x) => x.kind === "closed");
+    say("Floor closes", closed ? hitsAt(closed) : landed);
+  }
   const fall = step.effects.find((x) => x.kind === "fall");
   if (fall) say("Fall", hitsAt(fall));
+  const slip = step.effects.find((x) => x.kind === "slip");
+  if (slip) say("Slip", hitsAt(slip));
   const hurt = step.effects.find(
     (x) => x.hits?.length || x.kind === "burn" || x.kind === "bump",
   );
@@ -130,11 +156,16 @@ export function reactionTo(before, after) {
   return found.reduce((a, b) => (b.size > (a?.size ?? 0) ? b : a), undefined);
 }
 
+const finishes = [
+  "Upset",
+  "Photo finish",
+  "Capture",
+  "Last stand",
+  lastStanding,
+];
 function finish(before, after) {
   const [, category] = moment(after, before) ?? [];
-  const play = ["Upset", "Photo finish", "Capture", "Last stand"].includes(
-    category,
-  )
+  const play = finishes.includes(category)
     ? category
     : after.winner === "draw"
       ? "Draw"

@@ -76,7 +76,7 @@ function enamel(color) {
 }
 
 // Armor cross sections run from the back of the machine to the front.
-function shell(parent, color, x, y, z, width, profile, bevel = 0.027) {
+export function shell(parent, color, x, y, z, width, profile, bevel = 0.027) {
   const geometry = cached([width, profile, bevel].join(), () => {
     const shape = new T.Shape(
       profile.map(([depth, h]) => new T.Vector2(depth, h)),
@@ -358,7 +358,8 @@ function flank(g, j) {
   for (let i = -2; i <= 2; i++)
     box(body, ink, 0, 0.749, i * 0.114 - 0.116, 0.375, 0.027, 0.065);
 }
-function strut(g, j) {
+// A piston leg with a plated foot, from a hip 1.165 off the floor.
+export function strut(g, j) {
   const hip = group(g, j * 0.622, 1.165);
   hip.rotation.z = 0.124 * j;
   cyl(hip, metal, 0, -0.163, 0, 0.189, 0.418);
@@ -406,6 +407,14 @@ function strut(g, j) {
     box(foot, edge, i * 0.274, 0.031, 0.617, 0.149, 0.049, 0.236);
   }
   return { hip, foot, j };
+}
+
+export function march(legs, step) {
+  for (const { hip, foot, j } of legs) {
+    hip.rotation.x = -j * step * 0.325;
+    hip.position.y = 1.165 + Math.max(0, j * step) * 0.252;
+    foot.rotation.x = -hip.rotation.x;
+  }
 }
 
 function arm(g, j) {
@@ -547,11 +556,7 @@ export function stampede(root, item, tool) {
   const socket = mount(body, item, tool);
   root.userData.stride = (t) => {
     const step = Math.sin(t * 2 * Math.PI);
-    for (const { hip, foot, j } of legs) {
-      hip.rotation.x = -j * step * 0.325;
-      hip.position.y = 1.165 + Math.max(0, j * step) * 0.252;
-      foot.rotation.x = -hip.rotation.x;
-    }
+    march(legs, step);
     body.rotation.y = step * 0.072;
     body.position.y = 1.161 - Math.abs(step) * 0.071;
     pivot.rotation.x = step * 0.152;

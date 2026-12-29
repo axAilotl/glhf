@@ -2,6 +2,7 @@ import { operationGoals, operationBrief } from "./modes/brief.js";
 import {
   chuteName,
   isCoop,
+  isRumble,
   isScenario,
   parcelName,
 } from "./modes/scenarios.js";
@@ -10,16 +11,24 @@ import {
 // Nothing here picks a target or a play. The server's current options remain
 // authoritative after every accepted step.
 import { CONNECTORS, atFloor, canRide, floorOf, has, same } from "./board.js";
-import { sizeOf } from "./drives.js";
+import { chassisOf, isCustom } from "./drives.js";
 import { drive, linkAt, BELT_RIDE } from "./ground.js";
 import { arenaGraph, flood, tileIndex, tilePoint } from "./board-size.js";
 import { returnTiles } from "./match-return.js";
 import { occupied, unitAt } from "./match-world.js";
+import { closing, insideArea, stageOf } from "./modes/rumble.js";
+import { flightGate } from "./modes/operations.js";
 import { zoneStatus } from "./modes/zones.js";
 import { actionEffects } from "./action-effects.js";
 import { crateHP, gearFacts } from "./gear-facts.js";
-import { kitStats, weaponReadyNextTurn } from "./match-kit.js";
-import { incoming } from "./blast.js";
+import { isRolled, slipTiles } from "./catalog.js";
+import {
+  charges,
+  chargesLeft,
+  kitStats,
+  weaponReadyNextTurn,
+} from "./match-kit.js";
+import { greaseTiles, incoming, patchTiles } from "./blast.js";
 import { adjacent, line, lineEndText } from "./escort.js";
 import { noCarries, remainingWalk, returnRound } from "./modes/ctf.js";
 import {
@@ -100,7 +109,17 @@ function escortBrief(s, me, objectives) {
   };
 }
 
-function goals(s, me) {
+// What a seat may know of a match. Hidden flight gates stay out, and a team that
+// has read the departures board knows the gate it read.
+export function seatSight(s, team) {
+  if (!s.flightPlan) return s;
+  const { flightPlan, ...rest } = s;
+  const gate = flightGate(s, team) ?? null;
+  return { ...rest, mission: { ...s.mission, gate } };
+}
+
+// Every objective of the mode for one seat, with the tiles it covers.
+export function goals(s, me) {
   if (isScenario(s.mode)) return operationGoals(s, me.team);
   const b = s.board;
   if (s.mode === "hill" || s.mode === "dom")
@@ -219,6 +238,7 @@ function diagrams(s, me, targets) {
   for (const [team, ramps] of Object.entries(s.board.teamRamps ?? {}))
     for (const p of ramps)
       mark([p, atFloor(p, 1)], team === me.team ? "T" : "t");
+  mark(greaseTiles(s), "&");
   mark(
     s.fires.map((f) => f.at),
     "!",
@@ -273,11 +293,12 @@ function routeHints(me, routes) {
     hints[key] = r;
   }
   const { route, sprintRoute } = hints;
-  const hint = ({ to, steps, stop, cost, wouldDisable }) => ({
+  const hint = ({ to, steps, stop, cost, slip, wouldDisable }) => ({
     to,
     steps,
     stop,
     cost,
+    ...(slip && { slip }),
     wouldDisable,
   });
   return {
@@ -352,20 +373,29 @@ function joinGuide(s, me, routes, objective) {
     Object.assign(objective, routeHints(me, [reach]), { routeJoins: true });
 }
 
-function walking(s, me, routes) {
-  if (!me.pos || !me.hp) return () => ({});
-  const b = { ...s.board, crates: s.crates, gateOpen: s.mission?.gateOpen };
+// The walk that is left to a set of tiles from every tile one robot can stand
+// on, as the ground is now. `units` are in its way, and `ground` replaces what
+// the board has. Someone who only plans ahead can leave either out.
+export function approach(
+  s,
+  me,
+  { units = occupied(s).filter((a) => a !== me), ground } = {},
+) {
+  const b = {
+    ...s.board,
+    crates: s.crates,
+    gateOpen: s.mission?.gateOpen,
+    ...ground,
+  };
   const graph = arenaGraph(
     b,
     me.bot,
-    occupied(s)
-      .filter((a) => a !== me)
-      .map((u) => u.pos),
+    units.map((u) => u.pos),
     me.team,
   );
   const toward = (goals) => flood(graph, goals, undefined, true);
   const origin = tileIndex(b, me.pos);
-  return ({ tiles }, compare = false) => {
+  return (tiles) => {
     // Occupied destinations, including a worker or a flag carrier, can
     // only be approached. Don't trace a path through another unit.
     const goals = tiles.map((p) => tileIndex(b, p));
@@ -385,12 +415,23 @@ function walking(s, me, routes) {
         )
           next.push(i);
       }
-      const approach = toward(next);
-      if (approach.dist[origin] >= 0) {
-        search = approach;
+      const beside = toward(next);
+      if (beside.dist[origin] >= 0) {
+        search = beside;
         adjacent = true;
       }
     }
+    return { ...search, adjacent };
+  };
+}
+
+function walking(s, me, routes) {
+  if (!me.pos || !me.hp) return () => ({});
+  const b = s.board;
+  const reach = approach(s, me);
+  const origin = tileIndex(b, me.pos);
+  return ({ tiles }, compare = false) => {
+    const search = reach(tiles);
     const comparison = compare
       ? {
           remainingByRoute: routes.map((r) => {
@@ -428,7 +469,7 @@ function walking(s, me, routes) {
       : {};
     return {
       walk: steps,
-      ...(adjacent ? { toAdjacent: true } : {}),
+      ...(search.adjacent ? { toAdjacent: true } : {}),
       ...link,
       ...comparison,
       ...routeHints(me, onWay),
@@ -450,6 +491,30 @@ function supplies(s) {
   );
 }
 
+// The last round each thing on the floor counts in, with all its tiles.
+function byLastRound(s, rows, tilesOf) {
+  const last = new Map();
+  for (const row of rows) {
+    const round = s.round + row.remaining - 1;
+    last.set(round, [...(last.get(round) ?? []), ...tilesOf(row)]);
+  }
+  return [...last];
+}
+// Ground outside the area of a rumble, as [left, top, right, bottom] of what
+// stays open, both ends included, on both floors. Whoever stands outside as a
+// round closes from then on is knocked out.
+function closedGround(s, me) {
+  if (!isRumble(s.mode)) return [];
+  const { board, round } = s;
+  const now = board.schedule[stageOf(board, round)];
+  return [now.start > 1 && now, closing(s)].filter(Boolean).map((stage) => ({
+    kind: "closing area",
+    fromRoundClose: stage.start,
+    knocksOut: true,
+    outside: stage.keep,
+    ...(me.pos && !insideArea(board, stage.start, me.pos) && { you: true }),
+  }));
+}
 // Every tile that will cost HP, whoever or whatever stands on it now.
 function hazards(s, me) {
   const shells = incoming(s.board, s.marks, s.round).map(
@@ -465,41 +530,62 @@ function hazards(s, me) {
   );
   const here = ({ tiles, around }) =>
     me.pos && has([...tiles, ...(around?.tiles ?? [])], me.pos);
-  const fires = new Map();
-  for (const { at, remaining } of s.fires) {
-    const last = s.round + remaining - 1;
-    fires.set(last, [...(fires.get(last) ?? []), at]);
-  }
-  return [
+  const fires = byLastRound(s, s.fires, ({ at }) => [at]);
+  const slick = byLastRound(s, s.grease ?? [], ({ at }) =>
+    patchTiles(s.board, at),
+  );
+  const onTiles = [
     ...shells,
-    ...[...fires].map(([burnsThroughRound, tiles]) => ({
+    ...fires.map(([burnsThroughRound, tiles]) => ({
       kind: "fire",
       burnsThroughRound,
       damage: 1,
       tiles,
     })),
-  ].map((h) => (here(h) ? { ...h, you: true } : h));
+    // Whoever it catches also slips. The direction is rolled then.
+    ...slick.map(([lastsThroughRound, tiles]) => ({
+      kind: "grease",
+      lastsThroughRound,
+      damage: kitStats["Grease Gun"].damage,
+      slipTiles,
+      tiles: tiles.filter((p, i) => tiles.findIndex((q) => same(p, q)) === i),
+    })),
+  ];
+  return [
+    ...onTiles.map((h) => (here(h) ? { ...h, you: true } : h)),
+    ...closedGround(s, me),
+  ];
 }
 
 // Public for every seat. An absent entry means none or not applicable.
 function status(a, round) {
   return {
     ...(a.maxAmmo && { ammo: a.ammo }),
-    ...(a.utility === "Jetpack" && { charges: a.jetCharges }),
-    ...(a.bot === "Reboot" && { special: a.resetReady }),
+    ...(charges[a.utility] && { charges: chargesLeft(a, a.utility) }),
+    ...(chassisOf(a.bot).special === "special" && { special: a.resetReady }),
     ...(Object.keys(a.cooldowns).length && { cooldowns: a.cooldowns }),
     ...(a.shield && { shield: a.shield, shieldHP: a.shieldHP }),
+    ...(a.guard && { pointDefense: a.guard }),
+    ...(a.boost && { movesWaiting: a.boost }),
     ...(a.stun && { stun: a.stun }),
     ...(a.burned === round && { burnedThisRound: true }),
+    ...(a.slipped === round && { greasedThisRound: true }),
     ...(a.flag && { flag: a.flag }),
     ...(a.parcel && { parcel: true }),
     ...(a.carry && { carrying: a.carry.id }),
     ...(a.boxes && { boxes: a.boxes }),
+    // Royal Rumble only. Times knocked out break a tie on points.
+    ...(a.redeploys != null && { redeploys: a.redeploys }),
+    ...(a.knockouts && { knockouts: a.knockouts }),
+    ...(a.out && { out: true }),
+    ...(a.place != null && { place: a.place }),
   };
 }
-const kit = ({ bot, weapon, utility }) => ({
+// The walk of a stock chassis is in the guide. A custom one shows its own.
+const kit = ({ bot, weapon, utility, maxMoves }) => ({
   bot,
-  size: sizeOf[bot],
+  size: chassisOf(bot).size,
+  ...(isCustom(bot) && { walk: maxMoves }),
   weapon,
   utility,
 });
@@ -510,6 +596,7 @@ const reach = (a) => {
   const { shape } = gearFacts[a.weapon];
   return {
     damage: kitStats[a.weapon].damage,
+    ...(isRolled(a.weapon) && { leastDamage: 1 }),
     range: kitStats[a.weapon].range,
     ...(shape && { shape }),
     readyNextTurn: weaponReadyNextTurn(a),
@@ -573,7 +660,7 @@ export function fieldGuide(
       : isScenario(s.mode)
         ? operationBrief(s, me)
         : { goal: rules[s.mode] }),
-    ...(["hill", "dom"].includes(s.mode) && { scoreIfClosedNow }),
+    ...(["hill", "dom", "rumble"].includes(s.mode) && { scoreIfClosedNow }),
     ...(s.mode === "dom" && { domination: domination(s) }),
     ...(objectives.some((g) => g.climbAt) && {
       floorRule:
@@ -609,7 +696,9 @@ export function fieldGuide(
       })),
     // Boards without this list bring robots back on their home pads.
     ...(s.board.returns && {
-      returns: { A: returnTiles(s, "A"), B: returnTiles(s, "B") },
+      returns: Object.fromEntries(
+        Object.keys(s.score).map((team) => [team, returnTiles(s, team)]),
+      ),
     }),
     ...(s.doubles.length && {
       decoys: s.doubles.map(({ id, owner, pos, hp, steps }) => ({
@@ -641,7 +730,9 @@ export function fieldGuide(
       "x east from 0, y south from 0. @ you + ally X rival o decoy " +
       (isCoop(s.mode) ? "W worker P picketer C Chaser " : "") +
       (s.mode === "drill" ? "= fence | locked gate " : "") +
-      "* objective # wall ~ gap % crate $ supply ! fire M Mortar mark m rest of its blast E elevator R ramp S stairs L ladder. Lowercase connectors are closed to your chassis." +
+      "* objective # wall ~ gap % crate $ supply ! fire " +
+      (s.grease?.length ? "& grease " : "") +
+      "M Mortar mark m rest of its blast E elevator R ramp S stairs L ladder. Lowercase connectors are closed to your chassis." +
       groundKey(s.board),
     ...diagrams(s, me, targets),
   };

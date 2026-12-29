@@ -4,6 +4,7 @@ import { announce, deepseek } from "./broadcast-ai.js";
 import { scriptParcelSegment } from "./parcel-ai.js";
 import { scriptStory } from "./story-ai.js";
 import { cost, metered } from "./allowance.js";
+import { rollDie, sameDice } from "./dice.js";
 import { playEvent } from "./run.js";
 
 // Only this object can call the models. All rooms share its persistent meter.
@@ -99,11 +100,17 @@ export async function playRoomEvent(s, event, env, req) {
   let moment;
   // Validate the input before using budget. Capture facts at the patrol
   // boundary so an invalid action, swap, say or partial move never triggers AI.
-  const normal = playEvent(s, event, (board) => {
-    moment = situation(board, event.action);
-  });
+  const dice = sameDice(rollDie);
+  const normal = playEvent(
+    s,
+    event,
+    (board) => {
+      moment = situation(board, event.action);
+    },
+    dice(),
+  );
   if (!moment) return normal;
-  event.director =
+  const director =
     (await requestDirector(env, req, (d) => d.choose(moment))) ?? localPlan;
-  return playEvent(s, event);
+  return playEvent(s, { ...event, director }, undefined, dice());
 }

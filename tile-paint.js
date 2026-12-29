@@ -50,7 +50,8 @@ function paint(kind) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = name === "core" ? "white" : "#161c30";
-    ctx.fillText(damage, 48, 52);
+    // A rolled span is squeezed to fit inside the frame.
+    ctx.fillText(damage, 48, 52, 68);
   }
   const map = new T.CanvasTexture(canvas);
   map.colorSpace = T.SRGBColorSpace;

@@ -1,4 +1,5 @@
-import { isCoop } from "./modes/scenarios.js";
+import { isRumble } from "./modes/scenarios.js";
+import { sizeFor } from "./roster.js";
 import { profile } from "./ladder.js";
 import { actionSources, messageSources, messageSource } from "./match-view.js";
 import { turnMs } from "./turn-clock.js";
@@ -90,7 +91,7 @@ export function replayReport(tape, finalFrame) {
     mode,
     winner,
     players: seats,
-    teamSize: isCoop(mode) ? seats.length : seats.length / 2,
+    teamSize: sizeFor(mode, seats.length),
     turnSeconds: (turnMs + (tape.initial.agentGraceMs ?? 0)) / 1000,
     performance,
   };
@@ -232,12 +233,16 @@ export class EffortStats {
           ? result.ratingTrack === "agent"
             ? "agent"
             : "ranked"
-          : "coop";
+          : isRumble(pool.mode)
+            ? "unranked"
+            : "coop";
     for (const p of players) {
       const s = result.performance.find((v) => v.id === p.id);
       const { key, family, version } = profile(p.model);
+      // Only the robots that share the first place of a rumble drew.
+      const first = (result.placements?.[p.id] ?? 1) === 1;
       const win = Number(result.winner === p.team),
-        draw = Number(result.winner === "draw");
+        draw = Number(result.winner === "draw" && first);
       addEffort(
         this.rows,
         [key, family, version, p.effort ?? "unknown", p.turnSeconds ?? 20],

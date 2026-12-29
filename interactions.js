@@ -1,12 +1,23 @@
 import { hit, shove, toss } from "./units.js";
 import { gadget, gadgetNames } from "./gadgets.js";
-import { kitStats } from "./catalog.js";
+import { boostMoves, isFullTurn, kitStats } from "./catalog.js";
+import { isRadial } from "./match-area.js";
 import { clearLine } from "./patrol.js";
 import { same, terrain, distance } from "./board.js";
 import { fly } from "./mobility.js";
 export { walkable } from "./mobility.js";
 function visible(s, p, limit) {
   return !!p && distance(s.pos, p) <= limit && clearLine(s.pos, p, terrain(s));
+}
+// Weapons that hit one visible picketer or service bot.
+const single = ["Glock", "Boomer", "Slime", "Boinger", "Gauss"];
+// Why the equipped gear would do nothing now, for gear that needs no target.
+export function useless(s) {
+  if (!isFullTurn(s.gear)) return "";
+  if (!s.maxAmmo) return s.weapon + " uses no ammo.";
+  if (s.ammo === s.maxAmmo) return s.weapon + " is fully loaded.";
+  if (s.stepsTaken) return s.gear + " takes a whole round. You have moved.";
+  return "";
 }
 // Reuse the same sight and range checks as interact. The solo state already
 // carries the more involved gadget, landing and forced movement choices.
@@ -79,7 +90,7 @@ function damage(s, hits, gear) {
         : "")
   );
 }
-export function interact(s, action, target) {
+export function interact(s, action, target, roll) {
   const gear = kitStats[s.gear];
   if (action === "shove") return shove(s, target);
   if (action === "throw") return toss(s, target);
@@ -102,7 +113,7 @@ export function interact(s, action, target) {
   if (s.cooldown) throw Error("Arm still recharging.");
   if (gear.ammo && !s.ammo) throw Error("Out of ammo. Find an ammo pack.");
   if (action === "use" && gadgetNames.includes(s.gear)) {
-    const msg = gadget(s, target);
+    const msg = gadget(s, target, roll);
     s.used++;
     if (gear.ammo) s.ammo--;
     s.cooldown = gear.cooldown || 0;
@@ -130,6 +141,18 @@ export function interact(s, action, target) {
     s.shield = 2;
     return "Bubble up! Two rounds of protection.";
   }
+  if (s.gear === "Hyper Capacitor") {
+    s.movesLeft += boostMoves;
+    return "Charged · +" + boostMoves + " moves this round.";
+  }
+  if (s.gear === "Nanoassembler") {
+    const reason = useless(s);
+    if (reason) throw Error(reason);
+    const loaded = s.maxAmmo - s.ammo;
+    s.ammo = s.maxAmmo;
+    s.movesLeft = s.sprintLeft = 0;
+    return "Assembled " + loaded + " ammo. Round over.";
+  }
   if (["Portal", "Jetpack", "Grapple"].includes(s.gear)) return fly(s, target);
   if (s.gear === "Magnet") {
     if (
@@ -141,15 +164,14 @@ export function interact(s, action, target) {
     s.parcel = null;
     return "Magnetic pickup! Head for the dock.";
   }
+  // Gear without a rule here must not pass for a plain shot.
+  if (!isRadial(s.gear) && !single.includes(s.gear))
+    throw Error(s.gear + " does nothing in a mission.");
   const { chosen, available } = selectTarget(
     s,
     [...s.visitors, ...(s.drones ?? []).map((v) => v.pos)],
     gear.range,
     target,
   );
-  return damage(
-    s,
-    ["Chainsword", "Bass"].includes(s.gear) ? available : [chosen],
-    gear,
-  );
+  return damage(s, isRadial(s.gear) ? available : [chosen], gear);
 }

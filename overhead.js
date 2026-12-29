@@ -19,7 +19,7 @@ const plum = 0x7b5cf0,
 const altitude = 0.6;
 
 // A ducted thruster. The flame is scaled from its nozzle down.
-function thruster(parent, x, z, size) {
+export function thruster(parent, x, z, size) {
   const pod = group(parent, x, 0.2, z);
   pod.scale.setScalar(size);
   cyl(pod, ink, 0, 0, 0, 0.36, 0.44);

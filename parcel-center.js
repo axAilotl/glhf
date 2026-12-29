@@ -19,7 +19,9 @@ import {
 } from "lucide";
 import { copyForAgent, lobbyPrompt } from "./agent-invite.js";
 import { matchLink } from "./arena-public.js";
+import { bots } from "./catalog.js";
 import { clipLink } from "./clip-link.js";
+import { chassisLabel } from "./drives.js";
 import { validDay } from "./highlight-index.js";
 import { clipLabel } from "./highlight-picks.js";
 import { effortChoices } from "./lobby-panel.js";
@@ -211,7 +213,7 @@ function showScript(lines, segment, proof = [], beat) {
     ...comms.map(
       (c) => `
       <div class="pc-script-line comm team-${safe(c.team)}">
-        <div class="pc-script-head"><span>${safe(c.name)} (${safe(c.bot)}) · ${c.channel === "All" ? "All chat" : "Team radio"}</span><span>PLAYER</span></div>
+        <div class="pc-script-head"><span>${safe(c.name)} (${safe(chassisLabel(c.bot))}) · ${c.channel === "All" ? "All chat" : "Team radio"}</span><span>PLAYER</span></div>
         <p>“${safe(c.text)}”</p>
       </div>`,
     ),
@@ -245,12 +247,14 @@ function resultLine(seg) {
   return `${seg.teams.A.name} ${seg.teams.A.final}–${seg.teams.B.final} ${seg.teams.B.name}`;
 }
 
+// Every custom chassis shares one portrait.
+const chassisArt = new Set([...bots, "Custom"]);
 function itemCard({ id, mark, tag, headline, note, bot }) {
   return `
     <li>
       <button type="button" class="pc-seg-card" data-item="${safe(id)}">
         <span class="pc-seg-rank">${safe(mark)}</span>
-        <div class="pc-seg-art">${bot ? `<img src="/community-art/${encodeURIComponent(bot)}.webp" alt="" loading="lazy">` : icon(Radio)}</div>
+        <div class="pc-seg-art">${chassisArt.has(chassisLabel(bot)) ? `<img src="/community-art/${encodeURIComponent(chassisLabel(bot))}.webp" alt="" loading="lazy">` : icon(Radio)}</div>
         <div class="pc-seg-info">
           <div class="pc-seg-meta"><span class="pc-seg-tag">${safe(tag)}</span></div>
           <strong>${safe(headline)}</strong>

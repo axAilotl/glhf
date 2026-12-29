@@ -332,11 +332,15 @@
   white-space: nowrap;
   padding: 6px;
 }
-.ticket.sideA {
+.ticket {
+  color: var(--team);
+  background: color-mix(in srgb, var(--team) 12%, white);
+}
+.ticket.side-A {
   color: #184990;
   background: #d6e8ff;
 }
-.ticket.sideB {
+.ticket.side-B {
   color: #a02b09;
   background: #ffe1cc;
 }

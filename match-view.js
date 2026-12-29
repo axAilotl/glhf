@@ -1,6 +1,7 @@
 import { same } from "./board.js";
 import { rejectAgentKey } from "./private-text.js";
 import { inside } from "./board-size.js";
+import { isRumble } from "./modes/scenarios.js";
 
 // Per-channel limits: no per-round quota; bounded by length, rolling burst and
 // per-seat match total so storage and replays stay within upload ceilings.
@@ -11,6 +12,13 @@ export const chatLimits = {
   note: { chars: 180 },
   liveDisplayChars: 160,
 };
+
+// What a robot can send in a mode. In a rumble everybody is their own side, so
+// there is nobody a Team line or a ping could reach. The first one is where a
+// line without a channel goes.
+export const chatChannels = (mode) =>
+  isRumble(mode) ? ["All"] : ["Team", "All", "ping"];
+const noTeam = "Nobody has teammates in Royal Rumble. Send your line to All.";
 
 const fallbackPace = new WeakMap();
 const paceStore = (log, pace) => {
@@ -117,6 +125,14 @@ export function chatStatus(
       retryAfterMs: 0,
       reason: "Unknown chat channel.",
     };
+  if (!chatChannels(s.mode).includes(channel))
+    return {
+      available: false,
+      remaining: 0,
+      burstRemaining: 0,
+      retryAfterMs: 0,
+      reason: noTeam,
+    };
   let used = 0;
   for (const c of log) if (matchesKind(c, id, channel)) used++;
   const remaining = Math.max(0, limit.match - used);
@@ -194,9 +210,12 @@ function isDuplicate(log, s, id, entry) {
 }
 function buildComms(log, s, id, args, seq, opts) {
   const seat = s.seats.find((x) => x.id === id);
-  const { channel = "Team", ping } = args;
+  const { ping } = args,
+    open = chatChannels(s.mode);
+  const { channel = ping == null ? open[0] : "Team" } = args;
   if (s.phase !== "playing" || !seat || !["All", "Team"].includes(channel))
     throw Error("Choose Team or All during play.");
+  if (!open.includes(ping == null ? channel : "ping")) throw Error(noTeam);
   const entry = { seat: id, channel, round: s.round, at: seat.pos, seq };
   if (ping != null) {
     if (args.text != null)

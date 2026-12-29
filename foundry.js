@@ -141,7 +141,7 @@ export function openFoundry(initial, onUse, onShare) {
             <p id="fy-cost"></p>
           </div>
           <div class="fy-tools">${btn("reroll", "Reroll unlocked", Dices)}${btn("preset", "Preset")}</div>
-          ${btn("use", "Use in lobby", ArrowRight, "primary")}
+          ${btn("use", "Use this map", ArrowRight, "primary")}
           <div class="fy-files">
             ${btn("save", "Save", Save)}${btn("share", "Share", Share2)}
             ${btn("import", "Import", Upload)}${btn("export", "Download", Download)}

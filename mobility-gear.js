@@ -15,8 +15,9 @@ import {
 const cobalt = 0x2868df;
 const plum = 0x723bbd;
 
-// Position the thrusters on the back. A handheld throttle replaces the arm item.
-const rigs = {
+// Position the thrusters on the back: height, depth and how far apart. A handheld
+// throttle replaces the arm item. A custom chassis works out its own.
+export const rigs = {
   Dusty: [1.55, -0.69, 0.89],
   Biscuit: [1.84, -0.78, 0.8],
   Tread: [1.71, -0.71, 0.83],
@@ -62,8 +63,7 @@ function jetpack(g, spread) {
   }
 }
 
-export function attachJetpack(root, bot) {
-  const [height, depth, spread] = rigs[bot];
+export function attachJetpack(root, [height, depth, spread]) {
   const pack = group(root, 0, height, depth);
   pack.userData.gear = true;
   jetpack(pack, spread);

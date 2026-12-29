@@ -1,4 +1,5 @@
 import { has } from "./board.js";
+import { cameBack } from "./match-return.js";
 
 // Spawn is the home pads a match starts on. The tiles nearer the objectives
 // where a grand board brings robots back do not count.
@@ -8,7 +9,7 @@ function onPad(s, a) {
     a.id === s.activeSeat &&
     a.hp &&
     !a.stun &&
-    a.movesLeft === a.maxMoves &&
+    a.movesLeft >= a.maxMoves &&
     has(s.board.pads[a.team], a.pos)
   );
 }
@@ -17,7 +18,8 @@ function onPad(s, a) {
 // another player's off-turn accept. A real move or action clears the streak.
 export function recordSpawnTurn(room, event) {
   const s = room.state;
-  if (event.respawn && room.spawnIdle) delete room.spawnIdle[event.respawn];
+  if (room.spawnIdle)
+    for (const id of cameBack(event)) delete room.spawnIdle[id];
   if (["accept", "swap", "ride"].includes(event.action)) return;
   const a = s.seats.find((p) => p.id === event.seat);
   if (a?.control !== "Agent") return;

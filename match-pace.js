@@ -4,6 +4,7 @@
 import { distance, floorOf, same } from "./board.js";
 import { hitsAt, lengthOf, settlesAt, slideMs } from "./effect-timing.js";
 import { pieces } from "./frame-facts.js";
+import { isPunch } from "./match-area.js";
 import { matchGear } from "./match-effects.js";
 
 export const walkMs = 320;
@@ -32,11 +33,18 @@ function corner(before, after) {
     return { id: chaser.id, at: chaser.path[0] };
 }
 
-// Where a push sent a hover courier, tile by tile, from where it stood. A fall
-// off the end is an effect of its own.
+// Everyone a push or grease sent over the floor, a slip from where it began.
+const slidesOf = (e) => [
+  ...(e?.slides ?? []),
+  ...(e?.slips ?? [])
+    .filter(({ path }) => path.length)
+    .map(({ id, at, path }) => ({ id, path: [at, ...path] })),
+];
+// Where it went, tile by tile, from where it stood. A fall off the end is an
+// effect of its own.
 function glideOf(before, after, id) {
   const e = after.lastEvent;
-  const slides = e?.slides?.filter((g) => g.id === id) ?? [];
+  const slides = slidesOf(e).filter((g) => g.id === id);
   if (!slides.length) return;
   const points = [spot(before, id)];
   if (e.seat === id && e.to) points.push(e.to);
@@ -55,7 +63,7 @@ export function matchStep(before, after) {
     return from && u.pos && floorOf(from) !== floorOf(u.pos);
   });
   const ride = after.lastEvent?.action === "ride" && !climbed;
-  const glides = (after.lastEvent?.slides ?? []).map(
+  const glides = slidesOf(after.lastEvent).map(
     ({ id }) => glideOf(before, after, id).length - 1,
   );
   const walk = turn
@@ -123,7 +131,7 @@ export function legsOf(step, id) {
   // unit that respawns immediately is still marked out in the recorded hit.
   const impact = step.effects.find(
     (f) =>
-      ["trample", "Jetpack", "fall", "Boinger"].includes(f.kind) &&
+      (["trample", "Jetpack", "fall"].includes(f.kind) || isPunch(f.kind)) &&
       f.hits?.some((h) => h.id === id && !h.out),
   );
   if (impact && b) {

@@ -28,6 +28,7 @@ export function compactRoute({
   stomp,
   split,
   spends,
+  slip,
   belt,
   in: standsIn,
   foes,
@@ -44,6 +45,7 @@ export function compactRoute({
     ...(stomp && { stomp }),
     ...(split?.length && { split }),
     ...(spends && { spends }),
+    ...(slip && { slip }),
     ...(belt && { belt }),
     ...(standsIn && { in: standsIn }),
     ...(foes && { foes }),
@@ -68,11 +70,25 @@ export function compactEvent(event) {
 
 // A walk's caption only repeats its steps unless something happened on it.
 // Running out of moves is the ordinary end of a walk, not news.
+const news = ["respawn", "returned", "disabled", "closed", "announcement"];
 const walkNews = (e) =>
-  (e.stop && e.stop !== "exhausted") ||
-  e.disabled ||
-  e.announcement ||
-  e.respawn;
+  (e.stop && e.stop !== "exhausted") || news.some((key) => e[key]);
+// What a step can bring besides its tile. A walk is told up to the first one.
+const outcomes = [
+  ...news,
+  "blasts",
+  "slides",
+  "slips",
+  "shieldHits",
+  "intercepts",
+];
+
+// How far back observe tells what happened, in steps and in entries. With more
+// than six seats a round is longer than that, so the two grow with the table.
+export const eventWindow = (seats) => ({
+  steps: Math.max(48, 8 * seats),
+  entries: Math.max(16, 2 * seats),
+});
 
 // Collapse consecutive pure walk steps by one courier while keeping every
 // interaction, pickup, fall, hazard and team-filtered caption distinct.
@@ -91,12 +107,7 @@ export function summarizeEvents(frames, sinceRevision, team, limit = 16) {
       prev.seat === e.seat &&
       prev.round === e.round &&
       !prev.stop &&
-      !prev.respawn &&
-      !prev.disabled &&
-      !prev.announcement &&
-      !prev.blasts &&
-      !prev.slides &&
-      !prev.shieldHits &&
+      !outcomes.some((key) => prev[key]) &&
       !e.note
     ) {
       prev.action = "move_path";
@@ -106,12 +117,7 @@ export function summarizeEvents(frames, sinceRevision, team, limit = 16) {
       prev.revision = e.revision;
       if (e.sprint) prev.sprint = true;
       if (e.stop && e.stop !== "exhausted") prev.stop = e.stop;
-      if (e.respawn) prev.respawn = e.respawn;
-      if (e.disabled) prev.disabled = e.disabled;
-      if (e.announcement) prev.announcement = e.announcement;
-      if (e.blasts) prev.blasts = e.blasts;
-      if (e.slides) prev.slides = e.slides;
-      if (e.shieldHits) prev.shieldHits = e.shieldHits;
+      for (const key of outcomes) if (e[key]) prev[key] = e[key];
       if (walkNews(e)) prev.message = e.message;
       else delete prev.message;
       continue;
@@ -142,6 +148,7 @@ export function compactView(
     ammoPacks,
     pickups,
     fires,
+    grease,
     marks,
     doubles,
     flags,
@@ -475,6 +482,7 @@ export async function buildRoomPayload({
         duplicate,
         entry: sentLine,
       }),
+      error,
     };
   }
   const compact = defaultMcpCompact(mcp, r.state.phase, cursor);
@@ -505,7 +513,7 @@ export async function buildRoomPayload({
       "This answered at once. To wait, omit full and routeGoal. Send the current revision and inbox. The same request again waits while nothing is new. Include boardHash to reuse geometry.";
   if (result.moveResult) {
     view.moveResult = result.moveResult;
-    if (view.moveResult.next === "play")
+    if (view.moveResult.next === "play" && view.deadline != null)
       view.moveResult.msLeft = Math.max(0, view.deadline - view.now);
   }
   if (result.mapPreview) view.mapPreview = result.mapPreview;
@@ -542,15 +550,21 @@ export async function buildRoomPayload({
     cursor.revision < r.revision &&
     listFrames
   ) {
+    const window = eventWindow(r.state.seats.length);
     const startSeq = Math.max(
       0,
-      r.seq - Math.min(48, r.revision - cursor.revision),
+      r.seq - Math.min(window.steps, r.revision - cursor.revision),
     );
     const frames =
       loadedFrames && since <= startSeq
         ? loadedFrames
         : await listFrames(startSeq);
-    const events = summarizeEvents(frames, cursor.revision, team);
+    const events = summarizeEvents(
+      frames,
+      cursor.revision,
+      team,
+      window.entries,
+    );
     if (events.length) {
       view.events = events;
       // Both limits cut the oldest steps. Say how many are missing.

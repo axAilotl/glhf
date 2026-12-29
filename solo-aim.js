@@ -1,5 +1,7 @@
-import { floorOf, same } from "./board.js";
-import { soloSpecials } from "./catalog.js";
+import { floorOf, has, same } from "./board.js";
+import { areaText, blastTiles, markOf } from "./blast.js";
+import { damageText, kitStats, soloSpecial } from "./catalog.js";
+import { aimedLines } from "./gadgets.js";
 import { surface, unitAt } from "./units.js";
 import { soloTargets } from "./interactions.js";
 import { boardTargets, pushLabel } from "./board-targets.js";
@@ -12,14 +14,37 @@ export function soloChoices(s, aim) {
     ...(s.drones ?? []),
     s.double,
   ].filter(Boolean);
-  return boardTargets(s, { targets: soloTargets(s) }, units, aim);
+  return boardTargets(
+    s,
+    { targets: soloTargets(s), area: aimedLines(s) },
+    units,
+    aim,
+  );
+}
+// Every tile a shot at a target would cover, for gear that hits more than the
+// tile it is aimed at. Null for the rest.
+export function aimedArea(s, target) {
+  if (!has(s.targets ?? [], target)) return null;
+  const kit = kitStats[s.gear];
+  if (kit.splash) {
+    const mark = markOf(s.gear, target);
+    return { target, tiles: blastTiles(s, mark), text: areaText(mark) };
+  }
+  const line = aimedLines(s).find(([first]) => same(first, target));
+  if (!line) return null;
+  const damage = damageText(s.gear, kit);
+  return {
+    target,
+    tiles: line.map((at) => ({ at, damage })),
+    text: damage + " damage each",
+  };
 }
 
 function actionLabel(s, key) {
   if (key === "gear") return s.gear;
   if (key === "use")
     return s.gear === "Forklift" ? (s.carry ? "Drop" : "Lift") : s.gear;
-  if (key === "special") return soloSpecials[s.bot].title;
+  if (key === "special") return soloSpecial(s.bot).title;
   return key[0].toUpperCase() + key.slice(1);
 }
 export function targetLabel(s, { action, at }, detail) {

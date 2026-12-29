@@ -16,6 +16,7 @@ import {
   Dices,
   Plus,
   Rotate3d,
+  Target,
   Users,
   Warehouse,
   Wrench,
@@ -23,7 +24,7 @@ import {
 import {
   chassis,
   upgrades,
-  soloSpecials,
+  soloSpecial,
   chassisTier,
   landsSafely,
   shoveRule,
@@ -35,12 +36,18 @@ import {
   driveOf,
   kits,
   kitStats,
+  damageText,
   stages,
   maps,
   preset,
+  needsDelivery,
   soloWeapons as weapons,
   soloUtilities as utilities,
 } from "./catalog.js";
+import { chassisLabel, chassisOf, isCustom } from "./drives.js";
+import { buildText } from "./bot-builder.js";
+import { customButton, customPerk, openBuilder } from "./custom-setup.js";
+import { customBot } from "./gear-facts.js";
 import { tierFor, tiers } from "./patrol.js";
 import { goals } from "./game.js";
 import { editMap, openMapLibrary, savedMap } from "./map-library.js";
@@ -72,7 +79,7 @@ function fleet(s, wins) {
         " HP · " +
         s.maxMoves +
         (s.maxMoves === 1 ? " move" : " moves"),
-    ) + `<div class="express-fleet">${tier2}</div>`
+    ) + `<div class="express-fleet">${tier2}${customButton(s, wins)}</div>`
   );
 }
 function preview(bot, wins, level) {
@@ -93,26 +100,29 @@ export function lobby(s, { linked, change, send, unlocked, wins }) {
         `<span title="${tiers[rank].name}" class="rank rank-${rank}">${s.spawns.slice(0, s.count).filter((_, i) => tierFor(i, s.difficulty) === rank).length} ${tiers[rank].name}</span>`,
     )
     .join("");
-  const perk = soloSpecials[s.bot];
+  const custom = isCustom(s.bot);
+  const perk = custom ? customPerk(s.bot) : soloSpecial(s.bot);
+  const { size, drive } = chassisOf(s.bot);
   const picker = missionPicker(s, change);
   const moves = s.maxMoves + (s.maxMoves === 1 ? " move" : " moves");
   $("#overlay").innerHTML =
-    `<div class="tagline"><i class="stripe"></i>Unit 0${bots.indexOf(s.bot) + 1} &nbsp; / &nbsp; Level ${s.level}</div>
- <h1>${s.bot}</h1><div class="sub">${chassis[s.bot]}</div>
- <div class="bot-spec"><span>${s.maxHP} HP</span><span>${moves} / round</span><span>${s.maxActions} action</span><span>${sizeOf[s.bot]}, ${driveOf[s.bot]}</span></div>
- <div class="space"></div>${perk ? `<div class="perk"><small>Tier ${chassisTier(s.bot)} · ${perk.title}${landsSafely(s.bot) ? " · Fall proof" : ""}</small>${perk.detail} ${shoveRule(s.bot)}</div>` : ""}<div class="hint">${icon(Rotate3d)} Drag to rotate</div>
+    `<div class="tagline"><i class="stripe"></i>Unit 0${(custom ? bots.length : bots.indexOf(s.bot)) + 1} &nbsp; / &nbsp; Level ${s.level}</div>
+ <h1>${chassisLabel(s.bot)}</h1><div class="sub">${custom ? buildText(s.bot) : chassis[s.bot]}</div>
+ <div class="bot-spec"><span>${s.maxHP} HP</span><span>${moves} / round</span><span>${s.maxActions} action</span><span>${size}, ${drive}</span></div>
+ <div class="space"></div>${perk ? `<div class="perk"><small>Tier ${chassisTier(s.bot)} · ${perk.title}${landsSafely(s.bot) ? " · Fall proof" : ""}</small>${perk.detail} ${custom ? "" : shoveRule(s.bot)}</div>` : ""}<div class="hint">${icon(Rotate3d)} Drag to rotate</div>
  <div class="arrows"><button id="prev" aria-label="Previous chassis">${icon(ChevronLeft)}</button><button id="next" aria-label="Next chassis">${icon(ChevronRight)}</button></div>`;
   const ammo = s.maxAmmo ? s.maxAmmo + " ammo" : "Melee";
   $("aside").innerHTML =
     `<div class="row"><h2>Mission setup</h2><span class="pill">${icon(linked ? Bot : Gamepad2)}${linked ? "Co-op" : "Solo"}</span></div>
+ <a class="practice-link" href="/practice">${icon(Target)}<span><b>Practice</b>Play the multiplayer modes against the computer. All gear is open.</span>${icon(ChevronRight)}</a>
  ${fleet(s, wins)}
  ${choices(
    s,
    "weapon",
    "Weapon",
-   weapons.filter((v) => v !== "Boinger" || unlocked),
+   weapons.filter((v) => !needsDelivery(v) || unlocked),
    Box,
-   ammo + " · " + kitStats[s.weapon].damage + " dmg",
+   ammo + " · " + damageText(s.weapon, kitStats[s.weapon]) + " dmg",
  )}
  ${choices(s, "utility", "Utility", utilities, Wrench, "Free swap")}
  <p class="explain"><b>${s.gear}</b> · ${kits[s.gear]}</p>
@@ -197,6 +207,7 @@ export function lobby(s, { linked, change, send, unlocked, wins }) {
     (b) =>
       (b.onclick = () => {
         const { field, value } = b.dataset;
+        if (value === customBot) return openBuilder(s, wins, change);
         if (field === "bot" && !unlockedBot(value, wins))
           return preview(value, wins, s.level);
         change({ [field]: value, ...(field !== "bot" ? { gear: value } : {}) });

@@ -9,6 +9,7 @@ export const matchGenres = {
   drill: "Extraction",
   flights: "Scheduled deliveries",
   overtime: "Wave survival",
+  rumble: "Free for all",
 };
 export const matchModes = { ...foundryModes, ...scenarios };
 import { generate, canonicalize } from "./foundry/generate.js";

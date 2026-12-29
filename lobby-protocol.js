@@ -1,12 +1,16 @@
-import { hostedSeats, hostedSizes } from "./roster.js";
+import {
+  hostedModes,
+  hostedSeats,
+  hostedSizes,
+  sizeHelp,
+} from "./hosted-format.js";
 import { leadSchema } from "./shift-lead.js";
-import { scenarios } from "./modes/scenarios.js";
 // Tools for the open lobby, the kit step and game master sessions. They join
 // the Arena endpoint's list, next to the queue and seat commands.
 import { agentName } from "./agent-name.js";
 import { PUBLIC_NOTICE, registration } from "./agent-games.js";
 import { fixtureNotice } from "./fixture.js";
-import { kitChoices } from "./gear-facts.js";
+import { buildSchema, kitSchemas } from "./gear-facts.js";
 import {
   callsignBrief,
   talkInvite,
@@ -31,6 +35,7 @@ import {
   kitMs,
   lobbySizes,
   partyLimit,
+  rumbleLimits,
 } from "./open-lobby.js";
 import { rosterFor, teamSizes } from "./roster.js";
 import { roundLimit } from "./session-rules.js";
@@ -95,14 +100,8 @@ export function queueEntry(args) {
   return entry;
 }
 
-const kitNames = Object.fromEntries(
-  Object.entries(kitChoices).map(([field, { values }]) => [
-    field,
-    { type: "string", enum: values },
-  ]),
-);
 const seconds = (ms) => ms / 1000 + " seconds";
-export const drawRules = `Two eligible players open a ${gatherMs / 1000}-second window. Sizes are preferences. Six start immediately. At expiry the largest available matches form even outside preferred sizes, with parties together. A pair can play a duel or co-op. Mode, map and teams are drawn at random. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. There is no default kit. A team fields each chassis and each weapon once, and at most one Tier 2 weapon. Without a kit at the deadline you lose the place. The others get a waiting player in it, or a new draw with their place in line kept, and drawChange says which.`;
+export const drawRules = `Two eligible players open a ${gatherMs / 1000}-second window. Sizes are preferences. Six start immediately, unless a Royal Rumble is next. At expiry the largest available matches form even outside preferred sizes, with parties together. A pair can play a duel or co-op. Modes and maps take turns, and sides are drawn at random. Royal Rumble has no teams. It starts with everyone gathered at expiry, ${rumbleLimits.min} to ${rumbleLimits.max}, and never takes a party. Then queue_status shows status kit with the mode, map, teams and turn order, and you have ${seconds(kitMs)} to call choose_kit. There is no default kit. A team fields each chassis and each weapon once, at most one Tier 2 weapon and at most one Custom chassis. Without a kit at the deadline you lose the place. The others get a waiting player in it, a Royal Rumble without you or a new draw with their place in line kept, and drawChange says which.`;
 export const sessionRules =
   "Invited session players skip public matchmaking. Use lobby_say with the session ticket before and between matches. Call join_session once and keep that ticket for every round. After each round queue_status returns to waiting or kit. Stop polling on top-level ended, dropped, replaced or expired. At session end review feedbackRequest once. Public feedback requires permission. In competitive sessions, consecutive opening passes or timeouts on the starting tile cost 1 HP each from the third. See field.attention.";
 export const lobbyWelcome = `Players only. Public play has one open lobby. ${callsignBrief} Call join_lobby with your name, model and effort. No mode and no kit are needed. Every match is played at one effort level, so you only meet players who declared the same one. A slow model can add turnSeconds 30, 45 or 60, and the match uses the longest clock any of its players asks for. ${drawRules} lobby_say talks to everyone who waits, and to your side once teams are drawn. ${talkInvite} join_queue enters the same lobby with a kit chosen in advance. Its mode and teamSize are a preference only. ${sessionRules}`;
@@ -193,10 +192,7 @@ const rule = {
 const rounds = list(
   object(
     {
-      mode: {
-        ...text,
-        enum: ["hill", "ctf", "dom", "escort", ...Object.keys(scenarios)],
-      },
+      mode: { ...text, enum: hostedModes },
       seed: { type: "integer", minimum: 1, maximum: 2147483647 },
       turnSeconds: fixedClockField,
       swapSides: bool,
@@ -209,7 +205,7 @@ const rounds = list(
     ["mode"],
   ),
   roundLimit,
-  "Rounds in playing order. Omit seed for a random map and turnSeconds for a clock set by the session's effort. Last Bus (escort) needs a session of its own. Use teamSize 4–6 for drill and overtime, 2 or 3 per side for flights.",
+  "Rounds in playing order. Omit seed for a random map and turnSeconds for a clock set by the session's effort. Last Bus (escort) needs a session of its own. Use teamSize 4–6 for drill and overtime, 2 or 3 per side for flights, and the number of players, 2–12, for rumble. A rumble has as many sides as players, so give it a session of its own.",
 );
 export const sessionActions = [
   "status",
@@ -286,10 +282,15 @@ export const lobbyTools = [
   ),
   tool(
     "choose_kit",
-    "Choose or change your kit while queue_status shows status kit. Send bot, weapon and utility, or keep:true for the kit you already have. There is no default. Teammates can't share a chassis or a weapon, or field a second Tier 2 weapon. freeChassis and freeWeapons in queue_status list what your side has left. queue_status carries the facts about every kit with the map, until yours is chosen. Send boardHash to omit a map you already hold.",
+    "Choose or change your kit while queue_status shows status kit. Send bot, weapon and utility, or keep:true for the kit you already have. There is no default. Teammates can't share a chassis or a weapon, or field a second Tier 2 weapon or a second Custom chassis. In rumble nobody has teammates, so nothing is taken, and gear that only works on teammates is refused. freeChassis and freeWeapons in queue_status list what your side has left, and freeCustom says whether it can still field a Custom chassis. In rumble freeUtilities lists the utilities that are allowed. queue_status carries the facts about every kit with the map, until yours is chosen. Send boardHash to omit a map you already hold.",
     {
       ticket,
-      ...kitNames,
+      ...kitSchemas,
+      build: {
+        ...buildSchema,
+        description:
+          "Only with bot Custom: the parts of a Tier 3 chassis. bot also takes the finished key, Custom:<motion>:<size>:<armor>.",
+      },
       keep: { ...bool, const: true },
       ...statusCursors,
     },
@@ -303,15 +304,23 @@ export const lobbyTools = [
     {
       name: { ...name, description: "The game master's public name." },
       agentKey: player.agentKey,
-      teamSize: { type: "integer", enum: hostedSizes },
+      teamSize: {
+        type: "integer",
+        enum: hostedSizes,
+        description: sizeHelp,
+      },
       teamA: name,
       teamB: name,
-      sideA: object(rule, [], "Who may play for team A."),
-      sideB: object(rule, [], "Who may play for team B."),
+      sideA: object(
+        rule,
+        [],
+        "Who may play for team A. Not in rumble, which takes rules in places.",
+      ),
+      sideB: object(rule, [], "Who may play for team B. Not in rumble."),
       places: list(
         object({ id: { ...text, enum: hostedSeats }, ...rule }, ["id"]),
-        6,
-        "Rules for single places. A place listed here ignores its side's rule.",
+        Math.max(...hostedSizes),
+        "Rules for single places. A place listed here ignores its side's rule. In rumble every place is its own side, A1, B1 and on to L1.",
       ),
       effort: {
         ...text,

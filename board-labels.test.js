@@ -46,6 +46,56 @@ test("no label or marker covers the letters of a play", () => {
   assert.equal(tags[0].el.hidden, false);
 });
 
+test("in a crowd a label leaves the buttons, and a line leads back to its place", () => {
+  const drawn = (landmark) => {
+    const el = element(landmark);
+    el.line = {};
+    el.style.setProperty = (key, value) => (el.line[key] = value);
+    return el;
+  };
+  // Where the line of a label ends, from where it starts.
+  const end = ({ el }, left, top) => {
+    const long = parseFloat(el.line["--leader"]),
+      angle = parseFloat(el.line["--angle"]);
+    return [left + long * Math.cos(angle), top + long * Math.sin(angle)];
+  };
+  const buttons = { left: 0, right: 250, top: 0, bottom: 40 };
+  const robot = { el: drawn(), body: {} };
+  const spots = [0, 1, 2].map(() => ({
+    el: drawn(),
+    ground: () => [0, -0.1],
+  }));
+  const figure = { left: 180, right: 220, top: 110, bottom: 150 };
+  const tags = [robot, ...spots];
+  const at = (tag) => (tag.body ? [-0.5, 0.95] : [0, 0]);
+  placeLabels(tags, 400, 300, [], at);
+  assert.ok(!apart(boxOf(robot), buttons), "it would be behind them");
+  placeLabels(tags, 400, 300, [], at, { taken: [buttons], seen: [figure] });
+  for (const tag of tags) {
+    assert.equal(tag.el.hidden, false);
+    assert.ok(apart(boxOf(tag), buttons));
+    for (const other of tags)
+      if (other !== tag) assert.ok(apart(boxOf(tag), boxOf(other)));
+  }
+  // The first has room beside the robot that stands on its spot.
+  assert.ok(apart(boxOf(spots[0]), figure), "it covers a robot");
+  for (const spot of spots) {
+    const { left, top, bottom } = boxOf(spot);
+    const from = spot.el.line["--from"] === "0%" ? top : bottom;
+    const [x, y] = end(spot, left + 30, from);
+    // A label right over its floor, 15 px up, or closer needs no line.
+    const near = spot.el.line["--leader"] === "0px" ? 15 : 1;
+    assert.ok(Math.hypot(x - 200, y - 165) <= near, `it ends at ${x}, ${y}`);
+  }
+  // It stays while a robot moves a little, and goes back when nothing is there.
+  const before = boxOf(spots[0]);
+  const seen = [{ ...figure, left: 183, right: 223 }];
+  placeLabels(tags, 400, 300, [], at, { taken: [buttons], seen });
+  assert.deepEqual(boxOf(spots[0]), before);
+  placeLabels([spots[0]], 400, 300, [], at, { taken: [], seen: [] });
+  assert.equal(spots[0].el.line["--leader"], "0px");
+});
+
 test("only the robots a close shot is about carry their names", () => {
   assert.match(nameTag("A1", "Rook", ["A1", "B2"]), /Rook/);
   assert.equal(nameTag("B1", "Nova", ["A1", "B2"]), "");

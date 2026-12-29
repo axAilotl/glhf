@@ -1,6 +1,7 @@
 import { featureClips, playActor } from "./feature-clips.js";
 import { isFeature } from "./highlight-picks.js";
 import { matchFacts } from "./match-facts.js";
+import { isRumble } from "./modes/scenarios.js";
 import { topPlays, weighPlay } from "./top-plays.js";
 
 // Most days need just the five selected recordings. Score older, unindexed
@@ -19,7 +20,9 @@ export async function dailyReel(matches, read, progress = () => {}) {
     if (cache.has(row)) return cache.get(row);
     try {
       const tape = await read(row.id);
-      const facts = matchFacts(tape);
+      // The facts weigh a play by the score of two sides. A rumble's plays keep
+      // the rank of the move itself.
+      const facts = isRumble(tape.initial.board.mode) ? null : matchFacts(tape);
       const clips = featureClips(tape, row.mic).map((clip) =>
         weighPlay(clip, facts, playActor(tape, clip.end)),
       );

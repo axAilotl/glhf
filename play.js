@@ -27,14 +27,17 @@ import {
   upgrades,
   kitStats,
   landsSafely,
-  soloSpecials,
+  soloSpecial,
+  customDeliveries,
+  deliveryWeapons,
 } from "./catalog.js";
 import { rotate, zoom, setFloor, viewFloor, aimAt } from "./scene.js";
 import { dirs, distance } from "./game.js";
 import { has, floorOf, canRide } from "./board.js";
 import { crossing, stride } from "./mobility.js";
-import { soloTargets } from "./interactions.js";
+import { soloTargets, useless } from "./interactions.js";
 import { areaText, roundsText } from "./blast.js";
+import { chassisLabel } from "./drives.js";
 import { linkLabels } from "./decks.js";
 import { orderLabels } from "./director.js";
 import { describe } from "./run.js";
@@ -136,7 +139,7 @@ function status(s, done) {
 }
 function equipment(s) {
   return `<div class="loadout">${[s.weapon, s.utility].map((v, i) => `<button class="outline" aria-pressed="${s.gear === v}" data-slot="${v}" title="${kits[v]}">${s.gear === v ? "" : icon(Repeat)}<span>${v}<small>${s.cooldowns[v] ? "Recharge " + s.cooldowns[v] : i ? (v === "Jetpack" ? s.jetCharges + "/3 charges" : "Utility") : s.maxAmmo ? s.ammo + "/" + s.maxAmmo + " ammo" : "Melee"}</small></span></button>`).join("")}</div>
- <p class="gear-hint">${s.carry && s.gear === "Forklift" ? `Drop beside you [E] or throw up to 3 tiles straight [T]. A hit pushes the line.${s.throwDamage ? ` The passenger and first unit hit each lose ${s.throwDamage} HP.` : ""}` : kits[s.gear]}</p>
+ <p class="gear-hint">${s.carry && s.gear === "Forklift" ? `Drop beside you [E] or throw up to 3 tiles straight [T]. A hit pushes the line.${s.throwDamage ? ` The passenger and first unit hit each lose ${s.throwDamage} HP.` : ""}` : kits[s.gear] + (useless(s) && " <b>" + useless(s) + "</b>")}</p>
  ${effects(s)}`;
 }
 function effects(s) {
@@ -150,6 +153,10 @@ function effects(s) {
   if (s.gear === "Double" && !s.double)
     items.push("Moves recorded · " + (s.trail?.length ?? 0) + "/3");
   if (s.fires?.length) items.push("Hot tiles ×" + s.fires.length);
+  for (const { at, remaining } of s.grease ?? [])
+    items.push(
+      `Grease · L${floorOf(at)} · ${at.slice(0, 2)} · ${roundsText(remaining)}`,
+    );
   for (const m of s.marks ?? [])
     items.push(
       "Mortar · L" +
@@ -168,7 +175,7 @@ function effects(s) {
 function tactical(s, btn) {
   const { kind } = s.connector ?? {};
   const allowed = kind && crossing(s).allowed;
-  const skill = soloSpecials[s.bot];
+  const skill = soloSpecial(s.bot);
   const shove = s.shoveTargets?.length ? btn("shove", "Shove [V]") : "";
   const toss =
     s.gear === "Forklift" && s.carry
@@ -212,10 +219,14 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
   const near = (p) => floorOf(p) === floorOf(s.pos) && distance(p, s.pos) === 1;
   const empty = s.gear === s.weapon && s.ammo === 0;
   const spent =
-    empty || s.cooldown > 0 || (s.gear === "Jetpack" && !s.jetCharges);
-  const unlocked = Object.keys(upgrades).find(
-    (b) => upgrades[b].deliveries === wins,
-  );
+    empty ||
+    s.cooldown > 0 ||
+    (s.gear === "Jetpack" && !s.jetCharges) ||
+    !!useless(s);
+  const unlocked =
+    wins === customDeliveries
+      ? "Custom chassis"
+      : Object.keys(upgrades).find((b) => upgrades[b].deliveries === wins);
   const goal = done
     ? s.phase === "won"
       ? "Delivered!"
@@ -226,14 +237,14 @@ export function play(s, { send, change, watch, publish, note, setNote, wins }) {
       ? "Collect the parcel"
       : "Reach the green dock";
   $("aside").innerHTML =
-    `<div class="row"><span class="tagline courier-id">${s.agentName ? safe(s.agentName) + " · " : ""}${s.bot} / Lv ${s.level}</span>
+    `<div class="row"><span class="tagline courier-id">${s.agentName ? safe(s.agentName) + " · " : ""}${chassisLabel(s.bot)} / Lv ${s.level}</span>
  <span class="pill">${icon(HardHat)} ${s.rescued}/${s.initial.workers.length} saved</span></div>
  <div class="row"><h2>${goal}</h2>${done ? '<a class="textbtn" href="/feedback" target="_blank" rel="noreferrer">Feedback</a>' : ""}${!done && s.deadline ? `<small id="turn-clock">${icon(Timer)}<span></span></small>` : ""}</div>
  <div class="row round"><b>Round ${s.turn} / ${s.limit}</b>${done ? `<b>${s.cleared} cleared</b>` : `<b class="${s.movesLeft ? "can-move" : "used-up"}">${s.movesLeft}${s.movesLeft === 1 ? " move" : " moves"}</b>${s.turnRules === 2 ? `<b class="${outOfActions ? "used-up" : "can-act"}">${s.actionsLeft} ${s.actionsLeft === 1 ? "action" : "actions"}</b>` : ""}`}</div>
  ${status(s, done)}
  ${
    done
-     ? `<p>${s.phase === "won" ? (unlocked ? unlocked + (wins === 1 ? " and Boinger" : "") + " unlocked · " : "") + s.used + " gear uses · " + s.workersLost + " workers lost." + (s.carry ? " Still carrying a " + s.carry.kind + "." : "") : s.log[0]}</p>`
+     ? `<p>${s.phase === "won" ? (unlocked ? [unlocked, ...(wins === 1 ? deliveryWeapons : [])].join(", ") + " unlocked · " : "") + s.used + " gear uses · " + s.workersLost + " workers lost." + (s.carry ? " Still carrying a " + s.carry.kind + "." : "") : s.log[0]}</p>`
      : `
  <div class="route-tools">
    ${routeKey(s)}

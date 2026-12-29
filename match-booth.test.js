@@ -93,6 +93,64 @@ test("a blow that takes out several robots names all of them", () => {
   assert.match(said("two out for a teammate"), / are down at once\.$/);
 });
 
+test("a rumble's calls tell the closing floor from a blow", () => {
+  const ids = [..."ABCDEFGH"].map((side) => side + 1);
+  // The longest name a player can choose.
+  const seat = (id) => ({ id, team: id[0], name: id.padEnd(24, "~"), hp: 2 });
+  const before = { mode: "rumble", seats: ids.map(seat), board: { zones: [] } };
+  const heard = (lastEvent, change = {}) => {
+    const seats = before.seats.map((a) => ({ ...a, ...change[a.id] }));
+    const event = {
+      seat: "H1",
+      action: "wait",
+      round: 6,
+      seq: 9,
+      ...lastEvent,
+    };
+    const line = boothLine({ ...before, seats, lastEvent: event }, before);
+    assert.ok(line.text.length <= 160, line.text);
+    return line.text.replace(/~+/g, "");
+  };
+  const down = { hp: 0, out: false },
+    out = { hp: 0, out: true };
+  // Back on its feet in the same step, it was taken all the same.
+  assert.equal(heard({ closed: ["A1"] }), "The closing floor takes A1.");
+  assert.equal(
+    heard({ closed: ["C1"] }, { C1: out }),
+    "The closing floor takes C1. No redeploys left.",
+  );
+  assert.equal(
+    heard({ closed: ["A1", "G1", "H1"] }, { A1: down, G1: down }),
+    "The closing floor takes A1, G1 and H1.",
+  );
+  assert.equal(heard({ closed: ids }), "The closing floor takes 8 robots.");
+  assert.equal(
+    heard({ disabled: ["B1"] }, { B1: out }),
+    "B1 is down. No redeploys left.",
+  );
+  // A blow has a name to it. One robot's own mistake has none.
+  assert.equal(
+    heard({ disabled: ["B1"], action: "use" }, { B1: down }),
+    "H1 knocks out B1.",
+  );
+  assert.equal(
+    heard({ disabled: ["H1"], action: "use" }, { H1: down }),
+    "H1 is down.",
+  );
+  assert.equal(
+    heard({ disabled: ["B1", "C1"] }, { B1: down, C1: down }),
+    "B1 and C1 are down.",
+  );
+  assert.equal(
+    heard({ disabled: ["B1", "C1"], closed: ["D1"] }, { D1: out }),
+    "B1 and C1 are down. The closing floor takes D1. No redeploys left.",
+  );
+  assert.equal(
+    heard({ disabled: ["B1"], closed: ["C1", "D1", "E1"] }, { B1: down }),
+    "B1 is down. The closing floor takes 3 robots.",
+  );
+});
+
 test("a parcel that a knock-out sets loose is part of the call", () => {
   const [before, after] = structuredClone(moments["only cargo"]);
   const flag = after.flags.A;

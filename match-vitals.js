@@ -17,14 +17,25 @@ const reading = (s, id) => {
 const alike = (a, b) =>
   a.hp === b.hp && a.shield === b.shield && a.shieldHP === b.shieldHP;
 
+// Whether a step knocked a unit out, by a hit or by the closing floor.
+const wentDown = ({ after }, id) =>
+  [after.lastEvent?.disabled, after.lastEvent?.closed].some((ids) =>
+    ids?.includes(id),
+  );
+
 // When a change to one unit shows within a step, in ms.
 function woundAt({ effects }, id) {
-  const hit = effects.find(
-    (e) =>
-      e.hits?.some((h) => h.id === id) ||
-      (e.id === id && ["bump", "burn", "fall"].includes(e.kind)) ||
-      (e.carry && [e.id, e.other].includes(id)),
-  );
+  // Whoever the closing floor takes is down when it closes, whatever hit them on
+  // the way.
+  const is = (kind) => (e) => e.kind === kind && e.id === id;
+  const hit =
+    effects.find(is("closed")) ??
+    effects.find(
+      (e) =>
+        e.hits?.some((h) => h.id === id) ||
+        (e.id === id && ["bump", "burn", "fall"].includes(e.kind)) ||
+        (e.carry && [e.id, e.other].includes(id)),
+    );
   return hit ? hitsAt(hit) : 0;
 }
 function healedAt({ effects }, id) {
@@ -49,7 +60,7 @@ export function vitals(run, id) {
     if (alike(was, now)) continue;
     // Knocked out, and maybe back within the same step. A stand-in takes the
     // hit, and the robot that came back is a new one, with all of its health.
-    if (step.after.lastEvent?.disabled?.includes(id)) {
+    if (wentDown(step, id)) {
       states.push({ ...now, at: step.from + woundAt(step, id) });
       continue;
     }
@@ -76,8 +87,7 @@ export function absence(run, id) {
   let gone;
   for (const step of run) {
     const back = step.effects.find((e) => e.kind === "back" && e.id === id);
-    const { disabled } = step.after.lastEvent ?? {};
-    if (disabled?.includes(id) && (back || !reading(step.after, id).pos))
+    if (wentDown(step, id) && (back || !reading(step.after, id).pos))
       gone = { from: step.from, to: Infinity };
     if (back)
       gone = { from: gone?.from ?? step.from, to: step.from + back.wait };

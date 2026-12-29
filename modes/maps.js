@@ -2,7 +2,15 @@ import { LAYERS, same, has, distance, floorOf } from "../board.js";
 import { arenaGraph, tileIndex, tilePoint, flood } from "../board-size.js";
 import { canonicalize } from "../foundry/generate.js";
 import { requestedMovement, settingsFor } from "../foundry/recipes.js";
-import { departureRounds, waveRounds, waves, waveStart } from "./scenarios.js";
+import { rumbleMap } from "./rumble-map.js";
+import {
+  departureRounds,
+  isRumble,
+  unknownScenario,
+  waveRounds,
+  waves,
+  waveStart,
+} from "./scenarios.js";
 
 // Author the fixed objectives relative to the centre. Room walls are solid
 // overhead. Chain link occupies the ground only. Its two weak seams are crates.
@@ -266,10 +274,36 @@ function overtime(options, hill) {
   return canonicalize(b);
 }
 
+// An empty board for one of these builders to draw on. Its keys keep this order,
+// since a board's hash covers it.
+function blank(
+  spec,
+  { mode, title, generatorVersion, movementVersion, attempt = 0 },
+) {
+  return {
+    ...spec,
+    mode,
+    layout: title,
+    title,
+    generatorVersion,
+    movementVersion,
+    attempt,
+    ...Object.fromEntries(LAYERS.map((k) => [k, []])),
+    flags: {},
+    chutes: {},
+    zones: [],
+    bus: [],
+    props: [],
+    landmarks: [],
+    price: { legs: [], byBot: {} },
+    schedule: [],
+  };
+}
+
 // Regenerate from a bounded spec for room uploads and replay validation.
 // Client-supplied walls, gates, objective sites and schedules are never trusted.
 export function scenarioMap(options, hill) {
-  if (options.size === "compact")
+  if (options.size === "compact" && !isRumble(options.mode))
     throw Error("Scenarios require a large or grand map.");
   if (
     options.locks !== undefined &&
@@ -277,7 +311,9 @@ export function scenarioMap(options, hill) {
   )
     throw Error("Scenario maps do not use room locks.");
   if (options.mode === "overtime") return overtime(options, hill);
+  if (isRumble(options.mode)) return rumbleMap(options, blank);
   const drill = options.mode === "drill";
+  if (!drill && options.mode !== "flights") unknownScenario(options.mode);
   if (
     (options.recipe !== undefined &&
       options.recipe !== (drill ? "merger" : "duty")) ||
@@ -293,26 +329,13 @@ export function scenarioMap(options, hill) {
     theme: options.theme ?? (drill ? "office" : "airport"),
     seed: options.seed,
   });
-  const title = drill ? "Records Annex" : "Terminal B";
-  const b = {
-    ...spec,
+  const b = blank(spec, {
     mode: options.mode,
-    layout: title,
-    title,
+    title: drill ? "Records Annex" : "Terminal B",
     // Archived Records Annex tapes regenerate their original spawn layer.
     generatorVersion: drill && options.generatorVersion !== 1 ? 2 : 1,
     movementVersion: requestedMovement(options),
-    attempt: 0,
-    ...Object.fromEntries(LAYERS.map((k) => [k, []])),
-    flags: {},
-    chutes: {},
-    zones: [],
-    bus: [],
-    props: [],
-    landmarks: [],
-    price: { legs: [], byBot: {} },
-    schedule: [],
-  };
+  });
   const deck = (drill ? yard : airport)(
     b,
     b.width / 2,

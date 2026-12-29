@@ -39,8 +39,10 @@ function guide(s, id = s.activeSeat) {
   );
 }
 const bus = (s) => guide(s).objectives.find((g) => g.kind === "bus");
+// Every roll comes up with its highest number.
+const highest = (sides) => sides;
 const play = (s, action, extra = {}) =>
-  playMatch(s, { action, ...extra }).at(-1);
+  playMatch(s, { action, ...extra }, undefined, false, highest).at(-1);
 
 test("an Escort leader pulls each follower over the stripe even after walking past it", () => {
   let s = start("escort");
@@ -400,12 +402,14 @@ test("a whole match with mixed kits reads cleanly and reading changes nothing", 
         const hit = told.results?.find((r) => same(r.at, at));
         // Still the same turn, so nothing else has touched the board.
         if (s.activeSeat === me && s.turnIndex === before.turnIndex)
-          for (const u of s.seats)
-            assert.equal(
-              u.hp - before.seats.find((a) => a.id === u.id).hp,
-              hit?.hp?.[u.id] ?? 0,
-              name,
-            );
+          for (const u of s.seats) {
+            const lost = before.seats.find((a) => a.id === u.id).hp - u.hp;
+            const range = hit?.rolls?.[u.id];
+            // Where a slip ends is told only as unknown, and so is its fall.
+            if (hit?.slips?.includes(u.id)) continue;
+            if (range) assert.ok(lost <= range[1], name);
+            else assert.equal(lost, 0 - (hit?.hp?.[u.id] ?? 0), name);
+          }
       } else if (routes.length) s = play(s, "move_path", pick(routes));
       else s = play(s, "wait");
     }

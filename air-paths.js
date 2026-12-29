@@ -6,7 +6,8 @@ import { kitStats } from "./catalog.js";
 // A vertex is the air above a cell, including above a crate or an empty gap.
 // Walls fill that air. The floor of an L1 cell blocks vertical travel in both
 // directions unless that cell is an opening. Landing occupancy is separate.
-export function airRoutes(s, gear) {
+// `sameFloor` keeps the routes that never leave the floor they start on.
+export function airRoutes(s, gear, { sameFloor } = {}) {
   const hook = gear === "Grapple";
   if (hook && s.floors !== 2) return [];
   const range = kitStats[gear].range;
@@ -41,5 +42,7 @@ export function airRoutes(s, gear) {
         routes.push(route);
     }
   }
-  return routes;
+  return sameFloor
+    ? routes.filter(({ path }) => path.every((p) => floorOf(p) === start))
+    : routes;
 }

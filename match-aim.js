@@ -46,10 +46,13 @@ export function aimRefusal(s, a, gear, p) {
   const { target, floor, sight, shape } = gearFacts[gear];
   const { range } = kitStats[gear];
   if (!inside(s.board, p)) return "It is not a tile of this map";
-  if (target[0] === "self")
+  if (target.length === 1 && target[0] === "self")
     return `${gear} is used from your own tile. Leave target out`;
   if (floor !== "same") return;
-  if (same(p, a.pos)) return "It is your own tile";
+  if (same(p, a.pos))
+    return target.includes("self")
+      ? "You are stuck in slime and cannot walk"
+      : "It is your own tile";
   if (floorOf(p) !== floorOf(a.pos))
     return `It is on L${floorOf(p)}. You are on L${floorOf(a.pos)}, and ${gear} stays on your floor`;
   if (distance(p, a.pos) > range)

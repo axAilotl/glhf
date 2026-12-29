@@ -13,6 +13,8 @@ import { normalizeMap } from "./shared-map.js";
 import { lines } from "./patrol.js";
 import { longestRecharge } from "./mobility.js";
 import { drive } from "./ground.js";
+import { cardinal } from "./units.js";
+import { greaseRounds, isRolled, kitStats, slipTiles } from "./catalog.js";
 
 // Only the presentation layer is recorded. No forecasts, connection state or
 // extra copies of the briefing, commentary, speech and director's dialogue.
@@ -80,10 +82,13 @@ const fields = [
   "jump",
   "threat",
 ];
-const keys = [...fields, "message", "bark", "units"];
+// Only in runs with a Grease Gun, from its first shot on.
+const slippery = ["grease", "slips"];
+const keys = [...fields, ...slippery, "message", "bark", "units"];
 
 function picture(s) {
   const frame = Object.fromEntries(fields.map((k) => [k, s[k] ?? null]));
+  for (const key of slippery) if (s[key]) frame[key] = s[key];
   if (s.double)
     frame.double = { pos: s.double.pos, remaining: s.double.remaining };
   if (s.carry) {
@@ -150,6 +155,10 @@ const unitId = (id) => number(id, MAX_SPAWNS - 1);
 const text = (s, len) => typeof s === "string" && s.length <= len;
 const list = (v, test, max = WIDTH * HEIGHT * 2) =>
   Array.isArray(v) && v.length <= max && v.every((item) => test(item));
+const sumTo = (n) => (n * (n + 1)) / 2;
+// The courier, a decoy, four workers and everybody a map can place.
+const mostUnits = 2 + 4 + MAX_SPAWNS + MAX_DRONES;
+const kinds = ["worker", "picketer", "robot", "bot", "double"];
 const modeNames = [
   "patrol",
   "pursue",
@@ -203,13 +212,24 @@ function unpack(row) {
   return u;
 }
 
-function cleanEvent(raw, seq, round) {
+// The rolls an event can have: the sides of the die and how many at most. A
+// cone rolls once for each unit in it, as it is fired. Grease can make every
+// unit slip in the round that any play ends.
+function rollLimits({ gear, weapon }, action) {
+  if (weapon === "Grease Gun" && action !== "swap")
+    return [cardinal.length, mostUnits];
+  const { damage, range } = kitStats[gear];
+  if (action === "use" && isRolled(gear)) return [damage, sumTo(range)];
+}
+// `last` is the state the event was played on.
+function cleanEvent(raw, seq, last) {
+  const { turn: round } = last;
   check(
     raw?.seq === seq &&
       raw.round === round &&
       ["Human", "Agent", "Clock"].includes(raw.actor),
   );
-  const { actor, action, target, note, director } = raw;
+  const { actor, action, target, note, director, rolls } = raw;
   const e = { seq, round, actor, action };
   if (action === "set_name") {
     check(actor === "Agent");
@@ -230,6 +250,13 @@ function cleanEvent(raw, seq, round) {
         ) && inBounds(target),
       );
       e.target = target;
+    }
+    if (rolls != null) {
+      const limits = rollLimits(last, action);
+      check(limits && rolls.length > 0);
+      const [sides, most] = limits;
+      check(list(rolls, (n) => n > 0 && number(n, sides), most));
+      e.rolls = [...rolls];
     }
     if (raw.quip != null) {
       check(text(raw.quip, 160) && raw.quip.trim());
@@ -328,12 +355,31 @@ function decode(frame, initial, event) {
       (e) =>
         inBounds(e?.from) &&
         inBounds(e.to) &&
-        ["worker", "picketer", "robot", "bot", "double"].includes(e.kind) &&
+        kinds.includes(e.kind) &&
         (e.id == null || unitId(e.id)),
-      4,
+      mostUnits,
     ),
   );
   s.falls = s.falls.map(({ from, to, kind, id }) => ({ from, to, kind, id }));
+  if (frame.grease !== undefined) {
+    const patch = (e) => inBounds(e?.at) && number(e.remaining, greaseRounds);
+    check(list(frame.grease, patch, 12));
+    s.grease = frame.grease.map(({ at, remaining }) => ({ at, remaining }));
+  }
+  if (frame.slips !== undefined) {
+    const slip = (e) =>
+      kinds.includes(e?.kind) &&
+      (e.id == null || unitId(e.id)) &&
+      inBounds(e.at) &&
+      list(e.path, inBounds, slipTiles);
+    check(list(frame.slips, slip, mostUnits));
+    s.slips = frame.slips.map(({ kind, id, at, path }) => ({
+      kind,
+      ...(id != null && { id }),
+      at,
+      path,
+    }));
+  }
   if (s.carry != null) {
     const { kind, unit } = s.carry;
     check(["worker", "picketer", "bot"].includes(kind) && number(unit?.hp, 5));
@@ -499,7 +545,7 @@ export function* capturedFrames(tape) {
   for (const [seq, delta] of tape.deltas.entries()) {
     check(delta && typeof delta === "object" && !Array.isArray(delta));
     check(!last || last.phase === "playing");
-    const e = seq ? cleanEvent(tape.events[seq - 1], seq, last.turn) : null;
+    const e = seq ? cleanEvent(tape.events[seq - 1], seq, last) : null;
     for (const k of keys) if (Object.hasOwn(delta, k)) current[k] = delta[k];
     const frame = decode(current, initial, e);
     if (!seq)

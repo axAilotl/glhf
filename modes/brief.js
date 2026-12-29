@@ -2,10 +2,14 @@ import { has, same } from "../board.js";
 import {
   departureRounds,
   scenarioGoals,
+  isRumble,
   isSquad,
+  unknownScenario,
   waveStart,
   waves,
 } from "./scenarios.js";
+import { closing, openZones, spotsIn, stageOf, stillIn } from "./rumble.js";
+import { zoneStatus } from "./zones.js";
 import { flightGate, holders, waveInfo, warnings } from "./operations.js";
 
 const site = (kind, name, at, extra = {}) => ({
@@ -15,6 +19,21 @@ const site = (kind, name, at, extra = {}) => ({
   ...extra,
 });
 const carrier = (s, team) => s.seats.find((a) => a.parcel && a.team === team);
+// The spots that pay, each with the last round close that it pays at.
+const spots = (s) =>
+  openZones(s).map((i) => {
+    const zone = s.board.zones[i];
+    const last = s.board.schedule.findLast((stage) =>
+      spotsIn(s.board, stage).includes(i),
+    );
+    return {
+      kind: "spot",
+      name: zone.name,
+      tiles: zone.tiles,
+      ...zoneStatus(s, zone, i),
+      paysThroughRound: last.end,
+    };
+  });
 export function operationGoals(s, team) {
   const b = s.board,
     m = s.mission;
@@ -71,6 +90,8 @@ export function operationGoals(s, team) {
       { kind: "customs", name: "Customs", tiles: b.customs },
     ];
   }
+  if (isRumble(s.mode)) return spots(s);
+  if (s.mode !== "overtime") unknownScenario(s.mode);
   const { active, next } = waveInfo(s);
   return b.zones.flatMap((z, i) =>
     active.includes(i) || i === next
@@ -89,7 +110,19 @@ export function operationGoals(s, team) {
 export function operationBrief(s, me) {
   const b = s.board,
     m = s.mission;
-  const out = { goal: scenarioGoals[s.mode] };
+  const out = { goal: scenarioGoals[s.mode] ?? unknownScenario(s.mode) };
+  if (isRumble(s.mode)) {
+    const stage = stageOf(b, s.round),
+      next = closing(s);
+    // Areas are [left, top, right, bottom], both ends included, on both floors.
+    out.area = {
+      stage: stage + 1,
+      stages: b.schedule.length,
+      open: b.schedule[stage].keep,
+      next: next && { fromRoundClose: next.start, open: next.keep },
+    };
+    out.stillIn = stillIn(s).length;
+  }
   if (isSquad(s.mode)) {
     out.patrol = s.patrol
       .filter((p) => p.pos)
@@ -146,6 +179,7 @@ export function operationBrief(s, me) {
   }
   return out;
 }
+const spotCount = (n) => n + (n === 1 ? " spot" : " spots");
 export function operationStatus(s) {
   const m = s.mission,
     b = s.board;
@@ -174,6 +208,16 @@ export function operationStatus(s) {
           "/3 · " +
           holders(s).filter(Boolean).length +
           "/2 held";
+  if (isRumble(s.mode)) {
+    const next = closing(s);
+    return (
+      stillIn(s).length +
+      " in · " +
+      spotCount(openZones(s).length) +
+      (next ? " · closes R" + next.start : "")
+    );
+  }
+  if (s.mode !== "overtime") unknownScenario(s.mode);
   const info = waveInfo(s);
   return info.rest
     ? "Resupply · wave " + (info.wave + 1) + " R" + waveStart(info.wave)
@@ -192,5 +236,7 @@ export function objectiveHold(s, a) {
       has(s.board.customs, a.pos) ||
       has(s.board.displays, a.pos)
     );
+  if (isRumble(s.mode))
+    return openZones(s).some((i) => has(s.board.zones[i].tiles, a.pos));
   return false;
 }

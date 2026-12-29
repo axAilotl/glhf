@@ -1,6 +1,14 @@
 import { boothLine } from "./match-booth.js";
 import { offTheBus } from "./escort.js";
 import { carryLead, stepsAway } from "./modes/ctf.js";
+import { isRumble } from "./modes/scenarios.js";
+import {
+  pressing,
+  pressingLeft,
+  rumbleClosers,
+  rumbleResult,
+} from "./rumble-booth.js";
+import { idleTurn } from "./side-facts.js";
 
 export const maxBoothPairs = 12;
 export const hostNames = { anchor: "Hal Hertz", color: "Pip Sparks" };
@@ -17,6 +25,10 @@ const openers = {
   overtime: [
     "Five waves of picketers. Hold a meeting at each bell and keep at least one courier on its feet.",
     "My contract says overtime is voluntary. Apparently I volunteered.",
+  ],
+  rumble: [
+    "Everybody for themselves. Open spots pay whoever stands there alone, and the floor closes in on one last spot.",
+    "Finally, an office where nobody has to pretend to be a team.",
   ],
   hill: [
     "Welcome to the Hill. Sole control earns a point each round.",
@@ -63,7 +75,15 @@ const drawClosers = [
   "Nobody lost, Hal. The paperwork for that is enormous.",
 ];
 
+// A map made by hand may have no seed.
+const closer = (s, lines) => lines[(s.board.seed >>> 0) % lines.length];
+
 function signOff(s) {
+  if (isRumble(s.mode))
+    return [
+      rumbleResult(s),
+      closer(s, s.winner === "draw" ? drawClosers : rumbleClosers),
+    ];
   if (s.mode === "overtime")
     return [
       s.mission.cleared +
@@ -101,15 +121,13 @@ function signOff(s) {
           "I've just been told the bus is our player of the match.",
         ];
   const score = s.score.A + " to " + s.score.B;
-  // A map made by hand may have no seed.
-  const closer = (lines) => lines[(s.board.seed >>> 0) % lines.length];
   if (s.winner === "draw")
-    return ["It ends in a draw, " + score + ".", closer(drawClosers)];
+    return ["It ends in a draw, " + score + ".", closer(s, drawClosers)];
   const carry = s.score.A === s.score.B && carryLead(s);
   if (carry)
     return [
       `Team ${carry} wins, ${score}, with the closer carry: ${stepsAway(s.bestCarry[carry])} from the chute.`,
-      closer(winClosers),
+      closer(s, winClosers),
     ];
   return [
     "Team " +
@@ -119,7 +137,7 @@ function signOff(s) {
       ", B " +
       s.score.B +
       ".",
-    closer(winClosers),
+    closer(s, winClosers),
   ];
 }
 
@@ -132,17 +150,22 @@ export function highlight(s, before, track) {
     const [anchor, color] = opener(s);
     return { seq: 0, round: 1, anchor, color };
   }
-  if (!before || !e || e.timeout) return;
+  if (!before || !e || idleTurn(s)) return;
   const { seq, round } = e;
+  const seats = s.seats.map((a) => ({ ...a, name: a.id }));
   if (s.phase === "ended") {
-    const [anchor, color] = signOff(s);
+    const [anchor, color] = signOff({ ...s, seats });
     return { seq, round, anchor, color };
   }
   const last = track.at(-1);
   // Spare a slot for the result and give player dialogue room to breathe.
+  const rumble = isRumble(s.mode);
+  const now = rumble && pressing(s);
+  const spare = rumble && !now ? pressingLeft(before) : 0;
   if (
-    track.length >= 2 * (maxBoothPairs - 1) ||
+    track.length >= 2 * (maxBoothPairs - 1 - spare) ||
     (last &&
+      !now &&
       (round === last.round || (seq - last.seq < 11 && round - last.round < 3)))
   )
     return;
@@ -151,18 +174,14 @@ export function highlight(s, before, track) {
     zones: s.board.zones.map((z, i) => ({ ...z, name: "Zone" + (i + 1) })),
   };
   const line = boothLine(
-    {
-      ...s,
-      board,
-      seats: s.seats.map((a) => ({ ...a, name: a.id })),
-      comms: s.comms?.filter((c) => c.seq === seq),
-    },
+    { ...s, board, seats, comms: s.comms?.filter((c) => c.seq === seq) },
     { ...before, board },
   );
   if (!line) return;
   const told = new Set(track.map((c) => c.text));
   const color = line.replies.find((r) => !told.has(r)) ?? line.replies[0];
-  return { seq, round, anchor: line.text, color };
+  // When the area closes is a rule. Hal reads it as written.
+  return { seq, round, anchor: line.text, color, ...(now && { exact: true }) };
 }
 
 export function exchange(s, beat, spoken) {
@@ -172,7 +191,7 @@ export function exchange(s, beat, spoken) {
   ]);
   function localize(value) {
     const text = value.replace(
-      /\b(A[1-6]|B[123]|Zone[123])\b/g,
+      /\b([A-L]\d|Zone\d)\b/g,
       (key) => labels[key] ?? key,
     );
     return text.length <= 160 && !/[\p{Cc}\p{Cf}]/u.test(text) ? text : value;

@@ -1,12 +1,22 @@
 import { movementAllowance } from "./movement-budget.js";
+import { roundOrder, stillIn } from "./modes/rumble.js";
+import { isRumble } from "./modes/scenarios.js";
 import { scoreZones } from "./modes/zones.js";
 import { departureIfDispatched, offTheBus } from "./escort.js";
 
 // nextSeats can wrap into the following round. Only count the suffix of
-// this one, including the active turn even if some moves are already spent.
+// this one, including the active turn even if some moves are already spent. A
+// rumble leaves out the seats that are out, so there it counts turns instead.
 export function stillToAct(s, id) {
-  const remaining = s.seats.length - ((s.turnIndex - 1) % s.seats.length);
-  return [s.activeSeat, ...s.nextSeats].slice(0, remaining).includes(id);
+  const n = s.seats.length,
+    spent = (s.turnIndex - 1) % n;
+  if (isRumble(s.mode))
+    return (
+      s.phase === "playing" &&
+      roundOrder(s).slice(spent).includes(id) &&
+      stillIn(s).some((a) => a.id === id)
+    );
+  return [s.activeSeat, ...s.nextSeats].slice(0, n - spent).includes(id);
 }
 
 export function turnsLeft(s) {
@@ -80,8 +90,11 @@ export function rotation(s, me, goal) {
     sprintLeft: 0,
     actionsLeft: 1,
   };
+  // Moves from a teammate are added to the first turn out of slime.
+  const waiting = future > 0 ? (me.boost ?? 0) : 0;
   const budget = (sprint) =>
     future * movementAllowance(fresh, sprint) +
+    waiting +
     (now ? movementAllowance(me, sprint) : 0);
   const movesBeforeStart = budget(false),
     withSprint = budget(true);

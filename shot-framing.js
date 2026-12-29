@@ -5,7 +5,11 @@ import { fitLens } from "./camera-lens.js";
 import { pieces } from "./frame-facts.js";
 import { hurt } from "./landing.js";
 import { matchGear } from "./match-effects.js";
+import { openZones } from "./modes/rumble.js";
+import { isRumble } from "./modes/scenarios.js";
+import { presence } from "./modes/zones.js";
 import { growAt, lettersOf } from "./moment-effects.js";
+import { gained } from "./side-facts.js";
 
 // The view a match opens on, and the one "Reset camera" returns to.
 const usual = Math.PI / 4;
@@ -15,7 +19,9 @@ const within = (x, limit) => Math.max(-limit, Math.min(limit, x));
 // Team A plays from the left and team B from the right, on every map and in
 // every shot. `level` is the camera standing square to that line. The home
 // angle is the usual isometric one, turned only as far as the line asks for.
+// A rumble starts all around the floor and has no such line.
 export function teamAxis(frame) {
+  if (isRumble(frame.mode)) return { home: usual, level: null };
   const middle = (team) => {
     const at = frame.seats.filter((a) => a.team === team && a.pos);
     return [0, 1].map((k) => at.reduce((n, a) => n + a.pos[k], 0) / at.length);
@@ -41,8 +47,9 @@ export function castOf(before, after) {
     others: [
       ...new Set([
         ...(e.disabled ?? []),
+        ...(e.closed ?? []),
         ...hurt(before, after).filter((id) => find(before, id).pos),
-        ...(e.slides ?? []).map((g) => g.id),
+        ...[...(e.slides ?? []), ...(e.slips ?? [])].map((g) => g.id),
         ...(aimed ? [aimed.id] : []),
       ]),
     ].filter((id) => id !== e.seat),
@@ -92,10 +99,12 @@ export function playMarks(before, after, level) {
   const marks = [];
   const add = (p) =>
     p && !marks.some((m) => same(m.tile, p)) && marks.push(mark(p, level));
-  const { to: reached, disabled } = after.lastEvent;
+  const { to: reached, disabled = [], closed = [] } = after.lastEvent;
   const from = find(before, actor)?.pos,
     to =
-      (disabled?.includes(actor) ? null : find(after, actor)?.pos) ?? reached;
+      ([...disabled, ...closed].includes(actor)
+        ? null
+        : find(after, actor)?.pos) ?? reached;
   // The first mark is the one that stays in view if they can't all fit.
   add(to ?? from);
   add(from);
@@ -113,7 +122,10 @@ export function playMarks(before, after, level) {
 export function fieldMarks(frame, first, level) {
   const up = frame.seats.filter((a) => a.pos && a.hp);
   up.sort((a, b) => Number(b.id === first) - Number(a.id === first));
-  const zone = frame.board.zones?.[frame.zoneIndex]?.tiles ?? [];
+  const { zones } = frame.board;
+  const zone = isRumble(frame.mode)
+    ? openZones(frame).flatMap((i) => zones[i].tiles)
+    : (zones?.[frame.zoneIndex]?.tiles ?? []);
   return [
     ...up.map((a) => mark(a.pos, level)),
     ...zone.map((p) => mark(p, level, 0.5)),
@@ -131,6 +143,12 @@ function paidBranches(before, after, zones) {
   return (changed.length ? changed : held).map(({ zone }) => zone);
 }
 
+// The spots that paid in a rumble.
+const paidSpots = (before, after, zones) =>
+  openZones(before)
+    .map((i) => zones[i])
+    .filter((zone) => gained(before, after).includes(presence(after, zone)));
+
 // The ground a round pays out on, with whoever holds it. Nothing if that is
 // more than `most` places.
 export function payoutMarks(before, after, level, most = Infinity) {
@@ -140,7 +158,9 @@ export function payoutMarks(before, after, level, most = Infinity) {
       ? [zones[before.zoneIndex]]
       : before.mode === "dom"
         ? paidBranches(before, after, zones)
-        : [];
+        : isRumble(before.mode)
+          ? paidSpots(before, after, zones)
+          : [];
   const tiles = live.flatMap((z) => z?.tiles ?? []);
   if (!tiles.length || live.length > most) return null;
   const near = after.seats.filter(

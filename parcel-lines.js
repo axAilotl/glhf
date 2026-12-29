@@ -1,6 +1,7 @@
 // What Hal and Pip say around a single play. Hal reads the play off the
 // recording: who, where, the score. Pip only has opinions. Runs in the Worker
 // and the browser, with no model involved.
+import { chassisLabel } from "./drives.js";
 import { isCoop, isSquad } from "./modes/scenarios.js";
 import { scored } from "./frame-facts.js";
 
@@ -261,7 +262,7 @@ function replayLine({ clip, before, after, star }) {
   const { mode, score, board } = after;
   const out = after.lastEvent?.disabled?.length ?? 0;
   if (out > 1 && star)
-    return `Here is ${star.name} on ${star.bot} again. One action, ${out} robots out.`;
+    return `Here is ${star.name} on ${chassisLabel(star.bot)} again. One action, ${out} robots out.`;
   if (mode === "drill")
     return `The HVAC count is ${after.mission.charge} of 3 in round ${clip.round}.`;
   if (mode === "overtime")
@@ -271,7 +272,7 @@ function replayLine({ clip, before, after, star }) {
   if (scored(before, after))
     return `That makes it Team A ${score.A}, Team B ${score.B} in round ${clip.round}.`;
   return star
-    ? `Once more, with ${star.name} on ${star.bot}. Round ${clip.round}.`
+    ? `Once more, with ${star.name} on ${chassisLabel(star.bot)}. Round ${clip.round}.`
     : `Once more. Round ${clip.round}.`;
 }
 

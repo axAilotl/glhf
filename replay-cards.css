@@ -48,6 +48,19 @@
   display: grid;
   gap: 9px;
 }
+.card-teams .card-field {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  padding: 0;
+  border: 0;
+}
+.card-field li {
+  padding-left: 8px;
+  border-left: 4px solid var(--team);
+}
+/* Twelve kits would push the button off the board. The roster has them. */
+.crowded small:last-child {
+  display: none;
+}
 .card-teams li {
   display: flex;
   gap: 8px;
@@ -144,6 +157,15 @@
   .card-teams ul {
     gap: 0;
     padding-left: 6px;
+  }
+  .card-teams .card-field {
+    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+    gap: 2px 6px;
+    padding: 0;
+  }
+  .card-field li {
+    padding-left: 4px;
+    border-left-width: 3px;
   }
   .card-teams li b {
     display: block;

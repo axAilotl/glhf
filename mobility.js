@@ -17,9 +17,16 @@ import {
   shoveTargets,
   unitAt,
 } from "./units.js";
-import { landsSafely, soloSpecials } from "./catalog.js";
+import { landsSafely, soloSpecial } from "./catalog.js";
+import { chassisOf } from "./drives.js";
 import { airRoutes } from "./air-paths.js";
-import { jump as hop } from "./match-kit.js";
+import { jump as hop, leap } from "./match-kit.js";
+
+// What the F key does for a chassis, if anything.
+const skill = (s) => chassisOf(s.bot).special;
+const tramples = (s) => skill(s) === "trample";
+// The specials that fly, and the paths and recharge of each.
+const flown = { jump: hop, leap };
 
 export function walkable(s, p) {
   return openTile(s, p);
@@ -28,7 +35,7 @@ function canLand(s, p, crush) {
   if (walkable(s, p)) return true;
   return (
     crush &&
-    s.bot === "Stampede" &&
+    tramples(s) &&
     has(s.visitors, p) &&
     !has(terrain(s), p) &&
     !has(s.workers, p)
@@ -70,19 +77,29 @@ function routes(s, name) {
   if (name === "Jetpack" && !s.jetCharges) return [];
   return flights(s, name);
 }
-const flights = (s, name) =>
-  airRoutes(s, name).filter(({ to }) => canLand(s, to, name === "Jetpack"));
-// The kind of jump each built-in special records, for effects and labels.
+const flights = (s, name, limits) =>
+  airRoutes(s, name, limits).filter(({ to }) =>
+    canLand(s, to, name === "Jetpack"),
+  );
 // Rounds a special needs before it works again. Replays check against the most.
-const recharge = { Stampede: 2, [hop.bot]: hop.cooldown };
+const recharge = {
+  trample: 2,
+  jump: hop.cooldown,
+  leap: leap.cooldown,
+};
 export const longestRecharge = Math.max(...Object.values(recharge));
-export const specialKind = (bot) =>
-  bot === "Stampede" ? "trample" : bot === hop.bot ? hop.path : "Grapple";
+// The kind of jump each built-in special records, for effects and labels.
+export function specialKind(bot) {
+  const { special } = chassisOf(bot);
+  return special === "trample" ? special : (flown[special]?.path ?? "Grapple");
+}
 function specialRoutes(s) {
-  if (s.bot === "Faxwell") return routes(s, "Grapple");
-  // Overhead flies the Jetpack's paths without its charges, then recharges.
-  if (s.bot === hop.bot) return s.specialCooldown ? [] : flights(s, hop.path);
-  if (s.bot === "Stampede" && !s.specialCooldown)
+  if (skill(s) === "grapple") return routes(s, "Grapple");
+  if (s.specialCooldown) return [];
+  // A jump or a leap flies the Jetpack's paths without its charges.
+  const flight = flown[skill(s)];
+  if (flight) return flights(s, flight.path, flight);
+  if (tramples(s))
     return cardinal
       .map((d) => ({ to: offset(s.pos, d) }))
       .filter(({ to }) => unitAt(s, to));
@@ -104,7 +121,7 @@ export function mobility(s) {
 function jump(s, to, kind, path) {
   const piece = unitAt(s, to);
   if (piece) {
-    if (s.bot !== "Stampede" || !["trample", "drop", "Jetpack"].includes(kind))
+    if (!tramples(s) || !["trample", "drop", "Jetpack"].includes(kind))
       throw Error("Landing occupied.");
     hit(s, to, piece.unit.hp);
   }
@@ -164,10 +181,10 @@ export function fly(s, target) {
   return s.gear + " · landed on floor " + floorOf(to) + ".";
 }
 export function special(s, target) {
-  if (!soloSpecials[s.bot]) throw Error("This chassis has no special move.");
+  if (!soloSpecial(s.bot)) throw Error("This chassis has no special move.");
   if (s.specialCooldown) throw Error("Special recharging.");
   s.used++;
-  if (s.bot === "Reboot") {
+  if (skill(s) === "special") {
     if (target || !s.resetReady)
       throw Error("Factory reset needs no target and works once per run.");
     s.resetReady = false;
@@ -176,18 +193,19 @@ export function special(s, target) {
     return "Factory reset. Repaired and shielded.";
   }
   const { to, path } = select(specialRoutes(s), target);
-  if (s.bot === "Faxwell") {
+  if (skill(s) === "grapple") {
     jump(s, to, "Grapple", path);
     return "Fax sent to floor " + floorOf(to) + ".";
   }
-  if (s.bot === hop.bot) {
-    jump(s, to, hop.path, path);
-    s.specialCooldown = recharge[s.bot];
-    return "Jump · landed on floor " + floorOf(to) + ".";
+  s.specialCooldown = recharge[skill(s)];
+  if (flown[skill(s)]) {
+    jump(s, to, flown[skill(s)].path, path);
+    return skill(s) === "leap"
+      ? "Leap · landed on " + to.slice(0, 2) + "."
+      : "Jump · landed on floor " + floorOf(to) + ".";
   }
   s.heading = [to[0] - s.pos[0], to[1] - s.pos[1]];
   const kind = jump(s, to, "trample");
-  s.specialCooldown = recharge[s.bot];
   return kind === "picketer"
     ? "Trampled! One picketer on paid leave."
     : "Trampled! One " + kind + " flattened.";

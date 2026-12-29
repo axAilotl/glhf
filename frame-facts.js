@@ -1,7 +1,8 @@
 // Small facts about recorded frames that the picture, the sound and the words
 // all need. Knows only the board, so any of them can ask here.
 import { has, same } from "./board.js";
-import { parcelName } from "./modes/scenarios.js";
+import { openZones } from "./modes/rumble.js";
+import { isRumble, parcelName } from "./modes/scenarios.js";
 
 export const pieces = (s) => [
   ...s.seats,
@@ -11,7 +12,9 @@ export const pieces = (s) => [
 ];
 
 export const scored = (before, after) =>
-  before.score.A !== after.score.A || before.score.B !== after.score.B;
+  Object.keys(after.score).some(
+    (side) => before.score[side] !== after.score[side],
+  );
 
 // Whoever brought in the parcel that was just paid for. The turn may be somebody
 // else's: a courier who waits on the chute banks when their own turn comes, on
@@ -31,7 +34,9 @@ export function holder(before, after, team) {
   const mine = zones.filter((_, i) => after.owners?.[i] === team);
   const taken = mine.filter((z) => before.owners[zones.indexOf(z)] !== team);
   const sites =
-    after.mode === "hill" ? [zones[before.zoneIndex]] : [...taken, ...mine];
+    after.mode === "hill" || isRumble(after.mode)
+      ? openZones(before).map((i) => zones[i])
+      : [...taken, ...mine];
   const seats = after.seats.filter((a) => a.hp && a.team === team && a.pos);
   for (const { tiles } of sites) {
     const found = seats.find((a) => has(tiles, a.pos));

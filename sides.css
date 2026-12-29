@@ -1,0 +1,38 @@
+/* The colour of each side, for white text on it. A letter and a shape name the
+   side too, so nothing hangs on telling twelve colours apart. */
+.side-A {
+  --team: #0664ad;
+}
+.side-B {
+  --team: #b73712;
+}
+.side-C {
+  --team: #1a7332;
+}
+.side-D {
+  --team: #7a3bb8;
+}
+.side-E {
+  --team: #85600a;
+}
+.side-F {
+  --team: #b5237c;
+}
+.side-G {
+  --team: #04737a;
+}
+.side-H {
+  --team: #4c5870;
+}
+.side-I {
+  --team: #5a6b0d;
+}
+.side-J {
+  --team: #34369c;
+}
+.side-K {
+  --team: #842340;
+}
+.side-L {
+  --team: #5b4334;
+}

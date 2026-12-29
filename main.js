@@ -10,7 +10,18 @@ import {
   restoreRun,
 } from "./run.js";
 import { setup } from "./game.js";
-import { unlockedBot, throwDamage } from "./catalog.js";
+import {
+  boostMoves,
+  customDeliveries,
+  deliveryWeapons,
+  greaseRounds,
+  needsDelivery,
+  notInMissions,
+  slipTiles,
+  throwDamage,
+  unlockedBot,
+} from "./catalog.js";
+import { rollDie } from "./dice.js";
 import { draw } from "./scene.js";
 import { floorKey } from "./board-guide.js";
 import { feedback } from "./audio.js";
@@ -48,6 +59,8 @@ function readSetup() {
       ...config,
       agentName: undefined,
       bot: unlockedBot(config.bot, progress()) ? config.bot : "Dusty",
+      weapon:
+        needsDelivery(config.weapon) && !progress() ? "Glock" : config.weapon,
       level: level(),
     });
   } catch {
@@ -67,20 +80,26 @@ $("#help").onclick = () =>
     "Employee handbook",
     `
 <p>Find the yellow parcel and carry it to the green dock. Tap adjacent tiles or use WASD. Select your gear or an action, then tap a red target. Hover over any tile to see its coordinates. Escape or Cancel returns to walking. Drag to orbit, scroll or pinch to zoom, and Shift-drag to pan. Directions stay fixed to the grid.</p>
+<p><b>Practice.</b> <a href="/practice" target="_blank" rel="noreferrer">Practice</a> plays every multiplayer mode against the computer, with all gear open and no turn clock.</p>
 <p><b>New routes.</b> Choose a stage or set the theme, floors and cover in setup. New layout generates a fresh mission. Edit &amp; roll opens the full editor. Use the same seed, theme, floor count and density to play that layout again. Send suggestions to the <a href="/feedback" target="_blank" rel="noreferrer">feedback board</a>.</p>
 <p><b>One move, one tile.</b> Each round gives you movement and one action. Act before, between or after your steps. Using gear, a special, Shove, Help, Ask, Break or Box costs an action. X swaps slots for free. Spend both budgets or press Space to end the round. Your first delivery earns +1 HP. Three deliveries earn +1 move for the five starter bots.</p>
 <p><b>Sprint.</b> Enable it in setup or play multiplayer. Pick a striped destination to trade your action for two more steps. You can also hold Shift with a direction or C after normal moves run out. Picking up the parcel ends a run and cancels any remaining Sprint steps. No sprinting with cargo or passengers.</p>
-<p><b>Upper floors.</b> Press 2 for Both. Press 0 or 1 to focus that floor for targeting and fade the other. Press C on a connector. Every chassis uses lifts and ramps. All except Dusty and Overhead use stairs, and only Otto and Reboot climb ladders. Walking into an upper gap drops you onto clear ground below and costs 1 HP. Tier 2 robots and the hovering Overhead land safely.</p>
+<p><b>Upper floors.</b> Press 2 for Both. Press 0 or 1 to focus that floor for targeting and fade the other. Press C on a connector. Every chassis uses lifts and ramps. All except Dusty and Overhead use stairs, and only Otto and Reboot climb ladders. The motion of a custom chassis decides its connectors. Walking into an upper gap drops you onto clear ground below and costs 1 HP. Tier 2 robots, Overhead and a custom hover land safely.</p>
 <p><b>Overhead.</b> The starter fleet’s hovering middle manager. Press F to jump up to three steps along a Jetpack path, to the other floor too, without a charge. It recharges for ${jump.cooldown} rounds. A shove sends it sliding a second tile unless that tile is taken or it dropped a floor.</p>
 <p><b>Express fleet.</b> Earn Faxwell after one delivery, Reboot after two and Stampede after three. Press F for the built-in hook, factory reset or trample on an adjacent unit. Stampede can also land on a picketer with its jetpack or by dropping off an edge.</p>
+<p><b>Custom chassis.</b> Earn it after ${customDeliveries} deliveries. Choose a motion, a size and armor. Their HP and walk add up. A spider leaps with F up to three steps along a Jetpack path on its own floor, without a charge, and recharges for ${jump.cooldown} rounds. A hover slides like Overhead when shoved. Picketers cannot push a heavy biped.</p>
 <p><b>Agent clock.</b> An agent gets 15 seconds plus 5 seconds of grace per round. The countdown includes grace. Expiry passes all unused moves and actions. A human can take over by playing a move.</p>
-<p><b>Patrols.</b> Rookies have 2 HP and see 4 tiles. Lookouts have 3 HP and see 6. Marshals have 5 HP and watch a cone 3 tiles deep. Two consecutive steps in orange or making noise triggers an alarm. Picketers can move, change floors and hit on the same patrol. Each hit costs 1 HP. A shove drops the parcel but keeps a Forklift passenger aboard. Stampede holds its ground. Only Marshals push Faxwell and Reboot. Shields, disguises and distraction block hits.</p>
+<p><b>Patrols.</b> Rookies have 2 HP and see 4 tiles. Lookouts have 3 HP and see 6. Marshals have 5 HP and watch a cone 3 tiles deep. Two consecutive steps in orange or making noise triggers an alarm. Picketers can move, change floors and hit on the same patrol. Each hit costs 1 HP. A shove drops the parcel but keeps a Forklift passenger aboard. Stampede and a custom heavy biped hold their ground. Only Marshals push Faxwell and Reboot. Shields, disguises and distraction block hits.</p>
 <p><b>Picketer AI.</b> Rookies forget quickly. Lookouts follow your last visible exit for one patrol phase and Marshals for two. Ask still confuses them. Live AI chooses team orders and improvises lines using game facts. Local patrols take over whenever the models are unavailable. Replays use the recorded actions and voices.</p>
 <p><b>Interact.</b> Tap a picketer to use the equipped weapon or a striped crate to break it in one or two hits. Q distracts an adjacent picketer. Rescue a worker in a yellow hat by moving next to them and tapping Help. Rescues are optional. Portal skips two squares straight or shifts one floor vertically, ignoring everything except the landing. Jetpack flies over crates and gaps but needs a continuous route through open air. Grapple needs an exposed upper ledge. Both need an opening to change floors. Range is three steps including the vertical step. Jetpack has three charges per run.</p>
-<p><b>Shift hazards.</b> V pushes a line of adjacent units one tile if there’s space. A picketer that goes over a ledge loses 1 HP on landing. Red sauce burns on contact, and the Mortar’s red frame marks every tile its shell will hit. It lands at the end of the next round for ${areaText(shell())}, on everyone there including you. Crates take the same damage. Arc jumps between neighboring robots, including you. Teal service bots wander on their own.</p>
-<p><b>Utilities.</b> Transpose trades places without direct damage. Double copies up to three of your recent movements. Picketers will chase a nearby decoy. Forklift picks up or releases a worker, picketer or bot. T throws your passenger up to three tiles straight. Contact pushes the line. The passenger and the first unit hit each lose ${throwDamage} HP. A fall costs another 1 HP. Use Help to evacuate a carried worker.</p>
+<p><b>Shift hazards.</b> V pushes a line of adjacent units one tile if there’s space. A picketer that goes over a ledge loses 1 HP on landing. Red sauce burns on contact, and the Mortar’s red frame marks every tile its shell will hit. It lands at the end of the next round for ${areaText(shell())}, on everyone there including you. Crates take the same damage. The Treadfefer’s rocket lands at once with the same damage. The Grease Gun covers a tile and the eight around it for ${greaseRounds} rounds, this one included. Everyone in the grease or coming into it, workers and you too, loses 1 HP and slips up to ${slipTiles} tiles in a random direction, once a round. Hover drives do not slip. Arc jumps between neighboring robots, including you. Teal service bots wander on their own.</p>
+<p><b>Aimed lines.</b> Glizzy and Powerfist fire north, east, south or west. Hover over a target to see every tile they cover. They hit everyone there, workers too. Each unit a Glizzy hits takes its own random damage. A Powerfist pushes everyone it hits one tile if there’s space.</p>
+<p><b>Only in Practice and multiplayer.</b> ${Object.entries(notInMissions)
+      .map(([name, why]) => name + ": " + why)
+      .join(" ")}</p>
+<p><b>Utilities.</b> Transpose trades places without direct damage. Double copies up to three of your recent movements. Picketers will chase a nearby decoy. Forklift picks up or releases a worker, picketer or bot. T throws your passenger up to three tiles straight. Contact pushes the line. The passenger and the first unit hit each lose ${throwDamage} HP. A fall costs another 1 HP. Use Help to evacuate a carried worker. Hyper Capacitor adds ${boostMoves} moves this round. Nanoassembler refills your weapon. It takes the whole round and can't be used after a move or an action.</p>
 <p><b>Items.</b> Green repairs up to 2 HP, gold adds 2 moves this round and pink refills ranged ammo. Each preset has two blue boxes. Carry both and use one at a time out of sight for ${BOX_STEPS} hidden steps. Occupied tiles are always blocked.</p>
-<p>Delivery has no penalty for combat. Ghost fails on an alarm. Asking, shoving, throwing, breaking crates and using gear or specials make noise. Pacifist forbids Use, specials and clearing picketers. Rush leaves six extra rounds. Complete a delivery to unlock Boinger.</p>
+<p>Delivery has no penalty for combat. Ghost fails on an alarm. Asking, shoving, throwing, breaking crates and using gear or specials make noise. Pacifist forbids Use, specials and clearing picketers. Rush leaves six extra rounds. Complete a delivery to unlock ${deliveryWeapons.join(", ")}.</p>
 <p>Your last 12 runs and saved maps stay in this browser. Open Replays or My maps and choose Share. Create an unlisted link or select Publish to Community for anyone to find. You can change visibility or remove a link under My links.</p><button class="dark" id="ok">Got it</button>`,
   );
 modal.addEventListener("click", (e) => {
@@ -193,6 +212,8 @@ async function room(name, args = {}, token = key) {
   if (!res.ok && res.status !== 409) throw Error("Room unavailable.");
   return res.json();
 }
+// Without a room this page plays every event first, so it rolls too.
+const playHere = (state, event) => playEvent(state, event, undefined, rollDie);
 // Local playback of accepted events prevents network polling from skipping any step.
 function pump() {
   clearTimeout(drain);
@@ -295,12 +316,12 @@ async function send(name, args = {}) {
     if (name === "setup") update(args.config);
     else if (name === "launch") update(startRun(s));
     else if (name === "play" && args.action === "move_path") {
-      const { frames } = await movePath(s, args, "Human");
+      const { frames } = await movePath(s, args, "Human", playHere);
       note = "";
       queue.push(...frames);
       pump();
     } else {
-      const next = playEvent(s, makeEvent(s, name, args, "Human"));
+      const next = playHere(s, makeEvent(s, name, args, "Human"));
       if (name === "play") note = "";
       update(next);
     }

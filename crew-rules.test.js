@@ -94,7 +94,10 @@ test("a side keeps the first of each weapon and names who has it", () => {
   assert.equal(weaponProblem("Boomer", side), null);
   assert.deepEqual(
     freeWeapons(side),
-    weapons.filter((w) => !["Glock", "Arc", "Gauss"].includes(w)),
+    // Gauss takes the side's one Tier 2 place too.
+    weapons.filter(
+      (w) => !["Glock", "Arc", "Gauss", "Treadfefer", "Powerfist"].includes(w),
+    ),
   );
 });
 
@@ -146,6 +149,34 @@ test("the loadout form names who has a choice and offers the next free one", () 
     if (taken) assert.throws(() => call("A2", "loadout", kit), /already has/);
     else call("A2", "loadout", kit);
   }
+});
+
+test("one custom chassis a side, and it takes a Tier 2 place", (t) => {
+  const q = open(t);
+  const tickets = [0, 1, 2, 3, 4, 5].map((i) => q.join(entry("P" + i), i + 1));
+  poll(q, tickets, 10);
+  const view = (id) => q.status(id, 11);
+  const side = (team) => tickets.filter((id) => view(id).selfSeat[0] === team);
+  const [first, second, third] = side("A");
+  assert.deepEqual(view(first).tier2, { perSide: 2, taken: 0 });
+  q.choose(first, kit("Custom:hover:small:light"), 11);
+  assert.equal(view(first).kit.bot, "Custom:hover:small:light");
+  assert.equal(view(second).tier2.taken, 1);
+  assert.throws(() => q.choose(second, kit("Custom:quad:small:none"), 11), {
+    message:
+      /already has a custom chassis\. Each side fields at most one Tier 3 chassis\. You can take Dusty/,
+  });
+  assert.throws(() => q.choose(second, kit("Custom:quad:small:heavy"), 11), {
+    message: /A small chassis cannot take heavy armor/,
+  });
+  q.choose(second, kit("Faxwell", "Arc"), 11);
+  assert.equal(view(third).tier2.taken, 2);
+  assert.throws(() => q.choose(third, kit("Reboot", "Boomer"), 11), {
+    message:
+      /has Custom and .* has Faxwell\. A custom chassis counts as one|has Faxwell and .* has Custom\. A custom chassis counts as one/,
+  });
+  // The other side has its own.
+  q.choose(side("B")[0], kit("Custom:quad:small:none"), 11);
 });
 
 test("teammates choose different chassis, rivals may match them", (t) => {

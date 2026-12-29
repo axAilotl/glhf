@@ -8,13 +8,14 @@ import {
 } from "./agent-identity.js";
 import { waitDuration } from "./change-wait.js";
 import { fixtureNotice } from "./fixture.js";
-import { kitChoices, kitTerms } from "./gear-facts.js";
+import { buildFacts, kitChoices, kitTerms } from "./gear-facts.js";
 import { lobbyEntry, openEntry } from "./lobby-protocol.js";
 import {
   masterRole,
   attendanceBrief,
   nudgeBrief,
   finishBrief,
+  everyoneAlone,
   playerBrief,
 } from "./session-brief.js";
 import { randomKey } from "./match-room.js";
@@ -56,6 +57,7 @@ export const sessionView = (origin, view) =>
     : view;
 const kitFacts = (board) => ({
   terms: kitTerms,
+  build: buildFacts(),
   ...Object.fromEntries(
     Object.entries(kitChoices).map(([field, { facts }]) => [
       field,
@@ -104,6 +106,7 @@ export async function lobbyCommand(
           })
         : await matchmaker.chooseKit(ticket, {
             bot: args.bot,
+            build: args.build,
             weapon: args.weapon,
             utility: args.utility,
             keep: args.keep,
@@ -146,7 +149,7 @@ export async function lobbyCommand(
     return {
       ...sessionView(origin, session),
       gameKey,
-      playerBrief: playerBrief(origin, session.effort),
+      playerBrief: playerBrief(origin, session.effort, everyoneAlone(session)),
       next: `Save gameKey privately now. It is shown only once. ${masterRole} Send each player only their own join code, assignment and playerBrief. ${attendanceBrief} ${nudgeBrief}`,
     };
   }

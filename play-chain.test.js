@@ -5,6 +5,7 @@ import { seatRequest, seatView, lobbyState } from "./match-room.js";
 import { readySeat } from "./any-kit.js";
 import { playChain } from "./play-chain.js";
 import { agentTools } from "./agent-protocol.js";
+import { match, put } from "./test-room.js";
 import { openRoom } from "./test-worker.js";
 const allowed = agentTools.find((t) => t.name === "play_chain").inputSchema
   .properties.commands.items.properties;
@@ -29,6 +30,37 @@ test("a chain stops at the first interruption, including another turn for the sa
     assert.equal(n, 1);
     assert.equal(result.chain.remaining, 1);
   }
+});
+test("a chain stops when its own action slips the robot away", async () => {
+  const { room } = match(
+    "hill",
+    { weapon: "Grease Gun", bot: "Biscuit" },
+    (_, seats) =>
+      put(seats, { A1: [5, 5], B1: [20, 5], A2: [1, 1], B2: [20, 10] }),
+  );
+  room.state.seats[0].control = "Agent";
+  const result = await playChain(
+    {
+      revision: room.revision,
+      commands: [
+        { action: "use", target: [6, 5] },
+        { action: "move_path", steps: ["north"] },
+      ],
+    },
+    async ({ action, target, steps, revision }) => {
+      const { moveResult } = seatRequest(room, "A1", true, "play", {
+        ...{ action, target, steps, revision },
+      });
+      const { revision: now, state } = room;
+      return { moveResult, revision: now, lastEvent: state.lastEvent };
+    },
+    allowed,
+  );
+  const [slip] = room.state.lastEvent.slips;
+  assert.equal(slip.id, "A1");
+  assert.equal(result.chain.accepted.length, 1);
+  assert.equal(result.chain.stopped, "damage");
+  assert.deepEqual(room.state.seats[0].pos, slip.path.at(-1) ?? slip.at);
 });
 test("chains reject nested revisions and oversized batches before play", async () => {
   for (const commands of [

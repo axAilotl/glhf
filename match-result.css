@@ -125,12 +125,6 @@
   background: color-mix(in srgb, var(--team) 7%, white);
   overflow-wrap: anywhere;
 }
-.result-team-A {
-  --team: #0664ad;
-}
-.result-team-B {
-  --team: #b73712;
-}
 .result-label {
   color: var(--team);
   font: var(--display);
@@ -167,6 +161,55 @@
   display: block;
   font: var(--mono);
   text-transform: uppercase;
+}
+ol.result-standings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.result-place {
+  display: grid;
+  grid-template-columns: 40px auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 12px;
+  border-radius: 5px;
+  border-left: 5px solid var(--team);
+  background: color-mix(in srgb, var(--team) 7%, white);
+}
+.result-place.mine {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.result-place > strong {
+  font: var(--display);
+}
+.result-place p {
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+.result-place p small {
+  display: block;
+  font:
+    500 13px/1.25 Barlow,
+    sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+  color: #50524b;
+}
+.result-place .result-score {
+  font-size: 28px;
+}
+.result-place .result-score small {
+  font-size: 10px;
+}
+#match-result .seat-badge {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px 5px;
+  border-radius: 4px;
+  font: var(--mono);
+  color: white;
+  background: var(--team);
 }
 .result-reason {
   text-align: center;

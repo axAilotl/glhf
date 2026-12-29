@@ -213,7 +213,10 @@ test("gear scales by damage, does not erase a full-strength Marshal, and walls o
       [1, 10],
     ];
     seed(s);
-    const next = step(s, "use", [1, 10]);
+    // Gauss is not ready in round 1.
+    s.cooldown = s.cooldowns[weapon] = 0;
+    const top = (sides) => sides;
+    const next = step(s, "use", [1, 10], undefined, undefined, false, top);
     const unit = next.patrol.find((u) => u.tier === 3);
     assert.equal(
       unit.hp,

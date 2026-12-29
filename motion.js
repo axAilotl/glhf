@@ -7,7 +7,17 @@ import { soloGear, soloId } from "./solo-effects.js";
 import { passengerModel } from "./gadget-layers.js";
 import { group } from "./primitives.js";
 import { arc, clamp, span } from "./effect-primitives.js";
+import { chassisOf } from "./drives.js";
 
+// Where a unit began to slip, if it ended elsewhere on the same floor.
+const slipFrom = (s, kind, id) =>
+  s.slips?.find(
+    (e) =>
+      e.kind === kind &&
+      e.id === id &&
+      e.path.length &&
+      floorOf(e.path.at(-1)) === floorOf(e.at),
+  )?.at;
 const adjacent = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) === 1;
 const stage = createStage();
 export const stopEffects = () => stage.clear();
@@ -32,16 +42,18 @@ function rebuild(old, id, parent) {
 
 // Key wandering pieces by their actual id. The board already contains the
 // recorded endpoint, so animate short offsets back to zero.
-function wander(old, { pos, kind, id, node }) {
+function wander(old, s, { pos, kind, id, node }) {
+  const slid = slipFrom(s, kind, id);
   const previous =
-    kind === "double"
+    slid ??
+    (kind === "double"
       ? old.double?.pos
-      : old.drones?.find((d) => d.id === id)?.pos;
+      : old.drones?.find((d) => d.id === id)?.pos);
   if (
     !previous ||
     same(previous, pos) ||
     floorOf(previous) !== floorOf(pos) ||
-    !adjacent(previous, pos)
+    !(slid || adjacent(previous, pos))
   )
     return;
   const x = previous[0] - pos[0],
@@ -103,7 +115,9 @@ export function animateTurn(
   const crossing = trip ? travel(s, trip, pawn) : null;
   // A hover chassis shoved from where it stood glides the whole slide.
   const slid = !!s.impact?.slide && same(old.pos, s.impact.from);
-  const moving = !trip && !s.jump && (slid || adjacent(old.pos, s.pos));
+  const slipped = slipFrom(s, "robot") && floorOf(old.pos) === floorOf(s.pos);
+  const moving =
+    !trip && !s.jump && (slid || slipped || adjacent(old.pos, s.pos));
   const dx = moving ? old.pos[0] - s.pos[0] : 0,
     dz = moving ? old.pos[1] - s.pos[1] : 0;
   // Ordinary footsteps animate one edge. Only recorded jumps interpolate
@@ -111,11 +125,12 @@ export function animateTurn(
   for (const w of walkers) {
     const i = old.patrol.findIndex((u) => u.id === w.unit.id);
     w.from =
-      i >= 0 &&
+      slipFrom(s, "picketer", w.unit.id) ??
+      (i >= 0 &&
       !driven.has(soloId("picketer", w.unit.id)) &&
       adjacent(old.visitors[i], w.pos)
         ? old.visitors[i]
-        : w.pos;
+        : w.pos);
     w.lunge =
       (
         s.impacts?.find((hit) => hit.id === w.unit.id) ??
@@ -124,7 +139,7 @@ export function animateTurn(
   }
   const strolls = actors
     .filter((a) => !driven.has(soloId(a.kind, a.id)))
-    .map((a) => wander(old, a))
+    .map((a) => wander(old, s, a))
     .filter(Boolean);
 
   return (now) => {
@@ -156,7 +171,7 @@ export function animateTurn(
       pawn.position.set(
         dx * (1 - t) ** (run ? 1 : 2),
         Math.abs(Math.sin(t * 2 * Math.PI)) *
-          (["Biscuit", "Otto", "Reboot", "Stampede"].includes(s.bot)
+          (/legs|quad|spider|biped/.test(chassisOf(s.bot).drive)
             ? 0.065
             : 0.015),
         dz * (1 - t) ** (run ? 1 : 2),

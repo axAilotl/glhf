@@ -2,6 +2,8 @@
 // punchline may also be the best commentary for an existing play.
 import { clipKey } from "./clip-link.js";
 import { byRank, highlights, isFeature, quoteClip } from "./highlight-picks.js";
+import { isRumble } from "./modes/scenarios.js";
+import { isMate } from "./side-facts.js";
 
 export function featureClips(tape, mic) {
   const clips = highlights(tape).filter(isFeature);
@@ -25,9 +27,12 @@ export function featureClips(tape, mic) {
 // Never put dialogue, notes, or credentials in the searchable index.
 export function featureIndex(tape, mic) {
   const seats = Object.values(tape.deltas[0].seats);
+  const rumble = isRumble(tape.initial.board.mode);
   return featureClips(tape, mic).map(
-    ({ start, end, category, title, round, score, mic }) => {
-      const actor = tape.events[end - 1]?.seat;
+    ({ start, end, category, title, round, score, mic, side }) => {
+      const seat = tape.events[end - 1]?.seat;
+      // A rumble can end, or change its lead, on anybody's turn.
+      const star = (rumble && side && side + "1") || seat;
       return {
         start,
         end,
@@ -35,8 +40,8 @@ export function featureIndex(tape, mic) {
         title,
         round,
         score,
-        bot: seats.find((a) => a.id === actor)?.bot,
-        ...playActor(tape, end),
+        bot: seats.find((a) => a.id === star)?.bot,
+        ...(star === seat ? playActor(tape, end) : { team: side }),
         ...(mic && { mic }),
       };
     },
@@ -49,7 +54,7 @@ export function playActor(tape, end) {
   const team = seat?.[0];
   const kos =
     !timeout && Array.isArray(disabled)
-      ? disabled.filter((id) => id[0] !== team).length
+      ? disabled.filter((id) => !isMate(tape.deltas[0].seats, id, team)).length
       : 0;
   return { ...(team && { team }), ...(kos && { kos }) };
 }

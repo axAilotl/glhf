@@ -1,3 +1,4 @@
+import { rollDie } from "./dice.js";
 import { makeEvent, playEvent } from "./run.js";
 import { agentTurnMs } from "./turn-clock.js";
 
@@ -26,7 +27,7 @@ export function passIfLate(s, now = Date.now()) {
     "Clock",
   );
   // Idle rooms must never run the metered models.
-  const next = playEvent(s, event);
+  const next = playEvent(s, event, undefined, rollDie);
   return {
     ...next,
     deadline: nextDeadline(s, next, "Clock", "play", now),

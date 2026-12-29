@@ -9,29 +9,51 @@ import {
   other,
 } from "./modes/ctf.js";
 import { has, same, distance, floorOf, offset, atFloor } from "./board.js";
-import { inside } from "./board-size.js";
+import { inside, tileIndex } from "./board-size.js";
 import { noAction } from "./movement-budget.js";
-import { throwDamage } from "./catalog.js";
+import {
+  boostMoves,
+  guardTurns,
+  isFullTurn,
+  isShell,
+  throwDamage,
+} from "./catalog.js";
+import { chassisOf } from "./drives.js";
 import { cardinal } from "./units.js";
 import { airRoutes } from "./air-paths.js";
 import { clearLine } from "./patrol.js";
-import { isRadial, areaHits, areaTiles, punchLine } from "./match-area.js";
+import {
+  areaHits,
+  areaTiles,
+  directedTiles,
+  isCone,
+  isDirected,
+  isPunch,
+  isRadial,
+} from "./match-area.js";
 import { headings } from "./ground.js";
 import {
+  charges,
+  chargesLeft,
   jump as hop,
   kitStats,
+  leap,
   shieldLocks,
   shieldUp,
   stopsAtShield,
   trampleCooldown,
 } from "./match-kit.js";
-import { shell } from "./blast.js";
+import { inArea, markOf } from "./blast.js";
+import { cast } from "./dice.js";
 import { cargoNames } from "./modes/scenarios.js";
 import { noBreak, noTarget, noGearTarget } from "./gear-facts.js";
 import { coverNote } from "./match-aim.js";
 import {
+  blast,
   hitAt,
+  intercepted,
   burn,
+  layGrease,
   damage,
   occupied,
   unitAt,
@@ -48,6 +70,9 @@ import {
   wound,
 } from "./match-world.js";
 
+// The flights of a chassis itself, by the key they recharge under. Both are
+// the jump action.
+const hops = { jump: hop, leap };
 const gearFlights = ["Jetpack", "Portal", "Grapple"];
 export function actionTargets(s, a) {
   const t = { wait: [a.pos], swap: [a.pos] };
@@ -59,9 +84,11 @@ export function actionTargets(s, a) {
   if (s.mode === "escort") escortOptions(s, a, add);
   if (s.mode === "ctf") for (const p of handoffTargets(s, a)) add("handoff", p);
   if (a.resetReady) add("special", a.pos);
-  if (a.bot === hop.bot && !a.cooldowns.jump)
-    for (const p of airLandings(s, a, hop.path)) add("jump", p);
-  if (a.bot === "Faxwell")
+  const { special } = chassisOf(a.bot);
+  if (hops[special] && !a.cooldowns[special])
+    for (const p of airLandings(s, a, hops[special].path, hops[special]))
+      add("jump", p);
+  if (special === "grapple")
     for (const p of flights(s, a, "Grapple")) add("grapple", p);
   for (const d of cardinal) {
     const p = offset(a.pos, d),
@@ -92,7 +119,9 @@ function gearBlock(s, a, gear) {
   if (a.cooldowns[gear]) return cooldown(a, gear);
   if (kitStats[gear].ammo && !a.ammo) return "No ammo";
   if (shieldLocks(a, gear)) return "Locked while your shield is up";
-  if (gear === "Jetpack" && !a.jetCharges) return "No charges";
+  if (chargesLeft(a, gear) === 0) return "No charges";
+  if (isFullTurn(gear) && a.walked === s.round)
+    return `You have already moved. ${gear} takes a whole turn`;
   if (gear === "Double") {
     if (!a.trail.length) return "No step walked or climbed yet";
     if (s.doubles.some((d) => d.owner === a.id && d.pos))
@@ -108,6 +137,7 @@ export function readyGear(s, a, action) {
 // either there or here. gearTargets applies the same gearBlock.
 export function unavailableActions(s, a, targets) {
   const gears = [a.gear, a.utility];
+  const { special } = chassisOf(a.bot);
   const facts = {
     mode: s.mode,
     loaded: !!a.carry,
@@ -129,13 +159,13 @@ export function unavailableActions(s, a, targets) {
     ...(gears.includes("Forklift") && {
       throw: () => why("Forklift", a.carry ? noTarget.throw : noTarget.empty),
     }),
-    ...(a.bot === "Reboot" && { special: () => noTarget.special }),
-    ...(a.bot === "Faxwell" && { grapple: () => noGearTarget("Grapple") }),
-    ...(a.bot === "Stampede" && {
+    ...(special === "special" && { special: () => noTarget.special }),
+    ...(special === "grapple" && { grapple: () => noGearTarget("Grapple") }),
+    ...(special === "trample" && {
       trample: () => cooldown(a, "trample") ?? noTarget.trample,
     }),
-    ...(a.bot === hop.bot && {
-      jump: () => cooldown(a, "jump") ?? noGearTarget(hop.path),
+    ...(hops[special] && {
+      jump: () => cooldown(a, special) ?? noGearTarget(hops[special].path),
     }),
   };
   return Object.fromEntries(
@@ -163,28 +193,34 @@ export function shoveRefusal(s, a, target) {
 const isFoe = (a, u) => u.hp && u.team !== a.team && u.kind !== "worker";
 const foesOf = (s, a) => occupied(s).filter((u) => isFoe(a, u));
 // The ids of those the courier's weapon could aim at or hit from its tile now.
-// A shell lands a round later, so a Mortar names nobody.
+// A shell lands in a later round, so it names nobody.
 export function weaponFoes(s, a) {
   const gear = a.weapon;
-  if (!a.actionsLeft || kitStats[gear].splash) return [];
+  if (!a.actionsLeft || isShell(gear)) return [];
   const uses = [];
   gearTargets(s, a, gear, (key, p) => key === "use" && uses.push(p));
   if (!uses.length) return [];
   let tiles = uses;
   if (isRadial(gear)) tiles = areaTiles(s, { gear, pos: a.pos });
-  if (gear === "Boinger")
-    tiles = cardinal.flatMap((d) => punchLine(s, a.pos, d));
+  if (isDirected(gear))
+    tiles = cardinal.flatMap((d) => directedTiles(s, gear, a.pos, d));
+  const exposed = kitStats[gear].splash
+    ? (u) => uses.some((p) => inArea(p, u.pos))
+    : (u) => has(tiles, u.pos);
   return foesOf(s, a)
-    .filter((u) => has(tiles, u.pos))
+    .filter(exposed)
     .map((u) => u.id);
 }
 
+// Used on yourself alone, wherever you stand.
+const isWorn = (gear) =>
+  ["Bubble", "Point Defense", "Nanoassembler"].includes(gear);
 function gearTargets(s, a, gear, add) {
   if (gearBlock(s, a, gear)) return;
   const kit = kitStats[gear];
   if (kit.breakage)
     for (const p of s.crates) if (adjacent(a.pos, p)) add("break", p);
-  if (gear === "Bubble" || isRadial(gear)) add("use", a.pos);
+  if (isWorn(gear) || isRadial(gear)) add("use", a.pos);
   else if (gearFlights.includes(gear))
     for (const p of flights(s, a, gear)) add("use", p);
   else if (gear === "Forklift") forkliftTargets(s, a, add);
@@ -198,8 +234,8 @@ function flights(s, a, gear) {
     ].filter((p) => open(s, p));
   return airLandings(s, a, gear);
 }
-function airLandings(s, a, gear) {
-  return airRoutes({ ...s.board, pos: a.pos }, gear)
+function airLandings(s, a, gear, limits) {
+  return airRoutes({ ...s.board, pos: a.pos }, gear, limits)
     .filter(
       ({ to, path }) =>
         open(s, to) ||
@@ -230,10 +266,12 @@ function forkliftTargets(s, a, add) {
 }
 function throughSight(s, a, gear, add) {
   const range = kitStats[gear].range;
-  const b = s.board,
-    obstacles = [...b.walls, ...b.voids, ...s.crates];
+  const b = s.board;
+  const cover = (list) => new Set(list.map((p) => tileIndex(b, p)));
+  const obstacles = [...b.walls, ...b.voids, ...s.crates],
+    solid = cover(obstacles);
   const visible = (p) =>
-    p && distance(p, a.pos) <= range && clearLine(a.pos, p, obstacles, b);
+    p && distance(p, a.pos) <= range && clearLine(a.pos, p, solid, b);
   // The pull needs the line itself clear: a unit on the way, or standing on
   // the cargo, blocks it like a wall.
   if (gear === "Magnet") {
@@ -247,28 +285,26 @@ function throughSight(s, a, gear, add) {
     if (
       visible(p) &&
       !unitAt(s, p) &&
-      clearLine(a.pos, p, [...obstacles, ...units], b)
+      clearLine(a.pos, p, cover([...obstacles, ...units]), b)
     )
       add("use", p);
     return;
   }
   // One target per direction: the tile beside you, whoever stands there.
-  if (gear === "Boinger") {
+  if (isDirected(gear)) {
     for (const d of cardinal) {
-      const [p] = punchLine(s, a.pos, d);
+      const [p] = directedTiles(s, gear, a.pos, d);
       if (p) add("use", p);
     }
     return;
   }
-  if (gear === "Hotfix") {
+  if (kitStats[gear].heal || gear === "Hyper Capacitor") {
+    // One charge waits at a time, and nobody walks while they are rooted.
+    const wants = kitStats[gear].heal
+      ? (u) => u !== a && u.hp < u.maxHP
+      : (u) => (u === a ? !a.stun : !u.boost);
     for (const u of s.seats)
-      if (
-        u !== a &&
-        u.team === a.team &&
-        u.hp &&
-        u.hp < u.maxHP &&
-        visible(u.pos)
-      )
+      if (u.team === a.team && u.hp && wants(u) && visible(u.pos))
         add("use", u.pos);
     return;
   }
@@ -284,7 +320,7 @@ function throughSight(s, a, gear, add) {
     }
     return;
   }
-  if (gear === "Double" || gear === "Mortar") {
+  if (gear === "Double" || kitStats[gear].splash) {
     for (let x = -range; x <= range; x++)
       for (let y = -range; y <= range; y++) {
         if ((!x && !y) || Math.abs(x) + Math.abs(y) > range) continue;
@@ -292,7 +328,10 @@ function throughSight(s, a, gear, add) {
         if (
           gear === "Double"
             ? open(s, p) && visible(p)
-            : inside(b, p) && !has(b.walls, p) && !has(b.voids, p)
+            : inside(b, p) &&
+              !has(b.walls, p) &&
+              !has(b.voids, p) &&
+              (isShell(gear) || visible(p))
         )
           add("use", p);
       }
@@ -301,11 +340,11 @@ function throughSight(s, a, gear, add) {
   for (const u of occupied(s)) {
     if (!u.hp || u === a || !visible(u.pos)) continue;
     if (gear === "Transpose") {
-      if (u.bot !== "Stampede") add("use", u.pos);
+      if (!chassisOf(u.bot)?.swapProof) add("use", u.pos);
     } else if (isFoe(a, u)) add("use", u.pos);
   }
 }
-export function interact(s, a, action, p) {
+export function interact(s, a, action, p, roll) {
   if (action === "wait") return "End turn.";
   if (action === "swap") {
     a.gear = a.gear === a.weapon ? a.utility : a.weapon;
@@ -356,9 +395,9 @@ export function interact(s, a, action, p) {
           struck.impact = throwDamage;
           message += ` ${struck.u.id} −${throwDamage} HP.`;
         }
-        unload(s, a, p, throwDamage);
+        unload(s, a, p, throwDamage, roll);
       }
-      push(s, moves);
+      push(s, moves, roll);
       if (action === "shove")
         message = moves
           .map((m, i) => m.u.id + " " + landed(m.u, from[i], m.fatalFall))
@@ -372,36 +411,49 @@ export function interact(s, a, action, p) {
     case "jump":
     case "trample":
       if (action === "trample") a.cooldowns.trample = trampleCooldown;
-      if (action === "jump") a.cooldowns.jump = hop.cooldown;
-      return action + " to " + p + "." + jump(s, a, p, action);
+      if (action === "jump") {
+        const { special } = chassisOf(a.bot);
+        a.cooldowns[special] = hops[special].cooldown;
+      }
+      return action + " to " + p + "." + jump(s, a, p, action, roll);
   }
   const gear = action === "use_utility" ? a.utility : a.gear,
     kit = kitStats[gear];
   const strike = stopsAtShield(gear) ? damage : wound;
   if (kit.ammo) a.ammo--;
   if (kit.cooldown) a.cooldowns[gear] = kit.cooldown;
+  if (charges[gear]) a[charges[gear].field]--;
   if (action === "break") {
-    hitAt(s, p, kit.breakage);
+    hitAt(s, p, kit.breakage, roll);
     return has(s.crates, p) ? "Crate cracked." : "Shortcut opened.";
   }
-  if (gearFlights.includes(gear)) {
-    if (gear === "Jetpack") a.jetCharges--;
-    return gear + " at " + p + "." + jump(s, a, p, gear);
-  } else if (gear === "Bubble") Object.assign(a, shieldUp);
-  else if (gear === "Hotfix") {
+  if (gearFlights.includes(gear))
+    return gear + " at " + p + "." + jump(s, a, p, gear, roll);
+  else if (gear === "Bubble") Object.assign(a, shieldUp);
+  else if (kit.heal) {
     const healed = Math.min(kit.heal, target.maxHP - target.hp);
     target.hp += healed;
-    return `Hotfix restored ${healed} HP to ${target.name}.`;
+    return `${gear} restored ${healed} HP to ${target.name}.`;
+  } else if (gear === "Point Defense") a.guard = guardTurns;
+  else if (gear === "Hyper Capacitor") {
+    if (target === a) a.movesLeft += boostMoves;
+    else target.boost = boostMoves;
+    return `${gear} · ${target.name} gets ${boostMoves} more moves${target === a ? "" : " next turn"}.`;
+  } else if (gear === "Nanoassembler") {
+    const loaded = a.maxAmmo - a.ammo;
+    a.ammo = a.maxAmmo;
+    a.movesLeft = 0;
+    return `${gear} loaded ${loaded} ammo.`;
   } else if (gear === "Magnet") return cargoAt(s, a, p) + ".";
   else if (gear === "Forklift") {
-    if (a.carry) unload(s, a, p);
+    if (a.carry) unload(s, a, p, 0, roll);
     else load(s, a, target);
   } else if (gear === "Transpose") {
     sever(s, a);
     sever(s, target);
     [a.pos, target.pos] = [target.pos, a.pos];
-    contact(s, target);
-    contact(s, a);
+    contact(s, target, roll);
+    contact(s, a, roll);
   } else if (gear === "Double") {
     s.doubles.push({
       id: "D" + a.id,
@@ -413,8 +465,13 @@ export function interact(s, a, action, p) {
       steps: [...a.trail],
       fresh: s.round,
     });
-    contact(s, s.doubles.at(-1));
-  } else if (gear === "Mortar") s.marks.push(shell(p));
+    contact(s, s.doubles.at(-1), roll);
+  } else if (gear === "Grease Gun")
+    return `${gear} at ${p} · ${hitCount(layGrease(s, p, roll))}`;
+  else if (isShell(gear)) s.marks.push(markOf(gear, p));
+  else if (kit.splash)
+    return `${gear} at ${p} · ${hitCount(blast(s, markOf(gear, p), roll))}`;
+  else if (isCone(gear)) return spray(s, a, gear, p, strike, roll);
   else if (gear === "Flamer") {
     const d = [Math.sign(p[0] - a.pos[0]), Math.sign(p[1] - a.pos[1])];
     for (let at = a.pos; !same(at, p);) {
@@ -423,8 +480,8 @@ export function interact(s, a, action, p) {
       s.fires.push({ at, remaining: 3, burned: s.round });
       const u = unitAt(s, at);
       // A stationary hit must not collect cargo dropped under the target.
-      if (u) burn(s, u);
-      else hitAt(s, at, 1);
+      if (u) burn(s, u, roll);
+      else hitAt(s, at, 1, roll);
     }
   } else if (gear === "Arc") {
     const circuit = new Set([target]);
@@ -437,24 +494,48 @@ export function interact(s, a, action, p) {
       const cargo = (v.flag || v.parcel) && cargoNames[s.mode];
       // Knockouts already drop cargo before the unit leaves its tile. A shield
       // that took it all keeps the cargo in hand.
-      if (strike(s, v, kit.damage) && cargo) {
+      if (strike(s, v, kit.damage, roll) && cargo) {
         if (v.hp) dropCargo(s, v);
         drops.push(v.id + " dropped the " + cargo + ".");
       }
     }
     if (drops.length) return "Arc at " + p + ". " + drops.join(" ");
-  } else if (gear === "Boinger") return punch(s, a, p, kit.damage, strike);
+  } else if (isPunch(gear)) return punch(s, a, gear, p, strike, roll);
   else if (isRadial(gear)) {
     const hits = areaHits(s, a, occupied(s));
-    for (const u of hits) strike(s, u, kit.damage);
-    return (
-      gear + " · " + (hits.length === 1 ? "1 hit." : hits.length + " hits.")
-    );
-  } else {
-    if (strike(s, target, kit.damage) && kit.stun && target.hp)
+    for (const u of hits) strike(s, u, kit.damage, roll);
+    return gear + " · " + hitCount(hits);
+  } else if (!intercepted(s, target, gear)) {
+    if (strike(s, target, kit.damage, roll) && kit.stun && target.hp)
       target.stun = Math.max(target.stun ?? 0, kit.stun);
   }
   return gear + " at " + p + ".";
+}
+const hitCount = ({ length }) => (length === 1 ? "1 hit." : length + " hits.");
+// The direction of gear aimed at the tile beside its owner.
+function toward(a, p) {
+  const d = [Math.sign(p[0] - a.pos[0]), Math.sign(p[1] - a.pos[1])];
+  return [d, headings[cardinal.findIndex((c) => same(c, d))]];
+}
+// Everyone in the cone is hit once, for a damage rolled for them alone. The
+// event keeps each roll. In a preview it names who would be rolled for and
+// nobody is hurt.
+function spray(s, a, gear, p, strike, roll) {
+  const [d, dir] = toward(a, p);
+  const units = directedTiles(s, gear, a.pos, d).flatMap((at) => {
+    const u = unitAt(s, at);
+    return u?.hp && !intercepted(s, u, gear) ? [u] : [];
+  });
+  const rolls = units.map((u) => {
+    const damage = cast(roll, kitStats[gear].damage);
+    return { id: u.id, at: u.pos, ...(damage && { damage }) };
+  });
+  if (rolls.length) s.lastEvent.rolls = rolls;
+  for (const [i, u] of units.entries())
+    if (rolls[i].damage) strike(s, u, rolls[i].damage, roll);
+  const hits = rolls.map(({ id, damage }) => `${id} for ${damage}`);
+  const none = s.lastEvent.intercepts ? "0 hits" : "Nobody there";
+  return `${gear} ${dir} · ${hits.join(", ") || none}.`;
 }
 // Where a push left a unit.
 const landed = (u, from, fatalFall) =>
@@ -473,17 +554,17 @@ const landed = (u, from, fatalFall) =>
 // on, the far one first so the near one has room. Each push is a shove of that
 // unit alone: a shield, Stampede or anything behind it holds it in place, and
 // a ledge drops it with its fall damage.
-function punch(s, a, p, n, strike) {
-  const d = [Math.sign(p[0] - a.pos[0]), Math.sign(p[1] - a.pos[1])];
-  const struck = punchLine(s, a.pos, d).flatMap((at) => {
+function punch(s, a, gear, p, strike, roll) {
+  const [d, dir] = toward(a, p);
+  const struck = directedTiles(s, gear, a.pos, d).flatMap((at) => {
     const u = unitAt(s, at);
     return u?.hp ? [{ u, from: at, hp: u.hp }] : [];
   });
-  for (const { u } of struck) strike(s, u, n);
+  for (const { u } of struck) strike(s, u, kitStats[gear].damage, roll);
   for (const hit of [...struck].reverse()) {
     const plan = hit.u.hp && pushPlan(s, hit.u.pos, d);
     if (plan?.length !== 1) continue;
-    push(s, plan);
+    push(s, plan, roll);
     hit.fatalFall = plan[0].fatalFall;
   }
   // The loss counts the fall and anything on the landing tile too.
@@ -491,10 +572,9 @@ function punch(s, a, p, n, strike) {
     ({ u, from, hp, fatalFall }) =>
       `${u.id} lost ${hp - u.hp} HP and ` + landed(u, from, fatalFall),
   );
-  const dir = headings[cardinal.findIndex((c) => same(c, d))];
-  return `Boinger ${dir} · ${hits.join(" ") || "Nobody there."}`;
+  return `${gear} ${dir} · ${hits.join(" ") || "Nobody there."}`;
 }
-function jump(s, a, p, kind) {
+function jump(s, a, p, kind, roll) {
   const victim = unitAt(s, p);
   const path =
     victim && kind === "Jetpack"
@@ -502,8 +582,8 @@ function jump(s, a, p, kind) {
           .path
       : undefined;
   park(s, line(s, a));
-  const impact = victim ? stomp(s, stompPlan(s, a, victim, path)) : "";
+  const impact = victim ? stomp(s, stompPlan(s, a, victim, path), roll) : "";
   a.pos = p;
-  const effect = contact(s, a);
+  const effect = contact(s, a, roll);
   return impact + (effect ? " " + effect + "." : "");
 }

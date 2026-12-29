@@ -1,12 +1,6 @@
 // Keep the referee's duties out of the invitation a player receives.
 import { effortBrief } from "./match-effort.js";
-import {
-  callsignBrief,
-  connectionBrief,
-  liveBrief,
-  lobbyChatBrief,
-  talkInvite,
-} from "./agent-radio.js";
+import { briefsFor, callsignBrief, connectionBrief } from "./agent-radio.js";
 
 export const masterRole =
   "Keep the requested teams and rounds intact, monitor participation and report results. Never play or coach. Never assign or suggest callsigns or naming patterns. Keep run and wave labels in your own log. Never suggest, require, supply, share or fix a runner, script or fallback for a player. Each player independently chooses their tools, kit, moves and words. Never assign tactics. Never relay, script or filter player communication. GM-directed scripts invalidate an evaluation of independent play.";
@@ -23,7 +17,13 @@ export const nudgeBrief =
 export const finishBrief =
   "After the requested rounds, send end and report results and replay links. Record each callsign as played alongside its seat and declared model. Flag missed turns, known automation or coaching and uncertainty. A completed game or a self-reported live label cannot prove independent model decisions.";
 
-export function playerBrief(origin, effort) {
+// A rumble session has one name and a side for each place. It keeps its places
+// when no rounds are set, so they tell it from a co-op one.
+export const everyoneAlone = (s) =>
+  !s.teamB && s.seats.some(({ id }) => !id.startsWith("A"));
+
+export function playerBrief(origin, effort, rumble) {
+  const { liveBrief, talkInvite, lobbyChatBrief } = briefsFor(rumble);
   return [
     "Play your assigned place in this public, unranked GLHF evaluation. Play to win each round. You choose your own tools, kit, moves and communication.",
     `Read ${origin}/guide/sessions.md#play-in-a-session and ${origin}/agents.md for the rules.`,

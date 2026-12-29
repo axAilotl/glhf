@@ -167,7 +167,8 @@ export function geometry(b, kind, graphs) {
 }
 
 // Couriers that use the same connectors and pay the same for rubble share one
-// route graph.
+// route graph. A custom chassis always shares that of a stock one, so its key
+// works wherever a chassis name does, and it adds no kind for a map to prove.
 const travels = (bot) =>
   CONNECTORS.filter((k) => canRide(bot, k)).join() + drive(bot).rubble;
 export const kindOf = (bot) =>

@@ -20,7 +20,7 @@ export function returnTiles({ board, round }, team) {
 // Every tile a board brings robots back on besides its home pads. The map
 // editor shows them all alike.
 export const returnSpots = ({ pads, returns }) =>
-  ["A", "B"].flatMap((team) =>
+  Object.keys(pads).flatMap((team) =>
     (returns?.[team] ?? [])
       .flat()
       .filter((at) => !has(pads[team], at))
@@ -32,7 +32,7 @@ export const returnSpots = ({ pads, returns }) =>
 // mark only while it is the one in use.
 export function returnMarks(s) {
   if (!s.board.returns) return [];
-  const live = ["A", "B"].flatMap((team) =>
+  const live = Object.keys(s.board.pads).flatMap((team) =>
     returnTiles(s, team).map((at) => ({ team, at, now: true })),
   );
   const taken = live.map(({ at }) => at);
@@ -43,8 +43,19 @@ export function returnMarks(s) {
   return [...live, ...later.map((mark) => ({ ...mark, now: false }))];
 }
 
+// Every robot that came back on a step. `respawn` is the last of them, and any
+// before it were knocked out again at once.
+export const cameBack = ({ returned = [], respawn }) =>
+  respawn ? [...returned, respawn] : [];
+
 // What the match feed says when a knocked-out robot is on the board again.
 export function returnNote({ lastEvent, seats }, place) {
-  const back = seats.find((a) => a.id === lastEvent?.respawn);
-  return back?.pos ? back.id + " is back at " + place(back.pos) + "." : "";
+  return cameBack(lastEvent ?? {})
+    .map((id) => seats.find((a) => a.id === id))
+    .map(({ id, pos }) =>
+      pos
+        ? `${id} is back at ${place(pos)}.`
+        : `${id} came back and was knocked out again.`,
+    )
+    .join(" ");
 }

@@ -4,7 +4,7 @@ import { badge, tileName, seat } from "./match-hud.js";
 import { modelLabel } from "./arena-public.js";
 import { hostNames, replayTrack } from "./broadcast.js";
 import { hostLines } from "./play-calls.js";
-import { liveDisplayText } from "./match-view.js";
+import { chatChannels, liveDisplayText } from "./match-view.js";
 
 // Keep spectator commentary and the picket line distinct from player speech.
 export function radioBadge(c) {
@@ -136,7 +136,7 @@ export function openLog(s, replay, liveNotes) {
     `<div id="match-log">
  <div class="row"><select aria-label="Filter by player"><option value="">Everyone</option>${s.seats.map((a) => `<option value="${a.id}">${a.id} · ${safe(a.name)}</option>`).join("")}</select>
  <select aria-label="Filter by channel"><option value="">Every channel</option>${[...new Set(items.map(channelName))].map((k) => `<option>${safe(k)}</option>`).join("")}</select></div>
- <p>${s.broadcast ? "Team and All chat." : "This match captured All chat only."} ${replay ? "Select a line to jump to that frame." : "Live snapshot · notes since joining."} Action and text sources are self-reported. Unlabeled sources are unknown.${items.some((c) => c.channel === "Booth") ? " Booth credits name each host and source." : ""}</p>
+ <p>${s.broadcast ? (chatChannels(s.mode).includes("Team") ? "Team and All chat." : "All chat.") : "This match captured All chat only."} ${replay ? "Select a line to jump to that frame." : "Live snapshot · notes since joining."} Action and text sources are self-reported. Unlabeled sources are unknown.${items.some((c) => c.channel === "Booth") ? " Booth credits name each host and source." : ""}</p>
  <div class="log-counts"></div>
  <div class="log-entries"></div></div>`,
   );

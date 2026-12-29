@@ -3,25 +3,39 @@
 // records its hits, since units move before and after it. Effects are plain data in board coordinates. `wait` is in ms.
 import { airRoutes } from "./air-paths.js";
 import { atFloor, floorOf, has, offset, same } from "./board.js";
-import { blastTiles } from "./blast.js";
+import { blastTiles, greaseTiles, markOf } from "./blast.js";
 import { isRubble } from "./ground.js";
 import { adjacent } from "./escort.js";
 import { slimed } from "./slime-coat.js";
 import { landsAt, slideMs } from "./effect-timing.js";
 import { pieces } from "./frame-facts.js";
-import { weapons } from "./catalog.js";
-import { areaHits, isRadial, punchLine } from "./match-area.js";
+import { isShell, kitStats, weapons } from "./catalog.js";
+import {
+  areaHits,
+  directedTiles,
+  isCone,
+  isPunch,
+  isRadial,
+} from "./match-area.js";
+import { chassisOf } from "./drives.js";
 import { jump } from "./match-kit.js";
+import { cameBack } from "./match-return.js";
 import { knockOuts } from "./knock-outs.js";
+import { openZones } from "./modes/rumble.js";
+import { isRumble } from "./modes/scenarios.js";
 
 const actions = new Set(["shove", "throw", "ask", "box", "handoff", "special"]);
 const flights = new Set(["Portal", "Jetpack", "Grapple"]);
 const find = (s, id) => pieces(s).find((u) => u.id === id);
 const unitAt = (s, p) => pieces(s).find((u) => u.pos && same(u.pos, p));
 
+const heading = (from, to) => [
+  Math.sign(to[0] - from[0]),
+  Math.sign(to[1] - from[1]),
+];
 // The tiles between two points on one row or column, ending at the target.
 export function lane(from, to) {
-  const d = [Math.sign(to[0] - from[0]), Math.sign(to[1] - from[1])];
+  const d = heading(from, to);
   const tiles = [];
   for (let p = from; !same(p, to) && tiles.length < 8;)
     tiles.push((p = offset(p, d)));
@@ -104,6 +118,10 @@ export function matchGear(before, after) {
         ...(path ? { path } : {}),
         hits: claim([unitAt(before, target)].filter((u) => u !== a)),
         ...(["grapple", "jump"].includes(e.action) ? { special: true } : {}),
+        // Six legs go through the air without a jet.
+        ...(e.action === "jump" && chassisOf(a.bot)?.special === "leap"
+          ? { leap: true }
+          : {}),
       });
     } else if (e.action === "break") primary = add(gear, single);
     else if (gear === "Arc") {
@@ -114,17 +132,27 @@ export function matchGear(before, after) {
         ...single,
         hits: claim(areaHits(before, a, [...lost.values()])),
       });
-    else if (gear === "Boinger") {
+    else if (isPunch(gear)) {
       // Everyone hit along the line. The glove reaches the farthest of them,
       // or the end of the line. Older one-target shots hit only the target.
-      const d = [
-        Math.sign(target[0] - from[0]),
-        Math.sign(target[1] - from[1]),
-      ];
-      const tiles = [target, ...punchLine(before, from, d)];
-      const hits = claim(tiles.map((p) => unitAt(before, p)));
-      const reach = hits.at(-1)?.at ?? punchLine(before, from, d).at(-1);
+      const line = directedTiles(before, gear, from, heading(from, target));
+      const hits = claim([target, ...line].map((p) => unitAt(before, p)));
+      const reach = hits.at(-1)?.at ?? line.at(-1);
       primary = add(gear, { ...single, to: reach ?? target, hits });
+    } else if (isCone(gear)) {
+      const tiles = directedTiles(before, gear, from, heading(from, target));
+      primary = add(gear, {
+        ...single,
+        tiles,
+        hits: claim(tiles.map((p) => unitAt(before, p))),
+      });
+    } else if (kitStats[gear].splash && !isShell(gear)) {
+      const tiles = blastTiles(before.board, markOf(gear, target));
+      primary = add(gear, {
+        ...single,
+        tiles: tiles.map((t) => t.at),
+        hits: claim(tiles.map((t) => unitAt(before, t.at))),
+      });
     } else if (gear === "Flamer") {
       const tiles = lane(from, target);
       primary = add(gear, {
@@ -137,7 +165,7 @@ export function matchGear(before, after) {
       primary = add(gear, { ...trip(target), other: other?.id });
     } else if (gear === "Double")
       primary = add(gear, { ...single, other: "D" + a.id });
-    else if (gear === "Hotfix")
+    else if (kitStats[gear].heal || gear === "Hyper Capacitor")
       primary = add(gear, {
         ...single,
         other: unitAt(before, target)?.id,
@@ -157,13 +185,12 @@ export function matchGear(before, after) {
           ? { carry, landing: landing(before.board, target), drop: true }
           : {}),
       });
-    } else if (gear === "Bubble" || gear === "Mortar")
-      primary = add(gear, single);
-    else if (weapons.includes(gear))
+    } else if (weapons.includes(gear) && !isShell(gear))
       primary = add(gear, {
         ...single,
         hits: claim([unitAt(before, target)]),
       });
+    else primary = add(gear, single);
   } else if (e.action === "trample" && target)
     primary = add("trample", {
       ...trip(target),
@@ -186,7 +213,9 @@ export function matchGear(before, after) {
   // A ledge stomp hits at ground level even when the fall disables the
   // attacker. In that case only the event retains the landing tile.
   const stomped =
-    e.stop === "fall" && a.bot === "Stampede" && unitAt(before, e.to);
+    e.stop === "fall" &&
+    chassisOf(a.bot)?.special === "trample" &&
+    unitAt(before, e.to);
   if (stomped) {
     primary = add("fall", { id: a.id, from, to: e.to, hits: claim([stomped]) });
     claim([a]);
@@ -211,7 +240,9 @@ export function matchGear(before, after) {
   }
   // A victim may have moved earlier in the same step, or been shoved after.
   const glide = (u) =>
-    (e.slides ?? []).flatMap((g) => (g.id === u.id ? g.path : []));
+    [...(e.slides ?? []), ...(e.slips ?? [])].flatMap((g) =>
+      g.id === u.id ? g.path : [],
+    );
   const stood = (u) =>
     [
       u.id === a.id ? (e.to ?? (trips(primary) ? target : null)) : null,
@@ -248,7 +279,7 @@ export function matchGear(before, after) {
   for (const u of pieces(before)) {
     const next = find(after, u.id);
     const pushed =
-      (["shove", "throw"].includes(e.action) || primary?.kind === "Boinger") &&
+      (["shove", "throw"].includes(e.action) || isPunch(primary?.kind)) &&
       u.id !== a.id;
     if (u.id === primary?.carry?.id && riding) {
       claim([u]);
@@ -258,6 +289,19 @@ export function matchGear(before, after) {
       continue;
     const walked = u.id === a.id && e.stop === "fall";
     if (walked && stomped) continue;
+    // Off a ledge on grease, from the last tile it still stood on.
+    const slip = e.slips?.find(
+      (g) =>
+        g.id === u.id &&
+        floorOf(g.at) &&
+        g.path.length &&
+        !floorOf(g.path.at(-1)),
+    );
+    if (slip) {
+      claim([u]);
+      add("fall", { id: u.id, from: slip.at, to: next.pos }, hit);
+      continue;
+    }
     if (
       !walked &&
       (flown || !(pushed || (lost.has(u.id) && after.patrolReport)))
@@ -277,6 +321,28 @@ export function matchGear(before, after) {
       { ...victim, at },
       e.from ? 90 : Math.max(late, slid * slideMs),
     );
+  }
+  for (const { id, at } of e.slips ?? []) {
+    const [loss] = claim([lost.get(id)]);
+    add("slip", { id, at, out: !!loss?.out }, e.from ? 90 : hit);
+  }
+  const slick = [...greaseTiles(before), ...greaseTiles(after)];
+  for (const u of standing(slick)) {
+    const [victim] = claim([u]);
+    const at = stood(u).find((p) => has(slick, p)) ?? victim.at;
+    add("slip", { ...victim, at }, e.from ? 90 : late);
+  }
+  // The area of a rumble closes after everybody has moved. Whoever stands
+  // outside it is gone, on nobody's account.
+  const closes = e.from ? arrival : late;
+  const taken = new Set(e.closed);
+  for (const u of before.seats) {
+    if (!taken.has(u.id)) continue;
+    lost.delete(u.id);
+    const moved =
+      u.id === a.id && (e.to ?? (trips(primary) ? target : undefined));
+    const at = glide(u).at(-1) ?? (moved || u.pos);
+    if (at) add("closed", { id: u.id, at, team: u.team }, closes);
   }
   for (const [id, u] of lost) {
     const at = (out(id) ? null : find(after, id)?.pos) ?? u.pos;
@@ -305,17 +371,31 @@ export function matchGear(before, after) {
     add("block", { id, at: rest(id) }, wait);
     if (!remaining) bursts.set(id, wait);
   }
+  for (const { id, at, by, gear: shot } of e.intercepts ?? []) {
+    const from = by === id ? at : (find(after, by) ?? find(before, by)).pos;
+    const wait =
+      primary?.kind === shot && !isShell(shot)
+        ? hit
+        : e.from && !isShell(shot)
+          ? 90
+          : late;
+    add("intercept", { id, at, from: from ?? at }, wait);
+  }
   for (const u of before.seats)
     if (u.shield && !find(after, u.id).shield && u.pos)
       add("pop", { id: u.id, at: rest(u.id) }, bursts.get(u.id));
   // A knocked-out robot can come back anywhere on the board, so point it out.
-  const back = e.respawn && find(after, e.respawn);
-  if (back?.pos)
-    add(
-      "back",
-      { id: back.id, at: back.pos, team: back.team },
-      out(back.id) ? late : 0,
-    );
+  // One that slipped away again at once came back where it slipped.
+  for (const id of cameBack(e)) {
+    const { pos, team } = find(after, id) ?? {};
+    const at = pos ?? e.slips?.find((g) => g.id === id)?.at;
+    const wait = taken.has(id)
+      ? closes + landsAt("closed")
+      : out(id) && pos
+        ? late
+        : 0;
+    if (at) add("back", { id, at, team }, wait);
+  }
   const teamOf = (id) => before.seats.find((u) => u.id === id)?.team;
   effects.push(
     ...knockOuts(effects, teamOf, teamOf(e.seat)),
@@ -331,7 +411,7 @@ export function matchGear(before, after) {
         "heal",
         { id: u.id, at: next.pos },
         // The patch has to reach them first.
-        primary?.kind === "Hotfix" && primary.other === u.id ? hit : 0,
+        primary?.other === u.id && kitStats[primary.kind]?.heal ? hit : 0,
       );
   }
   if (e.stop === "pickup") add("pickup", { at: e.to });
@@ -347,9 +427,12 @@ function rewards(before, after, at) {
   const add = (kind, fields) => rewards.push({ kind, wait: at, ...fields });
   const { seats, zoneIndex, board } = before;
   const spot = seats.find((u) => u.id === e.seat).pos;
+  const rumble = isRumble(before.mode);
+  const heldBy = (team, { tiles }) =>
+    after.seats.some((u) => u.team === team && has(tiles, u.pos));
   if (after.dispatched && !before.dispatched)
     add("deliver", { at: spot, team: "A", text: "*" });
-  for (const team of ["A", "B"]) {
+  for (const team of Object.keys(before.score)) {
     const points = after.score[team] - before.score[team];
     if (points <= 0) continue;
     if (before.mode === "ctf")
@@ -358,10 +441,14 @@ function rewards(before, after, at) {
         team,
         text: "+" + points,
       });
-    const paid = board.zones?.filter((_, i) =>
-      before.mode === "hill" ? i === zoneIndex : after.owners[i] === team,
+    const paid = board.zones?.filter((zone, i) =>
+      rumble
+        ? openZones(before).includes(i) && heldBy(team, zone)
+        : before.mode === "hill"
+          ? i === zoneIndex
+          : after.owners[i] === team,
     );
-    if (["hill", "dom"].includes(before.mode))
+    if (rumble || ["hill", "dom"].includes(before.mode))
       for (const { tiles } of paid)
         add("score", { at: middle(tiles), tiles, team, points: 1 });
   }

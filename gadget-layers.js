@@ -1,6 +1,12 @@
 import { MeshBasicMaterial, Vector3 } from "three";
 import { same, has, floorOf, connectorAt } from "./board.js";
-import { blastNotes, blastTiles, roundsText } from "./blast.js";
+import {
+  blastNotes,
+  blastTiles,
+  greaseTiles,
+  inArea,
+  roundsText,
+} from "./blast.js";
 import { markTile } from "./tile-paint.js";
 import { unitAt } from "./units.js";
 import { robot } from "./models.js";
@@ -21,6 +27,10 @@ import { healthBar, picketer, worker } from "./pieces.js";
 const swatch = {
   Flamer: 0xff4b29,
   Mortar: 0xbc79ff,
+  Treadfefer: 0xe52f43,
+  "Grease Gun": 0xc9b458,
+  Glizzy: 0xffd83a,
+  Powerfist: 0x2f7bff,
   Arc: cyan,
   Transpose: 0xff62c1,
   Double: 0x209aff,
@@ -46,6 +56,9 @@ export function effectLabel(s, p) {
   const due = blastNotes(s, s.marks ?? [], p);
   if (due.length) return due.join(" · ");
   if (fire) return label("Hot sauce", fire.remaining);
+  const patches = s.grease?.filter(({ at }) => inArea(at, p)) ?? [];
+  if (patches.length && !has(s.walls, p) && !has(s.voids, p))
+    return label("Grease", Math.max(...patches.map((g) => g.remaining)));
   if (s.double && same(s.double.pos, p))
     return label("Hologram", s.double.remaining);
   if (has(s.blasts ?? [], p)) return "Impact";
@@ -64,6 +77,29 @@ function target(g, color, occupied) {
       box(g, ink, x * 0.408, 0.114, z * 0.408, 0.149, 0.067, 0.149);
       box(g, color, x * 0.408, 0.158, z * 0.408, 0.105, 0.031, 0.105);
     }
+}
+
+// A flat dark puddle that leaves the robot in it in plain view.
+export function grease(g) {
+  cyl(g, 0x2b2416, 0, 0.034, 0, 0.45, 0.03, "y", 9);
+  cyl(g, 0x6b5a2a, 0.1, 0.052, -0.08, 0.25, 0.012, "y", 9);
+  cyl(g, 0xc9b458, 0.17, 0.061, -0.14, 0.07, 0.01, "y", 7);
+}
+
+// What Point Defense covers, as four corners around the wearer that move with
+// it, and the little turret at its shoulder, clear of the health bar.
+export function guardRing(g) {
+  for (const x of sides)
+    for (const z of sides) {
+      box(g, gold, x * 1.26, 0.07, z * 1.43, 0.4, 0.05, 0.07);
+      box(g, gold, x * 1.43, 0.07, z * 1.26, 0.07, 0.05, 0.4);
+    }
+  const turret = group(g, -0.5, 0.7, 0);
+  turret.scale.setScalar(1.5);
+  cyl(turret, ink, 0, 0, 0, 0.1, 0.06, "y", 12);
+  box(turret, white, 0, 0.08, 0, 0.13, 0.1, 0.13, 0.03);
+  for (const d of sides)
+    cyl(turret, cyan, d * 0.035, 0.09, 0.12, 0.02, 0.14, "z", 8);
 }
 
 export function sauce(g, covered, remaining) {
@@ -300,6 +336,8 @@ export function gadgetLayer(
   }
   for (const { at, remaining } of s.fires ?? [])
     if (visible(at)) sauce(tile(at), occupied(at), remaining);
+  for (const p of greaseTiles({ board: s, grease: s.grease }))
+    if (visible(p)) grease(tile(p));
   const due = (s.marks ?? []).filter((m) => visible(m.at));
   blastLayer(s, due, (p) => tile(p), occupied);
   for (const p of s.blasts ?? [])

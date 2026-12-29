@@ -1,5 +1,4 @@
 import { playPoint, cameraSweep } from "./highlight-camera.js";
-import { turnBudget, turnMs, agentGraceMs } from "./turn-clock.js";
 import {
   RotateCcw,
   RotateCw,
@@ -20,7 +19,13 @@ import { floorOf, same, connectorAt, has } from "./board.js";
 import { beltAt, isRubble, rampTeam } from "./ground.js";
 import { inside } from "./board-size.js";
 import { linkLabels } from "./decks.js";
-import { areaText, blastNotes, blastTiles, shell } from "./blast.js";
+import {
+  areaText,
+  blastNotes,
+  blastTiles,
+  greaseTiles,
+  markOf,
+} from "./blast.js";
 import { keyboardRoutes, routeKey, routeText } from "./route-layer.js";
 import { BOTH, createViewport } from "./match-viewport.js";
 import {
@@ -29,6 +34,7 @@ import {
   patrolLabel,
   objectives,
   titleBar,
+  turnClock,
   mission,
   activeLabel,
   showProgress,
@@ -45,6 +51,9 @@ import { matchCamera } from "./match-camera.js";
 import { matchEffects } from "./match-sound.js";
 import { asShown } from "./match-vitals.js";
 import { returnNote } from "./match-return.js";
+import { kitStats, specialAction } from "./match-kit.js";
+import { isRumble } from "./modes/scenarios.js";
+import { areaNote } from "./rumble-hud.js";
 import "./match-screen.css";
 
 // Spectators and replays open on both floors. A player opens on their own floor
@@ -80,15 +89,9 @@ export function renderMatch(s, callbacks) {
 function clock(s) {
   const el = $("#match-time");
   if (!el) return;
-  const budget = turnBudget(s);
-  const secs = Math.max(
-    0,
-    Math.ceil(Math.min(budget, s.deadline - Date.now()) / 1000),
-  );
-  const grace = secs > 0 && budget > turnMs && secs * 1000 <= agentGraceMs;
-  el.classList.toggle("urgent", secs <= 5);
-  el.querySelector("span").textContent =
-    (grace ? "Grace " : "") + String(secs).padStart(2, "0") + "s";
+  const { text, urgent } = turnClock(s, Date.now());
+  el.classList.toggle("urgent", urgent);
+  el.querySelector("span").textContent = text;
 }
 const camera = () =>
   [
@@ -107,6 +110,7 @@ const camera = () =>
 function createScreen(initial) {
   const main = $("main");
   main.className = "match-screen";
+  main.classList.toggle("rumble", isRumble(initial.mode));
   main.innerHTML = `<section id="mp-field">
     <div id="mp-head"></div>
     <div class="board-frame">
@@ -147,6 +151,7 @@ function createScreen(initial) {
     cancelSweep,
     press,
     health,
+    toolBar,
     manualDeck = false;
   let floor =
     initial.board.floors > 1 && (!initial.selfSeat || savedFloors() === BOTH)
@@ -167,7 +172,7 @@ function createScreen(initial) {
         follow = id;
       },
       stepped(before, after) {
-        const { hurry, tempo, slow } = api.replay ?? {};
+        const { hurry, tempo, slow } = api.replay ?? api;
         // Footsteps would rattle. Every play worth hearing has its full time.
         if (!hurry) matchEffects(before, after, 0, tempo, slow);
         if (!after.selfSeat) chat.stepped(before, after);
@@ -181,7 +186,11 @@ function createScreen(initial) {
       settled: () => results.settled(state, api),
       grabbed: () => broadcast.release(),
     },
-    { watching: !initial.selfSeat },
+    {
+      watching: !initial.selfSeat,
+      sides: initial.seats.map((a) => a.team),
+      buttons: () => main.querySelectorAll("#mp-floors, .mp-camera"),
+    },
   );
   const broadcast = matchCamera(viewport, main);
   const chat = createChat({
@@ -253,7 +262,11 @@ function createScreen(initial) {
     const marker = pins.find(
       (pin) => same(pin.at, p) || has(pin.tiles ?? [], p),
     );
-    const effect = state.fires.some((f) => same(f.at, p)) ? "Hot sauce" : "";
+    const effect = state.fires.some((f) => same(f.at, p))
+      ? "Hot sauce"
+      : has(greaseTiles(state), p)
+        ? "Grease"
+        : "";
     return [
       marker?.label ?? b.landmarks.find((l) => same(l.at, p))?.name,
       unit
@@ -279,13 +292,17 @@ function createScreen(initial) {
               : "",
       effect,
       ...blastNotes(b, state.marks, p),
+      isRumble(state.mode) ? areaNote(state, p) : "",
     ]
       .filter(Boolean)
       .join(" · ");
   }
-  // A Mortar hits more than the tile it is aimed at, so show that first.
-  const shellAt = (p) =>
-    choiceAt(p)?.action === "use" && me.gear === "Mortar" ? shell(p) : null;
+  // A blast or a patch covers more than the tile it is aimed at, so show that
+  // first.
+  const markAt = (p) =>
+    choiceAt(p)?.action === "use" && kitStats[me.gear].splash
+      ? markOf(me.gear, p)
+      : null;
   // What a tap on a tile would do now.
   const acts = (p) => !!ping || !!choiceAt(p) || !!routeAt(p);
   // Two floors can share a spot on screen. Take the tile that does something,
@@ -308,7 +325,7 @@ function createScreen(initial) {
       return;
     }
     const r = routeAt(p);
-    const mark = shellAt(p);
+    const mark = markAt(p);
     if (mark) viewport.aim(blastTiles(state.board, mark));
     else viewport.highlight(r);
     const contextual = ping
@@ -369,8 +386,8 @@ function createScreen(initial) {
     button.onclick = act;
     $("#mp-hint").append(button);
   }
-  function previewShell(p) {
-    const mark = shell(p);
+  function previewArea(p) {
+    const mark = markAt(p);
     selected = p;
     viewport.aim(blastTiles(state.board, mark));
     $("#mp-hint").textContent = tileName(p) + " · " + areaText(mark);
@@ -392,8 +409,8 @@ function createScreen(initial) {
     }
     const choice = choiceAt(p);
     if (choice) {
-      if (shellAt(p) && pointer !== "mouse" && !same(selected, p))
-        return previewShell(p);
+      if (markAt(p) && pointer !== "mouse" && !same(selected, p))
+        return previewArea(p);
       return submit({ action: choice.action, target: choice.target });
     }
     const r = routeAt(p);
@@ -447,14 +464,19 @@ function createScreen(initial) {
       [0, 1]
         .slice(0, state.board.floors)
         .map((z) => {
-          const here = state.seats.filter((a) => a.pos && floorOf(a.pos) === z);
+          const all = state.seats.filter((a) => a.pos && floorOf(a.pos) === z);
+          // A button has room for six badges. Past that it counts them.
+          const crowd = state.seats.length > 6;
+          const here = crowd
+            ? all.filter((a) => [me?.id, state.activeSeat].includes(a.id))
+            : all;
           const enemies = state.patrol.filter(
             (u) => u.pos && u.hp && floorOf(u.pos) === z,
           ).length;
           const count = aim && targets().filter((p) => floorOf(p) === z).length;
           return `<button data-deck="${z}" aria-keyshortcuts="${z}" title="Focus L${z} [${z}]" aria-pressed="${floor === z}">${icon(Layers)}L${z}
       ${enemies ? `<span class="mp-enemy-count" title="${enemies} picketers" aria-label="${enemies} picketers">!${enemies}</span>` : ""}
-      ${count ? "<b>" + count + " targets</b>" : here.map((a) => badge(a.id)).join("")}
+      ${count ? "<b>" + count + " targets</b>" : here.map((a) => badge(a.id)).join("") + (crowd ? `<span title="${all.length} robots on this floor">×${all.length}</span>` : "")}
       </button>`;
         })
         .join("")
@@ -533,13 +555,15 @@ function createScreen(initial) {
     });
     $("#mp-report").innerHTML = report();
     syncPlayback($("#mp-playback"), replay);
-    $("#mp-tools").innerHTML = endControls(
+    // A press must not lose its button to a step of another robot.
+    const bar = endControls(
       state.phase === "ended" && !replay
         ? { ...api, results: true }
         : replay
           ? api
-          : { exit: api.exit },
+          : { exit: api.exit, tools: api.tools },
     );
+    if (bar !== toolBar) $("#mp-tools").innerHTML = toolBar = bar;
     const { pings, note } = chat.update(state, ping, replay, frames);
     $("#mp-bottom").innerHTML = bottomBar(note);
     $("#mp-floors").innerHTML = deckBar();
@@ -557,7 +581,7 @@ function createScreen(initial) {
         const i = e.target.value;
         if (i === "") return preview(null);
         const { action, at, target } = choices[Number(i)];
-        if (shellAt(at)) previewShell(at);
+        if (markAt(at)) previewArea(at);
         else submit({ action, target });
       };
     viewport.update(state, {
@@ -568,7 +592,7 @@ function createScreen(initial) {
       routes: routes(),
       targets: targets(),
       frames,
-      speed: replay?.tempo ?? 1,
+      speed: (replay ?? api).tempo,
       slow: replay?.slow,
     });
     if (aim || ping) hover([]);
@@ -581,6 +605,11 @@ function createScreen(initial) {
       broadcast.release();
     if (d.matchTool === "results") return results.show(state, api);
     if (d.matchTool) return api[d.matchTool]();
+    if (d.extra) {
+      // Space ends the turn. After a click it must not press this again.
+      if (e.detail) b.blur();
+      return api.tools[d.extra].run();
+    }
     if (d.camera != null) {
       if (d.camera === "4") {
         manualDeck = false;
@@ -683,14 +712,7 @@ function createScreen(initial) {
       x: "swap",
       h: "help",
       t: "throw",
-      f:
-        me.bot === "Faxwell"
-          ? "grapple"
-          : me.bot === "Stampede"
-            ? "trample"
-            : me.bot === "Overhead"
-              ? "jump"
-              : "special",
+      f: specialAction(me.bot) ?? "special",
       b: "box",
       r: "break",
     }[key];
@@ -733,6 +755,7 @@ function createScreen(initial) {
     }
     const changed =
       !state ||
+      next.runId !== state.runId ||
       next.turnIndex !== state.turnIndex ||
       next.phase !== state.phase;
     if (changed || callbacks.frames?.length) {
@@ -812,7 +835,7 @@ function createScreen(initial) {
     results.destroy();
     viewport.destroy();
     chat.destroy();
-    main.classList.remove("match-screen", "watching");
+    main.classList.remove("match-screen", "watching", "rumble");
   }
   return { hash: initial.board.hash, update, destroy };
 }
