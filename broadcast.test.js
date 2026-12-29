@@ -11,6 +11,7 @@ import { matchTape, matchFrames, normalizeMatchTape } from "./match-tape.js";
 import { createMatch, playMatch } from "./match.js";
 import { makeArena } from "./arenas.js";
 import { anyKit, readySeat } from "./any-kit.js";
+import { rosterFor } from "./roster.js";
 
 function start() {
   const r = privateLobby({
@@ -309,6 +310,62 @@ test("the booth names every seat on a three-player team", () => {
   });
   assert.equal(anchor.text, "Pepper is down.");
   assert.equal(color.text, "So is Gizmo.");
+});
+
+test("the booth names every side of a rumble and every spot", () => {
+  const board = makeArena({ mode: "rumble", size: "grand", seed: 4 });
+  const seats = rosterFor("rumble", 12).map((id) => ({
+    id,
+    name: "Bot " + id[0],
+  }));
+  const [anchor, color] = exchange(
+    { board, seats },
+    { seq: 0, round: 1, anchor: "L1 is down.", color: "C1 saw it at Zone7." },
+  );
+  assert.equal(anchor.text, "Bot L is down.");
+  assert.equal(color.text, `Bot C saw it at ${board.zones[6].name}.`);
+});
+
+test("a call has to name the seats of its own match and no others", async () => {
+  const aired = async (mode, ids, event, line) => {
+    const robots = Object.fromEntries(ids.map((id) => [id, "Dusty"]));
+    const pair = await announce(
+      { event, show: mode, robots },
+      async (model) => ({
+        response: model === inkling ? line : "Quiet.",
+      }),
+    );
+    return pair?.anchor === line;
+  };
+  const rumble = rosterFor("rumble", 5);
+  const down = "D1 is down.";
+  assert.ok(await aired("rumble", rumble, down, "D1 hits the floor."));
+  assert.ok(!(await aired("rumble", rumble, down, "Somebody hits the floor.")));
+  assert.ok(!(await aired("rumble", rumble, down, "E1 floors D1.")));
+  // With two teams, C to L are ordinary words.
+  const teams = ["A1", "B1"];
+  assert.ok(
+    await aired("hill", teams, "B1 is down.", "B1 needs an F1 pit stop."),
+  );
+  assert.ok(!(await aired("hill", teams, "B1 is down.", "A1 floors B1.")));
+});
+
+test("a call marked exact is read as written, and only the joke is asked for", async () => {
+  const event = "The floor closes in as round 6 ends. 3 spots stay open.";
+  const asked = [];
+  const pair = await announce(
+    { event, exact: true, show: "rumble", robots: { A1: "Dusty" } },
+    async (model, { messages }) => {
+      asked.push([model === inkling, messages.at(-1).content]);
+      return { response: "Quiet." };
+    },
+  );
+  assert.deepEqual(
+    asked.map(([anchor]) => anchor),
+    [false],
+  );
+  assert.ok(asked[0][1].includes(event));
+  assert.deepEqual(pair, { anchor: undefined, color: "Quiet." });
 });
 
 test("the Last Bus sign-off counts the workers left behind and calls a full bus", () => {

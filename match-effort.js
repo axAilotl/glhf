@@ -1,3 +1,4 @@
+import { isRumble } from "./modes/scenarios.js";
 import { agentTurnMs, turnMs } from "./turn-clock.js";
 
 // This is a model setting, separate from both model identity and tier.
@@ -55,19 +56,21 @@ export function chosenClock(n) {
 }
 // Six seats may be 3v3 or one co-op squad. Apply the
 // extra time once, before storing the final clock in the room and replay.
-const rosterBonus = (seats) => (seats === 6 ? 10 : 0);
-export const privateClock = (seats) => agentTurnMs / 1000 + rosterBonus(seats);
+// A Rumble keeps one clock at every size.
+const rosterBonus = (seats, mode) => (seats === 6 && !isRumble(mode) ? 10 : 0);
+export const privateClock = (seats, mode) =>
+  agentTurnMs / 1000 + rosterBonus(seats, mode);
 export function lobbyGraceMs(room) {
   return (
     room.configuredAgentGraceMs ??
-    privateClock(room.state.seats.length) * 1000 - turnMs
+    privateClock(room.state.seats.length, room.state.mode) * 1000 - turnMs
   );
 }
 
 // A fixed match keeps the clock its organizer chose. In the open lobby a
 // player can ask for longer, and the longest request wins. It never
 // shortens the automatic clock.
-export function agentClock(players, fixture) {
+export function agentClock(players, fixture, mode) {
   if (fixture?.turnSeconds != null) {
     if (!validClock(fixture.turnSeconds))
       throw Error("Use an integer turnSeconds from 20 to 60.");
@@ -75,7 +78,7 @@ export function agentClock(players, fixture) {
   }
   const needed = Math.max(...players.map((p) => seconds[p.effort] ?? 25));
   const base = fixture ? needed : Math.min(30, needed);
-  const automatic = Math.min(60, base + rosterBonus(players.length));
+  const automatic = Math.min(60, base + rosterBonus(players.length, mode));
   if (fixture) return automatic;
   return Math.max(automatic, ...players.map((p) => p.turnSeconds ?? 0));
 }

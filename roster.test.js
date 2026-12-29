@@ -409,6 +409,7 @@ test("agents can create 3v3 privately and queue for it in hill, ctf and dom", ()
     "A4",
     "A5",
     "A6",
+    ...rosterFor("rumble", 12).slice(2),
   ]);
 });
 

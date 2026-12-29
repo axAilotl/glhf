@@ -4,9 +4,9 @@
 // a whole side can step aside when it would stand in front of the play.
 import * as T from "three";
 import { haze } from "./effect-primitives.js";
-import { teams } from "./livery.js";
+import { liveries, teams } from "./livery.js";
 import { deciding } from "./match-outcome.js";
-import { isCoop } from "./modes/scenarios.js";
+import { isCoop, isRumble } from "./modes/scenarios.js";
 
 const steps = 7,
   tread = 1,
@@ -17,7 +17,17 @@ const steps = 7,
   ground = -0.38;
 // Lower than this a camera would look at the back of the stands nearest to it.
 const clearView = 0.44;
-const shirts = { A: [0x0082dc, 0x3fa9ff], B: [0xe84627, 0xff7a5c] };
+const shirts = {
+  ...Object.fromEntries(
+    Object.entries(liveries).map(([side, { flat, glow }]) => [
+      side,
+      [flat, glow],
+    ]),
+  ),
+  B: [0xe84627, 0xff7a5c],
+};
+// How wide a block of a rumble's fans is, in tiles.
+const fanBlock = 6;
 const others = [0x5b6472, 0x7b8494, 0x424a58, 0x9a8f86, 0x6b5d73];
 const skins = [0xf1c7a0, 0xc98d62, 0x8d5a3b, 0xe0ac84];
 const noise = (n) => {
@@ -34,7 +44,7 @@ function block(w, y, h, d) {
   return shape.setIndex(index);
 }
 
-export function createVenue({ width, height, mode }) {
+export function createVenue({ width, height, mode }, playing) {
   const root = new T.Group();
   const shapes = {
     box: new T.BoxGeometry(1, 1, 1),
@@ -89,12 +99,18 @@ export function createVenue({ width, height, mode }) {
   // around when nobody plays against it.
   const alone = isCoop(mode);
   const sideOf = (x) => (alone || x < 0 ? "A" : "B");
+  // Every robot of a rumble has its fans. They sit in blocks around the floor.
+  const letters = isRumble(mode) && playing;
   const sides = [
     { turn: 0, long: width, deep: height, home: (x) => sideOf(x) },
     { turn: Math.PI, long: width, deep: height, home: (x) => sideOf(-x) },
     { turn: Math.PI / 2, long: height, deep: width, home: () => sideOf(1) },
     { turn: -Math.PI / 2, long: height, deep: width, home: () => sideOf(-1) },
-  ].map(({ turn, long, deep, home }, s) => {
+  ].map(({ turn, long, deep, home: half }, s) => {
+    const home = letters
+      ? (x) =>
+          letters[(s * 5 + Math.floor((x + long) / fanBlock)) % letters.length]
+      : half;
     const side = new T.Group();
     side.rotation.y = turn;
     const edge = deep / 2;
@@ -268,7 +284,14 @@ export function tensionAt(s) {
 }
 
 // How loud the arena is at one moment of a play, from the effects themselves.
-const loud = { ko: 0.9, deliver: 1, won: 1, score: 0.45, impact: 0.3 };
+const loud = {
+  ko: 0.9,
+  deliver: 1,
+  won: 1,
+  score: 0.45,
+  impact: 0.3,
+  Treadfefer: 0.3,
+};
 const holds = 1500;
 export function cheerAt(run, clock) {
   let most = 0;

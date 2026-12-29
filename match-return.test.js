@@ -38,6 +38,16 @@ test("the feed says who is back and where", () => {
     returnNote({ seats, lastEvent: { respawn: "B2" } }, place),
     "B2 is back at L0 · 5,9.",
   );
+  assert.equal(
+    returnNote(
+      {
+        seats: [...seats, { id: "A1", pos: null }],
+        lastEvent: { returned: ["A1"], respawn: "B2" },
+      },
+      place,
+    ),
+    "A1 came back and was knocked out again. B2 is back at L0 · 5,9.",
+  );
   assert.equal(returnNote({ seats, lastEvent: { seat: "B2" } }, place), "");
   assert.equal(returnNote({ seats, lastEvent: null }, place), "");
 });

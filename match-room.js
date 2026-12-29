@@ -1,6 +1,5 @@
 import { leadPolicy, drawLeads, leadView } from "./shift-lead.js";
-import { isCoop, isSquad } from "./modes/scenarios.js";
-import { flightGate } from "./modes/operations.js";
+import { isCoop, isRumble, isSquad } from "./modes/scenarios.js";
 import { recordActivity, spawnPenalty } from "./session-activity.js";
 import { rejectAgentKey } from "./private-text.js";
 import { escortSignal, picketCall } from "./escort-director.js";
@@ -10,17 +9,23 @@ import {
   ratingRisk,
   unratedReason,
 } from "./ranked-participation.js";
-import { formatProblem, rosterFor, teamSizeOf } from "./roster.js";
+import {
+  footprintFor,
+  formatProblem,
+  rosterFor,
+  sidesOf,
+  teamSizeOf,
+} from "./roster.js";
 import { foundryGeneration } from "./match-protocol.js";
-import { agentName } from "./agent-name.js";
+import { agentName, nameHandle, uniqueName } from "./agent-name.js";
 import { readyMates, requireFree } from "./crew-rules.js";
 import { makeArena, newMap, normalizeArena } from "./arenas.js";
 import { weapons, utilities } from "./catalog.js";
 import { requireKit } from "./gear-facts.js";
 import { roomLifetime } from "./room-clock.js";
 import { chosenClock, lobbyGraceMs } from "./match-effort.js";
-import { turnBudget, turnMs } from "./turn-clock.js";
-import { fieldGuide, placeRoutes } from "./field-guide.js";
+import { turnBudget, turnEnds, turnLeft, turnMs } from "./turn-clock.js";
+import { fieldGuide, placeRoutes, seatSight } from "./field-guide.js";
 import { recordSpawnTurn } from "./spawn-idle.js";
 import { partnerIssue, recordEscortTurn } from "./escort-issues.js";
 import {
@@ -34,6 +39,7 @@ import {
   lineText,
 } from "./match-view.js";
 import { createMatch, playMatch, matchOptions } from "./match.js";
+import { rollDie, sameDice } from "./dice.js";
 import { blocker, courier as seatOf } from "./match-movement.js";
 import { frameDelta } from "./match-tape.js";
 import { interfaceVersion } from "./build-info.js";
@@ -48,19 +54,34 @@ const refresh = (r) => {
   r.revision++;
   for (const a of r.state.seats) a.ready = false;
 };
+// A room keeps its number when it turns into a Rumble, which takes two at least.
+const rumbleSizeOf = (r) => Math.max(2, teamSizeOf(r));
 // A new map keeps the room's format. Duels and co-op changes fall back to the
-// standard roster. A 3v3 never drops its third seats without being asked.
+// standard roster. A 3v3 never drops its third seats, and a Rumble none
+// of its players, without being asked.
 function chooseTeamSize(r, config, board) {
   const explicit = config.teamSize != null || config.duel != null;
+  const rumble = isRumble(board.mode);
   const size = explicit
     ? teamSizeOf({ ...config, mode: board.mode })
-    : teamSizeOf(r);
+    : rumble
+      ? rumbleSizeOf(r)
+      : teamSizeOf(r);
   const problem = formatProblem(board, size);
   if (!problem) return size;
-  if (explicit || (size === 3 && !isCoop(board.mode))) throw Error(problem);
+  if (explicit || rumble || (size === 3 && !isCoop(board.mode)))
+    throw Error(problem);
   if (isSquad(board.mode)) return 4;
   return 2;
 }
+// A rumble that names no size gets a map with room for its players.
+const roomFor = (r, { generate, teamSize }) =>
+  isRumble(generate.mode) && generate.size === undefined
+    ? {
+        ...generate,
+        size: footprintFor(generate.mode, teamSize ?? rumbleSizeOf(r)),
+      }
+    : generate;
 function configure(r, config) {
   rejectAgentKey(config.brief);
   // A host chooses a preset, or null to return to automatic timing.
@@ -70,7 +91,7 @@ function configure(r, config) {
   const board = config.board
     ? normalizeArena(config.board)
     : config.generate
-      ? makeArena(newMap(config.generate))
+      ? makeArena(newMap(roomFor(r, config)))
       : (r.state.board ?? makeArena());
   r.teamSize = chooseTeamSize(r, config, board);
   delete r.duel;
@@ -79,7 +100,7 @@ function configure(r, config) {
     ids.length === r.state.seats.length &&
     ids.every((id) => r.state.seats.some((a) => a.id === id));
   if (!sameRoster || Object.hasOwn(config, "shiftLead")) {
-    const policy = leadPolicy(config.shiftLead, ids);
+    const policy = leadPolicy(config.shiftLead, ids, board.mode);
     const unchanged =
       sameRoster && ["A", "B"].every((t) => r.leadPolicy?.[t] === policy?.[t]);
     r.leadPolicy = policy;
@@ -97,7 +118,7 @@ function configure(r, config) {
       team: id[0],
       control,
       name: id,
-      bot: defaultBots[i],
+      bot: defaultBots[i % defaultBots.length],
       weapon: weapons[id[1] - 1],
       utility: utilities[0],
       // An agent picks its own kit before it can be ready. A seat from before
@@ -130,14 +151,16 @@ function configure(r, config) {
       400,
     );
   if (config.allowMaps != null) r.allowMaps = config.allowMaps === true;
+  // A smaller Rumble on the same map can have lost the side that opened.
+  const openers = sidesOf(board.mode, ids.length);
   const opener =
     config.opener ??
-    (r.state.board?.hash === board.hash
+    (r.state.board?.hash === board.hash && openers.includes(r.opener)
       ? r.opener
       : board.seed % 2
         ? "A"
         : "B");
-  if (!["A", "B"].includes(opener)) throw Error("Select the opening side.");
+  if (!openers.includes(opener)) throw Error("Select the opening side.");
   r.opener = opener;
   r.state = {
     phase: "lobby",
@@ -264,9 +287,7 @@ export function seatView(r, who, args = {}) {
         round: s.round,
       }),
     };
-  const { board, flightPlan, ...view } = s;
-  if (flightPlan)
-    view.mission = { ...s.mission, gate: flightGate(s, team) ?? null };
+  const { board, ...view } = seatSight(s, team);
   const opts =
     s.phase === "playing" && selfSeat
       ? matchOptions(s, selfSeat, { canSwap: !(r.swaps >= 6) })
@@ -338,16 +359,14 @@ function record(
         ? 0
         : ride
           ? turnBudget(r.state, r.agentGraceMs)
-          : Math.max(
-              0,
-              Math.min(turnBudget(r.state, r.agentGraceMs), r.deadline - now),
-            ),
+          : turnLeft(r, now),
     };
     if (late) {
       event.timeout = true;
       event.message = event.seat + " ran out of time.";
     }
-    recordSpawnTurn(r, event);
+    // Nobody is scored in Practice, and a robot may stand still there on purpose.
+    if (!r.untimed) recordSpawnTurn(r, event);
     if (event.spawnZap) event.message += " Idle penalty −1 HP.";
     recordActivity(r, event, s);
     recordEscortTurn(r, event);
@@ -362,8 +381,7 @@ function record(
   adjudicateParticipation(r);
   if (r.state.phase !== "playing") r.deadline = null;
   else if (r.state.turnIndex !== before) {
-    r.deadline =
-      Math.max(now, Date.now()) + turnBudget(r.state, r.agentGraceMs);
+    r.deadline = turnEnds(r, Math.max(now, Date.now()));
     r.swaps = 0;
   }
   return deltas;
@@ -378,19 +396,30 @@ export function expireTurn(r, now = Date.now()) {
     },
     undefined,
     spawnPenalty(r),
+    rollDie,
   );
   return record(r, frames, { timeout: true, now });
 }
 // What a late or early play is told: the revision and whose turn it is now.
-function turnNow({ revision, deadline, state: s }, id) {
+function turnNow({ revision, deadline, untimed, state: s }, id) {
   const now = `The revision is now ${revision}.`;
   if (s.phase === "lobby") return now + " Observe again.";
   if (s.phase === "ended") return now + " The match is over.";
   if (s.activeSeat !== id) return `${now} It is ${s.activeSeat}'s turn.`;
+  if (untimed) return `${now} It is your turn.`;
   const left = Math.max(0, deadline - Date.now());
   return `${now} It is your turn, with ${left} ms left.`;
 }
-export function seatRequest(r, who, mcp, name, args, choosePatrol) {
+// The page's Practice room brings its own roller. Everyone else gets the real one.
+export function seatRequest(
+  r,
+  who,
+  mcp,
+  name,
+  args,
+  choosePatrol,
+  roll = rollDie,
+) {
   const s = r.state,
     host = who === "host" && !mcp,
     id = actorId(r, who),
@@ -417,7 +446,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
   if (args.revision !== r.revision)
     throw Error(`State changed. ${turnNow(r, id)}`);
   if (name === "rematch" && host && s.phase === "ended") {
-    const swap = args.swap === true && !isCoop(s.mode);
+    const swap = args.swap === true && !isCoop(s.mode) && !isRumble(s.mode);
     const keys = { ...r.keys };
     const seats = s.seats.map(({ id, name, bot, weapon, utility, control }) => {
       const newId = swap ? side(id) + id[1] : id;
@@ -445,7 +474,9 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
       r.leadPolicy,
       seats.map((a) => a.id),
     );
-    r.opener = args.reverse === false ? r.opener : side(r.opener);
+    const openers = sidesOf(s.mode, seats.length);
+    const next = (openers.indexOf(r.opener) + 1) % openers.length;
+    r.opener = args.reverse === false ? r.opener : openers[next];
     r.seq = 0;
     r.comms = [];
     r.runId = null;
@@ -511,7 +542,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
       r.booth = [];
       r.created = new Date().toISOString();
       r.agentGraceMs = lobbyGraceMs(r);
-      r.deadline = Date.now() + turnBudget(r.state, r.agentGraceMs);
+      r.deadline = turnEnds(r, Date.now());
       r.revision++;
       r.seq = 0;
       r.swaps = 0;
@@ -530,18 +561,23 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
       case "ready":
         if (seat.needsKit && args.ready !== false)
           requireKit({}, "Send them with loadout, then ready.");
-        if (args.ready !== false) requireFree(seat, readyMates(s.seats, seat));
+        if (args.ready !== false)
+          requireFree(seat, readyMates(s.seats, seat), null, s.mode);
         seat.ready = args.ready !== false;
         break;
       case "loadout": {
         const kit = requireKit(args);
-        requireFree(kit, readyMates(s.seats, seat));
+        requireFree(kit, readyMates(s.seats, seat), null, s.mode);
         Object.assign(seat, kit, { ready: false });
         delete seat.needsKit;
         break;
       }
       case "set_name":
-        seat.name = agentName(args.displayName ?? args.name);
+        seat.name = uniqueName(
+          agentName(args.displayName ?? args.name),
+          (claim) =>
+            s.seats.some((a) => a !== seat && nameHandle(a.name) === claim),
+        );
         seat.ready = false;
         break;
       default:
@@ -587,6 +623,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
   // Validate the full play first, including the final tile, inside the
   // room lock. Only a turn that actually reaches patrol can request AI.
   let signal;
+  const dice = sameDice(roll);
   const frames = playMatch(
     s,
     command,
@@ -595,6 +632,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
         signal = escortSignal(board, [...r.comms, ...pending]);
       }),
     spawnPenalty(r),
+    dice(),
   );
   function commit(accepted, call) {
     if (pending.length) {
@@ -633,7 +671,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
         ...feedback,
         turnEnded,
         next,
-        msLeft: next === "play" ? Math.max(0, r.deadline - Date.now()) : 0,
+        msLeft: next === "play" ? turnLeft(r, Date.now()) : 0,
         executed: played.length,
         stop,
         ...(stop === "blocked" && {
@@ -654,7 +692,7 @@ export function seatRequest(r, who, mcp, name, args, choosePatrol) {
     return commit(
       call.order === "patrol"
         ? frames
-        : playMatch(s, command, () => call.order),
+        : playMatch(s, command, () => call.order, false, dice()),
       call,
     );
   });

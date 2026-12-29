@@ -1,5 +1,8 @@
 import { recordedName, actorLabel, namedBark } from "./agent-name.js";
 import { likeButton } from "./reaction.js";
+import { buildText } from "./bot-builder.js";
+import { chassisLabel, isCustom } from "./drives.js";
+import { soloRun } from "./result-title.js";
 import { describe } from "./run.js";
 import { frames, normalizeTape } from "./tape.js";
 import { icon, $, safe, toast, show, modal } from "./ui.js";
@@ -30,13 +33,7 @@ import "./replay.css";
 
 const libraryKey = "glhf-film-2";
 const titles = { won: "Delivered", lost: "Failed", playing: "Partial run" };
-function defaultTitle(tape) {
-  const { bot, layout } = tape.initial;
-  return (
-    (recordedName(tape) || bot) +
-    (layout === "Custom" ? " on a custom map" : " at " + layout)
-  );
-}
+const defaultTitle = (tape) => soloRun(tape.initial, recordedName(tape));
 const isMoment = (s) => !!(s.speech || s.lastEvent?.note || namedBark(s));
 
 function library() {
@@ -76,7 +73,7 @@ function film(tape, i) {
     hour: "numeric",
     minute: "2-digit",
   });
-  const poster = thumbs[initial.bot];
+  const poster = thumbs[chassisLabel(initial.bot)];
   return `<div class="film-row">
     <button data-film="${i}">
       <img src="${poster}" alt="">
@@ -186,7 +183,7 @@ function screen(states, title, shared) {
     <div class="row"><small>${icon(Film)} ${shared ? "Shared replay" : "Replay"} · ${titles[states[last].phase]}</small>
       <button class="dark" id="share-replay">${icon(Share2)} Share</button></div>
     <h2 id="replay-title">${safe(title)}</h2>
-    <small>${states[last].agentName ? safe(states[last].agentName) + " · " : ""}${initial.bot} · Lv ${initial.level} · ${initial.goal} · ${initial.weapon} + ${initial.utility}</small>
+    <small>${states[last].agentName ? safe(states[last].agentName) + " · " : ""}${isCustom(initial.bot) ? `Custom (${buildText(initial.bot)})` : initial.bot} · Lv ${initial.level} · ${initial.goal} · ${initial.weapon} + ${initial.utility}</small>
     ${initial.brief ? `<p class="brief">${safe(initial.brief)}</p>` : ""}
   </section>
   <section class="transport">

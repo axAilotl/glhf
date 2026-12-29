@@ -30,7 +30,8 @@ function run(visitor, config, plays) {
     live = [s];
   for (const [action, target] of plays) {
     const args = { action, ...(target ? { target } : {}) };
-    s = playEvent(s, makeEvent(s, "play", args, "Human"));
+    const top = (sides) => sides;
+    s = playEvent(s, makeEvent(s, "play", args, "Human"), undefined, top);
     assert.equal(s.error ?? null, null);
     appendCapture(tape, s);
     live.push(s);
@@ -89,6 +90,15 @@ test("every solo weapon and utility gives its own effect", () => {
     Grapple: [3, 3, 1],
     Double: [3, 6],
     Magnet: [3, 7],
+    "Hyper Capacitor": [3, 5],
+    Nanoassembler: [3, 5],
+  };
+  const first = {
+    Double: [["north"]],
+    // The picketer has to stay put until round 2.
+    Gauss: [["ask", [4, 5]], ["wait"]],
+    // There has to be something to refill.
+    Nanoassembler: [["swap"], ["use", [4, 5]], ["wait"], ["swap"]],
   };
   for (const gear of [...weapons, ...soloUtilities]) {
     const kit = weapons.includes(gear) ? { weapon: gear } : { utility: gear };
@@ -100,10 +110,7 @@ test("every solo weapon and utility gives its own effect", () => {
         ...(gear === "Magnet" ? { packageAt: [3, 7] } : {}),
         ...(gear === "Grapple" ? { voids: [[3, 4, 1]] } : {}),
       },
-      [
-        ...(gear === "Double" ? [["north"]] : []),
-        ["use", aims[gear] ?? [4, 5]],
-      ],
+      [...(first[gear] ?? []), ["use", aims[gear] ?? [4, 5]]],
     );
     const effect = seen.at(-1).effects.find((e) => e.kind === gear);
     assert.ok(effect, gear + " " + kinds(seen.at(-1)));

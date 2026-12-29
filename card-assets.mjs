@@ -29,7 +29,8 @@ const widths = (font, name) => {
   );
 };
 const art = {};
-for (const bot of bots) {
+// Every custom chassis shares one portrait.
+for (const bot of [...bots, "Custom"]) {
   const image = await loadImage("public/community-art/" + bot + ".webp");
   const canvas = createCanvas(image.width, image.height);
   canvas.getContext("2d").drawImage(image, 0, 0);

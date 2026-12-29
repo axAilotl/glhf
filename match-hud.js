@@ -2,16 +2,18 @@ import { operationGoals, operationStatus } from "./modes/brief.js";
 import {
   chuteName,
   isCoop,
+  isRumble,
   isSquad,
   isScenario,
   parcelName,
 } from "./modes/scenarios.js";
 import { warnings } from "./modes/operations.js";
 import "./highlight-controls.css";
+import "./sides.css";
 import { matchOutcome } from "./match-outcome.js";
 import { returnRound, stepsAway } from "./modes/ctf.js";
 import { turnsLeft, domination } from "./objective-status.js";
-import { turnBudget } from "./turn-clock.js";
+import { agentGraceMs, turnBudget, turnMs } from "./turn-clock.js";
 import {
   Flag,
   MapPin,
@@ -34,10 +36,21 @@ import {
 } from "lucide";
 import { chassisTier, weaponTier } from "./catalog.js";
 import { floorOf } from "./board.js";
-import { seatShapes } from "./roster.js";
+import { buildText } from "./bot-builder.js";
+import { chassisLabel, isCustom } from "./drives.js";
+import { present, seatShapes } from "./roster.js";
 import { icon, safe } from "./ui.js";
 import { declaredModel, matchLink } from "./arena-public.js";
 import { matchModes as modes } from "./arenas.js";
+import {
+  areaClue,
+  ownPlace,
+  rumbleRoster,
+  rumbleScore,
+  spotLabel,
+  spotTag,
+  upNext,
+} from "./rumble-hud.js";
 import { clipLabel, openClipTitle } from "./highlight-picks.js";
 
 export const badge = (id) =>
@@ -89,6 +102,14 @@ function zonePin(s, i, kind) {
 }
 export function objectives(s) {
   const b = s.board;
+  if (isRumble(s.mode))
+    return operationGoals(s, s.team).map((spot) => ({
+      ...spot,
+      at: spot.tiles[Math.floor(spot.tiles.length / 2)],
+      label: spotLabel(s, spot),
+      tag: spotTag(spot),
+      team: spot.presence === "contested" ? null : spot.presence,
+    }));
   if (isScenario(s.mode)) {
     const pins = operationGoals(s, s.team).map((g) => ({
       ...g,
@@ -175,6 +196,20 @@ export function objectives(s) {
     return pins;
   }
 }
+// What the turn clock says. A room without a turn limit has no deadline.
+export function turnClock(s, now) {
+  if (!s.deadline) return { text: "No limit", urgent: false };
+  const budget = turnBudget(s);
+  const secs = Math.max(
+    0,
+    Math.ceil(Math.min(budget, s.deadline - now) / 1000),
+  );
+  const grace = secs > 0 && budget > turnMs && secs * 1000 <= agentGraceMs;
+  return {
+    text: (grace ? "Grace " : "") + String(secs).padStart(2, "0") + "s",
+    urgent: secs <= 5,
+  };
+}
 export function titleBar(s, replay) {
   const ended = s.phase === "ended";
   const status = replay
@@ -192,10 +227,13 @@ export function titleBar(s, replay) {
   const remaining =
     s.mode === "escort" && s.dispatched && !ended ? turnsLeft(s) : null;
   const score = isSquad(s.mode)
-    ? `<div class="match-receipts"><strong>${safe(operationStatus(s))}</strong><strong>${s.mode === "overtime" ? s.score.A + " pts · " : ""}${s.seats.filter((a) => a.hp).length}/${s.seats.length} up</strong></div>`
+    ? `<div class="match-receipts"><strong>${safe(operationStatus(s))}</strong><strong>${s.mode === "overtime" ? s.score.A + " pts · " : ""}${s.seats.filter((a) => a.hp).length}/${present(s.seats).length} up</strong></div>`
     : s.mode === "escort"
       ? `<div class="match-receipts"><strong>Dispatch ${s.dispatched ? "R" + safe(s.dispatched) : "· waiting"}</strong><strong>Aboard · ${safe(s.aboard)}/4</strong>${remaining ? `<strong>Turns · A1 ${remaining.A1} · A2 ${remaining.A2}</strong>` : ""}</div>`
-      : `<div class="match-score"><b class="side-A">A ${s.score.A}</b><b class="side-B">${s.score.B} B</b></div>`;
+      : isRumble(s.mode)
+        ? rumbleScore(s)
+        : `<div class="match-score"><b class="side-A">A ${s.score.A}</b><b class="side-B">${s.score.B} B</b></div>`;
+  const upcoming = isRumble(s.mode) ? upNext(s) : s.nextSeats;
   const event = replay && replay.index !== replay.start ? s.lastEvent : null;
   const action = event
     ? " · " +
@@ -206,7 +244,9 @@ export function titleBar(s, replay) {
   const label = s.unratedSeats?.length
     ? (s.unratedReason ?? "Unrated · inactive " + s.unratedSeats.join(", "))
     : s.fixture
-      ? "Exhibition · A " +
+      ? "Exhibition · " +
+        // The name of a rumble is the event's, not a side's.
+        (isRumble(s.mode) ? "" : "A ") +
         s.fixture.teamA +
         (s.fixture.teamB ? " vs B " + s.fixture.teamB : "")
       : s.publicMatch
@@ -214,19 +254,21 @@ export function titleBar(s, replay) {
           ? "Ranked"
           : "Public"
         : "";
-  return `<div class="match-title"><div><small>${safe(s.board.title || s.board.layout)} / ${status}${action}${label ? " · " + safe(label) : ""}</small><h2>${ended ? safe(result) : modes[s.mode]}</h2></div>${score}</div>
+  return `<div class="match-title"><div><small>${safe(s.board.title || s.board.layout)} / ${status}${isRumble(s.mode) && s.selfSeat ? " · " + ownPlace(s) : ""}${action}${label ? " · " + safe(label) : ""}</small><h2>${ended ? safe(result) : modes[s.mode]}</h2></div>${score}</div>
   <div class="match-ticker">
     <span>R ${s.round}/${s.roundCap}</span>
     <span>Turn ${s.turnIndex}${s.mode === "overtime" ? "" : "/" + s.roundCap * s.seats.length}</span>
     ${
       ended
         ? ""
-        : `<span class="seat-order">${badge(s.activeSeat)}${s.nextSeats
-            .slice(0, s.seats.length > 4 ? 5 : 2)
+        : `<span class="seat-order">${badge(s.activeSeat)}${upcoming
+            .slice(0, present(s.seats).length > 4 ? 5 : 2)
             .map((id) => icon(ChevronRight) + badge(id))
-            .join("")}</span>`
+            .join(
+              "",
+            )}${upcoming.length > 5 ? `<small>+${upcoming.length - 5}</small>` : ""}</span>`
     }
-    ${ended || replay?.cue ? "" : replay ? `<span class="frame-time" title="Recorded turn clock">${Math.ceil((s.lastEvent?.turnIndex === s.turnIndex ? s.lastEvent.remaining : turnBudget(s)) / 1000)}s</span>` : `<strong id="match-time">${icon(Timer)}<span></span></strong>`}
+    ${ended || replay?.cue ? "" : replay ? `<span class="frame-time" title="Recorded turn clock">${s.untimed ? "No limit" : Math.ceil((s.lastEvent?.turnIndex === s.turnIndex ? s.lastEvent.remaining : turnBudget(s)) / 1000) + "s"}</span>` : `<strong id="match-time">${icon(Timer)}<span></span></strong>`}
   </div>`;
 }
 // Older recordings settled a tie in another way and have no record.
@@ -253,6 +295,8 @@ export function mission(s, pins) {
   } else if (s.mode === "overtime") {
     clue =
       "Each occupied meeting scores 1 per wave round. Hold at least one at the bell. No respawns. Two rounds to resupply between waves.";
+  } else if (isRumble(s.mode)) {
+    clue = areaClue(s);
   } else if (s.mode === "hill") {
     const room = b.schedule[s.zoneIndex];
     const next = s.nextZoneIndex == null ? null : b.schedule[s.nextZoneIndex];
@@ -296,12 +340,14 @@ export function mission(s, pins) {
   </div><p class="match-clue">${safe(s.phase === "ended" ? s.reason : clue)}${notice ? " " + notice : ""}</p>`;
 }
 export function roster(s, follow) {
-  return `<div class="match-roster${s.seats.length > 4 ? " by-team" : ""}">${[
+  if (isRumble(s.mode)) return rumbleRoster(s, follow);
+  const crew = present(s.seats);
+  return `<div class="match-roster${crew.length > 4 ? " by-team" : ""}">${[
     "A",
     "B",
   ]
     .flatMap((team) =>
-      s.seats
+      crew
         .filter((a) => a.team === team)
         .map((a) => {
           const cargo =
@@ -324,10 +370,12 @@ export function roster(s, follow) {
           const human = a.control === "Human";
           // A narrow card wraps between two facts, never inside one.
           const facts = [
-            `${a.bot} T${chassisTier(a.bot)}`,
+            `${chassisLabel(a.bot)} T${chassisTier(a.bot)}`,
             weaponTier(a.weapon) === 2 && a.weapon,
             health,
             a.shieldHP && "Shield " + a.shieldHP,
+            a.guard && "Point Defense " + a.guard,
+            a.boost && "+" + a.boost + " moves next turn",
             a.stun && "Rooted " + a.stun,
             a.accept && "Accepting",
             a.pos && "L" + floorOf(a.pos),
@@ -335,7 +383,7 @@ export function roster(s, follow) {
             .filter(Boolean)
             .map((fact) => safe(fact).replaceAll(" ", "&nbsp;"))
             .join("&nbsp;· ");
-          return `<button ${!a.pos && follow !== a.id ? "disabled" : ""} data-follow="${a.id}" aria-pressed="${follow === a.id}" title="Follow ${a.id} · ${human ? "Human" : "Agent"} · ${tileName(a.pos)}" class="member ${s.activeSeat === a.id ? "active" : ""}">
+          return `<button ${!a.pos && follow !== a.id ? "disabled" : ""} data-follow="${a.id}" aria-pressed="${follow === a.id}" title="Follow ${a.id} · ${human ? "Human" : "Agent"} · ${isCustom(a.bot) ? buildText(a.bot) + " · " : ""}${tileName(a.pos)}" class="member ${s.activeSeat === a.id ? "active" : ""}">
      ${badge(a.id)}
      <span><b>${s.shiftLead === a.id || s.shiftLeads?.[a.team] === a.id ? "Lead · " : ""}${safe(a.name)}${s.selfSeat === a.id ? " · You" : ""}</b>${a.model ? `<span class="arena-model">${safe(declaredModel(a.model).label)}${a.effort ? " · " + safe(a.effort) + " effort" : ""}${a.rating != null ? " · " + safe(a.rating) + " Elo" : ""}</span>` : ""}<span>${facts}</span>${cargo ? "<span>↳ " + safe(cargo) + "</span>" : ""}</span>
      ${icon(follow === a.id ? Radio : human ? Gamepad2 : Bot)}
@@ -379,7 +427,7 @@ function patrolPanel(s, follow) {
   </section>`;
 }
 function acting(a) {
-  return `${a.bot} · ${a.movesLeft} move${a.movesLeft === 1 ? "" : "s"}${a.sprintLeft ? " + " + a.sprintLeft + " sprint" : ""} · ${a.actionsLeft} action${a.actionsLeft === 1 ? "" : "s"}`;
+  return `${chassisLabel(a.bot)} · ${a.movesLeft} move${a.movesLeft === 1 ? "" : "s"}${a.sprintLeft ? " + " + a.sprintLeft + " sprint" : ""} · ${a.actionsLeft} action${a.actionsLeft === 1 ? "" : "s"}`;
 }
 export function activeLabel(s, follow) {
   const a = seat(s, s.activeSeat);
@@ -390,6 +438,14 @@ export function shipPreview(s) {
   const { warning, departure } = s.options.dispatch;
   return safe(warning ?? `Bus leaves after R${departure}.`);
 }
+// Controls that only some matches have, on the tool bar and the result.
+export const extraControls = (tools = []) =>
+  tools
+    .map(
+      (tool, i) =>
+        `<button data-extra="${i}" ${tool.disabled ? "disabled" : ""}>${icon(tool.icon)} ${safe(tool.text)}</button>`,
+    )
+    .join("");
 export function endControls({
   results,
   exit,
@@ -399,8 +455,9 @@ export function endControls({
   rematch,
   replay,
   turnReport,
+  tools,
 }) {
-  return `<div class="match-tools">${[
+  return `<div class="match-tools">${extraControls(tools)}${[
     ["results", Trophy, "Results", results],
     ["exit", LogOut, "Exit", exit],
     ["watch", History, "Replay", !replay && watch],

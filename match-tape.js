@@ -1,17 +1,13 @@
-import {
-  isCoop,
-  isSquad,
-  squadSizes,
-  departureRounds,
-  waves,
-} from "./modes/scenarios.js";
+import { departureRounds, isRumble, waves } from "./modes/scenarios.js";
 import { leadPolicy } from "./shift-lead.js";
 import { publicAgentId } from "./agent-identity.js";
 import { agentName } from "./agent-name.js";
 import { normalizeArena } from "./arenas.js";
 import { inside } from "./board-size.js";
 import { maxBoothPairs } from "./broadcast.js";
-import { bots, weapons, utilities } from "./catalog.js";
+import { isProjectile, slipTiles, weapons, utilities } from "./catalog.js";
+import { chassisOf } from "./drives.js";
+import { headings } from "./ground.js";
 import {
   actionSource,
   chatLimits,
@@ -19,7 +15,13 @@ import {
   messageSource,
 } from "./match-view.js";
 import { recordedProfile } from "./ladder.js";
-import { formatProblem, rosterFor, teamSizes } from "./roster.js";
+import {
+  formatProblem,
+  rosterFor,
+  sidesOf,
+  sizeFor,
+  sizesFor,
+} from "./roster.js";
 import { validClock, declaredEffort } from "./match-effort.js";
 import { fixtureTag } from "./fixture.js";
 import { interfaceVersion } from "./build-info.js";
@@ -28,16 +30,18 @@ import { turnBudget, turnMs } from "./turn-clock.js";
 
 // Geometry is immutable. Store just the fields that changed and individual
 // courier patches. No game engine, model or running timer during playback.
+// A patch can't take a field away. One that not every match has stays unset
+// until it is used, and goes back to 0, false, null or [] after that.
 const fields =
-  "phase mission activeSeat nextSeats round turnIndex score winner reason zoneIndex nextZoneIndex owners flags tiedCaptures bestCarry parcel dock workers patrol patrolReport dispatched departure aboard crates crateHP repairs boosts ammoPacks pickups fires marks doubles".split(
+  "phase mission activeSeat nextSeats round turnIndex score winner reason zoneIndex nextZoneIndex owners flags tiedCaptures bestCarry parcel dock workers patrol patrolReport dispatched departure aboard crates crateHP repairs boosts ammoPacks pickups fires marks doubles grease".split(
     " ",
   );
 const seatFields =
-  "id team bot name weapon utility control kind pos hp maxHP maxMoves movesLeft sprintLeft actionsLeft cooldowns gear maxAmmo ammo jetCharges shield shieldHP stun cover boxes flag accept parcel carry trail resetReady restarted respawned burned".split(
+  "id team bot name weapon utility control kind pos hp maxHP maxMoves movesLeft sprintLeft actionsLeft cooldowns gear maxAmmo ammo jetCharges shield shieldHP stun cover boxes flag accept parcel carry trail resetReady restarted respawned burned redeploys place knockouts out slipped guard boost packUses walked empty".split(
     " ",
   );
 const eventFields =
-  "seat action message from to target sprint stop respawn announcement disabled seq round turnIndex remaining revision timeout idleAtSpawn spawnZap note blasts slides shieldHits".split(
+  "seat action message from to target sprint stop respawn announcement disabled seq round turnIndex remaining revision timeout idleAtSpawn spawnZap note blasts slides slips rolls shieldHits intercepts closed returned".split(
     " ",
   );
 function select(keys, value, previous) {
@@ -118,6 +122,7 @@ export function matchTape(room, entries) {
       opener,
       clock: turnMs,
       sharedClock: true,
+      ...(room.untimed && { untimed: true }),
       ...(room.agentGraceMs ? { agentGraceMs: room.agentGraceMs } : {}),
       ...(room.interface && { interface: room.interface }),
       rules: 1,
@@ -152,6 +157,7 @@ export function* matchFrames(tape) {
     broadcast: tape.initial.broadcast === true,
     agentGraceMs: tape.initial.agentGraceMs ?? 0,
     sharedClock: tape.initial.sharedClock === true,
+    ...(tape.initial.untimed && { untimed: true }),
     mode: board.mode,
     opener,
     roundCap: board.roundCap,
@@ -204,10 +210,10 @@ function boothTrack(lines, events) {
   });
 }
 const nested = new Set(
-  (
-    "A B charge gateOpen cleared cases read flight gate candidates at queue memory expires fresh burned trample jump carrier dropRound returnRound handoffRound id team leader pos kind name hp maxHP order parked group boarded aboard tier splash hits damage chaser pursuit stun turn owner remaining trail index path from to moves steps route age heat source duration target active cooldowns special " +
-    [...utilities, ...weapons].join(" ")
-  ).split(" "),
+  "A B charge gateOpen cleared cases read flight gate candidates at queue memory expires fresh burned trample jump carrier dropRound returnRound handoffRound id team leader pos kind name hp maxHP order parked group boarded aboard tier splash hits damage chaser pursuit stun turn owner remaining trail index path by gear from to moves steps route dir slipped age heat source duration target active cooldowns special leap"
+    .split(" ")
+    // Gear names can hold a space. They are the keys of cooldowns.
+    .concat(utilities, weapons),
 );
 function bounded(x, tiles, depth = 0) {
   check(depth <= 6);
@@ -252,8 +258,7 @@ export function normalizeMatchTape(raw) {
       raw.initial.rules === 1 &&
       (raw.initial.interface === undefined ||
         (num(raw.initial.interface, interfaceVersion) &&
-          raw.initial.interface > 0)) &&
-      ["A", "B"].includes(raw.initial.opener),
+          raw.initial.interface > 0)),
   );
   const board = normalizeArena(raw.initial.board);
   const point = (p) => inside(board, p);
@@ -261,11 +266,13 @@ export function normalizeMatchTape(raw) {
   const tiles = board.width * board.height * board.floors;
   // A recording carries no format field. Its first frame lists every seat.
   const count = Object.keys(raw.deltas[0]?.seats ?? {}).length;
-  const teamSize = isCoop(board.mode) ? count : count / 2;
+  const teamSize = sizeFor(board.mode, count);
+  const teams = sidesOf(board.mode, count);
   const ids = rosterFor(board.mode, teamSize);
   check(
-    (isSquad(board.mode) ? squadSizes : teamSizes).includes(teamSize) &&
+    sizesFor(board.mode).includes(teamSize) &&
       ids.length === count &&
+      teams.includes(raw.initial.opener) &&
       !formatProblem(board, teamSize),
   );
   const shiftLeads = leadPolicy(raw.initial.shiftLeads, ids);
@@ -309,6 +316,7 @@ export function normalizeMatchTape(raw) {
       ...(shiftLeads && { shiftLeads }),
       clock: turnMs,
       ...(raw.initial.sharedClock === true && { sharedClock: true }),
+      ...(raw.initial.untimed === true && { untimed: true }),
       ...(raw.initial.agentGraceMs
         ? { agentGraceMs: raw.initial.agentGraceMs }
         : {}),
@@ -423,12 +431,65 @@ export function normalizeMatchTape(raw) {
                 g.path.every(point),
             ),
         );
+      // Any unit can slip. One that is held in place has an empty path.
+      if (event.slips != null)
+        check(
+          array(event.slips, tiles) &&
+            event.slips.length > 0 &&
+            event.slips.every(
+              (g) =>
+                typeof g?.id === "string" &&
+                point(g.at) &&
+                headings.includes(g.dir) &&
+                array(g.path, slipTiles) &&
+                g.path.every(point),
+            ),
+        );
+      if (event.rolls != null)
+        check(
+          array(event.rolls, tiles) &&
+            event.rolls.length > 0 &&
+            event.rolls.every(
+              (h) =>
+                typeof h?.id === "string" &&
+                point(h.at) &&
+                num(h.damage, 9) &&
+                h.damage > 0,
+            ),
+        );
+      if (event.intercepts != null)
+        check(
+          array(event.intercepts, tiles) &&
+            event.intercepts.length > 0 &&
+            event.intercepts.every(
+              (h) =>
+                ids.includes(h?.id) &&
+                ids.includes(h.by) &&
+                h.by[0] === h.id[0] &&
+                point(h.at) &&
+                isProjectile(h.gear),
+            ),
+        );
       if (event.shieldHits != null)
         check(
           array(event.shieldHits) &&
             event.shieldHits.every(
               (h) => ids.includes(h?.id) && num(h.remaining, 9),
             ),
+        );
+      if (event.closed != null)
+        check(
+          isRumble(board.mode) &&
+            array(event.closed, ids.length) &&
+            event.closed.length > 0 &&
+            event.closed.every((id) => ids.includes(id)),
+        );
+      if (event.returned != null)
+        check(
+          array(event.returned) &&
+            event.returned.length > 0 &&
+            event.returned.every((id) => ids.includes(id)) &&
+            ids.includes(event.respawn),
         );
       if (event.idleAtSpawn != null)
         check(
@@ -458,10 +519,11 @@ export function normalizeMatchTape(raw) {
     }),
     deltas: raw.deltas.map((d, i) => {
       const delta = clean(fields, d, tiles);
+      if (d.score !== undefined) delta.score = clean(teams, d.score, tiles);
       if (d.seats)
         delta.seats = Object.fromEntries(
           Object.entries(d.seats).map(([k, v]) => {
-            check(/^[0-5]$/.test(k) && Number(k) < ids.length);
+            check(/^(\d|1[01])$/.test(k) && Number(k) < ids.length);
             const seat = clean(seatFields, v, tiles);
             if (!i) Object.assign(seat, publicModel(v));
             return [k, seat];
@@ -488,7 +550,7 @@ export function normalizeMatchTape(raw) {
         : s.phase === "playing" && ids.includes(s.activeSeat),
     );
     check(
-      [null, "A", "B", "loss", "draw"].includes(s.winner) &&
+      [null, ...teams, "loss", "draw"].includes(s.winner) &&
         (s.reason === null || typeof s.reason === "string"),
     );
     check(
@@ -498,12 +560,11 @@ export function normalizeMatchTape(raw) {
     );
     check(
       array(s.owners, board.zones.length) &&
-        s.owners.every((t) => [null, "A", "B"].includes(t)),
+        s.owners.every((t) => [null, ...teams].includes(t)),
     );
     check((s.parcel == null || point(s.parcel)) && point(s.dock));
     check(
-      num(s.score?.A) &&
-        num(s.score.B) &&
+      teams.every((t) => num(s.score?.[t])) &&
         array(s.nextSeats, Math.max(3, ids.length - 1)) &&
         s.nextSeats.every((id) => ids.includes(id)),
     );
@@ -513,7 +574,7 @@ export function normalizeMatchTape(raw) {
         ids.includes(a.id) &&
           a.team === a.id[0] &&
           a.name === agentName(a.name) &&
-          bots.includes(a.bot) &&
+          !!chassisOf(a.bot) &&
           weapons.includes(a.weapon) &&
           utilities.includes(a.utility) &&
           [a.weapon, a.utility].includes(a.gear),
@@ -537,6 +598,20 @@ export function normalizeMatchTape(raw) {
           num(a.sprintLeft, 1) &&
           (a.shieldHP == null || num(a.shieldHP, 9)),
       );
+      check(
+        ["redeploys", "guard", "boost", "packUses"].every(
+          (k) => a[k] == null || num(a[k], 9),
+        ) &&
+          (a.knockouts == null ||
+            num(a.knockouts, board.roundCap * ids.length)) &&
+          (a.place == null || (num(a.place, ids.length) && a.place > 0)) &&
+          (a.out == null || typeof a.out === "boolean") &&
+          (a.empty == null ||
+            (a.empty === true && !a.hp && raw.initial.untimed === true)) &&
+          ["slipped", "walked"].every(
+            (k) => a[k] == null || num(a[k], board.roundCap),
+          ),
+      );
     }
     for (const k of ["workers", "patrol", "doubles", "marks", "fires"])
       check(
@@ -551,6 +626,11 @@ export function normalizeMatchTape(raw) {
       );
     for (const k of ["crates", "repairs", "boosts", "ammoPacks", "pickups"])
       check(array(s[k], tiles) && s[k].every(point));
+    check(
+      s.grease == null ||
+        (array(s.grease, tiles) &&
+          s.grease.every((g) => point(g?.at) && num(g.remaining, 9))),
+    );
     check(
       (s.patrolReport == null || typeof s.patrolReport === "string") &&
         s.patrol.every(
@@ -584,19 +664,18 @@ export function normalizeMatchTape(raw) {
       );
     } else if (s.mode === "overtime") check(num(m?.cleared, waves));
     else if (s.mode === "flights") {
-      const sides = ["A", "B"];
       check(
         num(m?.flight, 2) &&
           departureRounds[m.flight] === s.departure &&
           array(m.read, 2) &&
-          m.read.every((t) => sides.includes(t)),
+          m.read.every((t) => teams.includes(t)),
       );
       check(
         array(m.candidates, 2) &&
           m.candidates.every((i) => num(i, board.gates.length - 1)) &&
           (m.gate === null || m.candidates.includes(m.gate)),
       );
-      for (const team of sides)
+      for (const team of teams)
         check(
           m.cases &&
             (m.cases[team] === null || point(m.cases[team])) &&
@@ -605,6 +684,8 @@ export function normalizeMatchTape(raw) {
               1,
         );
     } else check(m == null);
+    if (isRumble(s.mode))
+      check(s.zoneIndex === null && s.nextZoneIndex === null);
     if (s.mode === "hill")
       check(
         num(s.zoneIndex, 2) &&

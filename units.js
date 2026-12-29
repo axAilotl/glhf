@@ -107,7 +107,7 @@ export function setDown(s, piece, from, p) {
 }
 // Work out the whole push first. Then move from the far end so occupancy
 // never overlaps and a blocked line cannot consume part of an action.
-function pushLine(s, first, d) {
+export function pushLine(s, first, d) {
   const moves = [];
   for (let at = first; unitAt(s, at);) {
     const next = offset(at, d);
@@ -119,7 +119,7 @@ function pushLine(s, first, d) {
   }
   return moves.length ? moves : undefined;
 }
-function applyPush(s, moves, d) {
+export function applyPush(s, moves, d) {
   for (const { at, next } of moves)
     setDown(s, takeUnit(s, unitAt(s, at)), at, next);
   s.heading = [...d];

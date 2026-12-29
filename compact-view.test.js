@@ -686,6 +686,16 @@ test("walk summaries keep a caption only when something happened on the walk", (
   );
   assert.equal(fall.stop, "fall");
   assert.equal(fall.message, "Fell 1 HP.");
+  // Robots the closing floor took are on the last step of a walk.
+  const closed = { stop: "exhausted", closed: ["B1"], message: "Closed." };
+  const [last, ...more] = summarizeEvents(
+    [step(1, "west"), step(2, "west", closed), step(3, "west")],
+    0,
+    "A",
+  );
+  assert.deepEqual([last.steps, last.closed], [["west", "west"], ["B1"]]);
+  assert.equal(last.message, "Closed.");
+  assert.equal(more.length, 1);
 });
 
 test("a seat without an inbox cursor gets the latest lines, not the whole log", () => {

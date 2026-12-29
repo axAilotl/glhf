@@ -355,8 +355,9 @@ test("the heal glow waits for the Hotfix patch to land", () => {
 
 test("solo keeps its own tools and speeds", () => {
   const extra = (all, solo) => all.filter((x) => !solo.includes(x));
-  assert.deepEqual(extra(utilities, soloUtilities), ["Hotfix"]);
-  assert.deepEqual(extra(tools, soloTools), ["Gauss", "Hotfix"]);
+  const arenaUtilities = ["Hotfix", "Health Pack", "Point Defense"];
+  assert.deepEqual(extra(utilities, soloUtilities), arenaUtilities);
+  assert.deepEqual(extra(tools, soloTools), arenaUtilities);
   assert.equal(stats("Dusty").maxMoves, 4);
   for (const bot of bots) {
     const { maxHP, maxMoves } = courierStats(bot);

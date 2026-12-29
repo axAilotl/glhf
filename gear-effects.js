@@ -30,6 +30,7 @@ import {
 const party = [0xff5319, 0xffc11a, 0x8844ea, 0x27ddc2],
   stars = [0xffd83a, 0xffffff, orange],
   sauces = [0xff3b14, orange, gold],
+  greases = [0x2b2416, 0x6b5a2a, 0xc9b458],
   wood = [0x8d421a, 0xffb821, 0xc2703a],
   dust = [0xe3b983, 0xffedcb, 0xb39883],
   glass = [0x47ffff, 0xb9f6ff, 0x15ccff],
@@ -45,6 +46,7 @@ const all =
   };
 const during = (step, from, to) => (t) => step(span(t, from, to));
 const heading = (a, b) => Math.atan2(b[0] - a[0], b[1] - a[1]);
+const swing = (turn) => Math.atan2(Math.sin(turn), Math.cos(turn));
 
 // Knock every victim at the moment of contact: a flash on the spot, its whole
 // body lit for a blink, and a shove away from where the blow came from. One
@@ -248,6 +250,34 @@ function jetpack(kit, e) {
   };
 }
 
+// The same trip on six legs: a crouch, a spring and dust at both ends.
+function leap(kit, e) {
+  const path = route(kit, e);
+  const at = new Vector3();
+  const flat = floorOf(e.from) === floorOf(e.to);
+  const kick = burst(kit, kit.point(e.from, 0.1), {
+    colors: dust,
+    n: 10,
+    speed: 0.6,
+    height: 0.25,
+    size: 0.15,
+  });
+  const push = ring(kit, kit.point(e.from, 0.1), white, { from: 0.2, to: 0.8 });
+  return (elapsed) => {
+    const [t, after] = legs(path, elapsed);
+    const up = span(t, 0.16, 0.9);
+    const from = kit.shown(e.from);
+    if (from) kick(span(t, 0.16, 0.6));
+    push(from ? span(t, 0.16, 0.5) : 0);
+    path.along(ease(up) * path.last, at);
+    at.y += (flat ? 1.15 : 0.3) * arc(up);
+    const actor = path.show(at, t, after);
+    const squash = arc(span(t, 0, 0.18)) * 0.16 + arc(span(t, 0.88, 1)) * 0.2;
+    actor?.size(1 + squash * 0.5, 1 - squash);
+    actor?.model?.userData.special?.(up);
+  };
+}
+
 const ahead = new Vector3(0, 0, 1);
 // Shoot the hook out, let it bite, then get yanked after it.
 function grapple(kit, e) {
@@ -433,6 +463,131 @@ function heal(kit, e) {
   });
 }
 
+// A glove on a spring, out to the end of its line and back. `aura` is the light
+// that comes with a powered one.
+function fist(kit, e, { glove: paint, cuff, coil: wire, sparks, aura }) {
+  if (!kit.shown(e.to)) return;
+  const hit = moment(e.kind),
+    [a, b] = aim(kit, e);
+  const glove = kit.prop();
+  glove.rotation.y = heading(e.from, e.to);
+  kit.add("box", paint, [0.44, 0.4, 0.4], [0, 0, 0], 1, glove);
+  kit.add("box", paint, [0.17, 0.22, 0.24], [-0.25, 0.06, -0.04], 1, glove);
+  kit.add("box", cuff, [0.36, 0.34, 0.12], [0, 0, -0.23], 1, glove);
+  const coils = Array.from({ length: 7 }, () => {
+    const coil = kit.add("ring", wire, [0.3, 1.3, 0.3]);
+    const d = new Vector3().subVectors(b, a).normalize();
+    coil.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), d);
+    return coil;
+  });
+  const wham = ring(kit, b, sparks[0], { from: 0.1, to: 0.75 });
+  const tip = new Vector3();
+  const charge = aura && powered(kit, glove, aura);
+  return all(
+    (t) => {
+      const out =
+        t < hit ? (t / hit) ** 2 : 1 - ease(span(t, hit + 0.12, 0.92));
+      const shake = t > hit ? Math.sin((t - hit) * 60) * 0.05 * (1 - t) : 0;
+      tip.lerpVectors(a, b, Math.max(0, out * 0.86 + shake));
+      glove.visible = t > 0 && t < 0.94;
+      glove.position.copy(tip);
+      coils.forEach((coil, i) => {
+        coil.visible = t > 0 && t < 0.94;
+        coil.position.lerpVectors(a, tip, i / coils.length);
+      });
+      charge?.(t, a, tip);
+    },
+    aura && flare(kit, a, aura, { size: 1.6 }),
+    aura && during(flare(kit, b, aura, { size: 3 }), hit, 1),
+    during(wham, hit, hit + 0.4),
+    strike(kit, e, sparks, hit, { n: 8, size: 0.18 }),
+  );
+}
+// Light around a glove, and the beam it leaves back to the hand.
+function powered(kit, glove, color) {
+  const shells = [
+    [0.66, 0.42],
+    [0.88, 0.22],
+  ].map(([size, opacity]) =>
+    kit.add("ball", color, [size, size, size], [0, 0, 0], opacity, glove),
+  );
+  const wake = kit.add("box", color, [0.26, 1, 0.26], [0, 0, 0], 0.5);
+  return (t, hand, tip) => {
+    wake.visible = glove.visible;
+    if (wake.visible) beam(wake, hand, tip);
+    wake.material.opacity = 0.5 * (1 - t);
+    shells.forEach((shell, i) => {
+      shell.material.opacity =
+        [0.42, 0.22][i] * (1 + 0.35 * Math.sin(t * 70 + i));
+    });
+  };
+}
+// The bang of a shell or a rocket, over every tile it reaches.
+function explosion(kit, center, tiles) {
+  const at = kit.point(center, 0.14);
+  // Every tile it reached goes up, a beat after the middle.
+  const spread = (tiles ?? []).slice(1).map((p) => {
+    const spot = kit.point(p, 0.12);
+    const scorch = kit.add("disc", 0xff7a2e, [0, 0, 0], spot.toArray(), 0.8);
+    const debris = burst(kit, spot, {
+      colors: [0xe52f43, 0xffda76, 0x8d8790],
+      n: 4,
+      speed: 0.32,
+      height: 0.62,
+      size: 0.17,
+    });
+    return during(
+      (t) => {
+        debris(t);
+        scorch.visible = t > 0 && t < 1;
+        const d = 0.94 * springy(clamp(t * 1.8));
+        scorch.scale.set(d || 0.001, 0.03, d || 0.001);
+        scorch.material.opacity = 0.8 * (1 - t);
+      },
+      0.1,
+      0.85,
+    );
+  });
+  const wave = tiles
+    ? { from: 0.3, to: 1.5, exact: true }
+    : { from: 0.3, to: 1.5 };
+  const flash = kit.add(
+    "ball",
+    0xffe14a,
+    [1, 1, 1],
+    [at.x, at.y + 0.2, at.z],
+    0.9,
+  );
+  const puffs = burst(kit, at, {
+    colors: [0x8d8790, 0xd9c8b4, 0x5f5a63],
+    n: 14,
+    speed: 0.95,
+    height: 0.8,
+    size: 0.4,
+    shape: "ball",
+  });
+  const bits = burst(kit, at, {
+    colors: [0xe52f43, 0xffda76, orange],
+    n: 24,
+    speed: 1.15,
+    height: 1.4,
+    size: 0.19,
+  });
+  return all(
+    (t) => {
+      const u = span(t, 0, 0.3);
+      flash.visible = t > 0 && u < 1;
+      flash.scale.setScalar((0.4 + u * 1.2) * kit.grow);
+      flash.material.opacity = 0.9 * (1 - u);
+    },
+    flare(kit, kit.point(center, 0.7), 0xff8a2a, { size: tiles ? 5 : 3 }),
+    bits,
+    during(puffs, 0.05, 1),
+    during(ring(kit, at, 0xe52f43, wave), 0, 0.7),
+    ...spread,
+  );
+}
+
 export const choreography = {
   Glock(kit, e) {
     if (!kit.shown(e.to)) return;
@@ -501,6 +656,120 @@ export const choreography = {
       during(flare(kit, a, cyan, { size: 1.5 }), hit, 1),
       during(flash, hit, 0.8),
       strike(kit, e, [cyan, white], hit),
+    );
+  },
+  Treadfefer(kit, e) {
+    if (!kit.shown(e.to)) return;
+    const hit = moment("Treadfefer"),
+      [a, b] = aim(kit, e);
+    const rocket = kit.prop();
+    rocket.rotation.y = heading(e.from, e.to);
+    kit.add("box", 0xe52f43, [0.2, 0.2, 0.24], [0, 0, 0.26], 1, rocket);
+    kit.add("box", white, [0.16, 0.16, 0.36], [0, 0, 0], 1, rocket);
+    kit.add("box", ink, [0.34, 0.06, 0.14], [0, 0, -0.16], 1, rocket);
+    const fly = projectile(rocket, a, b);
+    const smoke = kit.add("box", 0xd9dde2, [0.12, 1, 0.12], [0, 0, 0], 0.7);
+    return all(
+      (t) => {
+        fly(clamp(t / hit));
+        smoke.visible = t > 0 && t < hit * 1.6;
+        beam(
+          smoke,
+          a.clone().lerp(b, span(t, hit * 0.6, hit * 1.6)),
+          a.clone().lerp(b, clamp(t / hit)),
+        );
+      },
+      flare(kit, a, 0xffc22e, { size: 1.2 }),
+      during(explosion(kit, e.to, e.tiles), hit, 1),
+      strike(kit, e, [0xe52f43, 0xffda76], hit),
+    );
+  },
+  "Grease Gun"(kit, e) {
+    if (!kit.shown(e.to)) return;
+    const hit = moment("Grease Gun"),
+      [a] = aim(kit, e);
+    const squirt = stream(kit, a, kit.point(e.to, 0.12), greases, {
+      n: 12,
+      size: 0.2,
+      height: 0.7,
+    });
+    const splats = (e.tiles ?? [e.to]).map((p) =>
+      during(
+        burst(kit, kit.point(p, 0.12), {
+          colors: greases,
+          n: 6,
+          speed: 0.34,
+          height: 0.35,
+          size: 0.18,
+        }),
+        hit,
+        Math.min(1, hit + 0.5),
+      ),
+    );
+    return all(
+      during(squirt, 0, 0.8),
+      ...splats,
+      strike(kit, e, greases, hit, { n: 5 }),
+    );
+  },
+  // Far more rounds than aim. They fan out over the whole cone at any height,
+  // and the gun drags its owner about.
+  Glizzy(kit, e) {
+    if (!kit.shown(e.from)) return;
+    const hit = moment("Glizzy"),
+      [a] = aim(kit, e);
+    const me = kit.actor(e.id);
+    const reach = (e.tiles ?? [e.to]).map((p) => [
+      Math.hypot(p[0] - e.from[0], p[1] - e.from[1]),
+      swing(heading(e.from, p) - heading(e.from, e.to)),
+    ]);
+    const far = Math.max(...reach.map(([d]) => d)),
+      wide = Math.max(0.2, ...reach.map(([, turn]) => Math.abs(turn)));
+    const rounds = Array.from({ length: 26 }, (_, i) => {
+      // Neighbours in time point nowhere near each other.
+      const turn = heading(e.from, e.to) + Math.sin(i * 2.4) * wide,
+        d = far * (0.55 + ((i * 7) % 10) / 20);
+      const b = new Vector3(
+        e.from[0] + Math.sin(turn) * d,
+        a.y - 0.45 + ((i * 3) % 7) * 0.16,
+        e.from[1] + Math.cos(turn) * d,
+      );
+      const color = [0xffd83a, 0xff3b14, 0xfff2b0][i % 3];
+      const from = i * 0.024;
+      const tracer = kit.add("box", color, [0.075, 1, 0.075], [0, 0, 0], 0.9);
+      return (t) => {
+        const u = span(t, from, from + 0.2);
+        tracer.visible = u > 0 && u < 1;
+        beam(
+          tracer,
+          a.clone().lerp(b, clamp(u * 1.5 - 0.5)),
+          a.clone().lerp(b, clamp(u * 1.5)),
+        );
+      };
+    });
+    const casings = burst(kit, a, {
+      colors: [gold, 0xc9793a],
+      n: 9,
+      speed: 0.4,
+      height: 0.7,
+      size: 0.1,
+    });
+    return all(
+      ...rounds,
+      ...[0, 0.2, 0.4].map((lag, i) =>
+        during(
+          flare(kit, a, i % 2 ? 0xff7a1f : 0xffc22e, { size: 1.3 }),
+          lag,
+          lag + 0.5,
+        ),
+      ),
+      during(casings, 0.05, 0.9),
+      (t) => {
+        if (me)
+          me.node.rotation.y =
+            t < 1 ? Math.sin(t * 58) * 0.16 * (1 - span(t, 0.55, 0.85)) : 0;
+      },
+      strike(kit, e, stars, hit, { n: 6 }),
     );
   },
   Chainsword(kit, e) {
@@ -700,47 +969,21 @@ export const choreography = {
       strike(kit, e, [0x8a4dff, cyan, pink], moment("Bass")),
     );
   },
-  Boinger(kit, e) {
-    if (!kit.shown(e.to)) return;
-    const hit = moment("Boinger"),
-      [a, b] = aim(kit, e);
-    const glove = kit.prop();
-    glove.rotation.y = heading(e.from, e.to);
-    kit.add("box", 0xf0232f, [0.44, 0.4, 0.4], [0, 0, 0], 1, glove);
-    kit.add(
-      "box",
-      0xf0232f,
-      [0.17, 0.22, 0.24],
-      [-0.25, 0.06, -0.04],
-      1,
-      glove,
-    );
-    kit.add("box", white, [0.36, 0.34, 0.12], [0, 0, -0.23], 1, glove);
-    const coils = Array.from({ length: 7 }, () => {
-      const coil = kit.add("ring", 0xd7dee8, [0.3, 1.3, 0.3]);
-      const d = new Vector3().subVectors(b, a).normalize();
-      coil.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), d);
-      return coil;
-    });
-    const wham = ring(kit, b, 0xffe14a, { from: 0.1, to: 0.75 });
-    const tip = new Vector3();
-    return all(
-      (t) => {
-        const out =
-          t < hit ? (t / hit) ** 2 : 1 - ease(span(t, hit + 0.12, 0.92));
-        const shake = t > hit ? Math.sin((t - hit) * 60) * 0.05 * (1 - t) : 0;
-        tip.lerpVectors(a, b, Math.max(0, out * 0.86 + shake));
-        glove.visible = t > 0 && t < 0.94;
-        glove.position.copy(tip);
-        coils.forEach((coil, i) => {
-          coil.visible = t > 0 && t < 0.94;
-          coil.position.lerpVectors(a, tip, i / coils.length);
-        });
-      },
-      during(wham, hit, hit + 0.4),
-      strike(kit, e, stars, hit, { n: 8, size: 0.18 }),
-    );
-  },
+  Boinger: (kit, e) =>
+    fist(kit, e, {
+      glove: 0xf0232f,
+      cuff: white,
+      coil: 0xd7dee8,
+      sparks: stars,
+    }),
+  Powerfist: (kit, e) =>
+    fist(kit, e, {
+      glove: 0x2f7bff,
+      cuff: cyan,
+      coil: 0x47ffff,
+      sparks: [cyan, white, 0x1f61da],
+      aura: 0x2f8bff,
+    }),
   Flamer(kit, e) {
     if (!kit.shown(e.to)) return;
     const hit = moment("Flamer"),
@@ -1047,7 +1290,8 @@ export const choreography = {
       actor.size(kit.shown(at) ? k || 0.001 : 0.001);
     };
   },
-  Jetpack: (kit, e) => all(jetpack(kit, e), strike(kit, e, stars, 0.85)),
+  Jetpack: (kit, e) =>
+    all((e.leap ? leap : jetpack)(kit, e), strike(kit, e, stars, 0.85)),
   Grapple: grapple,
   heal,
   // A strip of tape reels out to a teammate and the patch slaps on. The green
@@ -1095,6 +1339,136 @@ export const choreography = {
             Math.sin(span(t, hit, 1) * Math.PI * 3) * 0.1 * (1 - t);
       },
       during(pop, hit, 1),
+    );
+  },
+  // The case goes over in a gentle lob. The green glow follows.
+  "Health Pack"(kit, e) {
+    if (!kit.shown(e.to)) return;
+    const hit = moment("Health Pack"),
+      [a, b] = aim(kit, e, 0.7);
+    const pack = kit.prop();
+    kit.add("box", white, [0.46, 0.34, 0.24], [0, 0, 0], 1, pack);
+    kit.add("box", 0xe32022, [0.24, 0.08, 0.27], [0, 0, 0], 1, pack);
+    kit.add("box", 0xe32022, [0.08, 0.24, 0.27], [0, 0, 0], 1, pack);
+    const fly = projectile(pack, a, b, 0.7);
+    return all(
+      (t) => {
+        fly(clamp(t / hit));
+        pack.rotation.y = clamp(t / hit) * Math.PI * 2;
+      },
+      during(
+        burst(kit, b, {
+          colors: [0x17d374, white, 0xe32022],
+          n: 9,
+          speed: 0.4,
+          size: 0.14,
+        }),
+        hit,
+        1,
+      ),
+    );
+  },
+  // The turret pops up, sweeps once and marks out what it covers.
+  "Point Defense"(kit, e) {
+    if (!kit.shown(e.from)) return;
+    const hit = moment("Point Defense"),
+      c = kit.point(e.from);
+    const turret = kit.prop();
+    kit.add("box", white, [0.3, 0.22, 0.3], [0, 0, 0], 1, turret);
+    for (const d of [-1, 1])
+      kit.add(
+        "box",
+        ink,
+        [0.07, 0.07, 0.34],
+        [d * 0.08, 0.02, 0.28],
+        1,
+        turret,
+      );
+    const reach = { from: 0.3, to: 1.5, exact: true };
+    return all(
+      (t) => {
+        const up = springy(clamp(t / hit));
+        turret.visible = t > 0 && t < 0.9;
+        turret.position.set(c.x, c.y + 0.7 + up * 0.7, c.z);
+        turret.rotation.y = ease(t) * Math.PI * 2;
+        turret.scale.setScalar(up * (1 - span(t, 0.75, 0.9)) || 0.001);
+      },
+      during(ring(kit, kit.point(e.from, 0.12), gold, reach), 0, 0.7),
+      during(ring(kit, kit.point(e.from, 0.12), white, reach), hit, 1),
+    );
+  },
+  // A spark jumps to whoever gets the moves and runs down to the wheels.
+  "Hyper Capacitor"(kit, e) {
+    if (!kit.shown(e.to)) return;
+    const hit = moment("Hyper Capacitor"),
+      [a, b] = aim(kit, e, 0.8);
+    const spark = kit.add("ball", cyan, [0.24, 0.24, 0.24]);
+    const tail = kit.add("box", violet, [0.08, 1, 0.08], [0, 0, 0], 0.7);
+    const fly = projectile(spark, a, b);
+    return all(
+      (t) => {
+        fly(clamp(t / hit));
+        tail.visible = t > 0 && t < hit * 1.5 && a.distanceTo(b) > 0.1;
+        if (tail.visible)
+          beam(
+            tail,
+            a.clone().lerp(b, span(t, hit * 0.5, hit * 1.5)),
+            a.clone().lerp(b, clamp(t / hit)),
+          );
+      },
+      during(flare(kit, b, cyan, { size: 1.7 }), hit, 1),
+      during(
+        burst(kit, kit.point(e.to, 0.15), {
+          colors: [cyan, violet, white],
+          n: 12,
+          speed: 0.6,
+          height: 0.4,
+          size: 0.13,
+        }),
+        hit,
+        1,
+      ),
+      during(
+        ring(kit, kit.point(e.to, 0.1), cyan, { from: 0.15, to: 0.7 }),
+        hit,
+        1,
+      ),
+    );
+  },
+  // A cloud of cubes closes in on the weapon and clicks together.
+  Nanoassembler(kit, e) {
+    if (!kit.shown(e.from)) return;
+    const hit = moment("Nanoassembler"),
+      c = kit.point(e.from, 0.75);
+    const cubes = Array.from({ length: 14 }, (_, i) => ({
+      mesh: kit.add(
+        "box",
+        i % 2 ? 0x17d374 : cyan,
+        [0.11, 0.11, 0.11],
+        [0, 0, 0],
+      ),
+      turn: i * 2.399,
+      high: ((i % 5) - 2) * 0.16,
+    }));
+    return all(
+      (t) => {
+        const near = ease(clamp(t / hit));
+        for (const { mesh, turn, high } of cubes) {
+          mesh.visible = t > 0 && t < hit;
+          const wide = 0.75 * (1 - near) + 0.08;
+          mesh.position.set(
+            c.x + Math.cos(turn + t * 9) * wide,
+            c.y + high * (1.4 - near),
+            c.z + Math.sin(turn + t * 9) * wide,
+          );
+        }
+      },
+      during(flare(kit, c, 0x37ff8e, { size: 1.2 }), hit, 1),
+      during(
+        burst(kit, c, { colors: [gold, white, cyan], n: 7, size: 0.12 }),
+        hit,
+        1,
+      ),
     );
   },
   Bubble(kit, e) {
@@ -1371,67 +1745,8 @@ export const choreography = {
   // Consequences, mostly derived from what the board lost.
   impact(kit, e) {
     if (!kit.shown(e.at)) return;
-    const at = kit.point(e.at, 0.14);
-    // Every tile it reached goes up, a beat after the middle.
-    const spread = (e.tiles ?? []).slice(1).map((p) => {
-      const spot = kit.point(p, 0.12);
-      const scorch = kit.add("disc", 0xff7a2e, [0, 0, 0], spot.toArray(), 0.8);
-      const debris = burst(kit, spot, {
-        colors: [0xe52f43, 0xffda76, 0x8d8790],
-        n: 4,
-        speed: 0.32,
-        height: 0.62,
-        size: 0.17,
-      });
-      return during(
-        (t) => {
-          debris(t);
-          scorch.visible = t > 0 && t < 1;
-          const d = 0.94 * springy(clamp(t * 1.8));
-          scorch.scale.set(d || 0.001, 0.03, d || 0.001);
-          scorch.material.opacity = 0.8 * (1 - t);
-        },
-        0.1,
-        0.85,
-      );
-    });
-    const wave = e.tiles
-      ? { from: 0.3, to: 1.5, exact: true }
-      : { from: 0.3, to: 1.5 };
-    const flash = kit.add(
-      "ball",
-      0xffe14a,
-      [1, 1, 1],
-      [at.x, at.y + 0.2, at.z],
-      0.9,
-    );
-    const puffs = burst(kit, at, {
-      colors: [0x8d8790, 0xd9c8b4, 0x5f5a63],
-      n: 14,
-      speed: 0.95,
-      height: 0.8,
-      size: 0.4,
-      shape: "ball",
-    });
-    const bits = burst(kit, at, {
-      colors: [0xe52f43, 0xffda76, orange],
-      n: 24,
-      speed: 1.15,
-      height: 1.4,
-      size: 0.19,
-    });
     return all(
-      (t) => {
-        const u = span(t, 0, 0.3);
-        flash.visible = t > 0 && u < 1;
-        flash.scale.setScalar((0.4 + u * 1.2) * kit.grow);
-        flash.material.opacity = 0.9 * (1 - u);
-      },
-      flare(kit, kit.point(e.at, 0.7), 0xff8a2a, { size: e.tiles ? 5 : 3 }),
-      bits,
-      during(puffs, 0.05, 1),
-      during(ring(kit, at, 0xe52f43, wave), 0, 0.7),
-      ...spread,
+      explosion(kit, e.at, e.tiles),
       strike(kit, e, [0xe52f43, 0xffda76], 0.05),
     );
   },
@@ -1466,6 +1781,20 @@ export const choreography = {
     return all(
       flames,
       strike(kit, { ...e, hits: [e] }, sauces, 0.05, { n: 5 }),
+    );
+  },
+  slip(kit, e) {
+    if (!kit.shown(e.at)) return;
+    const splash = burst(kit, kit.point(e.at, 0.12), {
+      colors: greases,
+      n: 8,
+      speed: 0.5,
+      height: 0.35,
+      size: 0.17,
+    });
+    return all(
+      during(splash, 0, 0.9),
+      strike(kit, { ...e, hits: [e] }, greases, 0.05, { n: 4 }),
     );
   },
   bump(kit, e) {
@@ -1559,6 +1888,22 @@ export const choreography = {
     return all(
       ring(kit, at, 0x47ffff, { from: 0.5, to: 0.8, opacity: 0.8 }),
       burst(kit, at, { colors: glass, n: 5, speed: 0.5, size: 0.1 }),
+    );
+  },
+  // Point Defense fires from its wearer and the thing bursts short of the robot
+  // it was meant for.
+  intercept(kit, e) {
+    if (!kit.shown(e.at)) return;
+    const a = kit.point(e.from, 1.2),
+      b = kit.point(e.at, 1.15);
+    const tracer = kit.add("box", gold, [0.06, 1, 0.06], [0, 0, 0], 0.9);
+    return all(
+      (t) => {
+        tracer.visible = t > 0 && t < 0.35 && a.distanceTo(b) > 0.1;
+        if (tracer.visible) beam(tracer, a, b);
+      },
+      flare(kit, b, 0xffc22e, { size: 1.1 }),
+      burst(kit, b, { colors: [gold, white, orange], n: 7, size: 0.12 }),
     );
   },
   // A column of team light where a robot comes back.

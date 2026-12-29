@@ -3,7 +3,7 @@
 // a chance to score. Only the replay's own log gets them, marked Local. The
 // recording and its booth track stay as they are, because clip links count the
 // lines in it.
-import { cargoNames, isCoop, isSquad } from "./modes/scenarios.js";
+import { cargoNames, isCoop, isRumble, isSquad } from "./modes/scenarios.js";
 import {
   banker,
   loosened,
@@ -15,6 +15,14 @@ import { carryLead, stepsAway } from "./modes/ctf.js";
 import { landing } from "./landing.js";
 import { matchStep } from "./match-pace.js";
 import { same } from "./board.js";
+import {
+  bothOut,
+  rumbleFacts,
+  rumbleStakes,
+  rumbleStanding,
+  rumbleVersions,
+} from "./rumble-calls.js";
+import { counted as count, gained, isMate } from "./side-facts.js";
 
 // A version that needs something this play doesn't have gives nothing. `by` is
 // whoever acted, and only there when their own hit did it.
@@ -47,6 +55,24 @@ export const callVersions = {
     () => "The shell comes down right on somebody!",
     () => "That mortar was worth the wait!",
     () => "Mortar! That one hits!",
+  ],
+  Rocket: [
+    ({ actor }) => `The rocket from ${actor} catches a whole group!`,
+    () => "One rocket, and they all feel it!",
+    ({ actor }) => `${actor} fires, and nobody there is spared!`,
+    () => "They stood too close together! Rocket!",
+  ],
+  Spray: [
+    ({ actor }) => `${actor} sprays them all!`,
+    () => "Too many robots in the way of that Glizzy!",
+    ({ actor }) => `${actor} opens up, and it hits more than one!`,
+    () => "The Glizzy goes wide, and it still hits a group!",
+  ],
+  Intercept: [
+    () => "Shot down! Point Defense stops it!",
+    () => "That one never lands!",
+    () => "Point Defense gets there first!",
+    () => "Blocked in the air!",
   ],
   "Own goal": [
     () => "That one hit its own side!",
@@ -231,12 +257,17 @@ export const levelPlayVersions = [
 ];
 
 // Whatever else a play was for, somebody going down is what everybody saw.
-function versionsFor(play, { by, out, mate, level, news, dropper }) {
+function versionsFor(play, x, own) {
+  const { by, out, mate, level, news, dropper, itself } = x;
+  if (itself && out > 1) return bothOut;
+  // A robot in a rumble that shoots its own decoy is still there.
+  if (own[play] && (play !== "Own goal" || (by && itself))) return own[play];
   if (out && dropper && play !== "Carrier down") return outAndLoose;
   if (mate) return bothSides;
   if (level) return news ? levelPlayVersions : levelVersions;
   // Walking into a picketer is no own goal.
-  if (play === "Own goal" && !by) return callVersions["Tag out"];
+  if (play === "Own goal" && (!by || itself === false))
+    return callVersions["Tag out"];
   if (out && (play === "Assist" || play === "Point clear"))
     return callVersions[out > 1 ? "Wipeout" : "Tag out"];
   return callVersions[play];
@@ -246,6 +277,7 @@ function versionsFor(play, { by, out, mate, level, news, dropper }) {
 const unaimed = new Set(["bump", "burn", "fall", "impact"]);
 
 const drawsLevel = (before, after) =>
+  !isRumble(after.mode) &&
   after.score.A > 0 &&
   after.score.A === after.score.B &&
   before.score.A !== before.score.B;
@@ -290,7 +322,7 @@ function facts(before, after) {
     [...after.seats, ...after.patrol, ...after.workers].find((u) => u.id === id)
       ?.name ?? id;
   const out = e.disabled ?? [];
-  const mates = out.filter((id) => id[0] === e.seat[0]);
+  const mates = out.filter((id) => isMate(after.seats, id, e.seat[0]));
   const rivals = out.filter((id) => !mates.includes(id));
   const { effects } = matchStep(before, after);
   const blow = effects.find((x) => x.out || x.hits?.some((h) => h.out));
@@ -322,7 +354,7 @@ function facts(before, after) {
     zone,
     level,
     banker: brought,
-    scorer: ["A", "B"].find((t) => after.score[t] > before.score[t]),
+    scorer: gained(before, after)[0],
     swapped: name(effects.find((x) => x.kind === "Transpose")?.other),
     news: out.length
       ? out.length > 1
@@ -339,10 +371,10 @@ function facts(before, after) {
     ...(after.mode === "ctf" && parcelFacts(before, after, effects, name)),
     aboard: after.aboard,
     wave: after.mission?.cleared,
+    ...(isRumble(after.mode) && rumbleFacts(before, after)),
   };
 }
 
-const count = (n, word) => n + " " + word + (n === 1 ? "" : "s");
 // Before a chance to score, by how the match stands. `left` counts the rounds
 // after this one.
 export const stakeVersions = {
@@ -408,6 +440,7 @@ export const stakeVersions = {
 };
 
 function standing(s) {
+  if (isRumble(s.mode)) return rumbleStanding(s);
   const { A, B } = s.score;
   const bus = s.mode === "escort";
   const left = (bus ? s.departure : s.roundCap) - s.round;
@@ -423,7 +456,7 @@ function standing(s) {
         (left ? "" : " at the end"),
     left: count(left, "round"),
     rounds: left,
-    points: gap,
+    behind: gap,
     gap: count(gap, "point"),
     leader,
     chaser: leader === "A" ? "B" : "A",
@@ -457,8 +490,8 @@ function chances(frames, plays) {
         before.seats.some(
           (a) => a.flag && after.lastEvent.disabled?.includes(a.id),
         );
-    const { rounds, points } = standing(before);
-    if (!chance || points > close || rounds > late * before.roundCap) continue;
+    const { rounds, behind } = standing(before);
+    if (!chance || behind > close || rounds > late * before.roundCap) continue;
     if (found.some((f) => f.round - before.round < apart)) continue;
     let at = seq,
       time = 0;
@@ -491,6 +524,9 @@ const halfTold = (frames, { seq, host, source, text }) => {
 };
 
 export function playCalls(frames, booth) {
+  const rumble = isRumble(frames[0].mode);
+  const stakes = rumble ? rumbleStakes : stakeVersions;
+  const own = rumble ? rumbleVersions : {};
   // What Pip replied is no call.
   const called = new Set(
     booth.filter((c) => c.host !== "color").map((c) => c.seq),
@@ -536,15 +572,16 @@ export function playCalls(frames, booth) {
       time += plays[i].length;
     }
     const x = standing(frames[seq]);
-    return say(seq, stakeVersions[x.kind], x);
+    return say(seq, stakes[x.kind], x);
   });
   // How it stands with the rounds left says more than that it is level.
   for (const { seq } of setup) levels.delete(seq);
   const calls = plays.flatMap(({ play, size }, seq) => {
     if (called.has(seq)) return [];
-    if (!levels.has(seq) && (size < 2 || !callVersions[play])) return [];
+    if (!levels.has(seq) && (size < 2 || !(own[play] ?? callVersions[play])))
+      return [];
     const x = facts(frames[seq - 1], frames[seq]);
-    return say(seq, versionsFor(play, x), x);
+    return say(seq, versionsFor(play, x, own), x);
   });
   return [...calls, ...setup].sort((a, b) => a.seq - b.seq);
 }

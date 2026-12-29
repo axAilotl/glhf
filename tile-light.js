@@ -1,8 +1,6 @@
 // The tile under a courier lights up in its team colour, brighter in turn.
 import * as T from "three";
-import { teams } from "./livery.js";
-
-const glow = { A: 0x3fa9ff, B: 0xff6152 };
+import { liveries } from "./livery.js";
 
 export function createTileLights() {
   const pane = new T.PlaneGeometry(0.95, 0.95).rotateX(-Math.PI / 2);
@@ -20,28 +18,32 @@ export function createTileLights() {
     paints.push(made);
     return made;
   };
-  const lights = Object.fromEntries(
-    Object.entries(glow).map(([team, color]) => [
-      team,
-      {
-        idle: paint(color, 0.55),
-        turn: paint(color, 0.9),
-        rim: paint(teams[team], 1),
-      },
-    ]),
-  );
+  // Mixed for a side when its first robot steps on a tile.
+  const lights = new Map();
+  function lightsOf(team) {
+    if (!lights.has(team)) {
+      const { flat, glow } = liveries[team];
+      lights.set(team, {
+        idle: paint(glow, 0.55),
+        turn: paint(glow, 0.9),
+        rim: paint(flat, 1),
+      });
+    }
+    return lights.get(team);
+  }
   return {
     add(parent, team) {
       const tile = new T.Group();
-      const fill = new T.Mesh(pane, lights[team].idle);
-      const edge = new T.Mesh(rim, lights[team].rim);
+      const { idle, rim: border } = lightsOf(team);
+      const fill = new T.Mesh(pane, idle);
+      const edge = new T.Mesh(rim, border);
       edge.position.y = 0.006;
       tile.add(fill, edge);
       parent.add(tile);
       return tile;
     },
     turn(tile, team, active) {
-      tile.children[0].material = lights[team][active ? "turn" : "idle"];
+      tile.children[0].material = lightsOf(team)[active ? "turn" : "idle"];
     },
     dispose() {
       for (const thing of [pane, rim, ...paints]) thing.dispose();

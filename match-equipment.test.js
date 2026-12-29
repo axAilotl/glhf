@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { privateLobby } from "./agent-games.js";
-import { utilities } from "./catalog.js";
+import { isFullTurn, utilities } from "./catalog.js";
 import { launch, step } from "./game.js";
 import { seatRequest, seatView } from "./match-room.js";
 import { createMatch, matchOptions, playMatch } from "./match.js";
@@ -39,14 +39,16 @@ const act = (r, action, target) =>
     revision: r.revision,
   });
 
+const repairs = ["Hotfix", "Health Pack"];
 test("direct utilities have the same targets and effects as swap, use, swap with an empty weapon", () => {
-  for (const utility of utilities) {
-    const escort = ["Forklift", "Magnet", "Hotfix"].includes(utility);
+  // Gear that ends the turn leaves no time to swap back.
+  for (const utility of utilities.filter((name) => !isFullTurn(name))) {
+    const escort = ["Forklift", "Magnet", ...repairs].includes(utility);
     let s = room(utility, escort ? "escort" : "hill").state;
     if (escort) {
       s.parcel = [6, 9];
       s.workers[0].pos = [7, 11];
-      if (utility === "Hotfix")
+      if (repairs.includes(utility))
         Object.assign(s.seats[1], { pos: [6, 11], hp: 1 });
     } else s.seats[1].pos = [5, 5];
     if (utility === "Double") s = play(s, "north");
@@ -70,7 +72,10 @@ test("direct utilities have the same targets and effects as swap, use, swap with
     assert.equal(direct.seats[0].gear, "Slime");
     assert.equal(direct.seats[0].ammo, 0);
     assert.equal(direct.seats[0].actionsLeft, 0);
-    assert.equal(direct.seats[0].movesLeft, me.movesLeft);
+    assert.equal(
+      direct.seats[0].movesLeft,
+      me.movesLeft + (utility === "Hyper Capacitor" ? 3 : 0),
+    );
     assert.equal(matchOptions(direct).targets.use_utility, undefined);
     assert.throws(
       () => play(direct, "use_utility", at),

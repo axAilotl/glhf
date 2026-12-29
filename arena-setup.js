@@ -1,7 +1,7 @@
-import { isScenario } from "./modes/scenarios.js";
+import { isCoop, isRumble, isScenario } from "./modes/scenarios.js";
 import { makeArena, newMap, normalizeArena, recipes } from "./arenas.js";
 import { defaultRecipe } from "./foundry/recipes.js";
-import { formatProblem } from "./roster.js";
+import { footprintFor, formatProblem, teamSizeOf } from "./roster.js";
 
 export function arenaRecipes(mode) {
   return Object.fromEntries(
@@ -12,7 +12,8 @@ export function arenaRecipes(mode) {
 }
 
 export function presetArena(mode, teamSize, recipe = defaultRecipe[mode]) {
-  if (isScenario(mode)) return makeArena({ mode, recipe });
+  if (isScenario(mode))
+    return makeArena({ mode, recipe, size: footprintFor(mode, teamSize) });
   const { size } = recipes[recipe];
   return makeArena(
     newMap({
@@ -46,6 +47,12 @@ export function changeArena(board, key, value) {
 // Never silently replace an imported map or a hand-built layout when the
 // host changes team size. The size picker can explicitly rebuild it.
 export function boardForFormat(board, teamSize, edited) {
+  // A rumble moves to the footprint that suits its players, up or down.
+  if (isRumble(board.mode)) {
+    if (edited) return board;
+    const size = footprintFor(board.mode, teamSize);
+    return board.size === size ? board : changeArena(board, "size", size);
+  }
   return teamSize === 3 &&
     formatProblem(board, teamSize) &&
     !edited &&
@@ -53,3 +60,12 @@ export function boardForFormat(board, teamSize, edited) {
     ? changeArena(board, "size", "large")
     : board;
 }
+
+// Keep the chosen format across map changes. The lobby explains a 3v3 that
+// needs a bigger map. A duel or a co-op map falls back to its own roster.
+export const sizeOn = (board, teamSize) =>
+  (teamSize === 3 && !isCoop(board.mode)) ||
+  isRumble(board.mode) ||
+  !formatProblem(board, teamSize)
+    ? teamSize
+    : teamSizeOf({ board });

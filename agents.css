@@ -272,6 +272,26 @@
   background: #ffe0ce;
   color: #a5300c;
 }
+.agent-solo {
+  list-style: none;
+  margin: 7px 0 0;
+  padding: 0;
+  columns: 2 200px;
+  column-gap: 16px;
+}
+.agent-solo li {
+  display: flex;
+  gap: 9px;
+  align-items: baseline;
+  padding: 3px 0;
+  break-inside: avoid;
+  overflow-wrap: anywhere;
+}
+.agent-solo .agent-link {
+  position: relative;
+  z-index: 1;
+}
+.agent-solo div span,
 .agent-squad div span {
   color: #565751;
   font-size: 14px;

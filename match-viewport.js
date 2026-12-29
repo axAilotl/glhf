@@ -50,7 +50,8 @@ import { drawBlast, drawPath } from "./route-layer.js";
 import { createTileLights } from "./tile-light.js";
 import { markTile } from "./tile-paint.js";
 import { roundsText } from "./blast.js";
-import { actor, badge, patrolLabel, seat } from "./match-hud.js";
+import { actor, badge, objectives, patrolLabel, seat } from "./match-hud.js";
+import { isRumble } from "./modes/scenarios.js";
 import { safe } from "./ui.js";
 
 // Pixels per tile at which a courier is big enough to carry a health bar.
@@ -72,7 +73,7 @@ export function createViewport(
   element,
   board,
   { inspect, hover, focusChanged, stepped, showed, settled, grabbed },
-  { broadcast = false, watching = broadcast, free } = {},
+  { broadcast = false, watching = broadcast, sides, free, buttons } = {},
 ) {
   const renderer = createRenderer();
   const canvas = renderer.domElement;
@@ -97,7 +98,7 @@ export function createViewport(
   });
   const world = new T.Group();
   scene.add(world);
-  const venue = watching ? createVenue(board) : null;
+  const venue = watching ? createVenue(board, sides) : null;
   if (venue) scene.add(venue.root);
   const center = [(board.width - 1) / 2, (board.height - 1) / 2];
   world.position.set(-center[0], 0, -center[1]);
@@ -163,13 +164,46 @@ export function createViewport(
   world.add(dynamic, overlay, path);
   // Couriers read as figures even with the whole of a large map in view.
   const bold = () => Math.max(1, Math.min(1.6, 52 / tilePx));
+  // The buttons over the board, as boxes in the picture. Measured once for each
+  // state, because reading a size forces layout.
+  let taken = null;
+  function measured() {
+    const board = canvas.getBoundingClientRect();
+    return [...(buttons?.() ?? [])].map((el) => {
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      return {
+        ...{ left: left - board.left, right: right - board.left },
+        ...{ top: top - board.top, bottom: bottom - board.top },
+      };
+    });
+  }
+  // Twelve robots share the board of a rumble with the names of its spots.
+  function crowd(plane) {
+    if (!isRumble(state.mode)) return;
+    const half = (tilePx * bold()) / 2;
+    const { clientWidth: w, clientHeight: h } = canvas;
+    const figures = robots
+      .filter(({ body }) => body.visible)
+      .map(({ body }) => {
+        const { x, z } = body.position;
+        const [at, feet] = plane(x, z, footing(body));
+        const [, head] = plane(x, z, footing(body) + 1.2 * bold());
+        const middle = ((at + 1) * w) / 2;
+        return {
+          ...{ left: middle - half, right: middle + half },
+          ...{ top: ((1 - head) * h) / 2, bottom: ((1 - feet) * h) / 2 },
+        };
+      });
+    taken ??= measured();
+    return { taken, seen: [...figures, ...(guide?.ticks() ?? [])] };
+  }
   function projectLabels() {
     const { clientWidth: w, clientHeight: h } = canvas;
     const plane = (x, y, z) => {
       const p = new T.Vector3(x - center[0], z, y - center[1]).project(cam);
       return [p.x, p.y];
     };
-    placeLabels(tags, w, h, words, (tag) => {
+    const anchor = (tag) => {
       const { at, height, body, marker, unit } = tag;
       if (marker) {
         const { x, z } = unit.body.position;
@@ -179,7 +213,11 @@ export function createViewport(
       const grown = robots.some((r) => r.body === body) ? bold() : 1;
       const { x, z } = body.position;
       return plane(x, z, footing(body) + height * grown);
-    });
+    };
+    for (const tag of tags)
+      if (tag.spot)
+        tag.ground = () => plane(tag.at[0], tag.at[1], level(tag.at));
+    placeLabels(tags, w, h, words, anchor, crowd(plane));
   }
   // How high the floor under a piece is, without the bounce of its walk.
   const footing = (body) =>
@@ -355,6 +393,7 @@ export function createViewport(
   }
   const resize = new ResizeObserver(() => {
     for (const tag of tags) tag.size = null;
+    taken = null;
     // The padding of the board is what the hosts at the bottom sit on.
     desk = parseFloat(getComputedStyle(element).paddingBottom);
     render();
@@ -404,7 +443,7 @@ export function createViewport(
   for (const type of ["pointerleave", "pointerdown", "wheel"])
     canvas.addEventListener(type, () => hover([]));
 
-  function tag(at, height, html, style, body) {
+  function tag(at, height, html, style, body, spot) {
     if (!body && (!at || !drawnHere(at))) return;
     const el = document.createElement("div");
     el.innerHTML = html;
@@ -414,10 +453,11 @@ export function createViewport(
       el.dataset.level = "L" + floorOf(at);
     }
     labels.append(el);
-    tags.push({ el, at, height, body });
+    tags.push({ el, at, height, body, spot });
   }
   function renderTags(pins, pings) {
     labels.replaceChildren();
+    taken = null;
     tags.length = 0;
     if (stacked())
       for (const unit of [...robots, ...patrol, ...extras])
@@ -446,12 +486,19 @@ export function createViewport(
       tag(m.at, 1.2, "Mortar · " + roundsText(m.remaining), "mp-shell");
     for (const p of pings)
       tag(p.at, 1.68, p.seat + " · " + safe(p.ping), "mp-ping-label");
-    for (const pin of pins)
+    // The spots of a rumble that nobody is on come first. They fit where they
+    // belong, and the crowded ones look for room around them.
+    const placed = isRumble(state.mode)
+      ? pins.toSorted((a, b) => a.occupants.length - b.occupants.length)
+      : pins;
+    for (const pin of placed)
       tag(
         pin.at,
         1.15,
-        safe(pin.label),
+        safe(pin.tag ?? pin.label),
         "mp-objective " + (pin.team ? "side-" + pin.team : ""),
+        null,
+        isRumble(state.mode),
       );
     for (const w of state.workers)
       tag(
@@ -995,7 +1042,8 @@ export function createViewport(
       state = before;
       update(after, {
         floor,
-        pins: [],
+        // A rumble is fought over spots that only its pins draw.
+        pins: isRumble(after.mode) ? objectives(after) : [],
         pings: [],
         targets: [],
         routes: [],

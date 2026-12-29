@@ -1,4 +1,4 @@
-import { isCoop } from "./modes/scenarios.js";
+import { isCoop, isRumble } from "./modes/scenarios.js";
 // Rank the captured frames. No turn simulation, inference, re-scoring or
 // audience-submitted text is used to decide who won.
 import { has } from "./board.js";
@@ -6,8 +6,11 @@ import { adjacent } from "./escort.js";
 import { hostNames } from "./broadcast.js";
 import { banker } from "./frame-facts.js";
 import { decidingCarry, stepsAway } from "./modes/ctf.js";
+import { openZones } from "./modes/rumble.js";
 import { presence } from "./modes/zones.js";
 import { matchFrames } from "./match-tape.js";
+import { lastStanding, newLeader, rumblePlay } from "./rumble-plays.js";
+import { gained, idleTurn, sideCalled } from "./side-facts.js";
 
 const team = (s, id) => s.seats.filter((a) => a.team === id);
 const tiers = { small: 1, standard: 2, frontier: 3 };
@@ -80,7 +83,8 @@ function cutQuote(tape, c) {
 }
 
 function upset(s) {
-  if (s.unratedSeats?.length || !["A", "B"].includes(s.winner)) return false;
+  if (s.unratedSeats?.length || isRumble(s.mode)) return false;
+  if (!["A", "B"].includes(s.winner)) return false;
   const a = team(s, "A"),
     b = team(s, "B");
   if (!a.length || a.length !== b.length) return false;
@@ -122,18 +126,18 @@ function trade(s, before, player, old, losses) {
 }
 
 export function activeZones(s, before) {
-  if (s.mode !== "hill" && s.mode !== "dom") return [];
-  return s.board.zones.filter(
-    (z, i) => z.tiles && (s.mode === "dom" || i === before.zoneIndex),
-  );
+  if (!["hill", "dom", "rumble"].includes(s.mode)) return [];
+  const { zoneIndex, round } = before;
+  const open = openZones({ ...s, zoneIndex, round });
+  return s.board.zones.filter((z, i) => z.tiles && open.includes(i));
 }
 
 // Code and saved clips know a category by its key. People read its label. An
 // upset on air means that the lower rating won, and this clip goes by tiers.
 const labels = { "Flag run": "Parcel run", Upset: "Lower tier wins" };
 export const clipLabel = ({ category }) => labels[category] ?? category;
-// These two are about how a match ended, and their titles name the winner.
-const endings = ["Upset", "Photo finish"];
+// These are about how a match ended, and their titles name the winner.
+const endings = ["Upset", "Photo finish", lastStanding];
 // What a link and its page say before the play is seen: the kind of ending, or
 // the play without its score.
 export const openClipTitle = (clip) =>
@@ -179,6 +183,9 @@ export function moment(s, before, call, booth, losses = []) {
     ];
   if (s.mode === "flights" && (A !== before.score.A || B !== before.score.B))
     return [109, "Departure", "Gate delivery · " + A + "–" + B];
+  const rumble = isRumble(s.mode);
+  const own = rumble && rumblePlay(s, before);
+  if (own) return own;
   const exchange = trade(s, before, player, old, losses);
   if (exchange) return exchange;
   if (s.aboard > before.aboard)
@@ -236,13 +243,25 @@ export function moment(s, before, call, booth, losses = []) {
         : [
             93,
             "Point clear",
-            player.name + " clears " + zone.name + " for Team " + side,
+            player.name +
+              " clears " +
+              zone.name +
+              (rumble ? "" : " for Team " + side),
           ];
     }
   }
   const finish = photoFinish(s);
   if (finish) return [95, "Photo finish", finish];
+  const front = rumble && newLeader(s, before);
+  // With so many sides the lead changes hands all the time.
+  if (front)
+    return [
+      Math.max(...Object.values(before.score)) ? 82 : 56,
+      "Lead change",
+      `${front.name} goes ahead · ${front.score}–${front.next}`,
+    ];
   if (
+    !rumble &&
     !isCoop(s.mode) &&
     s.score[lead] > s.score[rival] &&
     before.score[lead] <= before.score[rival]
@@ -258,12 +277,15 @@ export function moment(s, before, call, booth, losses = []) {
     );
     if (carrier)
       return [97, "Carrier down", carrier.name + " drops the parcel"];
+    const downed = rumble ? [...s.seats, ...before.doubles] : s.seats;
     return [
       e.disabled.length > 1 ? 90 : 68,
       "Tag out",
-      e.disabled
-        .map((id) => s.seats.find((p) => p.id === id)?.name ?? id)
-        .join(" + ") + " out",
+      (rumble && e.disabled.length > 3
+        ? e.disabled.length + " robots"
+        : e.disabled
+            .map((id) => downed.find((p) => p.id === id)?.name ?? id)
+            .join(" + ")) + " out",
     ];
   }
   if (s.mode === "dom") {
@@ -279,7 +301,7 @@ export function moment(s, before, call, booth, losses = []) {
     return [63, "Flag run", player.name + " grabs the parcel"];
   if (["throw", "shove", "trample"].includes(e.action))
     return [55, "Contact", player.name + " · " + e.action];
-  if (call) return [50, "On comms", "Team " + side + " on the radio"];
+  if (call) return [50, "On comms", sideCalled(s, side) + " on the radio"];
   if (booth) return [48, "Booth pick", "Hal & Pip call the play"];
   if (e.action === "help" || e.stop === "pickup")
     return [
@@ -295,6 +317,7 @@ function photoFinish({ phase, mode, winner, score, bestCarry }) {
   const { A, B } = score;
   if (
     phase !== "ended" ||
+    isRumble(mode) ||
     isCoop(mode) ||
     !["A", "B"].includes(winner) ||
     Math.abs(A - B) > 1
@@ -312,9 +335,10 @@ function photoFinish({ phase, mode, winner, score, bestCarry }) {
 function sideOf(category, s, before) {
   if (endings.includes(category)) return s.winner;
   // Both teams can be paid at one bell. Only one of them goes in front.
-  if (category === "Lead change") return ahead(s);
+  if (category === "Lead change")
+    return isRumble(s.mode) ? newLeader(s, before).side : ahead(s);
   if (category === "Capture" || category === "Departure")
-    return ["A", "B"].find((t) => s.score[t] > before.score[t]);
+    return gained(before, s)[0];
   if (category === "Takeover")
     return s.owners.find((id, i) => id && id !== before.owners[i]);
   return s.lastEvent.seat[0];
@@ -336,7 +360,7 @@ export function rankedPlays(tape) {
   let before;
   for (const s of matchFrames(tape)) {
     const e = s.lastEvent;
-    if (e && !e.timeout && !e.idleAtSpawn && e.action !== "ride") {
+    if (e && !idleTurn(s) && !e.idleAtSpawn && e.action !== "ride") {
       losses = losses.filter((loss) => e.seq - loss.seq <= 8);
       const recent = s.comms.filter(
         (c) =>

@@ -1,4 +1,5 @@
 import { same, has } from "./board.js";
+import { greasy } from "./blast.js";
 import { dirs } from "./game.js";
 import { crossing, stride } from "./mobility.js";
 import { makeEvent, playEvent } from "./run.js";
@@ -26,7 +27,8 @@ function pickup(s, to) {
 function interruption(s, move, n) {
   if (pickup(s, move.to)) return "pickup";
   if (move.fall) return "fall";
-  if (s.fires?.some((f) => same(f.at, move.to))) return "hazard";
+  if (s.fires?.some((f) => same(f.at, move.to)) || greasy(s, move.to))
+    return "hazard";
   if (s.cover < n && has(s.sight, move.to)) return "sighting";
   if (s.pendingThreat && same(s.pendingThreat.tile, move.to)) return "threat";
 }

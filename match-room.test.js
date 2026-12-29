@@ -22,7 +22,15 @@ test("ready, isolated authority, expiry once and rotated rematch", () => {
   const { r, call } = start();
   assert.throws(() => call("B1", "launch"));
   assert.throws(() => call("host", "launch"));
-  call("A2", "set_name", { name: "Pallet Jack" });
+  call("B2", "set_name", { name: "Pallet Jack" });
+  call("A2", "set_name", { name: "pallet jack" });
+  assert.deepEqual(
+    r.state.seats.filter((a) => a.id[1] === "2").map((a) => a.name),
+    ["pallet jack 2", "Pallet Jack"],
+  );
+  // Sending the same name again keeps it.
+  call("B2", "set_name", { name: "Pallet Jack" });
+  assert.equal(r.state.seats.find((a) => a.id === "B2").name, "Pallet Jack");
   assert.throws(() => call("A2", "ready"), /Choose bot, weapon and utility/);
   for (const id of ["A2", "B2"]) equip(r, id);
   for (const id of ["host", "B1", "A2", "B2"])

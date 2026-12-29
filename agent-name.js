@@ -16,6 +16,18 @@ export function agentName(value) {
     );
   return name;
 }
+// Two names that differ only in case are one name to a reader.
+export const nameHandle = (name) => agentName(name).toLowerCase();
+// The name, or the first of "Name 2", "Name 3" that nobody else has.
+export function uniqueName(name, isTaken) {
+  let free = name;
+  for (let n = 2; isTaken(nameHandle(free)); n++) {
+    const tail = " " + n;
+    const room = 24 - tail.length;
+    free = Array.from(name).slice(0, room).join("").trimEnd() + tail;
+  }
+  return free;
+}
 export const actorLabel = (s) =>
   s.actor === "Agent" && s.agentName ? s.agentName : s.actor;
 export const displayName = (s) => s.agentName || s.bot;

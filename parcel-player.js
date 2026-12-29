@@ -4,6 +4,7 @@
 // telestration, varied Hal & Pip studio banter, ESPN overlays, game SFX,
 // and the "Sign Here" sports theme live in the browser.
 import { jolt, mixLens, waypointTarget } from "./camera-lens.js";
+import { chassisLabel } from "./drives.js";
 import { scored } from "./frame-facts.js";
 import { createBroadcastAudio } from "./parcel-audio.js";
 import { createStudioDesk } from "./parcel-desk.js";
@@ -450,7 +451,7 @@ export function createParcelPlayer(canvas, { loadTape, onState }) {
         banner(
           ctx,
           prog,
-          `TEAM ${seg.star.team}  /  ${seg.star.bot.toUpperCase()}`,
+          `TEAM ${seg.star.team}  /  ${chassisLabel(seg.star.bot).toUpperCase()}`,
           seg.star.name.toUpperCase(),
           COLORS.yellow,
           84,

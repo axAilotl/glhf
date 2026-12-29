@@ -8,24 +8,31 @@ import { declaredModel } from "./arena-public.js";
 import { badge } from "./match-hud.js";
 import { deciding } from "./match-outcome.js";
 import { carryLead } from "./modes/ctf.js";
-import { isCoop } from "./modes/scenarios.js";
+import { chassisLabel } from "./drives.js";
+import { isCoop, isRumble } from "./modes/scenarios.js";
 import { pace as timing } from "./replay-plan.js";
+import { present } from "./roster.js";
 import { icon, safe } from "./ui.js";
 import "./replay-cards.css";
 
-const player = (a) => `<li>${badge(a.id)}<span><b>${safe(a.name)}</b>
+const player = (
+  a,
+) => `<li class="side-${a.team}">${badge(a.id)}<span><b>${safe(a.name)}</b>
   ${a.model ? `<small>${safe(declaredModel(a.model).label)}</small>` : ""}
-  <small>${safe([a.bot, a.weapon, a.utility].join(" · "))}</small></span></li>`;
+  <small>${safe([chassisLabel(a.bot), a.weapon, a.utility].join(" · "))}</small></span></li>`;
 
 function opening(s) {
   const team = (id) =>
-    `<ul class="side-${id}">${s.seats
+    `<ul class="side-${id}">${present(s.seats)
       .filter((a) => a.team === id)
       .map(player)
       .join("")}</ul>`;
-  const sides = isCoop(s.mode)
-    ? team("A")
-    : team("A") + "<strong>vs</strong>" + team("B");
+  // Nobody shares a side in a rumble, so it is one list.
+  const sides = isRumble(s.mode)
+    ? `<ul class="card-field${present(s.seats).length > 4 ? " crowded" : ""}">${present(s.seats).map(player).join("")}</ul>`
+    : isCoop(s.mode)
+      ? team("A")
+      : team("A") + "<strong>vs</strong>" + team("B");
   return `<small>${safe(s.board.title || s.board.layout)}</small>
     <h3>${safe(matchModes[s.mode])}</h3>
     <div class="card-teams">${sides}</div>

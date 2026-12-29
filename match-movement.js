@@ -1,7 +1,7 @@
 import { stomp, stompPlan } from "./match-stomp.js";
 import { offset, atFloor, floorOf, same } from "./board.js";
 import { inside } from "./board-size.js";
-import { landsSafely } from "./catalog.js";
+import { isFullTurn, landsSafely } from "./catalog.js";
 import {
   matchPathSteps,
   movementAllowance,
@@ -15,6 +15,8 @@ import {
   floorTile,
   obstacle,
   open,
+  settleSlips,
+  stung,
   surface,
   unitAt,
   wound,
@@ -86,17 +88,17 @@ export function blocker(s, a, step) {
 // A ledge stomp resolves before the attacker takes the landing hit, even
 // when it costs its last HP. An empty Stampede landing stays safe.
 const landingLoss = (a, impact) => (impact || !landsSafely(a.bot) ? 1 : 0);
-function arrive(s, a, fall, impact) {
+function arrive(s, a, fall, impact, roll) {
   if (fall && landingLoss(a, impact)) {
-    wound(s, a, 1);
-    if (impact) s.lastEvent.message += " Stampede took 1 fall damage.";
+    wound(s, a, 1, roll);
+    if (impact) s.lastEvent.message += ` ${a.bot} took 1 fall damage.`;
   }
-  const effect = a.hp ? contact(s, a) : "Disabled";
+  const effect = a.hp ? contact(s, a, roll) : "Disabled";
   if (effect) s.lastEvent.message += " " + effect + ".";
   return effect;
 }
 
-export function walkMatch(s, step, allowSprint) {
+export function walkMatch(s, step, allowSprint, roll) {
   const a = courier(s),
     landing = destination(s, a, step);
   if (!landing) return "blocked";
@@ -119,7 +121,7 @@ export function walkMatch(s, step, allowSprint) {
   };
   if (fall) {
     park(s, line(s, a));
-    if (landing.impact) s.lastEvent.message += stomp(s, landing.impact);
+    if (landing.impact) s.lastEvent.message += stomp(s, landing.impact, roll);
   }
   a.pos = to;
   if (step === "climb") observeClimb(s, a, from);
@@ -128,11 +130,13 @@ export function walkMatch(s, step, allowSprint) {
     step === "climb" ? step : cardinal[directions.indexOf(step)],
   ];
   if (a.cover) a.cover--;
-  const effect = arrive(s, a, fall, landing.impact);
-  const tailHit = followStep(s, convoy, burn);
+  if (isFullTurn(a.utility)) a.walked = s.round;
+  const effect = arrive(s, a, fall, landing.impact, roll);
+  const tailHit = followStep(s, convoy, (s, w) => burn(s, w, roll));
+  settleSlips(s, roll);
   s.lastEvent.stop = fall
     ? "fall"
-    : effect === "Hot sauce" || !a.hp || tailHit
+    : stung(effect) || !a.hp || tailHit
       ? "damage"
       : effect
         ? "pickup"
@@ -147,7 +151,7 @@ export function walkMatch(s, step, allowSprint) {
 
 // One tile of a belt ride. The belt moves the courier, so it spends nothing
 // and leaves the courier's own trail and cover alone.
-export function rideBelt(s) {
+export function rideBelt(s, roll) {
   const a = courier(s),
     dir = beltAt(s.board, a.pos);
   if (!dir || !drive(a.bot).belts) return false;
@@ -164,11 +168,12 @@ export function rideBelt(s) {
     message: a.name + " rode the belt " + dir + ".",
   };
   a.pos = to;
-  const effect = arrive(s, a, fall);
+  const effect = arrive(s, a, fall, undefined, roll);
+  settleSlips(s, roll);
   if (a.stun) a.movesLeft = 0;
   s.lastEvent.stop = fall
     ? "fall"
-    : effect === "Hot sauce" || !a.hp
+    : stung(effect) || !a.hp
       ? "damage"
       : effect
         ? "pickup"
@@ -178,6 +183,7 @@ export function rideBelt(s) {
 
 // Preview and execution both use walkMatch, including follower positions,
 // interrupted sprints, connectors and pickup effects on the remaining budget.
+// A preview has no roller, so a route never shows how a roll would fall.
 // endFacts(state, courier) adds what holds once a route has been walked.
 export function routes(s, endFacts) {
   const a = courier(s);
@@ -250,7 +256,12 @@ export function routes(s, endFacts) {
         stop: event.stop,
         tail: tailOf(next, end),
       };
-      if (!fewest.has(key)) Object.assign(route, endFacts?.(next, end));
+      // Where a slip ends is rolled when the path is walked, so nothing that
+      // holds after it can be told, whoever slips.
+      const slips = (id) => event.slips?.some((slip) => slip.id === id);
+      if (slips(a.id)) route.slip = "unknown";
+      if (!event.slips && !fewest.has(key))
+        Object.assign(route, endFacts?.(next, end));
       const belt = drive(a.bot).belts && beltAt(s.board, move.to);
       if (belt) route.belt = belt;
       if (move.fall || !end.hp) route.wouldDisable = !end.hp;
@@ -260,7 +271,12 @@ export function routes(s, endFacts) {
         route.fallDamage = landingLoss(actor, move.impact);
         if (move.impact) {
           const { victim, loss, to } = move.impact;
-          route.stomp = { id: victim.id, damage: loss, knockback: to ?? null };
+          route.stomp = {
+            id: victim.id,
+            damage: loss,
+            knockback: to ?? null,
+            ...(slips(victim.id) && { slip: "unknown" }),
+          };
         }
         if (s.mode === "escort")
           route.split = line(row.state, actor).map((w) => w.name);

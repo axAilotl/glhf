@@ -5,37 +5,61 @@
 // that has no entry.
 import { CONNECTORS, canRide } from "./board.js";
 import {
+  boostMoves,
   bots,
   chassisTier,
-  driveOf,
+  customDeliveries,
+  damageText,
+  greaseRounds,
+  guardTurns,
+  isProjectile,
   landsSafely,
   resistsPush,
-  sizeOf,
+  slipTiles,
+  soloSpecial,
   throwDamage,
   utilities,
   weapons,
   weaponTier,
 } from "./catalog.js";
+import {
+  armors,
+  buildProblem,
+  chassisOf,
+  chassisSizes,
+  customBots,
+  customKey,
+  customProblem,
+  isCustom,
+  motions,
+} from "./drives.js";
 import { drive } from "./ground.js";
 import {
+  charges,
   courierStats,
   jump,
   kitStats,
+  leap,
   shieldUp,
   stompDamage,
   stopsAtShield,
   trampleCooldown,
 } from "./match-kit.js";
 import {
+  extraMoves,
   longestPath,
   matchPathSteps,
   movementVersion,
   paceFact,
 } from "./movement-budget.js";
-import { targetArea } from "./blast.js";
+import { markOf, roundsText, targetArea } from "./blast.js";
 
-const { offsets } = targetArea(1);
-const blast = { center: offsets[0].damage, around: offsets[1].damage };
+const blastOf = (name) => {
+  const { offsets } = targetArea(1, markOf(name));
+  return { center: offsets[0].damage, around: offsets[1].damage };
+};
+const blast = blastOf("Mortar"),
+  rocket = blastOf("Treadfefer");
 
 // target: what a legal target can be. A decoy belongs to nobody, so it is a
 //   target for everyone.
@@ -45,17 +69,49 @@ const blast = { center: offsets[0].damage, around: offsets[1].damage };
 // modes: the only modes in which a target can exist. Omitted means all.
 // shape: where the range reaches, when it is not every tile in sight within
 //   range. "line" is one straight line north, east, south or west. "around" is
-//   the eight tiles around you.
+//   the eight tiles around you. "cone" is rows of 1, 2, 3 and 4 tiles north,
+//   east, south or west.
 // none: what is missing when it is ready and has no target. Omitted for gear
 //   used on your own tile, which always has one.
 const ordinal = (n) => n + ({ 1: "st", 2: "nd", 3: "rd" }[n] ?? "th");
-const unstopped = weapons.filter((name) => !stopsAtShield(name)).join(" and ");
+const listed = (names) =>
+  names.slice(0, -1).join(", ") + " and " + names.at(-1);
+// Everyone with a trait, stock chassis first, then the motions that give it.
+const chassisWith = (trait) =>
+  listed([
+    ...bots.filter((bot) => trait(chassisOf(bot))),
+    ...Object.keys(motions)
+      .filter((motion) => trait(motions[motion]))
+      .map((motion) => "a custom " + motion),
+  ]);
+const holding = chassisWith((facts) => facts.anchored),
+  hovering = chassisWith((facts) => facts.travel.floats);
+const unstopped = listed(weapons.filter((name) => !stopsAtShield(name)));
 const foes = ["rival", "decoy", "picketer"];
 const within = (name) => " within " + kitStats[name].range;
 const noFoe = (name) => "No foe in sight" + within(name);
 const shot = { target: foes, hurts: [], sight: true, floor: "same" };
 // Used on your own tile. It hits `foes` around you.
 const sweep = { ...shot, target: ["self"] };
+// A repair for somebody else on your side.
+const repair = (name, more = "") => ({
+  target: ["ally"],
+  hurts: [],
+  sight: true,
+  floor: "same",
+  none: "No damaged teammate in sight" + within(name),
+  effect: `Restore ${kitStats[name].heal} HP to a damaged teammate, up to its maximum. ${more}Never yourself or a knocked-out teammate. Never has a target in a duel. Not allowed in Royal Rumble, where nobody has teammates.`,
+});
+// A punch down a line that pushes whoever it hits.
+const punch = (name) => ({
+  target: ["tile"],
+  hurts: ["ally"],
+  sight: true,
+  floor: "same",
+  shape: "line",
+  none: "Blocked on all four sides",
+  effect: `Name the tile beside you to the north, east, south or west. The punch covers that tile and the next one in line, ending before a wall, gap or crate. Every unit on those tiles loses ${kitStats[name].damage} HP: rivals, allies, decoys, picketers and workers alike. Then each one still standing is pushed one tile on, away from you, the far one first. Each push is a shove of that unit alone: a wall, crate, map edge, ground-floor gap or unit behind it holds it in place, and so does a shield. ${holding} are never moved. The damage still lands, through a shield too. Over a ledge it drops to the floor below and takes its fall damage, which can knock it out. A pushed robot drops its parcel or case on the tile it left. ${hovering} can slide a second tile. Can be used when nobody is there.`,
+});
 export const gearFacts = {
   Glock: { ...shot, none: noFoe("Glock"), effect: "One target." },
   Chainsword: {
@@ -82,15 +138,7 @@ export const gearFacts = {
     effect:
       "Needs no target. Hits every unit in sight within range, including allies and workers. Never you. Can be used when nobody is there. Does not push.",
   },
-  Boinger: {
-    target: ["tile"],
-    hurts: ["ally"],
-    sight: true,
-    floor: "same",
-    shape: "line",
-    none: "Blocked on all four sides",
-    effect: `Name the tile beside you to the north, east, south or west. The punch covers that tile and the next one in line, ending before a wall, gap or crate. Every unit on those tiles loses ${kitStats.Boinger.damage} HP: rivals, allies, decoys, picketers and workers alike. Then each one still standing is pushed one tile on, away from you, the far one first. Each push is a shove of that unit alone: a wall, crate, map edge, ground-floor gap or unit behind it holds it in place, and so do a shield and Stampede, but the damage still lands, through a shield too. Over a ledge it drops to the floor below and takes its fall damage, which can knock it out. A pushed robot drops its parcel or case on the tile it left. Overhead can slide a second tile. Can be used when nobody is there.`,
-  },
+  Boinger: punch("Boinger"),
   Flamer: {
     target: ["tile"],
     hurts: ["ally", "self"],
@@ -121,6 +169,32 @@ export const gearFacts = {
     none: noFoe("Gauss"),
     effect: `One target. It is recharging when the match starts, and is ready on your ${ordinal(kitStats.Gauss.warmup)} turn.`,
   },
+  Treadfefer: {
+    target: ["tile"],
+    hurts: ["ally", "self"],
+    sight: true,
+    floor: "same",
+    none: "No tile in sight to aim at" + within("Treadfefer"),
+    effect: `Name any tile in sight and in range except a wall or gap. A crate can be named too. It lands at once: ${rocket.center} damage on that tile and ${rocket.around} on each of the eight around it, to everyone there, allies and you included. Crates take the same damage. Walls and gaps take none and do not shelter the tiles beyond them. Does not push.`,
+  },
+  "Grease Gun": {
+    target: ["tile"],
+    hurts: ["ally", "self"],
+    sight: true,
+    floor: "same",
+    none: "No tile in sight to aim at" + within("Grease Gun"),
+    effect: `Name any tile in sight and in range except a wall or gap. That tile and the eight around it are covered in grease, except walls and gaps, for ${roundsText(greaseRounds)}, this one included. Any unit in it when it is laid, when it arrives there or at round close loses ${kitStats["Grease Gun"].damage} HP and slips ${slipTiles} tiles north, east, south or west. The direction is random, one in four each, and is rolled when it happens. A wall, crate, map edge, ground-floor gap or unit in the way stops the slip. It can go over a ledge, with fall damage, and a fall ends it. Each tile of a slip counts as an arrival, and a robot drops its parcel or case on the tile it slips from. Grease affects each unit at most once a round, however many patches it touches. A walk stops there and keeps the moves that are left. ${hovering} lose the HP and do not slip. A shield takes the HP and does not stop the slip. Holding ground against shoves does not stop it either. A decoy taking its own steps and a worker following a line pass over it, though a worker standing in it at round close is hit. Crates take no damage. A patch stays if you move or are knocked out.`,
+  },
+  Glizzy: {
+    target: ["tile"],
+    hurts: ["ally"],
+    sight: true,
+    floor: "same",
+    shape: "cone",
+    none: "Blocked on all four sides",
+    effect: `Name the tile beside you to the north, east, south or west. It covers a cone of ten tiles that way: rows of 1, 2, 3 and 4 tiles, the nearest first. The rows of 2 and 4 have their extra tile on your right as you face that way. Walls, crates and gaps block sight to each tile on its own. Every unit on a tile in sight is hit: rivals, allies, decoys, picketers and workers alike, never you. Each takes its own random damage of ${damageText("Glizzy", kitStats.Glizzy)}, all equally likely, rolled when you fire. Can be used when nobody is there. Does not push.`,
+  },
+  Powerfist: punch("Powerfist"),
   Transpose: {
     target: ["rival", "ally", "decoy", "worker", "picketer"],
     hurts: [],
@@ -185,22 +259,47 @@ export const gearFacts = {
     effect:
       "Change floor through a gap, in at most three steps counting the change itself. Going up, the gap is overhead or one tile away and you land on a floor tile beside it. Going down, start beside the gap and land below it or one tile from there. Passes crates and units but not walls. The landing must be open. No fall damage.",
   },
-  Hotfix: {
-    target: ["ally"],
+  Hotfix: repair("Hotfix"),
+  "Health Pack": repair(
+    "Health Pack",
+    `${charges["Health Pack"].most} charges per match. Ammo packs and respawns do not refill them. `,
+  ),
+  "Point Defense": {
+    target: ["self"],
+    hurts: [],
+    sight: false,
+    floor: "same",
+    shape: "around",
+    effect: `Covers you and every teammate on the eight tiles around you, diagonals included, until the start of your turn after next. It moves with you, on your floor, through walls and crates. ${listed(weapons.filter(isProjectile))} do nothing to a robot it covers, whoever fired: no HP, shield, root or slip. The shot still spends its ammo, and everyone it does not cover is hit as usual. A Mortar shell counts where robots stand as it lands, not when it is fired. Grease does nothing to a covered robot while it is covered, and a robot that met grease while covered is safe from it for the rest of that round. ${listed(weapons.filter((name) => !isProjectile(name)))} are not stopped, nor are fire, stomps and falls. Rivals, decoys, picketers and workers are not covered. Crates still take damage. It ends when you are knocked out.`,
+  },
+  "Hyper Capacitor": {
+    target: ["self", "ally"],
     hurts: [],
     sight: true,
     floor: "same",
-    none: "No damaged teammate in sight" + within("Hotfix"),
-    effect: `Restore ${kitStats.Hotfix.heal} HP to a damaged teammate, up to its maximum. Never yourself or a knocked-out teammate. Never has a target in a duel.`,
+    none: "You are stuck in slime, and no teammate it can charge is in sight",
+    effect: `${boostMoves} more moves for you now, or for a teammate at the start of its next turn. Name your own tile or the teammate's. A teammate can have one charge waiting. One that is stuck in slime that turn keeps it for its next turn. A knock-out loses it. You cannot charge yourself while stuck in slime. A cargo carrier can be charged.`,
+  },
+  Nanoassembler: {
+    target: ["self"],
+    hurts: [],
+    sight: false,
+    floor: "same",
+    effect:
+      "Fill your weapon's ammo to its maximum. It takes the whole turn: it can't be used after a walk or an action, and it ends your turn. Changing gear and a belt ride at the start of the turn do not count as moving. It does not shorten a recharge, and does nothing for a weapon with unlimited ammo.",
   },
   Bubble: {
     target: ["self"],
     hurts: [],
     sight: false,
     floor: "same",
-    effect: `Shield yourself with ${shieldUp.shieldHP} shield HP until the start of your turn after next, or until it breaks. It takes the damage of shots, blasts and fire. A hit larger than what is left breaks it and costs you 1 HP, never more. A hit it takes in full does not root you or drop your cargo. ${unstopped} pass through it at full damage and leave it as it is. While it is up you cannot fire or break crates with any other weapon. It also stops ordinary shoves, Boinger pushes, picketer bumps and every Stampede stomp, at no cost to the shield. Falls, the attention penalty and Transpose still apply. A new shield replaces the old one.`,
+    effect: `Shield yourself with ${shieldUp.shieldHP} shield HP until the start of your turn after next, or until it breaks. It takes the damage of shots, blasts, fire and grease. A hit larger than what is left breaks it and costs you 1 HP, never more. A hit it takes in full does not root you or drop your cargo. ${unstopped} pass through it at full damage and leave it as it is. While it is up you cannot fire or break crates with any other weapon. It also stops ordinary shoves, Boinger and Powerfist pushes, picketer bumps and every Stampede stomp, at no cost to the shield. Falls, slips in grease, the attention penalty and Transpose still apply. A new shield replaces the old one.`,
   },
 };
+
+// Gear that does nothing for a robot without teammates.
+export const isTeammateOnly = (name) =>
+  gearFacts[name].target.every((kind) => kind === "ally");
 
 // Why an action has no target now. options.unavailable and a refused play both
 // use these words. A cooldown, ammo and charges are named by the engine.
@@ -214,10 +313,10 @@ export const noTarget = {
 export const noBreak = (name) => name + " does no break damage";
 // `reason` replaces the gear's own, for its second action.
 export function noGearTarget(name, { mode, loaded, alone } = {}, reason) {
-  const { modes, target, none } = gearFacts[name];
+  const { modes, none } = gearFacts[name];
   if (mode && modes && !modes.includes(mode))
     return "Never has a target in this mode";
-  if (alone && target[0] === "ally") return "Never has a target in a duel";
+  if (alone && isTeammateOnly(name)) return "Never has a target in a duel";
   if (reason) return reason;
   return loaded && name === "Forklift" ? "No open tile beside you" : none;
 }
@@ -225,10 +324,12 @@ export function noGearTarget(name, { mode, loaded, alone } = {}, reason) {
 export const readyText = ({ cooldown }) =>
   cooldown ? ordinal(cooldown) + " turn" : "next turn";
 
+const slides =
+  "hover: when a push moves nobody else, it slides on to a second tile. A wall, crate or unit stops the slide. It can slide over a ledge, and a fall ends the slide. Each tile it reaches counts as an arrival. In a pushed line it moves one tile.";
 // What a chassis does beyond its numbers. Every chassis has an entry, null if
 // there is nothing more to say.
 export const specials = {
-  Overhead: `hover: when a push moves nobody else, it slides on to a second tile. A wall, crate or unit stops the slide. It can slide over a ledge, and a fall ends the slide. Each tile it reaches counts as an arrival. In a pushed line it moves one tile. jump: fly along the same paths as a Jetpack, up to the other floor or down from it, without using the utility or a charge. Spends the action. Ready again on the ${readyText(jump)} after.`,
+  Overhead: `${slides} jump: fly along the same paths as a Jetpack, up to the other floor or down from it, without using the utility or a charge. Spends the action. Ready again on the ${readyText(jump)} after.`,
   Dusty: null,
   Biscuit: null,
   Otto: null,
@@ -239,6 +340,13 @@ export const specials = {
   Reboot:
     "special: once per match, restore up to 3 HP and gain the same shield as Bubble. Allowed at full HP. A respawn does not renew it.",
 };
+// The same for the motions of a custom chassis.
+const motionFacts = {
+  spider: `leap: the jump action flies 1–3 steps along a Jetpack path on its own floor, without using the utility or a charge. Spends the action. Ready again on the ${readyText(leap)} after.`,
+  hover: slides,
+  "heavy-biped":
+    "Shoves and Boinger and Powerfist pushes do not move it. Transpose, a stomp and a slip in grease still do.",
+};
 
 // Every action the play tool accepts. The schema takes its list from here.
 const step = "Walk one tile";
@@ -248,20 +356,19 @@ export const actionFacts = {
   east: step,
   west: step,
   climb: "Change floor on a connector your chassis can use. Costs 1 move",
-  move_path: `Walk 1–${matchPathSteps()} steps from options.routes, or up to ${longestPath} on a grand board with movementVersion ${movementVersion}. A step can be climb. A pickup, fall, burn or obstacle stops it and you keep what is left`,
+  move_path: `Walk 1–${matchPathSteps()} steps from options.routes, or up to ${longestPath} on a grand board with movementVersion ${movementVersion}. A step can be climb. A pickup, fall, burn, grease or obstacle stops it and you keep what is left`,
   wait: "End your turn now",
   swap: "Switch the equipped slot between weapon and utility. Free, six per turn",
   use: "Use the equipped gear on a tile from options.targets.use",
   use_utility:
     "Use your utility on a tile from options.targets.use_utility without switching slots",
   throw: `Send a Forklift passenger 1–3 tiles straight. Walls and crates block throws. A hit pushes the line if there is room. The passenger and the first unit hit each lose ${throwDamage} HP, in addition to any fall or fire damage`,
-  shove:
-    "Push an adjacent unit, ally or rival, one tile directly away. Overhead, pushed on its own, can slide a second tile. Units in line behind it move too. Not into a wall, crate, ground-floor gap or map edge, and not if any of them is shielded or is Stampede. A pushed robot drops its parcel or case on the tile it left. Over a gap it lands on the floor below and takes the fall damage of its chassis, and the shove is not allowed if that tile is occupied",
+  shove: `Push an adjacent unit, ally or rival, one tile directly away. ${hovering}, pushed on their own, can slide a second tile. Units in line behind it move too. Not into a wall, crate, ground-floor gap or map edge, and not if any of them is shielded. ${holding} are never moved. A pushed robot drops its parcel or case on the tile it left. Over a gap it lands on the floor below and takes the fall damage of its chassis, and the shove is not allowed if that tile is occupied`,
   special: "Reboot only. Repair and shield, once per match",
   grapple: "Faxwell only. Change floor like the Grapple utility",
   trample:
     "Stampede only. Stomp an adjacent unit without a shield for size-based damage, push a survivor one tile and take its tile",
-  jump: "Overhead only. Fly 1–3 steps along a Jetpack path, also to the other floor",
+  jump: "Overhead: fly 1–3 steps along a Jetpack path, also to the other floor. A custom spider: the same on its own floor only",
   break:
     "Hit an adjacent crate for your equipped weapon's break damage. Spends its ammo and cooldown like a shot",
   box: "Spend a carried box to hide from picketers for your next three walked steps. No effect on players",
@@ -281,7 +388,7 @@ export const actionFacts = {
     "Last Bus. Bring an adjacent knocked-out partner back at 1 HP, once per partner. A second knockout removes them from the board",
 };
 export const crateHP = 3;
-export const crateFact = `A crate (%) is the one part of the map that can be destroyed. It has ${crateHP} HP, blocks walking and sight, and cannot be pushed. At 0 HP it is gone for the rest of the match, and its tile can be walked and seen through. The break action deals an adjacent crate your equipped weapon's break damage. Flamer fire deals 1 when it is lit and 1 at the close of each of the next two rounds. Mortar deals its blast damage. No other weapon effect, flight or push harms a crate.`;
+export const crateFact = `A crate (%) is the one part of the map that can be destroyed. It has ${crateHP} HP, blocks walking and sight, and cannot be pushed. At 0 HP it is gone for the rest of the match, and its tile can be walked and seen through. The break action deals an adjacent crate your equipped weapon's break damage. Flamer fire deals 1 when it is lit and 1 at the close of each of the next two rounds. Mortar and Treadfefer deal their blast damage. No other weapon effect, flight or push harms a crate.`;
 
 const free = ["wait", "swap", "accept"];
 const walks = ["north", "south", "east", "west", "climb", "move_path"];
@@ -296,6 +403,70 @@ export function pushedBy(bot) {
   return resistsPush(bot, 1) ? "players and Marshals" : "anyone";
 }
 
+// A custom chassis is chosen by its parts. Its numbers are the sums of theirs.
+export const customBot = "Custom";
+const buildParts = { motion: motions, size: chassisSizes, armor: armors };
+const plus = (n) => (n > 0 ? "+" + n : String(n));
+const of = (name) => customBots.map((bot) => chassisOf(bot)[name]);
+const onlyFor = (part, kind, text) =>
+  Object.entries(part).flatMap(([id, { bars = [] }]) =>
+    bars.filter((bar) => Object.hasOwn(kind, bar)).map((bar) => text(id, bar)),
+  );
+const buildLimits = `Refused: ${[
+  ...onlyFor(armors, chassisSizes, (a, size) => `${a} armor with size ${size}`),
+  ...onlyFor(motions, armors, (m, armor) => `${m} with ${armor} armor`),
+  ...onlyFor(motions, chassisSizes, (m, size) => `${m} with size ${size}`),
+].join(
+  ", ",
+)}, and every build with more than ${Math.max(...of("hp"))} HP, less than ${Math.min(...of("hp"))} HP or a walk under ${Math.min(...of("moves"))}.`;
+// What holds for every legal build with a motion.
+const withMotion = (motion) =>
+  customBots.find((bot) => chassisOf(bot).motion === motion);
+const partLines = () => [
+  ...["size", "armor"].map(
+    (part) =>
+      `${part}: ` +
+      Object.entries(buildParts[part])
+        .map(([id, { hp, walk }]) => `${id} HP ${plus(hp)}, walk ${plus(walk)}`)
+        .join("; ") +
+      ".",
+  ),
+  buildLimits,
+];
+const buildKey = `${customBot}:<motion>:<size>:<armor>`;
+export const buildFacts = () =>
+  [
+    `Tier 3. Send bot ${customBot} with build, or bot as the key ${buildKey}, for example ${customBots[0]}. HP and walk are the sums of the three parts.`,
+    ...Object.entries(motions).map(([motion, { walk, hp }]) => {
+      const bot = withMotion(motion);
+      const { rubble, belts } = drive(bot);
+      return (
+        `motion ${motion}: walk ${walk}, HP ${plus(hp)}, uses ${connectorsFor(bot).join(", ")}, rubble costs ${rubble}` +
+        `${belts ? "" : ", belts do not carry it"}, empty drops cost ${fallLoss(bot)} HP, ordinary shove by ${pushedBy(bot)}.` +
+        (motionFacts[motion] ? " " + motionFacts[motion] : "")
+      );
+    }),
+    ...partLines(),
+  ].join("\n");
+// The same choice in a mission, which has no rubble, belts or other robots.
+export const missionBuildFacts = () =>
+  [
+    `Tier 3, after ${customDeliveries} deliveries. Send bot ${customBot} with build, or bot as the key ${buildKey}, for example ${customBots[0]}. HP and walk are the sums of the three parts.`,
+    ...Object.entries(motions).map(([motion, { walk, hp }]) => {
+      const bot = withMotion(motion);
+      const special = soloSpecial(bot);
+      return (
+        `motion ${motion}: walk ${walk}, HP ${plus(hp)}, uses ${connectorsFor(bot).join(", ")}, empty drops cost ${fallLoss(bot)} HP.` +
+        (resistsPush(bot, 3) ? " No picketer can move it." : "") +
+        (drive(bot).slide
+          ? " Shoved by a picketer it slides a second tile, unless that tile is taken or it fell."
+          : "") +
+        (special ? ` special: ${special.detail}` : "")
+      );
+    }),
+    ...partLines(),
+  ].join("\n");
+
 // Two rules the guide, the instructions and the in-game help all state.
 export const shieldFact = `A shield takes damage first, except from ${unstopped}, and its wearer can use no other weapon.`;
 export const arcFact =
@@ -309,15 +480,16 @@ const stepNames = ["north", "south", "east", "west"];
 const yes = (value) => (value ? "yes" : "no");
 function botRow(bot) {
   const { maxHP, maxMoves } = courierStats(bot);
+  const { size, drive: name } = chassisOf(bot);
   const { rubble, belts } = drive(bot);
   return [
     bot,
     chassisTier(bot),
-    sizeOf[bot],
+    size,
     maxHP,
     stompDamage(bot),
     maxMoves,
-    driveOf[bot],
+    name,
     rubble,
     yes(belts),
     connectorsFor(bot).join(", "),
@@ -334,6 +506,12 @@ function hurtText(name) {
   );
 }
 
+// Every size with every armor it can take.
+const hulls = Object.keys(chassisSizes).flatMap((size) =>
+  Object.entries(armors)
+    .filter(([, { bars }]) => !bars?.includes(size))
+    .map(([armor]) => ({ size, armor })),
+);
 // Named blocks in the Markdown guide. See guide.mjs.
 export const guideTables = {
   chassis: () =>
@@ -354,6 +532,64 @@ export const guideTables = {
       ],
       bots.map(botRow),
     ),
+  custom: () =>
+    [
+      table(
+        [
+          "Motion",
+          "Walk",
+          "HP",
+          "Rubble cost",
+          "Belts carry it",
+          "Connectors",
+          "Fall damage",
+          "Ordinary shove by",
+          "Most walk on a return turn",
+        ],
+        Object.entries(motions).map(([motion, { walk, hp, returnWalk }]) => {
+          const bot = withMotion(motion);
+          const { rubble, belts } = drive(bot);
+          return [
+            motion,
+            walk,
+            plus(hp),
+            rubble,
+            yes(belts),
+            connectorsFor(bot).join(", "),
+            fallLoss(bot),
+            pushedBy(bot),
+            returnWalk,
+          ];
+        }),
+      ),
+      ...["size", "armor"].map((part) =>
+        table(
+          [part.replace(/^./, (c) => c.toUpperCase()), "HP", "Walk"],
+          Object.entries(buildParts[part]).map(([id, { hp, walk }]) => [
+            id,
+            plus(hp),
+            plus(walk),
+          ]),
+        ),
+      ),
+      buildLimits + " Each legal build, as HP / walk / stomp damage taken:",
+      table(
+        ["Motion", ...hulls.map(({ size, armor }) => `${size}, ${armor}`)],
+        Object.keys(motions).map((motion) => [
+          motion,
+          ...hulls.map((hull) => {
+            const build = { motion, ...hull };
+            if (buildProblem(build)) return "refused";
+            const bot = customKey(build);
+            const { maxHP, maxMoves } = courierStats(bot);
+            return [maxHP, maxMoves, stompDamage(bot)].join(" / ");
+          }),
+        ]),
+      ),
+      Object.entries(motionFacts)
+        .map(([motion, text]) => `- **${motion}** ${text}`)
+        .join("\n"),
+    ].join("\n\n"),
   specials: () =>
     bots
       .filter((bot) => specials[bot])
@@ -379,7 +615,7 @@ export const guideTables = {
         return [
           name,
           weaponTier(name),
-          item.damage,
+          damageText(name, item),
           item.range,
           item.ammo ?? "unlimited",
           readyText(item),
@@ -416,16 +652,23 @@ export const guideTables = {
 
 // One line per choice, for schemas, errors and in-game help.
 export function botDetails(bot, board) {
-  if (specials[bot] === undefined)
+  if (bot === customBot)
+    return "Tier 3. HP and walk are the sums of a motion, a size and armor. A side fields one at most.";
+  if (!isCustom(bot) && specials[bot] === undefined)
     throw Error(bot + " has no facts. Add it to specials.");
   const { maxHP, maxMoves } = courierStats(bot, board);
+  const { size, drive: name, motion, moves, returnWalk } = chassisOf(bot);
+  const more = isCustom(bot) ? motionFacts[motion] : specials[bot];
   const { rubble, belts } = drive(bot);
   return (
-    `Tier ${chassisTier(bot)}, ${maxHP} HP, walk ${maxMoves}, ${driveOf[bot]}, ${sizeOf[bot]} chassis. ` +
+    `Tier ${chassisTier(bot)}, ${maxHP} HP, walk ${maxMoves}, ${name}, ${size} chassis. ` +
     `Uses ${connectorsFor(bot).join(", ")}. Rubble costs ${rubble}.` +
     (belts ? "" : " Belts do not carry it.") +
     ` Takes ${stompDamage(bot)} stomp damage. Empty drops cost ${fallLoss(bot)} HP. Ordinary shove by ${pushedBy(bot)}.` +
-    (specials[bot] ? " " + specials[bot] : "")
+    (more ? " " + more : "") +
+    (moves > returnWalk
+      ? ` On a map with return tiles it walks at most ${returnWalk + extraMoves(board)} on the turn it comes back.`
+      : "")
   );
 }
 export function kitDetails(name) {
@@ -434,7 +677,7 @@ export function kitDetails(name) {
   if (!facts) throw Error(name + " has no facts. Add it to gearFacts.");
   return [
     item.damage && "tier " + weaponTier(name),
-    item.damage && item.damage + " damage",
+    item.damage && damageText(name, item) + " damage",
     item.range && "range " + item.range,
     item.ammo && item.ammo + " ammo",
     "ready " + readyText(item),
@@ -458,25 +701,67 @@ export const kitChoices = {
   weapon: { values: weapons, facts: lines(weapons, kitDetails) },
   utility: { values: utilities, facts: lines(utilities, kitDetails) },
 };
-const listed = (names) =>
-  names.slice(0, -1).join(", ") + " and " + names.at(-1);
 export const kitTerms = `Range counts tiles north, south, east and west on one floor. Sight is blocked by walls, crates and gaps on either floor, not by units, though units also block Magnet's pull. One-target weapons take a rival, picketer or decoy. ${listed(weapons.filter((name) => gearFacts[name].hurts.includes("ally")))} hit whoever their effect reaches, allies included. ${shieldFact} Break is the damage the break action does to an adjacent crate, which has ${crateHP} HP. Ready 2nd turn means one of your turns is skipped in between.`;
 
+// The value each field of a kit takes, for the tool schemas.
+const parts = Object.entries(buildParts).map(([part, ids]) => [
+  part,
+  Object.keys(ids),
+]);
+export const kitSchemas = {
+  ...Object.fromEntries(
+    Object.entries(kitChoices).map(([field, { values }]) => [
+      field,
+      { type: "string", enum: values },
+    ]),
+  ),
+  bot: {
+    type: "string",
+    anyOf: [
+      { enum: [...bots, customBot] },
+      {
+        pattern: `^${customBot}:${parts.map(([, ids]) => `(${ids.join("|")})`).join(":")}$`,
+      },
+    ],
+  },
+};
+export const buildSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: parts.map(([part]) => part),
+  properties: Object.fromEntries(
+    parts.map(([part, ids]) => [part, { type: "string", enum: ids }]),
+  ),
+};
+
+// A build and its key say the same, so a kit only ever holds the key.
+export function chosenBot({ bot, build }) {
+  if (build === undefined) return { bot, refused: customProblem(bot) };
+  const refused =
+    bot === customBot
+      ? buildProblem(Object(build))
+      : `Send build only with bot ${customBot}.`;
+  return refused ? { refused } : { bot: customKey(build) };
+}
 // Nothing is filled in for an agent. Say what is missing and what there is.
 export function requireKit(args, how) {
-  const missing = Object.keys(kitChoices).filter(
-    (field) => !kitChoices[field].values.includes(args[field]),
-  );
+  const { weapon, utility } = args;
+  const { bot, refused } = chosenBot(args);
+  const missing = [
+    !chassisOf(bot) && "bot",
+    !weapons.includes(weapon) && "weapon",
+    !utilities.includes(utility) && "utility",
+  ].filter(Boolean);
   if (missing.length)
     throw Error(
       [
-        `Choose bot, weapon and utility yourself. There is no default kit. Missing or unknown: ${missing.join(", ")}.${how ? " " + how : ""}`,
+        `Choose bot, weapon and utility yourself. There is no default kit. Missing or unknown: ${missing.join(", ")}.${refused ? " " + refused : ""}${how ? " " + how : ""}`,
         kitTerms,
         ...missing.map(
           (field) => `Values for ${field}:\n${kitChoices[field].facts()}`,
         ),
+        ...(missing.includes("bot") ? [`${customBot}: ${buildFacts()}`] : []),
       ].join("\n"),
     );
-  const { bot, weapon, utility } = args;
   return { bot, weapon, utility };
 }

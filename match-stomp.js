@@ -1,6 +1,7 @@
 import { isCoop } from "./modes/scenarios.js";
 import { offset } from "./board.js";
 import { cardinal } from "./units.js";
+import { chassisOf } from "./drives.js";
 import { stompDamage } from "./match-kit.js";
 import { damage, displace, open } from "./match-world.js";
 
@@ -9,7 +10,7 @@ import { damage, displace, open } from "./match-world.js";
 // A shield stops all three, so a shielded unit is never a landing.
 export function stompPlan(s, actor, victim, path = []) {
   if (
-    actor.bot !== "Stampede" ||
+    chassisOf(actor.bot)?.special !== "trample" ||
     !victim?.hp ||
     victim.shield ||
     victim.id === actor.id ||
@@ -40,10 +41,10 @@ export function stompPlan(s, actor, victim, path = []) {
   }
 }
 
-export function stomp(s, { victim, loss, to }) {
-  damage(s, victim, loss);
+export function stomp(s, { victim, loss, to }, roll) {
+  damage(s, victim, loss, roll);
   // Trample overcomes anchoring. Preserve normal displacement
   // effects (cargo drops, fire, pickups) before the attacker lands.
-  if (to) displace(s, { u: victim, to, fall: false });
+  if (to) displace(s, { u: victim, to, fall: false }, roll);
   return ` ${victim.id} lost ${loss} HP${to ? " and was knocked to " + to : " and was disabled"}.`;
 }

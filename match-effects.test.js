@@ -96,7 +96,7 @@ test("every weapon and utility gives its own effect and sound from a real turn",
         else put(s, near);
         for (const a of s.seats) a.cooldowns = {};
         // The only seat it works on is a hurt teammate.
-        if (name === "Hotfix") {
+        if (["Hotfix", "Health Pack"].includes(name)) {
           put(s, { A2: [6, 5], B1: [1, 1] });
           s.seats.find((a) => a.id === "A2").hp = 1;
         }
@@ -122,8 +122,14 @@ test("every weapon and utility gives its own effect and sound from a real turn",
     if (weapon && !["Mortar"].includes(name))
       assert.deepEqual(
         effect.hits.map((h) => [h.id, h.at]),
-        // The arc caster finds its owner on the way back.
-        [["B1", [6, 5]], ...(name === "Arc" ? [["A1", [5, 5]]] : [])],
+        // The arc caster finds its owner on the way back, and an area reaches
+        // whoever fired into the next tile.
+        [
+          ["B1", [6, 5]],
+          ...(["Arc", "Treadfefer", "Grease Gun"].includes(name)
+            ? [["A1", [5, 5]]]
+            : []),
+        ],
         name,
       );
     const notes = [];
@@ -135,6 +141,37 @@ test("every weapon and utility gives its own effect and sound from a real turn",
     voices.add(JSON.stringify(notes));
   }
   assert.equal(voices.size, weapons.length + utilities.length);
+});
+
+test("a shot and a shell that Point Defense stops burst short of the robot", () => {
+  const m = match(
+    "hill",
+    { A1: { utility: "Point Defense" }, B1: { weapon: "Glock" } },
+    (s) => put(s, { A1: [5, 5], A2: [5, 6], B1: [8, 5], B2: [1, 10] }),
+  );
+  const up = play(m, "use_utility", [5, 5]);
+  assert.equal(only(up, "Point Defense").length, 1);
+  play(m, "wait");
+  const shot = play(m, "use", [5, 5]);
+  const [burst] = only(shot, "intercept");
+  assert.deepEqual([burst.id, burst.at, burst.from], ["A1", [5, 5], [5, 5]]);
+  const [bullet] = only(shot, "Glock");
+  assert.ok(burst.wait > (bullet.wait ?? 0), "once the bullet is there");
+  // A shell lands at the end of somebody else's wait.
+  m.room.state.marks = [{ at: [5, 6], remaining: 1, damage: 4, splash: 2 }];
+  const { round } = m.room.state;
+  let landed;
+  while (m.room.state.round === round) landed = play(m, "wait");
+  assert.deepEqual(
+    only(landed, "intercept")
+      .map(({ id, from }) => [id, from])
+      .sort(),
+    [
+      ["A1", [5, 5]],
+      ["A2", [5, 5]],
+    ],
+  );
+  assert.equal(only(landed, "hit").length, 0);
 });
 
 test("Overhead's own jump looks and sounds like a flight and hurts nobody", () => {

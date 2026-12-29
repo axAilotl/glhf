@@ -22,6 +22,15 @@ const stacked = [
   [0, 3],
 ];
 const fixed = [[0, 0]];
+// In a crowd a label may go anywhere near its place, the nearest first.
+const steps = [0, -0.5, 0.5, -1, 1, -1.5, 1.5, -2, 2];
+const around = steps.flatMap((dx) =>
+  [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5].map((dy) => [dx, dy]),
+);
+// How far, in pixels, a label goes out of its way to leave something in view,
+// and how much nearer a new place has to be before it moves there.
+const detour = 30,
+  settled = 14;
 const markerSize = 13;
 // A close shot of a replay puts names on the two robots it is about. `name` is
 // ready for markup.
@@ -45,7 +54,23 @@ const clear = (used, { left, right, top, bottom }) =>
       right > box.left - 3,
   );
 
-function placeLabel(tag, [x, y], w, h, used) {
+// The free place that costs the least: near the anchor, and off what is worth
+// seeing. A label keeps its place while the pieces under it move.
+function nearestPlace(tag, spots, used, seen) {
+  let best;
+  for (const spot of spots) {
+    if (!clear(used, spot.box)) continue;
+    const cost =
+      spot.far +
+      detour * seen.filter((box) => !clear([box], spot.box)).length -
+      (tag.trial === spot.trial ? settled : 0);
+    if (!best || cost < best.cost) best = { ...spot, cost };
+  }
+  tag.trial = best?.trial;
+  return best;
+}
+
+function placeLabel(tag, [x, y], w, h, used, crowd) {
   const { el, body } = tag;
   el.hidden =
     body?.visible === false || Math.abs(x) > 1.08 || Math.abs(y) > 1.08;
@@ -55,12 +80,14 @@ function placeLabel(tag, [x, y], w, h, used) {
   const [width, height] = tag.size;
   const anchorX = ((x + 1) * w) / 2 - width / 2;
   const anchorY = ((1 - y) * h) / 2 - height;
-  const trials = body
-    ? beside
-    : el.classList.contains("mp-landmark")
-      ? fixed
-      : stacked;
-  for (const [dx, dy] of trials) {
+  const trials = crowd
+    ? around
+    : body
+      ? beside
+      : el.classList.contains("mp-landmark")
+        ? fixed
+        : stacked;
+  const spots = trials.map(([dx, dy], trial) => {
     const left = Math.round(
       Math.max(0, Math.min(w - width, anchorX + dx * width)),
     );
@@ -68,20 +95,34 @@ function placeLabel(tag, [x, y], w, h, used) {
       Math.max(0, Math.min(h - height, anchorY + dy * (height + 5))),
     );
     const box = { left, right: left + width, top, bottom: top + height };
-    if (!clear(used, box)) continue;
-    used.push(box);
-    el.style.transform = `translate(${left}px,${top}px)`;
-    if (body) {
-      // Keep displaced labels connected to the person in a crowd.
-      const dx = anchorX - left;
-      const dy = anchorY - top + 6;
-      const line = Math.hypot(dx, dy);
-      el.style.setProperty("--leader", line > 13 ? line + "px" : "0px");
-      el.style.setProperty("--angle", Math.atan2(dy, dx) + "rad");
-    }
-    return;
+    return { trial, box, far: Math.hypot(left - anchorX, top - anchorY) };
+  });
+  const place = crowd
+    ? nearestPlace(tag, spots, used, body ? [] : crowd.seen)
+    : spots.find(({ box }) => clear(used, box));
+  if ((el.hidden = !place)) return;
+  const { left, top } = place.box;
+  used.push(place.box);
+  el.style.transform = `translate(${left}px,${top}px)`;
+  // Keep displaced labels connected to the person in a crowd, and the name of a
+  // spot to its floor.
+  if (body) lead(el, anchorX - left, anchorY - top + 6);
+  else if (tag.ground) {
+    const [gx, gy] = tag.ground();
+    const over = ((1 - gy) * h) / 2 < top + height / 2;
+    el.style.setProperty("--from", over ? "0%" : "100%");
+    if (place.far < 1) return lead(el, 0, 0);
+    lead(
+      el,
+      ((gx + 1) * w) / 2 - left - width / 2,
+      ((1 - gy) * h) / 2 - top - (over ? 0 : height),
+    );
   }
-  el.hidden = true;
+}
+function lead(el, dx, dy) {
+  const line = Math.hypot(dx, dy);
+  el.style.setProperty("--leader", line > 13 ? line + "px" : "0px");
+  el.style.setProperty("--angle", Math.atan2(dy, dx) + "rad");
 }
 
 function placeMarker(el, [x, y], w, h, used, letters) {
@@ -96,12 +137,14 @@ function placeMarker(el, [x, y], w, h, used, letters) {
 // `anchor` gives the picture position of a tag from -1 to 1, or nothing for a
 // marker that is not needed. Markers come first in the list and stay put, so
 // labels make room for them. `letters` are boxes in the picture that belong to
-// the effects: a label finds a place beside them or stays away.
-export function placeLabels(tags, w, h, letters, anchor) {
-  const used = [...letters];
+// the effects: a label finds a place beside them or stays away. On a board with
+// a `crowd`, labels look further for a place. They keep off the buttons in
+// `crowd.taken`, and the names of places go around what is in `crowd.seen`.
+export function placeLabels(tags, w, h, letters, anchor, crowd) {
+  const used = [...letters, ...(crowd?.taken ?? [])];
   for (const tag of tags) {
     const at = anchor(tag);
-    if (!tag.marker) placeLabel(tag, at, w, h, used);
+    if (!tag.marker) placeLabel(tag, at, w, h, used, crowd);
     else if (!(tag.el.hidden = !at))
       placeMarker(tag.el, at, w, h, used, letters);
   }

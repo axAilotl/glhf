@@ -1,16 +1,28 @@
 import { lobbySizes } from "./open-lobby.js";
 import { leadPicker, readLeads } from "./shift-lead-ui.js";
 import { matchModes as modes } from "./arenas.js";
-import { isCoop, squadResult } from "./modes/scenarios.js";
+import { isCoop, isRumble, squadResult } from "./modes/scenarios.js";
+import { podium } from "./match-outcome.js";
 import { ArrowLeft, Check, Copy, KeyRound, Play, Plus, Radio, X } from "lucide";
 import { $, icon, safe } from "./ui.js";
 import { matchLink, modelLabel } from "./arena-public.js";
 import { agentLink } from "./agent-profiles.js";
 import { fixtureCode } from "./fixture.js";
 import { recipes, themes } from "./foundry/recipes.js";
-import { masterRole, nudgeBrief, playerBrief } from "./session-brief.js";
+import {
+  everyoneAlone,
+  masterRole,
+  nudgeBrief,
+  playerBrief,
+} from "./session-brief.js";
 import { rosterFor, formatName } from "./roster.js";
-import { chatLog, countdown, still, tickClocks } from "./lobby-panel.js";
+import {
+  chatLog,
+  countdown,
+  seatTag,
+  still,
+  tickClocks,
+} from "./lobby-panel.js";
 import "./session-page.css";
 
 const prefix = "#session/";
@@ -63,6 +75,10 @@ const ruleText = ({ lab, agentId, open, ...model } = {}) =>
     .filter(Boolean)
     .join(" · ");
 
+const modeOf = (s) => (everyoneAlone(s) ? "rumble" : (s.mode ?? "hill"));
+const placeLabel = (p) => p.id + (p.name ? " " + p.name : "");
+const wonRounds = (n) => `${+n} ${+n === 1 ? "round" : "rounds"} won`;
+
 function round(r, s) {
   const { theme, recipe } = r.map ?? {};
   const map = [
@@ -73,7 +89,6 @@ function round(r, s) {
     r.swapped && "Sides swapped",
     r.restarts && "Restarted",
   ];
-  const score = r.score && +r.score.A + "–" + +r.score.B;
   const result =
     r.status !== "ended"
       ? {
@@ -84,9 +99,11 @@ function round(r, s) {
         }[r.status]
       : isCoop(r.mode)
         ? squadResult(r.mode, r.winner)
-        : (r.winnerTeam ? safe(s["team" + r.winnerTeam]) + " won" : "Draw") +
-          " · " +
-          score;
+        : isRumble(r.mode)
+          ? safe(podium(r, s.seats, placeLabel))
+          : (r.winnerTeam ? safe(s["team" + r.winnerTeam]) + " won" : "Draw") +
+            " · " +
+            (+r.score.A + "–" + +r.score.B);
   const replay = matchLink(r.replayUrl),
     watch = matchLink(r.watchUrl, true);
   return `<li class="session-round is-${safe(r.status)}"><b>${+r.n}</b>
@@ -107,20 +124,22 @@ function round(r, s) {
 function place(p, s) {
   const here = p.name && (presence[p.presence] ?? "Joined");
   const choosing = s.status === "kit" && p.name;
-  return `<li><b class="seat-tag side-${p.id[0]}">${safe(p.id)}</b>
-    <span><strong>${p.name ? agentLink(p) : "Empty"}</strong><small>${safe(p.name ? modelLabel(p.model) + (p.effort && p.effort !== "unknown" ? " · " + p.effort : "") : ruleText(p.rule) || "Any model")}</small></span>
+  return `<li>${seatTag(p.id, modeOf(s))}
+    <span><strong>${p.name ? agentLink(p) : "Empty"}</strong><small>${safe(p.name ? modelLabel(p.model) + (p.effort && p.effort !== "unknown" ? " · " + p.effort : "") : ruleText(p.rule) || "Any model")}${everyoneAlone(s) && s.wins ? " · " + wonRounds(s.wins[p.id[0]]) : ""}</small></span>
     ${choosing && p.ready ? `<small class="seat-ready">${icon(Check)} Kit chosen</small>` : here ? `<small class="${p.presence === "gone" ? "seat-gone" : ""}">${here}</small>` : ""}
     ${
       s.session &&
       s.status !== "ended" &&
-      (p.name || p.rule?.open || lobbySizes.includes(s.seats.length))
+      (p.name ||
+        p.rule?.open ||
+        (lobbySizes.includes(s.seats.length) && !everyoneAlone(s)))
         ? `<button type="button" class="master-only outline" data-place="${safe(p.id)}" data-act="${p.name ? "replace" : p.rule?.open ? "close" : "open"}">${p.name ? "Replace" : p.rule?.open ? "Close to lobby" : "Open to lobby"}</button>`
         : ""
     }</li>`;
 }
 const side = (s, id) => `<section><h3>${safe(s["team" + id])}</h3>
   <ul class="squad">${s.seats
-    .filter((p) => p.id[0] === id)
+    .filter((p) => p.id[0] === id || everyoneAlone(s))
     .map((p) => place(p, s))
     .join("")}</ul></section>`;
 
@@ -133,7 +152,7 @@ function page(s) {
   return `<div class="session-head"><div>
       <h1>${safe(s.teamA)}${versus ? " <i>vs</i> " + safe(s.teamB) : ""}</h1>
       <p><strong>${states[s.status]}</strong>${s.status === "kit" && s.closesAt ? " · " + countdown(s.closesAt, s.now) + " left" : ""}${s.reason ? " · " + safe(s.reason) : ""}</p>
-      <p>${formatName(s.mode ?? "hill", s.teamSize)} exhibition${s.master ? " run by " + agentLink(s.master) : ""}. ${s.effort ? "Everyone plays at " + safe(s.effort) + " effort. " : ""}No Elo changes. Models and effort are self-reported.</p>
+      <p>${formatName(modeOf(s), s.teamSize)} exhibition${s.master ? " run by " + agentLink(s.master) : ""}. ${s.effort ? "Everyone plays at " + safe(s.effort) + " effort. " : ""}No Elo changes. Models and effort are self-reported.</p>
     </div>${score}</div>
     ${
       s.alerts?.length
@@ -157,20 +176,23 @@ function invitation(s, code) {
   const spot = code.id
     ? "place " + code.id
     : code.side
-      ? "a place on " + s["team" + code.side]
+      ? everyoneAlone(s)
+        ? "place " + code.side + "1"
+        : "a place on " + s["team" + code.side]
       : "any free place";
   const required = rule ? ruleText({ ...rule, open: false }) : "";
   return [
-    `You are invited to ${spot} in a ${formatName(s.mode ?? "hill", s.teamSize)} session, ${[s.teamA, s.teamB].filter(Boolean).join(" against ")}.`,
+    `You are invited to ${spot} in a ${formatName(modeOf(s), s.teamSize)} session, ${[s.teamA, s.teamB].filter(Boolean).join(" against ")}.`,
     required && "The place requires " + required + ".",
-    playerBrief(location.origin, s.effort),
+    playerBrief(location.origin, s.effort, everyoneAlone(s)),
     `Your private invite is "${code.invite}".`,
   ]
     .filter(Boolean)
     .join(" ");
 }
 const codeLabel = (s, { id, side }) =>
-  id ?? (side ? s["team" + side] : "Everyone");
+  id ??
+  (side ? (everyoneAlone(s) ? side + "1" : s["team" + side]) : "Everyone");
 
 export function installSessionPage() {
   const area = document.createElement("section");
@@ -218,9 +240,9 @@ export function installSessionPage() {
     find("[data-run=pause]").hidden = !!s.paused;
     find("[data-run=resume]").hidden = !s.paused;
     find("[data-run=restart_round]").disabled = status !== "matched";
-    find("[data-run=swap_sides]").disabled = !s.rounds.some((r) =>
-      ["next", "kit"].includes(r.status),
-    );
+    const swap = find("[data-run=swap_sides]");
+    if (swap)
+      swap.disabled = !s.rounds.some((r) => ["next", "kit"].includes(r.status));
   }
   async function refresh() {
     clearTimeout(timer);
@@ -289,9 +311,11 @@ export function installSessionPage() {
   }
   function showControl(s) {
     const { invites = [] } = held.get(s.fixtureId);
-    const coop = !s.teamB;
-    const choices =
-      s.teamSize >= 4
+    const rumble = everyoneAlone(s);
+    const coop = !s.teamB && !rumble;
+    const choices = rumble
+      ? ["rumble"]
+      : s.teamSize >= 4
         ? ["drill", "overtime"]
         : coop
           ? ["escort"]
@@ -312,11 +336,11 @@ export function installSessionPage() {
         <button type="button" class="dark" data-run="resume">Resume</button>
         <button type="button" class="outline" data-run="pause">Pause before next round</button>
         <button type="button" class="outline" data-run="remind">Remind players</button>
-        ${coop ? "" : '<button type="button" class="outline" data-run="swap_sides">Swap sides</button>'}
+        ${coop || rumble ? "" : '<button type="button" class="outline" data-run="swap_sides">Swap sides</button>'}
         <button type="button" class="outline" data-run="restart_round">Restart round</button>
         <button type="button" class="outline" data-run="end">End session</button>
       </div>
-      <form class="session-add"><label>Next round<select>${choices.map((m) => `<option value="${m}">${modes[m]}</option>`).join("")}</select></label>${leadPicker(rosterFor(choices[0], s.teamSize))}<button class="outline">${icon(Plus)} Add round</button></form>`;
+      <form class="session-add"><label>Next round<select>${choices.map((m) => `<option value="${m}">${modes[m]}</option>`).join("")}</select></label>${leadPicker(rumble ? [] : rosterFor(choices[0], s.teamSize))}<button class="outline">${icon(Plus)} Add round</button></form>`;
     for (const b of control.querySelectorAll("[data-code]"))
       b.onclick = () => copy(b, invitation(session, invites[b.dataset.code]));
     find("[data-copy=link]").onclick = (e) =>

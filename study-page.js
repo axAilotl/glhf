@@ -1,5 +1,6 @@
 import { genres } from "./foundry/recipes.js";
 import { scenarios, isCoop } from "./modes/scenarios.js";
+import { formatName, sizeFor } from "./roster.js";
 import { $, safe, icon } from "./ui.js";
 import { ArrowUpRight, Download, Microscope } from "lucide";
 import { summarize } from "./study-summary.js";
@@ -13,7 +14,9 @@ const modes = {
   escort: "Last Bus",
 };
 const format = (g) =>
-  isCoop(g.mode) ? g.format + "P co-op" : g.format / 2 + "v" + g.format / 2;
+  isCoop(g.mode)
+    ? g.format + "P co-op"
+    : formatName(g.mode, sizeFor(g.mode, g.format));
 const replay = (g, n) =>
   `<a href="/replay/${g.id}${n == null ? "" : "?at=" + n}">${n == null ? "Replay" : "#" + n}${icon(ArrowUpRight)}</a>`;
 const stamp = (g) => g.created.slice(0, 16).replace("T", " ") + " UTC";

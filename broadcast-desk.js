@@ -1,6 +1,9 @@
 import { exchange, highlight } from "./broadcast.js";
 import { cueCard } from "./broadcast-ai.js";
 import { applyFrame } from "./match-tape.js";
+import { isRumble } from "./modes/scenarios.js";
+import { pressing } from "./rumble-booth.js";
+import { idleTurn } from "./side-facts.js";
 
 function pick(r, before, deltas) {
   if (!r.booth.length && !before.lastEvent) return highlight(before, null, []);
@@ -21,12 +24,13 @@ function pick(r, before, deltas) {
 export class BroadcastDesk {
   #flight;
 
-  drain(room) {
+  // `now` airs a call that is still being written with its local lines.
+  drain(room, now = room.state.phase === "ended") {
     const beat = room.pendingCall;
     if (!beat) return false;
     const flight = this.#flight;
     const same = flight?.run === room.runId && flight.seq === beat.seq;
-    if (same && !flight.done && room.state.phase !== "ended") return false;
+    if (same && !flight.done && !now) return false;
     const lines = same ? flight.spoken : null;
     room.booth.push(...exchange(room.state, beat, lines));
     room.previousCall = {
@@ -40,8 +44,11 @@ export class BroadcastDesk {
 
   async play(room, before, deltas, invoke, waitUntil) {
     if (!room.booth || !deltas?.length || room.noContest) return;
-    this.drain(room);
-    if (room.pendingCall || deltas.at(-1).event.timeout) return;
+    const { state } = room;
+    const ended = state.phase === "ended";
+    // News of the closing area comes once. It never waits for an older call.
+    this.drain(room, ended || (isRumble(state.mode) && pressing(state)));
+    if (room.pendingCall || idleTurn(room.state)) return;
     const beat = pick(room, before, deltas);
     if (!beat) return;
     room.pendingCall = beat;

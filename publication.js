@@ -1,6 +1,7 @@
-import { matchResult, openTitle } from "./result-title.js";
+import { matchResult, openTitle, soloRun } from "./result-title.js";
 import { normalizeArena, matchModes as modes } from "./arenas.js";
 import { normalizeMatchTape } from "./match-tape.js";
+import { isRumble } from "./modes/scenarios.js";
 import { matchUp } from "./roster.js";
 import { normalizeMap } from "./shared-map.js";
 import { normalizeTape } from "./tape.js";
@@ -24,6 +25,8 @@ export function publication(kind, body, automatic = false) {
       : body.data?.version === 4
         ? normalizeMatchTape(body.data)
         : normalizeTape(body.data);
+  if (kind === "replay" && data.initial.untimed)
+    throw Error("A practice match cannot be shared.");
   // Only a server-captured roster can attest to a registered agent.
   if (!automatic && kind === "replay" && data.version === 4) {
     delete data.initial.fixture;
@@ -53,6 +56,12 @@ export function recordedResult({ initial, deltas }) {
     round: last("round"),
   });
 }
+// Who came where in a finished Rumble, by seat. Level players share a place.
+// Other modes have a winner and nothing more.
+export const placements = ({ mode, seats }) =>
+  isRumble(mode)
+    ? Object.fromEntries(seats.map(({ id, place }) => [id, place]))
+    : null;
 // Only the internal match completion path supplies this marker. Agent chat
 // and public captions can never make publication depend on a pasted invite.
 export function agentPublication(room, tape) {
@@ -125,6 +134,6 @@ export function overview(record) {
   const description =
     kind === "map"
       ? `Custom ${data.theme} map · ${data.count} picketers · Play or remix this delivery in GLHF.`
-      : `${data.initial.bot} in ${data.initial.layout} · ${data.initial.goal} · Watch the ${data.events.length}-action replay in GLHF.`;
+      : `${soloRun(data.initial, "", "in")} · ${data.initial.goal} · Watch the ${data.events.length}-action replay in GLHF.`;
   return { title, description };
 }

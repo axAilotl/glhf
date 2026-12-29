@@ -1,6 +1,7 @@
 // Find the stories in a day of matches. Pure rules over the stored facts: the
 // same rows always give the same stories, a rule that isn't met stays silent
 // and every story lists the matches it rests on. Nothing after the day is read.
+import { chassisLabel } from "./drives.js";
 import { identity, labelOf, outcomeFor, rival, sideOf } from "./match-facts.js";
 
 // What each rule needs before the desk may say it out loud.
@@ -33,7 +34,8 @@ function results(facts) {
     .filter((r) => r.team)
     .map((r) => ({ ...r, result: outcomeFor(facts, r.team) }));
 }
-const buildOf = (seat) => seat.bot + "+" + seat.weapon;
+// Custom chassis have one name between them, so they share one record.
+const buildOf = (seat) => chassisLabel(seat.bot) + "+" + seat.weapon;
 const crew = (facts, team) => sideOf(facts, team).map(identity).sort().join();
 
 function matchStories(f) {
@@ -295,7 +297,7 @@ export function courierOfTheDay(day) {
     side: seat.team,
     seat: seat.id,
     who: seat.name,
-    build: { bot: seat.bot, weapon: seat.weapon },
+    build: { bot: chassisLabel(seat.bot), weapon: seat.weapon },
     n: { kos, captures, rescues, held, downs, won },
     proof: [{ match: f.id, seat: seat.id }],
   };

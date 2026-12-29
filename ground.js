@@ -1,13 +1,13 @@
 // Rubble, belts and team ramps are optional Foundry fields. A board without
 // them keeps its original layout and hash, and every rule here falls away.
 import { atFloor, canRide, connectorAt, has, same } from "./board.js";
-import { driveOf, drives } from "./drives.js";
+import { chassisOf } from "./drives.js";
 import { cardinal } from "./units.js";
 
 export const GROUND = ["rubble", "belts", "teamRamps"];
 export const BELT_RIDE = 2;
 export const headings = ["north", "east", "south", "west"];
-export const drive = (bot) => drives[driveOf[bot]];
+export const drive = (bot) => chassisOf(bot)?.travel;
 export const heading = (dir) => cardinal[headings.indexOf(dir)];
 
 export const isRubble = (board, p) => has(board.rubble ?? [], p);

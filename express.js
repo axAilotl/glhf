@@ -21,7 +21,7 @@ const jade = 0x16ab95,
 const wave = (t) => Math.sin(Math.PI * 2 * t);
 const peak = (t) => Math.sin(Math.PI * t);
 
-function wrist(parent, item, tool, x, y, z) {
+export function wrist(parent, item, tool, x, y, z) {
   const hand = group(parent, x, y, z);
   box(hand, ink, 0, -0.155, 0, 0.36, 0.275, 0.42, 0.07);
   for (let i = -1; i <= 1; i++)
@@ -34,8 +34,8 @@ function wrist(parent, item, tool, x, y, z) {
   return hand;
 }
 
-// A unionized fax machine with a telescoping scan head and two paper paths.
-function faxwell(root, item, tool) {
+// Two tracks. Returns the road wheels, which turn with a step.
+export function crawlers(root) {
   const wheels = [];
   for (const j of sides) {
     const track = group(root, 0.598 * j, 0.32);
@@ -53,6 +53,12 @@ function faxwell(root, item, tool) {
       box(wheel, white, j * 0.09, 0.15, 0, 0.044, 0.066, 0.038);
     }
   }
+  return wheels;
+}
+
+// A unionized fax machine with a telescoping scan head and two paper paths.
+function faxwell(root, item, tool) {
+  const wheels = crawlers(root);
   box(root, navy, 0, 0.522, 0, 1.177, 0.451, 1.445, 0.119);
   box(root, jade, 0, 0.701, 0, 1.596, 0.199, 1.518, 0.088);
   const cabinet = group(root, 0, 0.754, -0.051);
@@ -211,9 +217,9 @@ function faxwell(root, item, tool) {
   return root;
 }
 
-// Reboot wears the courier's return arrow on a raised chest plate.
-function reboot(root, item, tool) {
-  const legs = sides.map((j) => {
+// Two legs with a knee and an ankle, from a hip 1.274 off the floor.
+export function runners(root) {
+  return sides.map((j) => {
     const leg = group(root, 0.25 * j, 1.274);
     cyl(leg, metal, 0, -0.24, 0, 0.134, 0.546);
     box(leg, silver, 0, -0.272, 0.076, 0.33, 0.502, 0.341, 0.114);
@@ -230,6 +236,20 @@ function reboot(root, item, tool) {
     box(boot, silver, 0, 0.022, 0.208, 0.393, 0.182, 0.41, 0.052);
     return { leg, calf, boot, j };
   });
+}
+export function run(legs, move) {
+  for (const { leg, calf, boot, j } of legs) {
+    const bend = Math.max(0, j * move);
+    leg.rotation.x = -j * move * 0.494;
+    calf.rotation.x = 0.501 * bend;
+    boot.rotation.x = -(leg.rotation.x + calf.rotation.x);
+    leg.position.y = 1.274 + 0.107 * bend;
+  }
+}
+
+// Reboot wears the courier's return arrow on a raised chest plate.
+function reboot(root, item, tool) {
+  const legs = runners(root);
   box(root, ink, 0, 1.278, 0, 0.772, 0.291, 0.508, 0.098);
   box(root, silver, 0, 1.316, 0.168, 0.602, 0.195, 0.252, 0.065);
   box(root, navy, 0, 1.32, 0.305, 0.23, 0.144, 0.064, 0.024);
@@ -326,13 +346,7 @@ function reboot(root, item, tool) {
   wrist(hand, item, tool, 0.013, 0.091, 0.137);
   root.userData.stride = (t) => {
     const move = wave(t);
-    for (const { leg, calf, boot, j } of legs) {
-      const bend = Math.max(0, j * move);
-      leg.rotation.x = -j * move * 0.494;
-      calf.rotation.x = 0.501 * bend;
-      boot.rotation.x = -(leg.rotation.x + calf.rotation.x);
-      leg.position.y = 1.274 + 0.107 * bend;
-    }
+    run(legs, move);
     free.shoulder.rotation.x = move * 0.503;
     grip.shoulder.rotation.x = -move * 0.12;
     body.rotation.y = move * 0.17;

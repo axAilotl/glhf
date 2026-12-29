@@ -2,13 +2,17 @@ import { same, has, distance } from "../board.js";
 import { tiers } from "../patrol.js";
 import { landing } from "../match-world.js";
 import {
+  isRumble,
   isSquad,
+  unknownScenario,
   departureRounds,
   waves,
   waveStart,
   waveRounds,
   restRounds,
 } from "./scenarios.js";
+import { openText, closing, rumbleOutcome } from "./rumble.js";
+import { payZones } from "./zones.js";
 
 function announce(s, message) {
   if (s.lastEvent)
@@ -248,6 +252,14 @@ export function beginRound(s) {
   if (s.mode === "drill") arrive(s, drillAlarms.indexOf(s.round));
   if (s.mode === "overtime" && s.round === waveStart(waveIndex(s.round)))
     arrive(s, waveIndex(s.round));
+  if (isRumble(s.mode)) {
+    const next = closing(s);
+    if (next?.notice === s.round)
+      announce(
+        s,
+        "Closing from the end of R" + next.start + " · " + openText(next),
+      );
+  }
   if (isSquad(s.mode)) {
     for (const next of warnings(s))
       if (next.round === s.round + 2)
@@ -311,13 +323,19 @@ function overtimeClose(s) {
       waveStart(info.wave),
   );
 }
+// Points come before the end here. A round that knocks out the last rival still
+// pays for the ground held.
+function rumbleClose(s) {
+  payZones(s);
+  return rumbleOutcome(s, s.round >= s.roundCap);
+}
+const closes = {
+  drill: drillClose,
+  flights: checkFlight,
+  overtime: overtimeClose,
+};
 export function operationClose(s) {
-  return (
-    immediateOutcome(s) ??
-    (s.mode === "drill"
-      ? drillClose(s)
-      : s.mode === "flights"
-        ? checkFlight(s)
-        : overtimeClose(s))
-  );
+  if (isRumble(s.mode)) return rumbleClose(s);
+  const close = closes[s.mode] ?? unknownScenario(s.mode);
+  return immediateOutcome(s) ?? close(s);
 }

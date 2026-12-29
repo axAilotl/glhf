@@ -123,9 +123,9 @@ test("Glock hits for 2 at five tiles and holds four, in matches only", () => {
   );
 });
 
-test("Solo offers no Gauss, and every weapon has a clock", () => {
-  assert.ok(!soloWeapons.includes("Gauss") && !soloTools.includes("Gauss"));
-  assert.ok(tools.includes("Gauss"));
+test("Gauss is in missions and matches, and every weapon has a clock", () => {
+  for (const list of [soloWeapons, soloTools, tools])
+    assert.ok(list.includes("Gauss"));
   for (const name of weapons) assert.ok(lengthOf(name) > 0, name);
 });
 

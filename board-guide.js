@@ -33,7 +33,8 @@ export function boardGuide(element, width, height) {
   const vec = new Vector3();
   let marks = [],
     last,
-    hover;
+    hover,
+    shown = [];
   function targets(points) {
     for (const { node } of marks) node.remove();
     marks = points.map((p) => {
@@ -63,6 +64,7 @@ export function boardGuide(element, width, height) {
     const place = (node, [left, top]) => {
       node.style.transform = `translate(${Math.round(left)}px,${Math.round(top)}px) translate(-50%,-50%)`;
     };
+    shown = [];
     cam.getWorldDirection(vec);
     const edgeX = vec.x > 0 ? -1.13 : width + 0.13;
     const edgeY = vec.z > 0 ? -1.13 : height + 0.13;
@@ -82,7 +84,12 @@ export function boardGuide(element, width, height) {
           top < 8 ||
           left > w - 12 ||
           top > h - 8;
-        if (!tick.hidden) place(tick, [left, top]);
+        if (tick.hidden) continue;
+        place(tick, [left, top]);
+        shown.push({
+          ...{ left: left - 12, right: left + 12 },
+          ...{ top: top - 7, bottom: top + 7 },
+        });
       }
     }
     for (const mark of marks) {
@@ -108,5 +115,7 @@ export function boardGuide(element, width, height) {
     }
     return nearest;
   }
-  return { root, draw, targets, highlight, pick };
+  // Where the numbers are, for labels that go around them.
+  const ticks = () => shown;
+  return { root, draw, targets, highlight, pick, ticks };
 }

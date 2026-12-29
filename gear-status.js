@@ -1,4 +1,4 @@
-import { shieldLocks } from "./match-kit.js";
+import { charges, chargesLeft, shieldLocks } from "./match-kit.js";
 // What the match screen says about a player's own gear. The engine gives the
 // reason for an action without a target.
 export const noTargets = ({ unavailable }, key = "use") =>
@@ -11,6 +11,7 @@ export function gearStatus(a, name) {
   if (a.cooldowns[name])
     return "Ready in " + a.cooldowns[name] + (ammo ? " · " + ammo : "");
   if (name === a.weapon) return ammo ? ammo + " ammo" : "Melee";
-  if (name === "Jetpack") return a.jetCharges + "/3 charges";
+  if (charges[name])
+    return chargesLeft(a, name) + "/" + charges[name].most + " charges";
   return "Utility";
 }

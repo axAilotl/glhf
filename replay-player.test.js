@@ -157,6 +157,19 @@ function open(tape, lost = 0, options = {}) {
   return { api, drawn, replay: api.replay };
 }
 
+test("a practice recording can be saved but not shared, in its clips too", () => {
+  const [tape] = tapes;
+  assert.ok(open(tape).api.share);
+  const { api } = open(tape, 0, { shareable: false });
+  assert.ok(api.download && !api.share);
+  let clip;
+  lab.draw = (s, controls) => (clip = controls);
+  api.highlights();
+  assert.ok(clip.replay.clip && !clip.share);
+  clip.full();
+  assert.ok(!clip.replay.clip && !clip.share);
+});
+
 test("the result card gets the carry that won a tie, and else the best play", () => {
   const tie = open(normalizeMatchTape(recorded().end())).api.best;
   assert.equal(tie.title, "A1 gets the parcel to 4 steps from the chute");
@@ -599,7 +612,7 @@ test("the match-up has a line for every mode and calls models by name", () => {
   const cards = replayCards(page);
   const [card] = page.parts;
   const seat = (id, more) => ({ id, team: id[0], name: id, ...more });
-  assert.equal(Object.keys(matchModes).length, 7);
+  assert.equal(Object.keys(matchModes).length, 8);
   for (const mode of Object.keys(matchModes)) {
     const s = {
       mode,

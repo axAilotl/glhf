@@ -2,7 +2,7 @@
 // They follow the rules of gear-effects.js and run longer than any gear does.
 import { pieces } from "./frame-facts.js";
 import { hurt } from "./landing.js";
-import { teams } from "./livery.js";
+import { liveries, teams } from "./livery.js";
 import {
   arc,
   burst,
@@ -18,6 +18,7 @@ import { pixels, wordSize } from "./pixel-text.js";
 const white = 0xffffff,
   ink = 0x152134,
   gold = 0xffc21a,
+  closing = 0xff2f45,
   smoke = [0x8d8790, 0x6b6671, 0xc9c0b4];
 
 const during = (step, from, to) => (t) => step(span(t, from, to));
@@ -26,8 +27,7 @@ const all =
   (t) => {
     for (const step of steps) step?.(t);
   };
-const lighter = (color) =>
-  color == null ? gold : { [teams.A]: 0x5cc4ff, [teams.B]: 0xff8a66 }[color];
+const lighter = (team) => liveries[team]?.light ?? gold;
 
 // What a moment spells out, in the colour of the side it belongs to, and how
 // big its cubes are. The letters of a knock-out are for whoever did it.
@@ -95,7 +95,7 @@ export function stillLabels(step) {
 // Cubes that spell a word, facing the camera, with a dark block behind each.
 function word(kit, e) {
   const { text, team, size } = words[e.kind](e);
-  const color = lighter(teams[team]);
+  const color = lighter(team);
   const spots = pixels(text);
   // Above the head and the name tag of whoever stands there, at any zoom.
   const sign = kit.sign(kit.point(e.at), {
@@ -144,7 +144,7 @@ export const moments = {
   ko(kit, e) {
     if (!kit.shown(e.at)) return;
     const color = teams[e.team] ?? gold,
-      bright = lighter(teams[e.team]);
+      bright = lighter(e.team);
     const at = kit.point(e.at),
       chest = kit.point(e.at, 0.62);
     const body = kit.group();
@@ -219,11 +219,63 @@ export const moments = {
       body.rotation.set(away.z * u * 9, u * 5, -away.x * u * 9);
     };
   },
+  // The area closes on a robot outside it. Red light, a shudder, and two
+  // shutters slide in over the hole it drops through.
+  closed(kit, e) {
+    if (!kit.shown(e.at)) return;
+    const at = kit.point(e.at);
+    const body = kit.group();
+    const drawn = kit.ghost(e.id, body);
+    const shutters = [-1, 1].map((d) => {
+      const door = kit.group(kit.scene, at.toArray());
+      kit.add("box", 0x3a2430, [0.5, 0.08, 0.98], [0, 0.06, 0], 1, door);
+      for (const z of [-0.3, 0, 0.3])
+        kit.add("box", closing, [0.42, 0.03, 0.1], [0, 0.11, z], 1, door);
+      return { door, d };
+    });
+    const drop = 0.24,
+      shutAt = 0.62;
+    const steps = [
+      flare(kit, kit.point(e.at, 0.62), closing, { size: 2.4 }),
+      pillar(kit, at, closing, { height: 2.2 }),
+      during(
+        ring(kit, kit.point(e.at, 0.14), closing, { from: 0.2, to: 1 }),
+        0,
+        0.5,
+      ),
+      during(
+        burst(kit, kit.point(e.at, 0.16), {
+          colors: [closing, teams[e.team] ?? gold, white],
+          n: 9,
+          speed: 0.6,
+          height: 0.4,
+          size: 0.13,
+        }),
+        shutAt,
+        1,
+      ),
+    ];
+    return (t) => {
+      for (const step of steps) step(t);
+      const fall = span(t, drop, shutAt);
+      const size = 1 - fall * fall;
+      body.visible = !!drawn && size > 0;
+      body.position.copy(at);
+      body.position.x += Math.sin(t * 90) * 0.05 * (1 - fall) * Number(t > 0);
+      body.rotation.y = fall * 2.4;
+      body.scale.setScalar(size || 0.001);
+      for (const { door, d } of shutters) {
+        door.visible = t > drop && t < 1;
+        door.position.x = at.x + d * (0.25 + 0.5 * (1 - ease(fall)));
+        door.scale.x = 0.2 + 0.8 * ease(fall);
+      }
+    };
+  },
   // A capture or a dispatched parcel: light up the spot and let it rain.
   deliver(kit, e) {
     if (!kit.shown(e.at)) return;
     const color = teams[e.team] ?? gold,
-      bright = lighter(teams[e.team]);
+      bright = lighter(e.team);
     const floor = kit.point(e.at, 0.12),
       top = kit.point(e.at, 1);
     return all(
@@ -255,7 +307,7 @@ export const moments = {
   // Points for holding a place. The whole of it lights up in team colour.
   score(kit, e) {
     const color = teams[e.team],
-      bright = lighter(color);
+      bright = lighter(e.team);
     const tiles = e.tiles.filter(kit.shown).map((p) => {
       const at = kit.point(p, 0.13);
       return kit.add("disc", bright, [0, 0, 0], at.toArray(), 0.7);

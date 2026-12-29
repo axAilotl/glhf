@@ -27,6 +27,14 @@
   height: 42px;
   width: 37%;
 }
+/* One row of its own, for the name of the build. */
+.express-fleet .choice.custom-choice {
+  grid-column: 1 / -1;
+  flex-direction: row;
+}
+.express-fleet .choice.custom-choice img {
+  width: 60px;
+}
 .express-fleet .choice.locked {
   background: #f3f3ef;
   border-color: #cecec6;
@@ -433,7 +441,9 @@
 }
 .deck-covered[data-piece="you"] {
   background: #bc3908;
-  font: 700 10px/16px Barlow, sans-serif;
+  font:
+    700 10px/16px Barlow,
+    sans-serif;
   width: 26px;
   border-radius: 9px;
   text-align: center;

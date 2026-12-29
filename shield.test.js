@@ -60,7 +60,10 @@ function stage(kits = {}, place = {}, { mode = "hill", map } = {}) {
   return s;
 }
 const seat = (s, id) => s.seats.find((a) => a.id === id);
-const play = (s, action, target) => playMatch(s, { action, target }).at(-1);
+// Every roll comes up with its highest number.
+const highest = (sides) => sides;
+const play = (s, action, target) =>
+  playMatch(s, { action, target }, undefined, false, highest).at(-1);
 const up = (hp = 2) => ({ shield: 2, shieldHP: hp });
 const state = (a) => [a.hp, a.shield, a.shieldHP];
 const kinds = (a, b) => matchStep(a, b).effects.map((e) => e.kind);
@@ -106,6 +109,15 @@ test("each weapon against a shielded flag carrier, and its preview", () => {
     seen[weapon] = [...state(b), b.stun, b.flag, kinds(s, after).join()];
     const row = actionEffects(s, seat(s, "A1"), { use: [at] }).use.results?.[0];
     if (weapon === "Mortar") continue;
+    assert.deepEqual(
+      [row.rolls, row.slips],
+      [
+        weapon === "Glizzy" ? { B1: [1, 3] } : undefined,
+        weapon === "Grease Gun" ? ["B1"] : undefined,
+      ],
+    );
+    // What a roll decides is not in the preview.
+    if (row.rolls) continue;
     assert.equal(row.hp?.B1 ?? 0, b.hp - 5, weapon);
     assert.equal(row.shield?.B1 ?? 0, b.shieldHP - 2, weapon);
     assert.equal(row.drops, undefined, weapon);
@@ -121,6 +133,11 @@ test("each weapon against a shielded flag carrier, and its preview", () => {
     Flamer: [5, 2, 1, 0, "A", "Flamer,block"],
     Mortar: [5, 2, 2, 0, "A", "Mortar"],
     Arc: [5, 0, 0, 0, "A", "Arc,block,pop"],
+    Treadfefer: [4, 0, 0, 0, "A", "Treadfefer,block,pop"],
+    // The shield takes the HP. The slip still moves the robot off the flag.
+    "Grease Gun": [5, 2, 1, 0, null, "Grease Gun,slip,block"],
+    Glizzy: [4, 0, 0, 0, "A", "Glizzy,block,pop"],
+    Powerfist: [1, 2, 2, 0, "A", "Powerfist"],
   });
 });
 

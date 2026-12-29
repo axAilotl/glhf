@@ -1,8 +1,17 @@
 import { floorOf, has } from "./board.js";
 import { presence } from "./modes/zones.js";
-import { cargoNames } from "./modes/scenarios.js";
+import { cargoNames, isRumble } from "./modes/scenarios.js";
 import { banker, loosened, parcelCalled, scored } from "./frame-facts.js";
+import { gearLine } from "./gear-lines.js";
+import { openZones } from "./modes/rumble.js";
 import { stillToAct } from "./objective-status.js";
+import {
+  areaNews,
+  areaReplies,
+  pressing,
+  rumbleKnockOut,
+} from "./rumble-booth.js";
+import { idleTurn, sideCalled } from "./side-facts.js";
 
 // Who brought the parcel in, and what the other team can still do about it in
 // this round.
@@ -69,8 +78,8 @@ export function boothLine(s, before) {
     !e ||
     s.selfSeat ||
     !before ||
-    e.timeout ||
-    e.note ||
+    idleTurn(s) ||
+    (e.note && !(isRumble(s.mode) && pressing(s))) ||
     s.comms?.some(
       (c) =>
         c.text &&
@@ -211,8 +220,10 @@ export function boothLine(s, before) {
             : " has the parcel. Next stop, dispatch."),
       "And my tracking page still says label created.",
     );
+  const rumble = isRumble(s.mode);
+  const area = rumble && areaNews(s, before);
   // At the bell the next courier up is back on its feet in the same step.
-  const down = knockOut(s, before);
+  const down = rumble ? rumbleKnockOut(s, before, area) : knockOut(s, before);
   if (down)
     return line(
       down,
@@ -222,6 +233,7 @@ export function boothLine(s, before) {
       "Put that one down as a long lunch.",
       "There goes the no claims bonus.",
     );
+  if (area) return line(area, ...areaReplies);
   for (const [i, a] of s.seats.entries()) {
     const old = before.seats[i];
     if (old.flag && !a.flag && s.flags[old.flag]?.dropRound === e.round)
@@ -242,20 +254,29 @@ export function boothLine(s, before) {
         "And that's why we don't eat at our desks.",
       );
   }
-  if (s.mode === "hill" || s.mode === "dom") {
-    for (const [i, zone] of before.board.zones.entries()) {
-      if (s.mode === "hill" && i !== before.zoneIndex) continue;
+  if (s.mode === "hill" || s.mode === "dom" || rumble) {
+    for (const i of openZones(before)) {
+      const zone = before.board.zones[i];
       const start = presence(before, zone),
         now = presence(s, zone);
       if (start === now) continue;
       if (now === "contested")
         return line(
-          [
-            "is contested. Neither team scores there.",
-            "is blocked. No points while both teams stand on it.",
-            "has a robot from each side. It pays nobody.",
-          ].map((rest) => zone.name + " " + rest),
-          "Two robots, one parking spot. I like our odds of a scene.",
+          (rumble
+            ? [
+                "is contested. Nobody scores there.",
+                "is blocked. No points for a shared spot.",
+                "has company. It pays nobody.",
+              ]
+            : [
+                "is contested. Neither team scores there.",
+                "is blocked. No points while both teams stand on it.",
+                "has a robot from each side. It pays nobody.",
+              ]
+          ).map((rest) => zone.name + " " + rest),
+          rumble
+            ? "One parking spot, and nobody brought a permit."
+            : "Two robots, one parking spot. I like our odds of a scene.",
           "Just like my parents at a four-way stop.",
           "That's a committee, Hal. Nothing gets done now.",
           "Nobody's leaving. I've seen office parties end like this.",
@@ -265,9 +286,9 @@ export function boothLine(s, before) {
           name +
             " cleared the tie at " +
             zone.name +
-            ". Team " +
-            now +
-            " has it alone.",
+            (now === actor.team && rumble
+              ? " and has it alone."
+              : `. ${sideCalled(s, now)} has it alone.`),
           "Nice to see someone enforce the occupancy limit.",
           "An exit interview, conducted at speed.",
         );
@@ -276,9 +297,9 @@ export function boothLine(s, before) {
           name +
             " takes the floor at " +
             zone.name +
-            ". Team " +
-            now +
-            " is alone on the point.",
+            (rumble
+              ? ", all alone."
+              : ". Team " + now + " is alone on the point."),
           "They've got the whole place. Watch them pick the wobbly chair.",
           "Home field advantage, available by the square foot.",
           "And no line for the bathroom, Hal.",
@@ -298,6 +319,8 @@ export function boothLine(s, before) {
       );
     }
   }
+  const gear = gearLine(s, before);
+  if (gear) return line(...gear);
   if (e.stop === "fall" && actor.hp < previous.hp)
     return line(
       name + " falls a floor and loses one HP.",

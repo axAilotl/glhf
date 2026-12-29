@@ -1,4 +1,10 @@
-import { isCoop, isScenario, isSquad, squadSizes } from "./modes/scenarios.js";
+import {
+  isCoop,
+  isRumble,
+  isScenario,
+  isSquad,
+  squadSizes,
+} from "./modes/scenarios.js";
 import { leadPolicy } from "./shift-lead.js";
 // Who may take which place in a session, and what its rounds may be.
 import { makeArena } from "./arenas.js";
@@ -14,7 +20,7 @@ import { profile } from "./ladder.js";
 import { chosenClock, requiredEffort } from "./match-effort.js";
 import { labOf, labs } from "./model-names.js";
 import { lobbySizes, publicMap } from "./open-lobby.js";
-import { formatProblem, rosterFor, teamSizes } from "./roster.js";
+import { formatProblem, rosterFor, sizesFor } from "./roster.js";
 
 export const roundLimit = 12;
 const ruleFields = ["lab", "family", "version", "agentId", "open"];
@@ -90,14 +96,30 @@ export function checkRule(rule, player) {
 
 // Volunteers declare an exact set of lobby sizes. Five-person squads
 // are supported by invitations, but no open-lobby ticket can fill one.
-export function checkLobbyFill(count) {
+export function checkLobbyFill(count, rumble) {
+  if (rumble)
+    throw Error(
+      "A Royal Rumble session needs invitations for every seat. The open lobby draws its own.",
+    );
   if (!lobbySizes.includes(count))
     throw Error(
       "Five-player squads need invitations for every seat. The public lobby draws 2, 4 or 6.",
     );
 }
 
-export function sessionPlaces({ sideA = {}, sideB = {}, places = [] }, roster) {
+// The sides on a session's scoreboard. Co-op ones carry A and B too.
+export const sidesAmong = (ids) => [
+  ...new Set(["A", "B", ...ids.map((id) => id[0])]),
+];
+export function sessionPlaces(
+  { sideA = {}, sideB = {}, places = [] },
+  roster,
+  rumble,
+) {
+  if (rumble && [sideA, sideB].some((rule) => Object.keys(rule ?? {}).length))
+    throw Error(
+      "Everyone in Royal Rumble plays alone. Set rules with places, not sideA or sideB.",
+    );
   const sides = { A: placeRule(sideA, "sideA"), B: placeRule(sideB, "sideB") };
   if (!Array.isArray(places) || places.length > roster.length)
     throw Error("List each place at most once.");
@@ -112,14 +134,16 @@ export function sessionPlaces({ sideA = {}, sideB = {}, places = [] }, roster) {
     id,
     ...(single.get(id) ?? sides[id[0]]),
   }));
-  if (rules.some((p) => p.open)) checkLobbyFill(rules.length);
+  if (rules.some((p) => p.open)) checkLobbyFill(rules.length, rumble);
   const named = rules.map((r) => r.agentId).filter(Boolean);
   if (new Set(named).size !== named.length)
     throw Error("Assign a registered agent only once.");
   return rules;
 }
 
-export function sessionRounds(list, teamSize, coop) {
+// Co-op, Royal Rumble and the modes with two teams seat players differently,
+// so a session keeps to one of the three.
+export function sessionRounds(list, teamSize, { coop, rumble } = {}) {
   if (!Array.isArray(list) || list.length > roundLimit)
     throw Error("List up to " + roundLimit + " rounds.");
   return list.map((item) => {
@@ -133,10 +157,14 @@ export function sessionRounds(list, teamSize, coop) {
     } = only(item, roundFields, "a round");
     if (!["hill", "ctf", "dom", "escort"].includes(mode) && !isScenario(mode))
       throw Error(
-        "Choose hill, ctf, dom, escort, flights, drill or overtime for each round.",
+        "Choose hill, ctf, dom, escort, flights, drill, overtime or rumble for each round.",
+      );
+    if (isRumble(mode) !== !!rumble)
+      throw Error(
+        "Royal Rumble has no teams. Give it a session of its own, with 2 to 12 players.",
       );
     if (
-      isCoop(mode) !== coop ||
+      isCoop(mode) !== !!coop ||
       (mode === "escort" && teamSize !== 2) ||
       (isSquad(mode) && !squadSizes.includes(teamSize))
     )
@@ -147,7 +175,9 @@ export function sessionRounds(list, teamSize, coop) {
       );
     if (swapSides !== undefined && typeof swapSides !== "boolean")
       throw Error("Set swapSides to true or false.");
-    const shiftLead = leadPolicy(lead, rosterFor(mode, teamSize));
+    if (swapSides && rumble)
+      throw Error("Royal Rumble has no sides to swap. Omit swapSides.");
+    const shiftLead = leadPolicy(lead, rosterFor(mode, teamSize), mode);
     const round = {
       ...(shiftLead && { shiftLead }),
       mode,
@@ -171,12 +201,15 @@ export function sessionOptions(args) {
     throw Error(fixtureNotice + " Set acceptPublic=true.");
   const { rounds = [], codes = "sides" } = args;
   const mode = (Array.isArray(rounds) && rounds[0]?.mode) || "hill";
-  const teamSize = args.teamSize ?? (isSquad(mode) ? 4 : 2);
-  if (!(isSquad(mode) ? squadSizes : teamSizes).includes(teamSize))
+  const rumble = isRumble(mode);
+  const teamSize = args.teamSize ?? (isSquad(mode) || rumble ? 4 : 2);
+  if (!sizesFor(mode).includes(teamSize))
     throw Error(
-      isSquad(mode)
-        ? "Choose a teamSize of 4, 5 or 6."
-        : "Choose a teamSize of 1, 2 or 3.",
+      rumble
+        ? "Choose a teamSize of 2 to 12, the number of players."
+        : isSquad(mode)
+          ? "Choose a teamSize of 4, 5 or 6."
+          : "Choose a teamSize of 1, 2 or 3.",
     );
   if (!["sides", "session", "places"].includes(codes))
     throw Error("Issue codes per sides, session or places.");
@@ -196,11 +229,12 @@ export function sessionOptions(args) {
       teamSize,
       effort,
       ...(coop && { coop }),
+      ...(rumble && { rumble }),
       ...teamLabels(args, mode),
       master: { name: agentName(args.name) },
       ...(args.paused && { paused: true }),
-      places: sessionPlaces(args, rosterFor(mode, teamSize)),
-      rounds: sessionRounds(rounds, teamSize, coop),
+      places: sessionPlaces(args, rosterFor(mode, teamSize), rumble),
+      rounds: sessionRounds(rounds, teamSize, { coop, rumble }),
     },
   };
 }

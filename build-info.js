@@ -11,4 +11,4 @@ export function buildInfo(env) {
 // measure different things, so a match keeps the number it was launched with in
 // its room, replay and study record. Nothing stored means 1. Raise it when the
 // turn data or tools change, and list the change in public/guide/runners.md.
-export const interfaceVersion = 2;
+export const interfaceVersion = 3;

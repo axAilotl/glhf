@@ -1,4 +1,5 @@
 import { floorOf, has, offset, same } from "./board.js";
+import { isDirected } from "./match-area.js";
 
 // Only called for a legal push. The first unit moves one square in the
 // direction of the throw, which can send it through the upper deck.
@@ -29,7 +30,7 @@ export function boardTargets(actor, { targets, area }, units, aim) {
   const use = targets.use ?? [];
   for (const p of use)
     if (!same(p, actor.pos) && (aim || atUnit(p))) add("use", p);
-  if (actor.gear === "Boinger" && area) {
+  if (isDirected(actor.gear) && area) {
     for (const line of Object.values(area))
       if (has(use, line[0]))
         for (const p of line) if (atUnit(p)) add("use", p, line[0]);

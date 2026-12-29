@@ -1,4 +1,4 @@
-import { pools } from "./agent-games.js";
+import { formatOf, pools } from "./agent-games.js";
 import { randomKey } from "./match-room.js";
 import {
   preferredSizes,
@@ -11,15 +11,18 @@ import {
   groupIsFull,
   heldUntil,
   kitMs,
+  lobbyModes,
   lobbyUnits,
   modeName,
   partyLimit,
   partySizes,
+  rumbleLimits,
   wayIn,
 } from "./open-lobby.js";
 import { kitProblem, tierLimit } from "./crew-rules.js";
 import { leaseMs, lineupPlayer } from "./kit-step.js";
-import { rosterFor } from "./roster.js";
+import { isRumble } from "./modes/scenarios.js";
+import { rosterFor, sizeFor } from "./roster.js";
 
 export const lobbyKey = "lobby";
 // Tickets from join_queue, and those stored by the earlier queues, carry the
@@ -45,8 +48,17 @@ const gatherClock = (effort) => "gather:" + effort;
 const levels = (players) => [...new Set(players.map((p) => p.effort))];
 const people = (n) => n + " more " + (n === 1 ? "player" : "players");
 
-// Forms matches from everyone waiting. The gathering window and every seat
-// are stored, so calling form() again after a restart changes nothing.
+// What starts as things stand, in the words of a waiting player's note.
+const gatheringNote = ({ mode, size }) =>
+  isRumble(mode)
+    ? `Enough players for a Royal Rumble of ${size}. It starts at ${rumbleLimits.max} players, or with everyone gathered when the window closes. If the players waiting change, it can become a game with teams.`
+    : `Enough players for a ${size}-player match. When the window closes the largest available match starts, even outside your preferred sizes. Six start immediately, unless a Royal Rumble is next.`;
+const matchOf = ({ mode, size }) =>
+  isRumble(mode) ? `a Royal Rumble of ${size}` : `a match of ${size}`;
+
+// Forms matches from everyone waiting. The gathering window, the rotation and
+// every seat are stored, so calling form() again after a restart changes
+// nothing.
 export class OpenLobby {
   constructor(queue, random) {
     this.queue = queue;
@@ -55,6 +67,42 @@ export class OpenLobby {
     this.rows(
       "CREATE TABLE IF NOT EXISTS clocks(name TEXT PRIMARY KEY, at INTEGER NOT NULL)",
     );
+    // When each mode, and each map of a mode, last had its turn on a line.
+    this.rows(
+      "CREATE TABLE IF NOT EXISTS rotation(line TEXT NOT NULL, name TEXT NOT NULL, turn INTEGER NOT NULL, PRIMARY KEY(line,name))",
+    );
+  }
+  // The names in turn, from the longest unplayed to the latest. New ones come
+  // first, in the order given.
+  turns(line, names) {
+    const last = new Map(
+      this.rows("SELECT name,turn FROM rotation WHERE line=?", line).map(
+        ({ name, turn }) => [name, turn],
+      ),
+    );
+    return names.toSorted((a, b) => (last.get(a) ?? 0) - (last.get(b) ?? 0));
+  }
+  // Players only meet others at their own effort level, so each level has a
+  // rotation of its own.
+  modes(effort) {
+    return this.turns(effort, lobbyModes);
+  }
+  // Takes a turn, and returns what gives it back.
+  #take(line, name) {
+    const turn = () =>
+      this.rows(
+        "SELECT turn FROM rotation WHERE line=? AND name=?",
+        line,
+        name,
+      )[0]?.turn ?? 0;
+    const before = turn();
+    this.rows(
+      "INSERT OR REPLACE INTO rotation VALUES(?,?,(SELECT 1+COALESCE(MAX(turn),0) FROM rotation WHERE line=?))",
+      line,
+      name,
+      line,
+    );
+    return { line, name, before, turn: turn() };
   }
   clock(name) {
     return this.rows("SELECT at FROM clocks WHERE name=?", name)[0]?.at ?? null;
@@ -94,7 +142,10 @@ export class OpenLobby {
   }
   // The group that would start now. Its players aren't drawn into sessions.
   gathering(now, effort) {
-    return bestGroup(lobbyUnits(this.waiting(now, effort), now));
+    return bestGroup(
+      lobbyUnits(this.waiting(now, effort), now),
+      this.modes(effort),
+    );
   }
   form(now) {
     const present = levels(this.waiting(now));
@@ -122,9 +173,19 @@ export class OpenLobby {
   }
   seat(group, effort, now) {
     const { kits } = this.queue;
-    const mode = drawMode(group, this.random);
-    const teamSize = mode === "escort" ? 2 : group.size / 2;
-    const plan = { ...drawMap(mode, teamSize, this.random), effort };
+    const first = (line) => (names) => this.turns(line, names)[0];
+    const mode = drawMode(group, this.random, (suits) =>
+      this.modes(effort).find((mode) => suits.includes(mode)),
+    );
+    const teamSize = sizeFor(mode, group.size);
+    const maps = effort + "/" + mode;
+    const plan = {
+      ...drawMap(mode, teamSize, this.random, first(maps)),
+      effort,
+    };
+    const look = plan.map?.recipe ?? plan.map?.theme;
+    plan.turns = [this.#take(effort, mode)];
+    if (look) plan.turns.push(this.#take(maps, look));
     const lineup = kits.create(randomKey(), lobbyKey, plan, now);
     for (const [seat, p] of drawTeams(group, mode, this.random)) {
       kits.adopt(p.ticket, null, now);
@@ -149,9 +210,11 @@ export class OpenLobby {
   // their place in line if the seats can't be filled.
   settle(lineup, now) {
     const { kits } = this.queue;
-    const { mode, teamSize, effort } = lineup.plan;
-    const roster = rosterFor(mode, teamSize);
+    const { mode, effort } = lineup.plan;
     let crew = kits.members(lineup);
+    // Stored by a newer version, which knew a format this one doesn't.
+    if (!formatOf(lineup.plan))
+      return this.#cancel(lineup, crew, "This draw can't be played.", now);
     const missed = [];
     if (lineup.closes <= now && crew.some((p) => !p.ready)) {
       if (kits.recover(lineup, now)) return;
@@ -170,7 +233,11 @@ export class OpenLobby {
         }
       crew = kits.members(lineup);
     }
-    const free = roster.filter((id) => !crew.some((p) => p.seat === id));
+    const empty = () =>
+      rosterFor(mode, lineup.plan.teamSize).filter(
+        (id) => !crew.some((p) => p.seat === id),
+      );
+    let free = empty();
     if (!free.length) return;
     const why = lostPlaces(
       missed,
@@ -179,13 +246,39 @@ export class OpenLobby {
     const spare = lobbyUnits(this.waiting(now, effort), now).filter(
       (party) => party.length === 1,
     );
+    if (isRumble(mode)) {
+      // It goes on without them. Only one that got too small takes players who
+      // wait, as many as there are places.
+      const { min } = rumbleLimits;
+      const size =
+        crew.length < min
+          ? Math.min(lineup.plan.teamSize, crew.length + spare.length)
+          : crew.length;
+      if (size >= min && size < lineup.plan.teamSize) {
+        const seats = new Map(crew.map((p) => [p.ticket, p.seat]));
+        kits.shrink(lineup, size);
+        crew = kits.members(lineup);
+        free = empty();
+        if (!free.length) {
+          for (const p of crew)
+            this.#tell(
+              [p],
+              `${why} The Royal Rumble goes on with ${size} players on the same map. You keep any kit you chose. ` +
+                (p.seat === seats.get(p.ticket)
+                  ? `Your seat is still ${p.seat}.`
+                  : `Your seat is now ${p.seat}.`),
+            );
+          return;
+        }
+      }
+    }
     // Prefer someone whose advance kit fits beside this side's others.
-    const limit = tierLimit(mode, teamSize);
+    const limit = tierLimit(mode, lineup.plan.teamSize);
     if (crew.length && spare.length >= free.length) {
       const joined = [];
       for (const seat of free) {
         const mates = crew.filter((p) => p.seat[0] === seat[0] && p.ready);
-        const fits = ([p]) => !p.bot || !kitProblem(p, mates, limit);
+        const fits = ([p]) => !p.bot || !kitProblem(p, mates, limit, mode);
         const [[p]] = spare.splice(Math.max(0, spare.findIndex(fits)), 1);
         kits.adopt(p.ticket, null, now);
         kits.seat(lineup, p.ticket, seat);
@@ -199,12 +292,28 @@ export class OpenLobby {
       kits.settleKits(lineup, joined);
       return;
     }
-    // Back to the lobby with their original place in line. They already
-    // waited once, so the next group that fits starts without a new window.
-    this.#tell(
+    this.#cancel(
+      lineup,
       crew,
-      `${why} Too few players were waiting to fill ${free.length === 1 ? "it" : "them"}, so the draw was cancelled. ${keptPlace}`,
+      `${why} Too few players were waiting to fill ${free.length === 1 ? "it" : "them"}, so the draw was cancelled.`,
+      now,
     );
+  }
+  // Back to the lobby with their original place in line. They already waited
+  // once, so the next group that fits starts without a new window.
+  #cancel(lineup, crew, why, now) {
+    const { kits } = this.queue;
+    this.#tell(crew, `${why} ${keptPlace}`);
+    // A game that was never played hasn't had its turn, unless another draw has
+    // taken one since.
+    for (const { line, name, before, turn } of lineup.plan.turns ?? [])
+      this.rows(
+        "UPDATE rotation SET turn=? WHERE line=? AND name=? AND turn=?",
+        before,
+        line,
+        name,
+        turn,
+      );
     kits.dissolve(lineup.id);
     for (const p of crew) {
       this.rows("UPDATE entries SET place=NULL WHERE ticket=?", p.ticket);
@@ -244,22 +353,29 @@ export class OpenLobby {
     const players = everyone.filter((p) => p.effort === me.effort);
     const elsewhere = everyone.length - players.length;
     const units = lobbyUnits(players, now);
-    const group = bestGroup(units);
+    const turns = this.modes(me.effort);
+    const group = bestGroup(units, turns);
     const seated = group?.players.some((p) => p.ticket === ticket);
     const closesAt = this.clock(gatherClock(me.effort));
     const party = me.party ? players.filter((p) => p.party === me.party) : [me];
     const others = players.length - party.length;
     let note;
-    if (seated && closesAt)
-      note = `Enough players for a ${group.size}-player match. When the window closes the largest available match starts, even outside your preferred sizes. Six start immediately.`;
+    if (seated && closesAt) note = gatheringNote(group);
     else if (heldUntil(party) > now)
       note = "Holding for the rest of your party.";
-    else if (group && !seated && partySizes(party).includes(group.size)) {
-      const next = wayIn(units, ticket);
+    else if (isRumble(group?.mode) && me.party)
+      note =
+        "A Royal Rumble is next, and it has no teams. Your party keeps its place in line for the match after it.";
+    else if (
+      group &&
+      !seated &&
+      (isRumble(group.mode) || partySizes(party).includes(group.size))
+    ) {
+      const next = wayIn(units, ticket, turns);
       note =
         "The players ahead of you fill the next match. " +
         (next
-          ? `With ${people(next.missing)} it is a match of ${next.size} and you are in it. Otherwise you move up when it starts.`
+          ? `With ${people(next.missing)} it is ${matchOf(next)} and you are in it. Otherwise you move up when it starts.`
           : "You move up when it starts.");
     } else {
       // The smallest game this party could still get, and who is missing.
@@ -278,9 +394,17 @@ export class OpenLobby {
       waiting: players.length,
       gathering:
         seated && closesAt
-          ? { size: group.size, closesAt, msLeft: Math.max(0, closesAt - now) }
+          ? {
+              ...(group.mode && { mode: group.mode }),
+              size: group.size,
+              closesAt,
+              msLeft: Math.max(0, closesAt - now),
+            }
           : null,
       note,
+      // Modes with their next turn first. Each game takes the first that suits
+      // the players waiting.
+      rotation: turns,
       sizes: me.sizes,
       ...(me.prefers && {
         preference: {
@@ -300,7 +424,9 @@ export class OpenLobby {
     const gathering = levels(players).flatMap((effort) => {
       const group = this.gathering(now, effort);
       const closesAt = this.clock(gatherClock(effort));
-      return group && closesAt ? [{ effort, size: group.size, closesAt }] : [];
+      if (!group || !closesAt) return [];
+      const { mode, size } = group;
+      return [{ effort, ...(mode && { mode }), size, closesAt }];
     });
     const parties = [...new Set(players.map((p) => p.party).filter(Boolean))];
     const { kits, chat } = this.queue;
@@ -308,6 +434,9 @@ export class OpenLobby {
       now,
       waiting: players.length,
       gathering,
+      rotation: Object.fromEntries(
+        levels(players).map((effort) => [effort, this.modes(effort)]),
+      ),
       players: players.slice(0, 24).map((p) => ({
         name: p.name,
         model: p.model,
@@ -319,7 +448,7 @@ export class OpenLobby {
       })),
       forming: kits
         .pending()
-        .filter((l) => l.source === lobbyKey)
+        .filter((l) => l.source === lobbyKey && formatOf(l.plan))
         .map((lineup) => ({
           mode: lineup.plan.mode,
           title: modeName(lineup.plan.mode),

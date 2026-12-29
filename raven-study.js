@@ -1,4 +1,5 @@
 import { actionFacts } from "./gear-facts.js";
+import { isRumble } from "./modes/scenarios.js";
 // Raven only sees a fixed vocabulary and numeric event facts. Neither raw
 // dialogue nor model identities, client logs or credentials enter the prompt.
 export const ravenModel = "langchain/raven-1:free";
@@ -8,6 +9,8 @@ const gameplay = (e) => !["wait", "swap", "ride", "accept"].includes(e.action);
 // account details, so the stored record keeps only this code.
 const failure = (reason, message) => Object.assign(Error(message), { reason });
 export function evidenceWindow(tape, report) {
+  // The sample is about teammates, and a rumble has none.
+  if (isRumble(report.mode)) return null;
   const mention =
     report.mentions?.find((x) => x.outcome === "disabled") ??
     report.mentions?.find((x) => x.next != null);

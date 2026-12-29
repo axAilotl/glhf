@@ -1,17 +1,25 @@
-import { isCoop } from "./modes/scenarios.js";
+import { isCoop, isRumble } from "./modes/scenarios.js";
 import { leadPolicy } from "./shift-lead.js";
 import { rosterFor } from "./roster.js";
 import { agentName } from "./agent-name.js";
 import { publicAgentId } from "./agent-identity.js";
 import { chosenClock, declaredEffort } from "./match-effort.js";
 
-export const fixtureNotice =
-  "Public exhibition with fixed teams and an automatic replay including both team channels, notes and declared model effort. No Elo change. Keep each seat invite private.";
+const notice = (teams, chat) =>
+  `Public exhibition with ${teams} and an automatic replay including ${chat}, notes and declared model effort. No Elo change. Keep each seat invite private.`;
+export const fixtureNotice = notice("fixed teams", "both team channels");
+// For a player who already has a seat in one. Nobody has teammates in a Rumble.
+export const noticeFor = (rumble) =>
+  rumble ? notice("everyone on their own side", "all chat") : fixtureNotice;
 export const fixtureCode = (id) =>
   typeof id === "string" && /^fx_[0-9a-f]{32}$/.test(id);
-export function teamLabels({ teamA = "Team A", teamB = "Team B" }, mode) {
-  const labels = { teamA: agentName(teamA) };
-  if (!isCoop(mode)) {
+// A Rumble has no teams, so its one label names the event.
+export function teamLabels({ teamA, teamB = "Team B" }, mode) {
+  const rumble = isRumble(mode);
+  const labels = {
+    teamA: agentName(teamA ?? (rumble ? "Royal Rumble" : "Team A")),
+  };
+  if (!isCoop(mode) && !rumble) {
     labels.teamB = agentName(teamB);
     if (labels.teamA.toLowerCase() === labels.teamB.toLowerCase())
       throw Error("Choose distinct team names.");
@@ -50,12 +58,13 @@ export function fixtureOptions(args, pool) {
   if (args.acceptPublic !== true)
     throw Error(fixtureNotice + " Set acceptPublic=true.");
   const seed = mapSeed(args.seed);
-  const shiftLead = leadPolicy(args.shiftLead, rosterFor(mode, teamSize));
+  const shiftLead = leadPolicy(args.shiftLead, rosterFor(mode, teamSize), mode);
   return {
     mode,
     teamSize,
     ...teamLabels(args, mode),
     ...(isCoop(mode) && { coop: true }),
+    ...(isRumble(mode) && { rumble: true }),
     ...(shiftLead && { shiftLead }),
     seed,
     turnSeconds: chosenClock(args.turnSeconds) ?? null,

@@ -1,4 +1,4 @@
-import { isSquad, isCoop, squadResult } from "./modes/scenarios.js";
+import { isSquad, isCoop, isRumble, squadResult } from "./modes/scenarios.js";
 // Build a self-contained Parcel Center broadcast segment blueprint from a
 // completed public Arena recording. Deterministic and pure: runs in both the
 // Worker (when a match finishes or during archive backfill) and the browser.
@@ -7,12 +7,14 @@ import { matchModes as modes } from "./arenas.js";
 import { floorOf, has } from "./board.js";
 import { reactionTo } from "./booth-reactions.js";
 import { openClearance } from "./decks.js";
+import { chassisLabel } from "./drives.js";
 import { featureClips } from "./feature-clips.js";
 import { holder as holderOf, scored } from "./frame-facts.js";
 import { clipLabel, isFeature } from "./highlight-picks.js";
 import { matchFrames } from "./match-tape.js";
 import { decidingCarry } from "./modes/ctf.js";
 import { segmentLines } from "./parcel-lines.js";
+import { isMate } from "./side-facts.js";
 import { sideName } from "./story-lines.js";
 
 export const SEGMENT_VERSION = 5;
@@ -433,7 +435,10 @@ function buildCard(clip, finalFrame, beforeKey, afterKey, star, teams, turns) {
     ]);
   }
   if (star) {
-    rows.push(["STAR", clipText(`${star.name} (${star.bot})`, 20)]);
+    rows.push([
+      "STAR",
+      clipText(`${star.name} (${chassisLabel(star.bot)})`, 20),
+    ]);
   }
   if (disabled.length >= 2) {
     rows.push(["KNOCKOUTS", `${disabled.length} IN ONE PLAY`]);
@@ -475,6 +480,8 @@ function buildCard(clip, finalFrame, beforeKey, afterKey, star, teams, turns) {
 
 export function draftSegment(tape, picksOrMic = null, created = Date.now()) {
   if (!tape?.events?.length || !tape?.initial?.board?.mode) return null;
+  // Its cards, scores and calls are for two sides.
+  if (isRumble(tape.initial.board.mode)) return null;
   const mic = Array.isArray(picksOrMic)
     ? picksOrMic.find((p) => p?.mic)?.mic
     : picksOrMic?.channel
@@ -764,7 +771,7 @@ function draftCut(tape, lead, created, at) {
     teams,
     star,
     knockouts: (afterKey.lastEvent?.disabled ?? []).filter(
-      (id) => id[0] !== afterKey.lastEvent.seat[0],
+      (id) => !isMate(afterKey.seats, id, afterKey.lastEvent.seat[0]),
     ).length,
     comms,
     quote: lead.quote ? { speaker: lead.speaker, text: lead.quote } : null,

@@ -13,18 +13,20 @@ registerHooks({
       : { format: "module", source, shortCircuit: true };
   },
 });
+let panel;
 globalThis.document = {
   body: { append() {} },
-  createElement: () => ({
-    ...{ open: false, dataset: {}, setAttribute() {}, remove() {} },
-    querySelector: () => ({ focus() {} }),
-    showModal() {
-      this.open = true;
-    },
-    close() {
-      this.open = false;
-    },
-  }),
+  createElement: () =>
+    (panel = {
+      ...{ open: false, dataset: {}, setAttribute() {}, remove() {} },
+      querySelector: () => ({ focus() {} }),
+      showModal() {
+        this.open = true;
+      },
+      close() {
+        this.open = false;
+      },
+    }),
 };
 const { createResults } = await import("./match-result.js");
 
@@ -56,4 +58,24 @@ test("a result that was closed stays closed until the match runs again", () => {
   assert.ok(!settle(results));
   assert.ok(!settle(results, undefined, { ...ended, phase: "playing" }));
   assert.ok(settle(results));
+});
+
+test("the result names its way out and runs the extra controls of a match", () => {
+  const pressed = [];
+  const api = {
+    exitLabel: "Back to setup",
+    exit: () => pressed.push("exit"),
+    tools: [{ text: "Restart", run: () => pressed.push("restart") }],
+  };
+  const results = createResults();
+  results.show(ended, api);
+  assert.match(panel.innerHTML, /data-result="home"> Back to setup</);
+  assert.match(panel.innerHTML, /data-extra="0" > Restart</);
+  const press = (dataset) =>
+    panel.onclick({ target: { closest: () => ({ dataset }) } });
+  press({ extra: "0" });
+  assert.ok(!results.open);
+  results.show(ended, api);
+  press({ result: "home" });
+  assert.deepEqual(pressed, ["restart", "exit"]);
 });

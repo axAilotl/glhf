@@ -7,9 +7,19 @@ import { contactShade, floorSurface } from "./floor-surface.js";
 import { themes } from "./themes.js";
 import { teams } from "./livery.js";
 import { returnMarks } from "./match-return.js";
+import { closing, insideArea } from "./modes/rumble.js";
+import { isRumble } from "./modes/scenarios.js";
 import { pickup, worker, picketer, carton, breakable } from "./pieces.js";
 import { barStates, courierVitals } from "./unit-vitals.js";
-import { blastLayer, carriedPiece, hologram, sauce } from "./gadget-layers.js";
+import {
+  blastLayer,
+  carriedPiece,
+  grease,
+  guardRing,
+  hologram,
+  sauce,
+} from "./gadget-layers.js";
+import { greaseTiles } from "./blast.js";
 import { buildOf, slimeCoat } from "./gadget-models.js";
 import { slimed } from "./slime-coat.js";
 import { cliff, connector, clearance, directions } from "./decks.js";
@@ -216,13 +226,55 @@ export function terrainLayer(b, deck, drop = 0) {
     g,
     b.walls.filter((p) => floorOf(p) === deck),
   );
-  for (const [team, pads] of Object.entries(b.pads))
-    for (const p of pads)
+  // A rumble board has more of these than there are robots, so there they wait
+  // for the seats in `piecesLayer`.
+  if (!isRumble(b.mode)) homePads(g, b, deck, Object.keys(b.pads));
+  return g;
+}
+function homePads(g, b, deck, sides) {
+  for (const team of sides)
+    for (const p of b.pads[team])
       if (floorOf(p) === deck) {
         cyl(tileGroup(g, p), teams[team], 0, 0.015, 0, 0.405, 0.023, "y", 8);
         cyl(tileGroup(g, p), ink, 0, 0.024, 0, 0.315, 0.025, "y", 8);
       }
-  return g;
+}
+// The closing area of a rumble. Ground that is closed is dark with red bars,
+// and a red rail runs around what is left. Ground that closes next keeps its
+// own floor under yellow bars, inside a yellow rail.
+const shut = { plate: 0x3a2430, bar: 0xe0243c, rail: 0xff2f45, width: 0.13 },
+  soon = { bar: 0xffb300, rail: 0xffc71f, width: 0.08 };
+function areaLayer(g, s, deck) {
+  const { board: b, round } = s;
+  const next = closing(s);
+  const holes = stamp(b.voids);
+  const open = (p) => insideArea(b, round, p);
+  const stays = (p) => !next || insideArea(b, next.start, p);
+  for (let x = 0; x < b.width; x++)
+    for (let y = 0; y < b.height; y++) {
+      const p = atFloor([x, y], deck);
+      if (holes.has(String(p)) || (open(p) && stays(p))) continue;
+      const tile = tileGroup(g, p);
+      const { plate, bar, rail, width } = open(p) ? soon : shut;
+      if (plate) box(tile, plate, 0, 0.018, 0, 1, 0.024, 1);
+      box(tile, bar, 0, 0.026, 0, width, 0.024, 1.12).rotation.y = Math.PI / 4;
+      const inner = open(p) ? stays : open;
+      for (const [dx, dy] of directions) {
+        const [u, v] = [x + dx, y + dy];
+        if (u < 0 || v < 0 || u >= b.width || v >= b.height) continue;
+        if (inner(atFloor([u, v], deck)))
+          box(
+            tile,
+            rail,
+            dx * 0.46,
+            0.05,
+            dy * 0.46,
+            dx ? 0.1 : 1,
+            0.1,
+            dy ? 0.1 : 1,
+          );
+      }
+    }
 }
 function objectiveModel(t, pin) {
   const teal = 0x30f5cf,
@@ -341,7 +393,14 @@ export function cratesLayer(s, deck) {
 export function piecesLayer(s, deck, pins) {
   const g = new Group();
   const visible = (p) => p && floorOf(p) === deck;
-  for (const mark of returnMarks(s))
+  let marks = returnMarks(s);
+  if (isRumble(s.mode)) {
+    areaLayer(g, s, deck);
+    const playing = s.seats.filter((a) => !a.out).map((a) => a.team);
+    homePads(g, s.board, deck, playing);
+    marks = marks.filter(({ team }) => playing.includes(team));
+  }
+  for (const mark of marks)
     if (visible(mark.at)) returnPad(tileGroup(g, mark.at), mark);
   for (const pin of pins.filter((p) => visible(p.at))) {
     if (pin.kind === "parcel" || pin.kind === "flag") {
@@ -365,6 +424,7 @@ export function piecesLayer(s, deck, pins) {
     );
   for (const { at, remaining } of s.fires)
     if (visible(at)) sauce(tileGroup(g, at), busy(at), remaining);
+  for (const p of greaseTiles(s)) if (visible(p)) grease(tileGroup(g, p));
   const due = s.marks.filter((m) => visible(m.at));
   blastLayer(s.board, due, (p) => tileGroup(g, p), busy);
   return g;
@@ -413,12 +473,18 @@ export function patrolModel(parent, unit, s, states) {
     ...(slimed(s, unit) ? coated(body, person.children[0]) : {}),
   };
 }
-// Face the way it last walked. Nobody has walked yet at the opening.
-function headingOf({ pos, trail, team }) {
+// Face the way it last walked. Nobody has walked yet at the opening, where two
+// teams face each other and the robots of a rumble face the middle.
+function headingOf({ pos, trail, team }, { board, mode }) {
   const last = trail?.at(-1);
   const dx = last && pos ? pos[0] - last[0] : 0,
     dy = last && pos ? pos[1] - last[1] : 0;
   if (dx || dy) return Math.atan2(dx, dy);
+  if (pos && isRumble(mode))
+    return Math.atan2(
+      (board.width - 1) / 2 - pos[0],
+      (board.height - 1) / 2 - pos[1],
+    );
   return team === "A" ? Math.PI / 2 : -Math.PI / 2;
 }
 // `states` are the health and shield it goes through during the play on
@@ -428,19 +494,21 @@ export function courierModel(parent, a, s, states = [{ ...a, at: -Infinity }]) {
   const body = group(parent),
     rig = group(body);
   if (a.cover) carton(rig, 0, 0.1, 0, 0.8);
-  const model = a.cover ? null : robot(rig, a.bot, a.gear, a.team);
+  const stowed = a.gear === a.weapon ? a.utility : a.weapon;
+  const model = a.cover ? null : robot(rig, a.bot, a.gear, a.team, stowed);
   if (model) {
     model.scale.setScalar(0.35);
     model.position.y = 0.02;
     // Turn first, so leaning and swaying follow the way it faces.
     model.rotation.order = "YXZ";
-    model.rotation.y = headingOf(a);
+    model.rotation.y = headingOf(a, s);
   }
   const cargoSeat = a.carry
     ? carriedPiece(rig, { ...a.carry, unit: a.carry })
     : null;
   const held = a.parcel || a.flag ? group(rig, -0.31, 0.79, 0) : null;
   if (held) cargo(held, a.flag);
+  if (a.guard && a.hp) guardRing(group(body));
   const slime = a.stun && a.hp ? coated(rig, model ?? rig) : {};
   // A wreck stays on the board only in Last Bus.
   if (!a.hp && model) model.scale.y *= 0.26;

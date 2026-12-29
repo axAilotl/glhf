@@ -13,6 +13,7 @@ import {
   beforePatrol,
   afterPatrol,
   burn,
+  slick,
   rememberMove,
 } from "./gadgets.js";
 import {
@@ -51,6 +52,8 @@ import {
 import { throwTargets } from "./units.js";
 import { isTheme } from "./themes.js";
 import { interact } from "./interactions.js";
+import { noDice } from "./dice.js";
+import { chassisOf, isCustom } from "./drives.js";
 import { mobility, walk, special } from "./mobility.js";
 export { same, distance } from "./board.js";
 export const dirs = {
@@ -103,6 +106,7 @@ export function setup(config = {}) {
     level: [1, 2, 3],
   }))
     if (values.includes(config[k])) c[k] = config[k];
+  if (isCustom(config.bot)) c.bot = config.bot;
   if (config.agentName != null) c.agentName = agentName(config.agentName);
   c.sprintEnabled = config.sprintEnabled === true && c.goal !== "Rush";
   if (!config.weapon && weapons.includes(config.gear)) c.weapon = config.gear;
@@ -142,6 +146,9 @@ export function setup(config = {}) {
     ...stats(c.bot, c.level, c.goal === "Rush"),
   };
 }
+// A weapon with a warm-up of 2 fires in round 2 at the earliest. One without is
+// ready at once.
+const warming = (weapon) => (kitStats[weapon].warmup ?? 1) - 1;
 export function launch(config, legacy = false, restoredMoves) {
   // Earlier command logs used one combined turn and different movement stats.
   // Only restoreRun opts in. New games never accept rules from a loadout.
@@ -180,16 +187,16 @@ export function launch(config, legacy = false, restoredMoves) {
     limit: s.goal === "Rush" ? rounds + 6 : Math.max(30, rounds * 2 + 10),
     ammo: s.maxAmmo,
     ammoPacks: s.maxAmmo ? [...s.ammoAt] : [],
-    cooldowns: { [s.weapon]: 0, [s.utility]: 0 },
+    cooldowns: { [s.weapon]: warming(s.weapon), [s.utility]: 0 },
     visitors: s.spawns.slice(0, s.count),
     integrity: s.maxHP,
     specialCooldown: 0,
-    resetReady: s.bot === "Reboot",
+    resetReady: chassisOf(s.bot).special === "special",
     jetCharges: s.utility === "Jetpack" ? 3 : 0,
     cover: 0,
     boxes: 0,
     shield: 0,
-    cooldown: 0,
+    cooldown: s.gear === s.weapon ? warming(s.weapon) : 0,
     suspicion: 0,
     alarms: 0,
     used: 0,
@@ -267,12 +274,12 @@ function checkSight(s, loud) {
   }
   if (exposed) s.seenThisRound = true;
 }
-function finishRound(s, action, director, onPatrol) {
+function finishRound(s, action, director, onPatrol, roll) {
   s.pendingThreat = null;
   const split = s.turnRules === 2;
   let impact = split ? null : resolveShove(s);
-  beforePatrol(s);
-  if (impact && s.integrity > 0) collect(s, true);
+  const slid = beforePatrol(s, roll);
+  if ((impact || slid) && s.integrity > 0) collect(s, true);
   if (s.integrity <= 0) {
     s.phase = "lost";
     return "Robot disabled. Shift over.";
@@ -303,12 +310,13 @@ function finishRound(s, action, director, onPatrol) {
     if (s.impact && s.integrity > 0) collect(s, true);
   }
   const prevCount = s.visitors.length;
-  afterPatrol(s);
+  if (afterPatrol(s, roll)) collect(s, true);
   if (
     prevCount !== s.visitors.length ||
     s.drones?.length ||
     s.double ||
-    s.fires.length
+    s.fires.length ||
+    s.grease
   )
     refresh(s);
 
@@ -328,6 +336,17 @@ function finishRound(s, action, director, onPatrol) {
   s.pendingBoost = 0;
   return impact;
 }
+// A slip that went nowhere is only a loss of HP.
+function slipText({ slips }) {
+  const moved = slips.filter(({ path }) => path.length);
+  const me = moved.some(({ kind }) => kind === "robot");
+  const rest = moved.length - Number(me);
+  return (
+    `Grease hit ${slips.length}.` +
+    (me ? " You slipped." : "") +
+    (rest ? ` ${rest}${me ? " more" : ""} slipped.` : "")
+  );
+}
 // The only way to advance either a solo run or a shared run is one legal input.
 export function step(
   state,
@@ -336,6 +355,7 @@ export function step(
   director,
   onPatrol,
   allowSprint = false,
+  roll = noDice,
 ) {
   if (state.phase !== "playing" || !actions.includes(action))
     throw Error("Invalid action.");
@@ -351,7 +371,7 @@ export function step(
     throw Error("Invalid target.");
   const s = structuredClone(state);
   if (!s.fires) Object.assign(s, newEffects(s));
-  Object.assign(s, flashes());
+  Object.assign(s, flashes(s));
   if (s.double?.remaining === 0) s.double = null;
   if (action === "swap") {
     s.gear = s.gear === s.weapon ? s.utility : s.weapon;
@@ -402,12 +422,15 @@ export function step(
     msg = "Ended round early.";
   } else {
     msg =
-      action === "special" ? special(s, target) : interact(s, action, target);
+      action === "special"
+        ? special(s, target)
+        : interact(s, action, target, roll);
     if (s.jump) msg = collect(s, !split) || msg;
     s.cover = 0;
   }
   rememberMove(s, state.pos);
   burn(s);
+  if (slick(s, roll)) msg = [msg, collect(s)].filter(Boolean).join(" ");
   if (s.pendingThreat && same(s.pendingThreat.tile, s.pos))
     s.threat = s.pendingThreat;
   // Passing the unused part of the turn is not a second visit to a tile.
@@ -436,7 +459,7 @@ export function step(
       ? action === "wait" || (!s.movesLeft && !s.sprintLeft && !s.actionsLeft)
       : !moving || !s.movesLeft
   ) {
-    const response = finishRound(s, action, director, onPatrol);
+    const response = finishRound(s, action, director, onPatrol, roll);
     if (response) msg = response;
   } else {
     if (s.threat && !same(s.threat.tile, s.pos)) {
@@ -451,6 +474,7 @@ export function step(
       (s.workerEvents.some((e) => e.lost)
         ? "Worker lost."
         : "Worker in trouble!");
+  if (s.slips?.length) msg += " " + slipText(s);
   options(s);
   if (s.blasts.length) msg += " Impact at " + s.blasts[0] + ".";
   if (s.phase === "playing") chatter(s, state);

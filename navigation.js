@@ -35,8 +35,11 @@ const page = communityPlayer
     : Object.hasOwn(labels, section)
       ? section
       : "solo";
+// Practice is a part of Solo with its own list of recordings.
+const practice = section === "practice";
 const returnLabels = {
   ...labels,
+  practice: "Practice",
   daily: "Daily top five",
   clip: "Clip",
   recording: "Replay",
@@ -48,8 +51,10 @@ const source = daily
     ? clip
       ? "clip"
       : "recording"
-    : page;
-const game = page === "solo" || page === "multiplayer";
+    : practice
+      ? "practice"
+      : page;
+const game = !practice && (page === "solo" || page === "multiplayer");
 const pending = "glhf-next-page";
 const back = $("#nav-back");
 
@@ -124,7 +129,7 @@ if (game) {
     .setAttribute("aria-current", "page");
 } else if (page === "parcel-center") {
   $("#site-actions").replaceChildren($("#sound"));
-} else $("#site-actions").replaceChildren();
+} else if (!practice) $("#site-actions").replaceChildren();
 
 // Only protect an active game. Recordings and the gallery use ordinary links.
 export function keepGameOpen(on) {

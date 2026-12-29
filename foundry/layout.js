@@ -316,9 +316,9 @@ export function placeSupplies({ b, x, pick, pair, put, clear }) {
         pair(p).every(
           (q) =>
             clear(q) &&
-            [...b.pads.A, ...b.pads.B].every(
-              (s) => distance(q, s) >= (layer === "boxesAt" ? 6 : 3),
-            ) &&
+            Object.values(b.pads)
+              .flat()
+              .every((s) => distance(q, s) >= (layer === "boxesAt" ? 6 : 3)) &&
             b.landmarks.every((m) => distance(q, m.at) > 1) &&
             [...b.ammoAt, ...b.repairs, ...b.boosts].every(
               (a) => distance(q, a) > 2,

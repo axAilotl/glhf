@@ -3,10 +3,11 @@
 import { has } from "../board.js";
 import { holders, waveInfo } from "./operations.js";
 import { applyFrame } from "../match-tape.js";
-import { isScenario } from "./scenarios.js";
+import { isRumble, isScenario, unknownScenario } from "./scenarios.js";
 
 export function checkpoints({ initial: { board }, events, deltas }) {
-  if (!isScenario(board.mode)) return;
+  // A rumble has no mission to follow.
+  if (!isScenario(board.mode) || isRumble(board.mode)) return;
   const rows = [];
   let before = { ...deltas[0], board, seats: Object.values(deltas[0].seats) };
   for (const e of events) {
@@ -68,7 +69,8 @@ export function checkpoints({ initial: { board }, events, deltas }) {
           { gate: prior.gate, points },
         );
       }
-    } else if (close) {
+    } else if (board.mode !== "overtime") unknownScenario(board.mode);
+    else if (close) {
       const { wave, holdAt, active, rest } = waveInfo({
         ...before,
         round: e.round,

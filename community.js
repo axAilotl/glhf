@@ -27,6 +27,7 @@ import { downloadMap } from "./map-file.js";
 import { openLinks } from "./sharing.js";
 import { likeButton } from "./reaction.js";
 import { openTitle } from "./result-title.js";
+import { chassisLabel } from "./drives.js";
 import { resultsButton, spoiler } from "./spoilers.js";
 import { previewBoard } from "./community-board.js";
 import "./community.css";
@@ -108,14 +109,14 @@ function card(item) {
     <a data-open href="${path}${step ? "?at=" + step : ""}">
       <div class="post-art ${film ? "post-film" : ""}" data-theme="${board.theme}">
         <canvas width="520" height="284"></canvas>
-        ${film && !board.mode ? `<img src="/community-art/${item.bot}.webp" loading="lazy" alt="">` : ""}
+        ${film && !board.mode ? `<img src="/community-art/${chassisLabel(item.bot)}.webp" loading="lazy" alt="">` : ""}
         ${item.auto ? `<span class="agent-post">${icon(Bot)} Agent Arena</span>` : ""}
         <small>${film || board.mode ? safe(item.goal) : theme}</small>
         <small>${film ? plural(item.actions, "action") : plural(board.floors, "floor")}</small>
       </div>
       <div class="post-caption">
         <h2>${spoiler(title, openTitle(item))}</h2>
-        <p>${film && item.agentName ? safe(item.agentName) + " · " : ""}${board.mode ? safe(item.layout) + " · " + board.width + " × " + board.height : film ? item.bot + " · " + (item.layout === "Custom" ? "Custom " + theme.toLowerCase() : item.layout) : plural(board.count, "picketer") + " · " + plural(board.workers.length, "worker")}</p>
+        <p>${film && item.agentName ? safe(item.agentName) + " · " : ""}${board.mode ? safe(item.layout) + " · " + board.width + " × " + board.height : film ? chassisLabel(item.bot) + " · " + (item.layout === "Custom" ? "Custom " + theme.toLowerCase() : item.layout) : plural(board.count, "picketer") + " · " + plural(board.workers.length, "worker")}</p>
         <time datetime="${date.toISOString()}">${date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</time>
       </div>
       <span class="open-post">${film ? icon(Play) + (step ? " Watch from action " + step : " Watch replay") : "View map " + icon(ArrowUpRight)}</span>

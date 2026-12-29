@@ -1,10 +1,13 @@
 // The solo counterpart of match-effects.js. Solo already records jumps, arcs,
 // blasts and falls, so this mostly translates them into the same plain list.
 import { atFloor, distance, floorOf, has, same } from "./board.js";
-import { blastTiles } from "./blast.js";
-import { kitStats } from "./catalog.js";
+import { blastTiles, markOf } from "./blast.js";
+import { isShell, kitStats } from "./catalog.js";
+import { chassisOf } from "./drives.js";
 import { landsAt } from "./effect-timing.js";
 import { knockOuts } from "./knock-outs.js";
+import { aimedLine, isAimedAlong } from "./gadgets.js";
+import { isRadial } from "./match-area.js";
 import { lane } from "./match-effects.js";
 import { slimed, soloVictim } from "./slime-coat.js";
 
@@ -48,6 +51,27 @@ function bystanders(old, s) {
       : [];
   });
   return [{ id: "me", at: s.impacts?.[0]?.from ?? s.pos, out: false }, ...crew];
+}
+
+// What gear with an area covered as it was fired, the tile aimed at first.
+function covered(old, gear, target) {
+  if (kitStats[gear].splash && !isShell(gear))
+    return blastTiles(old, markOf(gear, target)).map((t) => t.at);
+  if (isAimedAlong(gear)) return aimedLine(old, target);
+}
+// The workers and the courier caught in it. A punch may have moved a worker
+// that is still there.
+function caught(old, s, tiles) {
+  const crew = old.workers
+    .filter((at) => has(tiles, at))
+    .map((at) => ({
+      id: "worker" + at,
+      at,
+      out: !has(s.workers, at) && s.workersLost > old.workersLost,
+    }));
+  return has(tiles, old.pos)
+    ? [...crew, { id: "me", at: old.pos, out: false }]
+    : crew;
 }
 
 export function soloGear(old, s) {
@@ -106,6 +130,8 @@ export function soloGear(old, s) {
   const me = { id: "me", from };
   const { gear, jump } = s;
   const used = e?.action === "use" && s.used > old.used;
+  const only = old.targets?.length === 1 ? old.targets[0] : null;
+  const area = used && covered(old, gear, target ?? only);
   let primary;
   if (
     jump &&
@@ -124,6 +150,10 @@ export function soloGear(old, s) {
         ? { other: occupant(old, to) }
         : { hits: claim((u) => same(u.at, to)) }),
       ...(e?.action === "special" ? { special: true } : {}),
+      // Six legs go through the air without a jet.
+      ...(e?.action === "special" && chassisOf(s.bot)?.special === "leap"
+        ? { leap: true }
+        : {}),
     });
   } else if (e?.action === "break" && target)
     primary = add(gear, { ...me, to: target });
@@ -156,6 +186,18 @@ export function soloGear(old, s) {
         hits: claim((u) => has(tiles, u.at)),
       });
     }
+  } else if (area) {
+    // In the order of the tiles, so the one aimed at comes first.
+    const all = [...claim((u) => has(area, u.at)), ...caught(old, s, area)];
+    const hits = area.flatMap((p) => all.filter((u) => same(u.at, p)));
+    // The glove reaches the last unit it hit, or the end of its line.
+    const punch = gear === "Powerfist";
+    primary = add(gear, {
+      ...me,
+      to: punch ? (hits.at(-1)?.at ?? area.at(-1)) : (target ?? only),
+      ...(punch ? {} : { tiles: area }),
+      hits,
+    });
   } else if (used && gear === "Mortar") {
     const to = target ?? s.marks.at(-1)?.at;
     if (to) primary = add(gear, { ...me, to });
@@ -165,7 +207,9 @@ export function soloGear(old, s) {
   } else if (used && gear === "Magnet") {
     if (old.parcel)
       primary = add(gear, { ...me, to: old.parcel, cargo: "parcel" });
-  } else if (used && gear === "Bubble")
+  } else if (used && gear === "Hyper Capacitor")
+    primary = add(gear, { ...me, to: from, other: "me" });
+  else if (used && ["Bubble", "Nanoassembler"].includes(gear))
     primary = add(gear, { ...me, to: from });
   else if (used && gear === "Forklift") {
     const to = target ?? old.targets?.[0];
@@ -182,7 +226,7 @@ export function soloGear(old, s) {
             }
           : { other: occupant(old, to) }),
       });
-  } else if (used && ["Bass", "Chainsword"].includes(gear))
+  } else if (used && isRadial(gear))
     primary = add(gear, {
       ...me,
       to: target ?? from,
@@ -237,7 +281,11 @@ export function soloGear(old, s) {
   for (const [i, at] of old.crates.entries()) {
     const j = s.crates.findIndex((p) => same(p, at));
     if (j < 0 || s.crateHP[j] < old.crateHP[i])
-      add("crate", { at, broke: j < 0 }, has(s.blasts ?? [], at) ? late : hit);
+      add(
+        "crate",
+        { at, broke: j < 0 },
+        due.length && has(s.blasts, at) ? late : hit,
+      );
   }
   for (const f of s.falls ?? []) {
     // The courier's own drop is already animated by the walk or the flight.
@@ -250,6 +298,11 @@ export function soloGear(old, s) {
     claim((u) => u.id === id);
     if (!(thrown && primary?.carry))
       add("fall", { id, from: f.from, to: f.to, unit: f.kind }, hit);
+  }
+  for (const { kind, id: number, at } of s.slips ?? []) {
+    const id = soloId(kind, number) ?? "worker" + at;
+    const [loss] = claim((u) => u.id === id);
+    add("slip", { id, at, out: !!loss?.out }, hit || 90);
   }
   const hot = [...(old.fires ?? []), ...(s.fires ?? [])].map((f) => f.at);
   for (const u of claim((u) => has(hot, u.at) || has(hot, u.now)))

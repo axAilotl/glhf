@@ -15,7 +15,7 @@ import { playMatch, matchOptions, createMatch } from "./match.js";
 import { courier } from "./match-movement.js";
 import { damage, open, contact, hitAt } from "./match-world.js";
 import { waveInfo, warning } from "./modes/operations.js";
-import { scenarioGoals, isSquad } from "./modes/scenarios.js";
+import { rumbleRoom, scenarioGoals, isSquad } from "./modes/scenarios.js";
 import { drawLeads, leadPolicy } from "./shift-lead.js";
 import { localBooth } from "./broadcast.js";
 import { boothLine } from "./match-booth.js";
@@ -133,6 +133,9 @@ test("scenario maps regenerate from bounded specs, with accessible sites on both
             ...b.customs,
             ...Object.values(b.depots),
           );
+        } else if (mode === "rumble") {
+          assert.equal(Object.keys(b.pads).length, rumbleRoom[size]);
+          points.push(...Object.values(b.returns).flat(2));
         } else {
           assert.equal(b.pads.A.length, 6);
           assert.equal(b.schedule.length, 5);
@@ -812,7 +815,8 @@ test("Shift Lead is optional, validated per side and confers no extra actions", 
   assert.equal(led.state.turnIndex, 1);
 });
 
-for (const mode of Object.keys(scenarioGoals))
+// rumble.test.js plays its rooms, since they have other endings and no mission.
+for (const mode of Object.keys(scenarioGoals).filter((m) => m !== "rumble"))
   for (const n of isSquad(mode) ? [4, 5, 6] : [2, 3]) {
     test(
       mode +

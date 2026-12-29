@@ -7,10 +7,10 @@ import { coatFrames, coatMatch } from "./slime-coat.js";
 
 const most = 60;
 
-function left({ kind, at, tiles = [], broke }) {
-  if (kind === "impact")
+function left({ kind, at, to, tiles = [], broke }) {
+  if (kind === "impact" || kind === "Treadfefer")
     return [
-      { at, size: 1.25 },
+      { at: at ?? to, size: 1.25 },
       ...tiles.slice(1).map((p) => ({ at: p, size: 0.8 })),
     ];
   if (kind === "ko") return [{ at, size: 1.05 }];

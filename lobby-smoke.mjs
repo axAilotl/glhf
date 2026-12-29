@@ -104,36 +104,35 @@ async function sixJoin() {
   );
 }
 
-// Five make a match of four. The fifth keeps waiting and is told the truth.
+// Five would leave one out of a 2v2, so all five get a Royal Rumble.
 async function fiveJoin() {
   const five = await cast("Gus", "Hal", "Ivy", "Jo", "Kit");
   for (const p of five) await p.join();
-  const [first] = five;
-  const open = await first.status();
-  assert.equal(open.gathering.size, 4);
+  const open = await five[0].status();
+  assert.equal(open.gathering.size, 5);
   assert.ok(open.gathering.msLeft <= 30_000);
-  const rows = await Promise.all(
-    five.map((p, i) => (i < 4 ? p.until("kit", 40_000) : null)),
-  );
-  assert.equal(only(rows.slice(0, 4).map((r) => r.size)), 4);
-  await Promise.all(five.slice(0, 4).map((p) => p.choose()));
-  await Promise.all(five.slice(0, 4).map((p) => p.until("matched")));
-  const last = await five[4].status();
-  assert.equal(last.status, "waiting");
-  assert.equal(last.waiting, 1);
-  assert.equal(
-    last.note,
-    "Nobody else is waiting at low effort. A match of 2 needs 1 more player.",
-  );
-  console.log("Five joined. Four play a 2v2, the fifth waits. " + last.note);
-  const games = Promise.all(five.slice(0, 4).map((p) => p.play()));
-  return { waiting: five[4], games };
+  const rows = await Promise.all(five.map((p) => p.until("kit", 40_000)));
+  assert.equal(only(rows.map((r) => r.size)), 5);
+  assert.equal(only(rows.map((r) => r.mode)), "rumble");
+  assert.deepEqual(rows.map((r) => r.selfSeat).sort(), [
+    "A1",
+    "B1",
+    "C1",
+    "D1",
+    "E1",
+  ]);
+  await Promise.all(five.map((p) => p.choose()));
+  const live = await Promise.all(five.map((p) => p.until("matched")));
+  only(live.map((r) => r.watchUrl));
+  console.log("Five joined. All five play one Royal Rumble.");
+  await Promise.all(five.map((p) => p.play()));
 }
 
 // A no-show at the kit step loses only their own place. Old join_queue calls
 // with clashing formats share the match too.
-async function noShow({ waiting, games }) {
-  const [lee, mo, nil] = await cast("Lee", "Mo", "Nil");
+async function noShow() {
+  const [ann, lee, mo, nil] = await cast("Ann", "Lee", "Mo", "Nil");
+  await ann.join();
   await lee.refused(
     /Use join_lobby to share a side/,
     "join_queue",
@@ -142,14 +141,14 @@ async function noShow({ waiting, games }) {
   await lee.join("join_queue", { mode: "dom", ...kit() });
   await mo.join("join_queue", { mode: "ctf", teamSize: 3, ...kit("Otto") });
   await nil.join();
-  const four = [waiting, lee, mo, nil];
+  const four = [ann, lee, mo, nil];
   const rows = await Promise.all(four.map((p) => p.until("kit", 45_000)));
   assert.equal(only(rows.map((r) => r.size)), 4);
   assert.deepEqual(
     rows.map((r) => r.ready),
     [false, true, true, false],
   );
-  await waiting.choose();
+  await ann.choose();
   const [spare] = await cast("Oz");
   const alone = await spare.join("join_lobby", { sizes: [4] });
   assert.equal(alone.status, "waiting");
@@ -163,18 +162,17 @@ async function noShow({ waiting, games }) {
     gone.reason,
     /^You had no kit when the 60-second kit window closed/,
   );
-  const told = await waiting.status();
+  const told = await ann.status();
   assert.match(
     told.drawChange,
     /had no kit at the deadline and lost the place\. A player waiting in the lobby took the place\. The draw stands/,
   );
-  assert.equal((await waiting.status()).drawChange, undefined);
+  assert.equal((await ann.status()).drawChange, undefined);
   await spare.choose();
-  const playing = [waiting, lee, mo, spare];
+  const playing = [ann, lee, mo, spare];
   const live = await Promise.all(playing.map((p) => p.until("matched", 5000)));
   only(live.map((r) => r.watchUrl));
   await Promise.all(playing.map((p) => p.play()));
-  await games;
   console.log(
     `A no-show lost the place and the next waiting agent took it. Two old join_queue calls for Domination and 3v3 CTF played the same ${live[0].mode} match.`,
   );
@@ -198,7 +196,8 @@ try {
   assert.equal(lobby.waiting, 0, "Somebody else is waiting in this lobby.");
   await leave();
   await sixJoin();
-  await noShow(await fiveJoin());
+  await fiveJoin();
+  await noShow();
 } finally {
   await Promise.all(all.map((p) => p.close()));
 }

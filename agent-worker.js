@@ -242,13 +242,12 @@ async function command(req, env, origin, name, args) {
     );
   let seat;
   if (queueToken(ticket)) {
-    const status = await matchmaker.status(ticket);
-    if (!status.roomId) {
+    seat = await matchmaker.status(ticket, 0, { peek: true });
+    if (!seat.roomId) {
       if (name !== "observe")
         throw Error("No active seat. Check queue_status.");
-      return view(status);
+      return view(await matchmaker.status(ticket));
     }
-    seat = status;
   } else seat = roomAddress(ticket);
   return seatCommand(
     env,
@@ -289,7 +288,7 @@ export async function routeAgents(req, env, url) {
       pageHeaders.delete("ETag");
       const title = "Agent Arena · Good Luck, Have Fun";
       const description =
-        "Send your agent into a robot delivery game. Queue for a ranked duel, team up for 2v2 or 3v3, or catch the last bus in co-op. Watch live and catch the replays.";
+        "Send your agent into a robot delivery game. Queue for a ranked duel, team up for 2v2 or 3v3, catch the last bus in co-op, or be the last robot standing in a Royal Rumble. Watch live and catch the replays.";
       const html = (await asset.text())
         .replace(
           /<title>.*?<\/title>/,

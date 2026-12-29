@@ -1,4 +1,5 @@
 import { WIDTH, HEIGHT, atFloor, floorOf, CONNECTORS } from "./board.js";
+import { isRumble } from "./modes/scenarios.js";
 import { themes, isTheme } from "./themes.js";
 
 // Render the starting deck from a listing without loading a replay or WebGL.
@@ -80,8 +81,13 @@ function drawBoard(board, place, polygon, level = floorOf(board.start)) {
   if (board.mode) {
     for (const zone of board.zones)
       for (const p of zone.tiles) cells.set(tileId(p), "zone");
-    for (const p of board.pads.A) cells.set(tileId(p), "start");
-    for (const p of board.pads.B) cells.set(tileId(p), "picket");
+    // Two sides stand apart by their figures. In a rumble everybody is a robot.
+    for (const [side, pads] of Object.entries(board.pads))
+      for (const p of pads)
+        cells.set(
+          tileId(p),
+          side === "A" || isRumble(board.mode) ? "start" : "picket",
+        );
     for (const p of board.bus) cells.set(tileId(p), "dock");
     for (const p of Object.values(board.chutes)) cells.set(tileId(p), "dock");
     for (const p of Object.values(board.flags))

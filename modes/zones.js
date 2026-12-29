@@ -1,4 +1,5 @@
 import { has } from "../board.js";
+import { openZones } from "./rumble.js";
 
 export function meeting(s) {
   const schedule = s.board.schedule;
@@ -31,9 +32,7 @@ export function zoneStatus(s, zone, index) {
     presence,
     occupants: here.map((a) => a.id),
     paysIfClosedNow:
-      contested || (s.mode === "hill" && index !== s.zoneIndex)
-        ? null
-        : ownerIfClosedNow,
+      contested || !openZones(s).includes(index) ? null : ownerIfClosedNow,
     ...(s.mode === "dom" && {
       owner,
       ownerIfClosedNow,
@@ -42,35 +41,48 @@ export function zoneStatus(s, zone, index) {
   };
 }
 
-export function scoreZones(s) {
-  const dom = s.mode === "dom";
-  const control = { A: 0, B: 0 };
-  for (const [i, zone] of s.board.zones.entries()) {
-    if (!dom && i !== s.zoneIndex) continue;
-    const { ownerIfClosedNow, paysIfClosedNow: paid } = zoneStatus(s, zone, i);
-    if (dom) s.owners[i] = ownerIfClosedNow;
+// The sides by a tally, best first. Level ones keep their order.
+const ranked = (teams, tally) => [...teams].sort((a, b) => tally[b] - tally[a]);
+
+// Pays every open zone, and counts what each side was paid for.
+export function payZones(s) {
+  const control = Object.fromEntries(Object.keys(s.score).map((t) => [t, 0]));
+  for (const i of openZones(s)) {
+    const { ownerIfClosedNow, paysIfClosedNow: paid } = zoneStatus(
+      s,
+      s.board.zones[i],
+      i,
+    );
+    if (s.mode === "dom") s.owners[i] = ownerIfClosedNow;
     if (paid) {
       s.score[paid]++;
       control[paid]++;
     }
   }
+  return control;
+}
+
+export function scoreZones(s) {
+  const dom = s.mode === "dom";
+  const teams = Object.keys(s.score);
+  const control = payZones(s);
   const remaining = s.roundCap - s.round;
-  const lead = s.score.A - s.score.B;
+  const [first, second] = ranked(teams, s.score);
+  const lead = s.score[first] - s.score[second];
   if (!remaining && !lead) {
     // Compare payouts only after all teams have had an equal final turn.
     // Two couriers on one site still count once. A frozen site counts zero.
-    if (control.A !== control.B)
+    const level = teams.filter((t) => s.score[t] === s.score[first]);
+    const [holder, next] = ranked(level, control);
+    if (control[holder] !== control[next])
       return [
-        control.A > control.B ? "A" : "B",
+        holder,
         dom
           ? "Tied points. More paying branches at the buzzer."
           : "Tied points. Sole control of the final meeting.",
       ];
     return ["draw", "Equal points and final control."];
   }
-  if (Math.abs(lead) > remaining * (dom ? 3 : 1))
-    return [
-      lead > 0 ? "A" : "B",
-      remaining ? "Uncatchable lead." : "Ahead at the round cap.",
-    ];
+  if (lead > remaining * (dom ? 3 : 1))
+    return [first, remaining ? "Uncatchable lead." : "Ahead at the round cap."];
 }

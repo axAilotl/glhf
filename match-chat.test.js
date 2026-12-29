@@ -18,6 +18,7 @@ import {
 import { playMatch } from "./match.js";
 import { agentPublication, publication } from "./publication.js";
 import { readySeat } from "./any-kit.js";
+import { openRoom } from "./test-worker.js";
 
 function launch(mode = "dom", teamSize = 2) {
   const controls = Object.fromEntries(
@@ -428,4 +429,15 @@ test("a say that cannot be sent names the argument at fault", () => {
   refused({ ping: "RUN", at: [4, 4] }, ping);
   refused({ channel: "All", ping: "GO", at: [4, 4] }, ping);
   say("A1", { ping: "GO", at: [4, 4] });
+});
+
+test("a refused line is an error for the MCP client, and a sent one is not", async () => {
+  const room = await openRoom();
+  const say = (text) => room.result("A1", "say", { channel: "All", text });
+  assert.equal((await say("Hello")).isError, false);
+  for (const text of ["Hello", "", "x".repeat(400)]) {
+    const { isError, content } = await say(text);
+    assert.equal(isError, true, text);
+    assert.ok(JSON.parse(content[0].text).error);
+  }
 });

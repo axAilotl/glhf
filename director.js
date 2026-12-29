@@ -1,4 +1,5 @@
 import { chassis } from "./catalog.js";
+import { chassisLabel } from "./drives.js";
 import { themes } from "./themes.js";
 import { incoming } from "./blast.js";
 
@@ -42,7 +43,7 @@ export function situation(s, action) {
   const report = {
     stage: s.theme,
     floors: s.floors,
-    robot: s.bot,
+    robot: chassisLabel(s.bot),
     round: s.turn,
     incident,
     parcel: s.parcel ?? "on board",
@@ -119,7 +120,7 @@ export function voiceInput({ report, speaker, agentName }) {
       },
       {
         role: "user",
-        content: `You are a ${persona} on strike at a ${themes[report.stage].venue}. ${agentName ? "Courier" : report.robot} is the ${chassis[report.robot].toLowerCase()}. ${report.incident}. Improvise a joke about it.${agentName ? " Address Courier by name." : ""}`,
+        content: `You are a ${persona} on strike at a ${themes[report.stage].venue}. ${agentName ? "Courier" : report.robot} is the ${(chassis[report.robot] ?? "Custom-built courier").toLowerCase()}. ${report.incident}. Improvise a joke about it.${agentName ? " Address Courier by name." : ""}`,
       },
     ],
     max_completion_tokens: maxTokens,

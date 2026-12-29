@@ -10,7 +10,8 @@ import { matchFrames } from "./match-tape.js";
 import { decidingCarry } from "./modes/ctf.js";
 import { isCoop } from "./modes/scenarios.js";
 import { presence } from "./modes/zones.js";
-import { formatName } from "./roster.js";
+import { formatName, sizeFor } from "./roster.js";
+import { isMate } from "./side-facts.js";
 
 // Also the version of the cut that is stored beside the facts.
 export const FACTS_VERSION = 5;
@@ -40,7 +41,7 @@ export function matchFacts(tape, at) {
     const side = e.seat[0];
     if (!e.timeout && Array.isArray(e.disabled))
       for (const id of e.disabled) {
-        if (id[0] !== side) box[e.seat].kos++;
+        if (!isMate(first.seats, id, side)) box[e.seat].kos++;
         if (box[id]) box[id].downs++;
       }
     if (e.action === "restart") box[e.seat].rescues++;
@@ -108,7 +109,7 @@ export function matchFacts(tape, at) {
     at,
     mode,
     modeLabel: modes[mode] ?? mode,
-    format: formatName(mode, first.seats.filter((a) => a.team === "A").length),
+    format: formatName(mode, sizeFor(mode, first.seats.length)),
     venue: last.board.title,
     round: last.round,
     cap,

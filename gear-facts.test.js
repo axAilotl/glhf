@@ -43,6 +43,9 @@ import { legsOf, matchStep } from "./match-pace.js";
 import { landsAt } from "./effect-timing.js";
 
 const gear = [...weapons, ...utilities];
+// Named by the tile beside you, and landing a round later.
+const directed = ["Boinger", "Powerfist", "Glizzy"];
+const shells = ["Mortar"];
 const me = [10, 8];
 const east = (n, z) => atFloor([me[0] + n, me[1]], z);
 const south = (n) => [me[0], me[1] + n];
@@ -118,7 +121,10 @@ function stage(
     );
   return s;
 }
-const play = (s, action, extra) => playMatch(s, { action, ...extra }).at(-1);
+// Every roll comes up with its highest number.
+const highest = (sides) => sides;
+const play = (s, action, extra) =>
+  playMatch(s, { action, ...extra }, undefined, false, highest).at(-1);
 // End turns until one seat is active again.
 function back(s, id = "A1") {
   do s = play(s, "wait");
@@ -229,7 +235,15 @@ test("each item's legal targets, modes and floors are the ones stated", () => {
     const facts = gearFacts[name];
     // Lines and blasts are aimed at tiles, whoever stands there. Other tile
     // gear needs the tile empty.
-    const over = ["Flamer", "Mortar", "Boinger"].includes(name);
+    const over = [
+      "Flamer",
+      "Mortar",
+      "Boinger",
+      "Treadfefer",
+      "Grease Gun",
+      "Glizzy",
+      "Powerfist",
+    ].includes(name);
     for (const kind of kinds) {
       if (kind === "cargo" && facts.target.includes("tile")) continue;
       const s = facing(name, kind, east(1));
@@ -277,9 +291,9 @@ test("range and sight hold for every item", () => {
       { range } = kitStats[name];
     if (facts.target.includes("self")) continue;
     const tile = facts.target.includes("tile");
-    // Boinger names the tile beside you. Its line reaches the rest.
+    // Some gear names the tile beside you. Its line or cone reaches the rest.
     const covers = (s) =>
-      name === "Boinger"
+      directed.includes(name)
         ? Object.values(matchOptions(s).area ?? {}).flat()
         : aims(s, name);
     const reach = (n, map) => {
@@ -327,15 +341,18 @@ test("damage, who else it hurts and what a shield stops", () => {
       place: aimed ? { A2: south(2) } : { A2: [11, 9], B1: south(1) },
     });
     Object.assign(courier(s, "B1"), shieldUp);
-    const target = has(aims(s, name), south(2)) ? south(2) : south(1);
+    // What lands at once is aimed beside A1, a shell a tile further on, and
+    // A1 walks up to it.
+    const now = splash && !shells.includes(name);
+    const target = !now && has(aims(s, name), south(2)) ? south(2) : south(1);
     s = play(s, "use", { target });
     if (!aimed) {
       const lost = stopsAtShield(name) ? Number(damage > 2) : damage;
       assert.equal(hp(s, "B1"), 5 - lost, name);
       assert.equal(courier(s, "B1").stun, lost ? (stun ?? 0) : 0, name);
       assert.deepEqual(courier(s, "B1").pos, south(1), name + " never pushes");
-    } else s = play(s, "south");
-    if (splash) s = until(s, 3);
+    } else if (!now) s = play(s, "south");
+    if (shells.includes(name)) s = until(s, 3);
     const hurt = (id) => hp(s, id) < 5;
     assert.deepEqual(
       [hurt("A2") && "ally", hurt("A1") && "self"].filter(Boolean),
@@ -432,7 +449,7 @@ test("a crate has the stated HP, breaks as stated and leaves an open tile", () =
         assert.ok(!hit.crates.length);
       }
     }
-    // Using a weapon beside a crate leaves it alone, except fire and shells.
+    // Using a weapon beside a crate leaves it alone, except fire and blasts.
     let used = play(s, "use", {
       target: has(aims(s, weapon), at) ? at : south(1),
     });
@@ -441,7 +458,11 @@ test("a crate has the stated HP, breaks as stated and leaves an open tile", () =
       used = until(used, round);
       worn.push(used.crateHP[0] ?? 0);
     }
-    const expected = { Flamer: [2, 2, 1, 0], Mortar: [3, 3, 0, 0] };
+    const expected = {
+      Flamer: [2, 2, 1, 0],
+      Mortar: [3, 3, 0, 0],
+      Treadfefer: [0, 0, 0, 0],
+    };
     assert.deepEqual(worn, expected[weapon] ?? [3, 3, 3, 3], weapon);
   }
   // Beside the marked tile a crate takes the smaller blast.
@@ -1134,8 +1155,8 @@ test("a refused aim says what keeps the weapon from the tile it names", () => {
   };
   const north = [me[0], me[1] - 1];
   for (const weapon of weapons) {
-    // Boinger names a direction and has its own refusal.
-    if (weapon === "Boinger") continue;
+    // Gear that names a direction has its own refusal.
+    if (directed.includes(weapon)) continue;
     const { range } = kitStats[weapon];
     const { sight, shape, target } = gearFacts[weapon];
     const near = { place: { B1: east(1) } };

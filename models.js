@@ -11,30 +11,14 @@ import {
   rubber,
 } from "./primitives.js";
 import { expressBots } from "./express.js";
+import { customBot } from "./custom-bot.js";
+import { chassisOf, isCustom } from "./drives.js";
 import { paintTeam } from "./livery.js";
 import { gadgetModels } from "./gadget-models.js";
-import { attachJetpack, mobilityGear } from "./mobility-gear.js";
+import { attachJetpack, mobilityGear, rigs } from "./mobility-gear.js";
+import { hound, joint, link } from "./robot-parts.js";
 export { group, box, cyl } from "./primitives.js";
 
-function joint(g, x, y, r) {
-  for (const [c, radius, d] of [
-    [ink, r, 0.45],
-    [metal, r * 0.76, 0.48],
-    [orange, r * 0.58, 0.5],
-    [ink, r * 0.27, 0.52],
-  ])
-    cyl(g, c, x, y, 0, radius, d, "z", 24);
-}
-function link(g, x, y, a, b) {
-  const l = group(g, (x + a) / 2, (y + b) / 2);
-  l.rotation.z = -Math.atan2(a - x, b - y);
-  const h = Math.hypot(a - x, b - y);
-  box(l, ink, 0, 0, 0, 0.32, h, 0.31, 0.05);
-  for (const z of [-0.17, 0.17]) {
-    box(l, white, 0, 0, z, 0.25, h * 0.83, 0.08, 0.04);
-    box(l, metal, 0, 0, z * 1.26, 0.073, h * 0.45, 0.01, 0.005);
-  }
-}
 export function gear(parent, name) {
   const p = group(parent);
   p.userData.gear = true;
@@ -266,18 +250,26 @@ function newChassis(root, bot, tool) {
   };
   return root;
 }
-export function robot(parent, bot, tool, team) {
-  const model = assemble(parent, bot, tool);
-  if (team) paintTeam(model, bot, team);
+// `stowed` is what a custom chassis carries on its rack instead of in its hand.
+export function robot(parent, bot, tool, team, stowed) {
+  const model = assemble(parent, bot, tool, stowed);
+  if (team || isCustom(bot)) paintTeam(model, bot, team);
   return model;
 }
-function assemble(parent, bot, tool) {
+function assemble(parent, bot, tool, stowed) {
   const root = group(parent),
     dog = bot === "Biscuit";
-  if (tool === "Jetpack") {
-    attachJetpack(root, bot);
-    tool = "Throttle";
+  const flies = tool === "Jetpack";
+  if (flies) tool = "Throttle";
+  if (isCustom(bot)) {
+    const worn = stowed === "Jetpack";
+    return customBot(root, gear(root, tool), tool, {
+      ...chassisOf(bot),
+      jetpack: flies || worn,
+      stowed: stowed && !worn && gear(root, stowed),
+    });
   }
+  if (flies) attachJetpack(root, rigs[bot]);
   if (Object.hasOwn(expressBots, bot))
     return expressBots[bot](root, gear(root, tool), tool);
   if (bot === "Otto" || bot === "Tread") return newChassis(root, bot, tool);
@@ -327,13 +319,7 @@ function assemble(parent, bot, tool) {
       for (let k of [-1, 1]) {
         const hip = group(root, j * 0.67, 1.13, k * 0.66);
         limbs.push({ part: hip, side: j * k });
-        let leg = group(hip, 0, -1.13, 0);
-        leg.rotation.y = Math.PI / 2;
-        link(leg, 0, 1.13, -0.32, 0.65);
-        link(leg, -0.32, 0.65, 0.07, 0.12);
-        joint(leg, 0, 1.13, 0.235);
-        joint(leg, -0.32, 0.65, 0.16);
-        box(leg, rubber, 0.06, 0.1, 0, 0.43, 0.19, 0.29, 0.08);
+        hound(hip);
       }
   }
   const head = group(

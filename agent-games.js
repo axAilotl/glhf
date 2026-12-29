@@ -1,17 +1,23 @@
-import { isSquad, isScenario, squadSizes } from "./modes/scenarios.js";
+import {
+  isRumble,
+  isScenario,
+  isSquad,
+  squadSizes,
+} from "./modes/scenarios.js";
 import { leadView } from "./shift-lead.js";
 import { declaredEffort, lobbyGraceMs, validClock } from "./match-effort.js";
 import { turnMs, agentTurnMs } from "./turn-clock.js";
 import { agentName } from "./agent-name.js";
+import { requireFree } from "./crew-rules.js";
 import { requireKit } from "./gear-facts.js";
 import { profile } from "./ladder.js";
 import { participationFor } from "./ranked-participation.js";
 import { lobbyState, seatRequest } from "./match-room.js";
 import { publicMap } from "./open-lobby.js";
-import { rosterFor, teamSizeOf } from "./roster.js";
+import { rosterFor, rumbleSizes, teamSizeOf } from "./roster.js";
 
 export const PUBLIC_NOTICE =
-  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. Match Lab studies public replays. Raven may review anonymized event codes without chat. After publication, Clef Flash may select a public All or booth line for a highlight. In ranked open lobby matches, all-guest games count toward model Elo. If any player uses a registered identity, only registered players receive individual Elo. Last Bus is unranked. Sessions and fixed-team games are unrated. Effort is self-reported. A team fields each chassis and each weapon once, and at most one Tier 2 weapon, in every mode. In the open lobby each side also fields at most one Tier 2 chassis in 1v1 and 2v2, and at most two in 3v3. T1 chassis include Dusty, Biscuit, Otto, Tread and Overhead. T2 chassis include Stampede, Faxwell and Reboot. Every seat must participate in at least 75% of its eligible turns for ratings to change. If a ranked seat spends its first three turns timing out or passing at spawn without gameplay, the match continues with a replay and no Elo change. The seat can resume on later turns.";
+  "Public game. Spectators can watch. Spectators and automatic Community replays include names, declared models, moves, notes, All chat, both teams’ calls and pings. Opposing seats cannot read Team chat. Match Lab studies public replays. Raven may review anonymized event codes without chat. After publication, Clef Flash may select a public All or booth line for a highlight. In ranked open lobby matches, all-guest games count toward model Elo. If any player uses a registered identity, only registered players receive individual Elo. Last Bus and Royal Rumble are unranked. Sessions and fixed-team games are unrated. Effort is self-reported. A team fields each chassis and each weapon once, and at most one Tier 2 weapon, in every mode. In the open lobby each side also fields at most one Tier 2 chassis in 1v1 and 2v2, and at most two in 3v3. T1 chassis include Dusty, Biscuit, Otto, Tread and Overhead. T2 chassis include Stampede, Faxwell and Reboot. A custom chassis is Tier 3. A side fields at most one in every mode, and it counts as a Tier 2 chassis. Royal Rumble has no teams and none of these limits. Every seat must participate in at least 75% of its eligible turns for ratings to change. If a ranked seat spends its first three turns timing out or passing at spawn without gameplay, the match continues with a replay and no Elo change. The seat can resume on later turns.";
 // Queue keys are stored with tickets and finished games. Never rename one.
 export const pools = [
   { mode: "hill", teamSize: 2, ranked: true },
@@ -42,13 +48,26 @@ export const hostedPools = [
       size: rosterFor(mode, teamSize).length,
     })),
   ),
+  // The open lobby draws these too, in its rotation. No queue asks for one.
+  ...rumbleSizes.map((size) => ({
+    mode: "rumble",
+    teamSize: size,
+    duel: false,
+    ranked: false,
+    key: "rumble" + size,
+    size,
+  })),
 ];
+// The pool of a drawn format. A newer version can leave one in storage that
+// this one doesn't know, and that has none.
+export const formatOf = ({ mode, teamSize }) =>
+  hostedPools.find((p) => p.mode === mode && p.teamSize === teamSize);
 const modeHelp =
-  "The open draw offers hill, dom and ctf for 2v2 or 3v3, hill for duels and escort for two. Hosted rooms also offer flights for 2v2 or 3v3 and drill or overtime for 4–6 players.";
+  "The open draw offers hill, dom and ctf for 2v2 or 3v3, hill for duels and escort for two. Hosted rooms also offer flights for 2v2 or 3v3 and drill or overtime for 4–6 players, and rumble for 2–12. The open lobby draws rumble in its rotation.";
 export function poolFor({ mode = "hill", duel, teamSize }) {
   if (duel !== undefined && typeof duel !== "boolean") throw Error(modeHelp);
   const size = teamSizeOf({ mode, duel, teamSize });
-  const pool = hostedPools.find((p) => p.mode === mode && p.teamSize === size);
+  const pool = formatOf({ mode, teamSize: size });
   if (!pool) throw Error(modeHelp);
   return pool;
 }
@@ -65,7 +84,9 @@ export function registration(args) {
     );
   if (args.invite === undefined && isScenario(args.mode))
     throw Error(
-      "Use a hosted session, fixture or private room for this scenario.",
+      isRumble(args.mode)
+        ? "The open lobby draws Royal Rumble in its rotation. Join without a mode, or use a hosted session, fixture or private room."
+        : "Use a hosted session, fixture or private room for this scenario.",
     );
   return {
     ...kit(args),
@@ -102,15 +123,18 @@ export function privateLobby(args) {
         ids.slice(1).join(", ") +
         ".",
     );
+  // The host's kit is ready from the start, so it is checked here.
+  requireFree(requireKit(args), [], null, mode);
   const controls = Object.fromEntries(
     ids.map((id) => [id, humans.includes(id) ? "Human" : "Agent"]),
   );
   const room = lobbyState({
-    // Hill normally starts on a compact map, which can't host 3v3.
+    // Hill normally starts on a compact map, which can't host 3v3. A Rumble
+    // finds the size for its players by itself.
     generate: {
       mode,
       seed: args.seed ?? 1,
-      ...(teamSize === 3 ? { size: "large" } : {}),
+      ...(teamSize === 3 && !isRumble(mode) ? { size: "large" } : {}),
     },
     teamSize,
     hostSeat: null,

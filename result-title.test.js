@@ -11,6 +11,11 @@ test("a list can leave out the result of every kind of match", () => {
     ...["escort", "drill", "overtime"].flatMap((mode) =>
       ["A", "loss"].map((winner) => ({ mode, winner, aboard: 3, round: 14 })),
     ),
+    ...["A", "G", "L", "draw"].map((winner) => ({
+      mode: "rumble",
+      winner,
+      round: 12,
+    })),
   ];
   for (const end of ends)
     for (const names of ["Quill vs Raven", "Us · A wins 3–2 vs Team · Two"]) {

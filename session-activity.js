@@ -1,5 +1,5 @@
 import { objectiveHold } from "./modes/brief.js";
-import { isCoop } from "./modes/scenarios.js";
+import { isCoop, isRumble } from "./modes/scenarios.js";
 import { distance, has, same } from "./board.js";
 import { directions } from "./match-movement.js";
 import { countTurn } from "./ranked-participation.js";
@@ -16,7 +16,7 @@ function protectedHold(s, a) {
     a.flag ||
     objectiveHold(s, a) ||
     waitingForBus(s) ||
-    s.board.zones.some((z) => has(z.tiles, a.pos)) ||
+    (!isRumble(s.mode) && s.board.zones.some((z) => has(z.tiles, a.pos))) ||
     (s.mode === "ctf" &&
       [s.board.flags[a.team], s.board.chutes[a.team]].some((p) =>
         same(p, a.pos),
@@ -34,7 +34,7 @@ function openingPass(s, a, stats) {
     a.hp &&
     !a.stun &&
     a.actionsLeft &&
-    a.movesLeft === a.maxMoves &&
+    a.movesLeft >= a.maxMoves &&
     atStart(s, a) &&
     !protectedHold(s, a)
   );

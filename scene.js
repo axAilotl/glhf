@@ -41,7 +41,7 @@ import {
   Package,
   createElement,
 } from "lucide";
-import { soloChoices, targetLabel, aimPanel } from "./solo-aim.js";
+import { aimedArea, soloChoices, targetLabel, aimPanel } from "./solo-aim.js";
 import { toast } from "./ui.js";
 import { tiers } from "./patrol.js";
 import { boardOrbit } from "./orbit.js";
@@ -55,7 +55,7 @@ import {
 } from "./pieces.js";
 import { batchTerrain } from "./terrain-batch.js";
 import { movementRoutes } from "./move-path.js";
-import { areaText, blastTiles, shell } from "./blast.js";
+import { blastTiles, greaseTiles } from "./blast.js";
 import { markTile } from "./tile-paint.js";
 import {
   drawBlast,
@@ -73,7 +73,8 @@ import {
   effectLabel,
   carriedPiece,
 } from "./gadget-layers.js";
-import { bots, soloTools, landsSafely, soloSpecials } from "./catalog.js";
+import { bots, soloTools, landsSafely, soloSpecial } from "./catalog.js";
+import { chassisLabel, customBots, isCustom } from "./drives.js";
 import { specialKind } from "./mobility.js";
 import { floorDetail, prop, scenery } from "./environments.js";
 import { floorColor, isTheme, themeIds, themes } from "./themes.js";
@@ -166,12 +167,24 @@ const markerIcons = {
   parcel: Package,
   dock: Flag,
 };
+// A camera size and height that hold a whole robot, however its parts add up.
+function frameOf(node) {
+  const { min, max } = new T.Box3().setFromObject(node);
+  const wide = Math.hypot(max.x - min.x, max.z - min.z);
+  return {
+    size: Math.max(max.y - min.y + wide * 0.35, wide) * 1.05,
+    wide,
+    center: (min.y + max.y) / 2,
+  };
+}
 const pieces = [],
   walkers = [],
   meters = [],
   targets = [];
 export const thumbs = {};
-for (const name of [...bots, ...soloTools, ...themeIds]) {
+// Every custom chassis shares one picture.
+const pictured = chassisLabel(customBots[0]);
+for (const name of [...bots, pictured, ...soloTools, ...themeIds]) {
   world.clear();
   if (isTheme(name)) {
     scene.background = new T.Color(themes[name].sky);
@@ -184,6 +197,11 @@ for (const name of [...bots, ...soloTools, ...themeIds]) {
       [0, 1.75, -4],
       [0.5, 2.25, 6],
     );
+  } else if (name === pictured) {
+    const { size, center } = frameOf(
+      robot(world, "Custom:quad:medium:light", "Glock"),
+    );
+    view(cam, 240, 200, size, [0, center, 0], [4, 4.6, 8]);
   } else if (bots.includes(name)) {
     robot(world, name, "Glock");
     const quadruped = name === "Biscuit";
@@ -252,6 +270,18 @@ function render() {
     if (activeCaption) placeCaption();
   } else if (model) {
     model.rotation.y = angle;
+    if (isCustom(last.bot)) {
+      const { size, wide, center } = frameOf(model);
+      view(
+        cam,
+        w * ratio,
+        h * ratio,
+        Math.max(size * 1.25, (wide * 1.4 * h) / w),
+        [0.12, center, 0],
+        [4, center + 3.2, 8],
+      );
+      return;
+    }
     const quadruped = last.bot === "Biscuit";
     const heavy = last.bot === "Stampede";
     view(
@@ -351,7 +381,7 @@ function landingAt(s, p) {
           ? "Trample"
           : kind === "Grapple"
             ? "Built-in grapple"
-            : soloSpecials[s.bot].title,
+            : soloSpecial(s.bot).title,
     };
   }
 }
@@ -409,7 +439,7 @@ function inspect(e) {
     const allowed = canRide(last.bot, link);
     const direction = floorOf(tile) ? "L0" : "L1";
     const detail = !allowed
-      ? "Unavailable for " + last.bot
+      ? "Unavailable for " + chassisLabel(last.bot)
       : at(last.pos) && last.connector?.allowed === false
         ? "Landing blocked"
         : "to " + direction;
@@ -462,16 +492,18 @@ function highlight(route) {
   drawPath(pathLayer, last.pos, route, shown, level);
   render();
 }
-// A Mortar hits more than the tile it is aimed at, so show that first.
-const shellAt = ({ name, tile }) =>
-  (name === "gadget" || choiceAt(tile)?.action === "use") &&
-  last.gear === "Mortar"
-    ? shell(tile)
-    : null;
-function highlightShell(mark) {
-  if (same(previewed?.at, mark.at)) return;
-  previewed = mark;
-  drawBlast(pathLayer, blastTiles(last, mark), shown, level);
+// Some gear hits more than the tile it is aimed at, so show that first. A unit
+// deep in a cone is picked on its own tile and aimed at through another.
+function areaAt({ name, tile }) {
+  const choice = choiceAt(tile);
+  if (name !== "gadget" && choice?.action !== "use") return null;
+  const area = aimedArea(last, choice?.target ?? tile);
+  return area && { ...area, at: tile };
+}
+function highlightArea(area) {
+  if (same(previewed?.at, area.at)) return;
+  previewed = area;
+  drawBlast(pathLayer, area.tiles, shown, level);
   render();
 }
 function preview(route) {
@@ -484,11 +516,11 @@ function preview(route) {
     () => submitRoute(route),
   );
 }
-function previewShell(mark) {
-  pending = mark;
-  highlightShell(mark);
-  offer(mark.at.slice(0, 2) + " · " + areaText(mark), "Fire here", () =>
-    act("use", mark.at),
+function previewArea(area) {
+  pending = area;
+  highlightArea(area);
+  offer(area.at.slice(0, 2) + " · " + area.text, "Fire here", () =>
+    act("use", area.target),
   );
 }
 // What is about to happen, with a button to go ahead.
@@ -542,9 +574,9 @@ function prepareRoutes(s) {
     s,
     aim,
     choices,
-    ({ action, target }) => {
-      const mark = shellAt({ tile: target });
-      if (mark) previewShell(mark);
+    ({ action, at, target }) => {
+      const area = areaAt({ tile: at });
+      if (area) previewArea(area);
       else act(action, target);
     },
     () => aimAt(null),
@@ -561,9 +593,9 @@ function tap(e) {
     if (e.pointerType !== "mouse" && pending !== route) return preview(route);
     return submitRoute(route);
   }
-  const mark = shellAt({ name, tile });
-  if (mark && e.pointerType !== "mouse" && !same(pending?.at, tile))
-    return previewShell(mark);
+  const area = areaAt({ name, tile });
+  if (area && e.pointerType !== "mouse" && !same(pending?.at, tile))
+    return previewArea(area);
   if (pending) preview(null);
   const choice = choiceAt(tile);
   if (choice) return act(choice.action, choice.target);
@@ -612,8 +644,8 @@ canvas.addEventListener("pointermove", (e) => {
   const choice = choiceAt(tile);
   const effect = effectLabel(last, tile);
   const route = routeAt(tile);
-  const mark = route ? null : shellAt(hit);
-  if (mark) highlightShell(mark);
+  const area = route ? null : areaAt(hit);
+  if (area) highlightArea(area);
   else highlight(route);
   const label = [
     route
@@ -627,7 +659,7 @@ canvas.addEventListener("pointermove", (e) => {
       (route && landingAt(last, tile)
         ? "Select an action for " + hit.label
         : hit.label),
-    mark ? areaText(mark) : null,
+    area ? area.text : null,
     effect,
   ]
     .filter(Boolean)
@@ -708,6 +740,7 @@ function buildDeck(s, z, terrain, layer) {
     ...loose,
     ...(s.fires ?? []).map((f) => f.at),
     ...(s.marks ?? []).flatMap((m) => blastTiles(s, m).map((t) => t.at)),
+    ...greaseTiles({ board: s, grease: s.grease }),
     ...(s.targets ?? []),
     ...(s.throwTargets ?? []),
     s.pos,

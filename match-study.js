@@ -1,5 +1,6 @@
 import { checkpoints } from "./modes/checkpoints.js";
-import { isCoop } from "./modes/scenarios.js";
+import { isCoop, isRumble } from "./modes/scenarios.js";
+import { gained, isMate } from "./side-facts.js";
 // Descriptive observations only. No exports from here enter rating settlement.
 import { replayReport } from "./turn-report.js";
 import { gearFacts, specials, actionFacts } from "./gear-facts.js";
@@ -46,7 +47,7 @@ export function callsigns(roster) {
       ),
       ...(names[i] &&
       !common.has(names[i]) &&
-      !/^(?:a[1-6]|b[1-3])$/.test(names[i]) &&
+      !/^(?:a[1-6]|b[1-3]|[c-l]1)$/.test(names[i]) &&
       !others.some((o) => term([names[i]], "u").test(o))
         ? [names[i]]
         : []),
@@ -230,10 +231,19 @@ export function studyMatch(tape, meta = {}) {
     if (delta.dispatched)
       add("dispatch", seat, seat + " dispatched the parcel", [seq]);
     const after = delta.score;
-    if (after && score && ["A", "B"].some((t) => after[t] > score[t])) {
-      add("score", "", "Score changed to " + after.A + "–" + after.B, [seq]);
+    const paid = after && score ? gained({ score }, { score: after }) : [];
+    if (paid.length) {
+      const change = isRumble(board.mode)
+        ? "First points went to " + paid.map((t) => t + "1").join(", ")
+        : "Score changed to " + after.A + "–" + after.B;
+      add("score", "", change, [seq]);
       score = after;
     }
+    // Nobody's action did this, so it is no knockout of anybody's.
+    if (e.closed)
+      add("closed", "", "The closing area knocked out " + e.closed.join(", "), [
+        seq,
+      ]);
     if (!voluntary(e)) continue;
     const history = moves.get(turnIndex) ?? [];
     if (e.timeout && !history.length) {
@@ -267,7 +277,7 @@ export function studyMatch(tape, meta = {}) {
       );
     for (const target of e.disabled ?? []) {
       if (target !== seat && roster.some((a) => a.id === target)) {
-        const friendly = target[0] === seat[0];
+        const friendly = isMate(roster, target, seat[0]);
         add(
           friendly ? "friendly" : "knockout",
           seat,
@@ -301,7 +311,9 @@ export function studyMatch(tape, meta = {}) {
       ? "fixture"
       : isCoop(board.mode)
         ? "co-op"
-        : "other";
+        : isRumble(board.mode)
+          ? "rumble"
+          : "other";
   return {
     protocol,
     id,

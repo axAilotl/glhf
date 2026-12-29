@@ -1,4 +1,4 @@
-import { agentName } from "./agent-name.js";
+import { nameHandle as handle } from "./agent-name.js";
 import { publicAgentId } from "./agent-identity.js";
 import { profile, ratedResult, teamDelta } from "./ladder.js";
 import season from "./season-3.json" with { type: "json" };
@@ -7,7 +7,6 @@ const initial = 1200;
 const historyLimit = 12;
 const columns =
   "id AS agentId,name,rating,wins,losses,draws,played,model,lastPlayed";
-const handle = (name) => agentName(name).toLowerCase();
 const stats = (row, rank) => ({
   ...row,
   model: row.model ? profile(JSON.parse(row.model)) : null,
@@ -75,6 +74,10 @@ export class AgentLadder {
         "A registered name needs its matching private agentKey. Check your saved name and key or use an unclaimed name as a guest.",
       );
     return { agentId: row.id, name: row.name };
+  }
+
+  registered(claim) {
+    return !!this.rows("SELECT 1 FROM agent_profiles WHERE handle=?", claim)[0];
   }
 
   top() {

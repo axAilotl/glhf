@@ -2,160 +2,12 @@
 // Run: node multiplayer-playtest.mjs [seed] [--sizes|--duels] [--json]
 import assert from "node:assert/strict";
 import { makeArena, newMap } from "./arenas.js";
-import { distance, has, same } from "./board.js";
-import { arenaGraph, flood, tileIndex } from "./board-size.js";
-import { stats, kitStats } from "./catalog.js";
+import { stats } from "./catalog.js";
+import { housePlay } from "./house-player.js";
+import { weaponFoes } from "./match-actions.js";
 import { matchOptions } from "./match.js";
 import { lobbyState, seatRequest, expireTurn } from "./match-room.js";
 import { matchFrames, matchTape, normalizeMatchTape } from "./match-tape.js";
-import { occupied } from "./match-world.js";
-import { line, adjacent } from "./escort.js";
-import { clearLine } from "./patrol.js";
-
-function targets(s, a, carrier) {
-  const enemy = a.team === "A" ? "B" : "A";
-  if (s.mode === "ctf") {
-    const flag = s.flags[enemy];
-    if (a.flag) return [s.board.chutes[a.team]];
-    if (flag.at) return [flag.at];
-    if (s.flags[a.team].carrier)
-      return [s.seats.find((v) => v.flag === a.team).pos];
-    return [s.board.chutes[a.team]];
-  }
-  if (s.mode === "dom") {
-    const home = a.team === "A" ? 0 : 2;
-    const zone =
-      a.id[1] === "2" ? 1 : s.owners[home] === a.team ? 2 - home : home;
-    return s.board.zones[zone].tiles;
-  }
-  if (s.mode === "hill") return s.board.zones[s.zoneIndex].tiles;
-  const partner = s.seats.find((b) => b !== a);
-  if (!partner.hp && !partner.restarted && !line(s, a).length && s.aboard < 2)
-    return [partner.pos];
-  if (a.parcel) return [s.dock];
-  if ((a.id === carrier || (!partner.hp && s.aboard >= 2)) && s.parcel)
-    return [s.parcel];
-  const queue = line(s, a);
-  const free = s.workers.filter((w) => w.hp && w.pos && !w.leader && !w.group);
-  if (
-    queue.length &&
-    (queue.length >= 2 ||
-      !free.length ||
-      s.dispatched ||
-      s.aboard + queue.length >= 2)
-  ) {
-    if (!has(s.board.bus, a.pos) && !queue[0].queue) return s.board.bus;
-    return [[s.board.bus[0][0] + 2, a.pos[1]]];
-  }
-  const nearest = free.sort(
-    (w, v) => distance(a.pos, w.pos) - distance(a.pos, v.pos),
-  )[0];
-  if (nearest) return [nearest.pos];
-  return [s.dock];
-}
-function contacts(s, a, from = a.pos) {
-  const opponents =
-    s.mode === "escort" ? s.patrol : s.seats.filter((v) => v.team !== a.team);
-  return opponents.some(
-    (v) =>
-      v.pos &&
-      distance(from, v.pos) <= kitStats[a.weapon].range &&
-      clearLine(
-        from,
-        v.pos,
-        [...s.board.walls, ...s.board.voids, ...s.crates],
-        s.board,
-      ),
-  );
-}
-
-// Prioritize rescues, then visible opponents. Approach objectives by legal
-// shortest distance and keep the action when it allows contact this turn.
-function choose(s, a, carrier, sprint) {
-  const { targets: t, routes } = matchOptions(s, a.id);
-  const tail = line(s, a).at(-1);
-  if (
-    tail &&
-    !a.actionsLeft &&
-    s.workers.some((w) => w.pos && !w.leader && adjacent(tail.pos, w.pos))
-  )
-    return { action: "wait" };
-  const commands = ["restart", "dispatch", "follow", "help", "use", "shove"];
-  for (const action of commands) {
-    if (action === "dispatch" && s.aboard < 2 && s.round < s.roundCap - 1)
-      continue;
-    if (
-      ["follow", "help"].includes(action) &&
-      a.id === carrier &&
-      (!s.dispatched || a.parcel)
-    )
-      continue;
-    if (action === "shove") {
-      const enemies = t.shove?.filter((p) =>
-        (s.mode === "escort"
-          ? s.patrol
-          : s.seats.filter((v) => v.team !== a.team)
-        ).some((v) => same(v.pos, p)),
-      );
-      if (enemies?.length) return { action, target: enemies[0] };
-      continue;
-    }
-    if (t[action]) return { action, target: t[action][0] };
-  }
-  if (a.parcel && same(a.pos, s.dock) && s.seats.every((u) => u.hp))
-    return { action: "wait" };
-  const queue = line(s, a);
-  if (queue.length && (has(s.board.bus, a.pos) || queue[0].queue)) {
-    const board = routes.find(
-      (r) =>
-        r.cost === 1 && r.tail.length < queue.length && (!r.sprint || sprint),
-    );
-    if (board)
-      return { action: "move_path", steps: board.steps, allowSprint: sprint };
-  }
-  const goals = targets(s, a, carrier);
-  const b = { ...s.board, crates: s.crates };
-  const blocked = occupied(s)
-    .filter((u) => u !== a && !has(goals, u.pos) && u.leader !== a.id)
-    .map((u) => u.pos);
-  const { dist } = flood(
-    arenaGraph(b, a.bot, blocked),
-    goals.map((p) => tileIndex(b, p)),
-  );
-  const price = (p) =>
-    dist[tileIndex(b, p)] < 0 ? Infinity : dist[tileIndex(b, p)];
-  const choices = routes.filter(
-    (r) => (sprint || !r.sprint) && price(r.to) < price(a.pos),
-  );
-  const hook =
-    s.mode === "escort" &&
-    line(s, a).length &&
-    s.workers.some((w) => same(w.pos, goals[0]))
-      ? routes
-          .filter(
-            (r) => (sprint || !r.sprint) && adjacent(r.tail.at(-1), goals[0]),
-          )
-          .sort((x, y) => x.cost - y.cost)[0]
-      : null;
-  const attack = choices.filter(
-    (r) => r.actionsLeft && a.ammo && contacts(s, a, r.to),
-  );
-  const rescue =
-    s.mode === "escort" &&
-    !line(s, a).length &&
-    s.workers.some((w) => same(w.pos, goals[0]))
-      ? choices.filter((r) => r.actionsLeft && adjacent(r.to, goals[0]))[0]
-      : null;
-  const best =
-    rescue ??
-    hook ??
-    (attack.length ? attack : choices).sort(
-      (x, y) => price(x.to) - price(y.to) || x.cost - y.cost,
-    )[0];
-  return best
-    ? { action: "move_path", steps: best.steps, allowSprint: sprint }
-    : { action: "wait" };
-}
 
 function run(board, { flip, opener, rule, stalls, duel }) {
   const coop = board.mode === "escort";
@@ -166,8 +18,8 @@ function run(board, { flip, opener, rule, stalls, duel }) {
     duel: !!duel,
     controls: duel ? { B1: "Agent" } : { A2: "Agent", B2: "Agent" },
   });
-  const heavy = flip ? "B" : "A",
-    carrier = flip ? "A2" : "A1";
+  // Two heavy chassis on one side. In co-op one of the pair is heavy.
+  const heavy = coop ? (flip ? "A2" : "A1") : flip ? "B" : "A";
   const call = (id, name, args) =>
     seatRequest(r, id, duel ? id === "B1" : id.endsWith("2"), name, {
       revision: r.revision,
@@ -176,7 +28,7 @@ function run(board, { flip, opener, rule, stalls, duel }) {
   for (const a of r.state.seats) {
     const bot = duel
       ? duel[a.team === "A" ? 0 : 1]
-      : (coop ? a.id === "A1" : a.team === heavy)
+      : (coop ? a.id : a.team) === heavy
         ? ["Stampede", "Faxwell"][a.id[1] - 1]
         : ["Dusty", "Biscuit"][a.id[1] - 1];
     call(a.id, "loadout", {
@@ -236,8 +88,11 @@ function run(board, { flip, opener, rule, stalls, duel }) {
       assert.ok(i < 16, "bounded decisions per activation");
       const s = r.state,
         a = s.seats.find((v) => v.id === id);
-      if (contacts(s, a)) counters.firstContact ??= s.round;
-      const cmd = choose(s, a, carrier, rule === "sprint");
+      if (weaponFoes(s, a).length) counters.firstContact ??= s.round;
+      const options = matchOptions(s, id);
+      if (rule !== "sprint")
+        options.routes = options.routes.filter((route) => !route.sprint);
+      const cmd = housePlay(s, { options });
       const { deltas } = call(id, "play", cmd);
       entries.push(...deltas);
       if (cmd.action === "move_path") {
@@ -290,7 +145,7 @@ function run(board, { flip, opener, rule, stalls, duel }) {
     cap: board.roundCap,
     rule,
     opener,
-    ...(duel ? { bots: duel.join("/") } : { heavy: coop ? carrier : heavy }),
+    ...(duel ? { bots: duel.join("/") } : { heavy }),
     stalls,
     ...counters,
     round: last.round,

@@ -5,7 +5,8 @@ import { boardArt } from "./community-board.js";
 import { clipLabel, openClipTitle } from "./highlight-picks.js";
 import { matchGenres as genres } from "./arenas.js";
 import { formatName } from "./roster.js";
-import { isCoop } from "./modes/scenarios.js";
+import { chassisLabel } from "./drives.js";
+import { isCoop, isRumble } from "./modes/scenarios.js";
 import { themes } from "./themes.js";
 
 export const escapeText = (value) =>
@@ -38,21 +39,29 @@ export function cardDetails(record, { clip, step }) {
       venue: themes[data.theme]?.label,
       board: data,
     };
-  const { board, bot, goal, layout } = data.initial;
+  const { board, goal, layout } = data.initial;
+  // Every chassis built from parts shares one portrait.
+  const runner = chassisLabel(data.initial.bot);
   if (!board?.mode)
     return {
       badge: "Solo replay",
       headline: title,
-      kicker: bot + "  /  " + goal,
+      kicker: runner + "  /  " + goal,
       result: action,
       venue: layout,
-      bot,
+      bot: runner,
     };
   const seats = Object.values(data.deltas[0].seats);
   const format =
-    formatName(board.mode, seats.length / 2) + "  /  " + genres[board.mode];
+    formatName(
+      board.mode,
+      isRumble(board.mode) ? seats.length : seats.length / 2,
+    ) +
+    "  /  " +
+    genres[board.mode];
   const event = data.events[(clip?.end || step || count) - 1];
   const actor = seats.find((a) => a.id === event?.seat) ?? seats[0];
+  const bot = chassisLabel(actor.bot);
   if (clip)
     return {
       badge: "Highlight",
@@ -62,7 +71,7 @@ export function cardDetails(record, { clip, step }) {
       kicker: "Round " + clip.round + "  /  " + clipLabel(clip),
       result: format,
       venue: board.title,
-      bot: actor.bot,
+      bot,
     };
   // The card says that there is a winner, never who.
   const decided = !step && !isCoop(board.mode) && recordedResult(data);
@@ -72,7 +81,7 @@ export function cardDetails(record, { clip, step }) {
     kicker: format,
     result: decided ? "Who wins?" : action,
     venue: board.title,
-    bot: actor.bot,
+    bot,
   };
 }
 

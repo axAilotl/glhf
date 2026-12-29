@@ -9,6 +9,7 @@ import {
   draftDecider,
   draftSegment,
 } from "./parcel-segment.js";
+import { isRumble } from "./modes/scenarios.js";
 import { composeShow, rehearse } from "./parcel-show.js";
 import { storylines } from "./storylines.js";
 
@@ -39,8 +40,11 @@ export const parcelSchema = `
   CREATE INDEX IF NOT EXISTS facts_order ON match_facts(at DESC, id DESC);
 `;
 
-// What the daily show keeps of every match, with or without a highlight.
+// What the daily show keeps of every match, with or without a highlight. Its
+// stories, records and score lines are about two sides, so a rumble stays out of
+// them. Empty facts are how a row is left out, and nothing else changes for it.
 export function showRecord(tape, created) {
+  if (isRumble(tape.initial.board.mode)) return { facts: null, cut: null };
   const facts = matchFacts(tape, created);
   return { facts, cut: facts && draftDecider(tape, facts, created) };
 }

@@ -6,6 +6,7 @@ import {
   TorusGeometry,
   Vector3,
 } from "three";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import {
   box,
   cyl,
@@ -206,6 +207,135 @@ function tape(g) {
     box(g, gold, 0.87, 0, i * 0.105, 0.09, 0.09, 0.07).rotation.z = 0.785;
 }
 
+// A shoulder tube with a rocket sitting in the end of it.
+function tube(g) {
+  cyl(g, jade, 0.2, 0.08, 0, 0.235, 1.35, "x");
+  for (const x of [-0.42, 0.78]) cyl(g, ink, x, 0.08, 0, 0.275, 0.14, "x");
+  box(g, ink, 0.08, -0.24, 0, 0.2, 0.42, 0.24, 0.05);
+  box(g, gold, 0.3, 0.36, 0, 0.36, 0.13, 0.16, 0.03);
+  cyl(g, cherry, 0.98, 0.08, 0, 0.17, 0.32, "x");
+  cyl(g, white, 1.18, 0.08, 0, 0.1, 0.14, "x");
+}
+
+// A workshop grease gun: a fat barrel, a lever and a thin spout.
+function lube(g) {
+  cyl(g, silver, 0.1, 0.05, 0, 0.27, 0.86, "x");
+  for (const x of [-0.34, 0.54]) cyl(g, ink, x, 0.05, 0, 0.3, 0.1, "x");
+  cyl(g, brass, 0.82, 0.05, 0, 0.075, 0.6, "x");
+  box(g, gold, 1.12, 0, 0, 0.11, 0.2, 0.13, 0.03);
+  box(g, ink, 0.1, -0.32, 0, 0.8, 0.09, 0.12, 0.03).rotation.z = 0.24;
+  box(g, orange, -0.24, -0.36, 0, 0.3, 0.13, 0.18, 0.05).rotation.z = 0.24;
+}
+
+// The Glock with a switch on the back and a magazine that has no end.
+function hotdog(g) {
+  box(g, ink, 0.1, 0.08, 0, 1.14, 0.32, 0.36, 0.05);
+  box(g, 0xc9793a, 0.1, 0.28, 0, 1.22, 0.24, 0.4, 0.1);
+  box(g, cherry, 0.14, 0.36, 0, 1.34, 0.2, 0.2, 0.09);
+  for (let i = 0; i < 5; i++)
+    box(
+      g,
+      gold,
+      -0.34 + i * 0.22,
+      0.47,
+      (i % 2 ? 1 : -1) * 0.04,
+      0.2,
+      0.05,
+      0.06,
+    );
+  box(g, ink, -0.22, -0.2, 0, 0.3, 0.52, 0.3, 0.05).rotation.z = -0.2;
+  box(g, metal, 0.02, -0.5, 0, 0.2, 0.86, 0.22, 0.04).rotation.z = -0.2;
+  box(g, cyan, -0.52, 0.2, 0, 0.12, 0.16, 0.18, 0.03);
+}
+
+// Boinger's big sibling, all plate and blue light.
+const charge = new MeshBasicMaterial({
+  color: 0x2f8bff,
+  transparent: true,
+  opacity: 0.34,
+  depthWrite: false,
+});
+const field = new RoundedBoxGeometry(0.98, 1, 0.94, 3, 0.26);
+// Runs on power, so it is lit from inside and stands in its own blue light.
+function gauntlet(g) {
+  const light = new Mesh(field, charge);
+  light.position.x = 0.86;
+  g.add(light);
+  cyl(g, ink, 0.08, 0, 0, 0.27, 0.5, "x");
+  for (let i = 0; i < 3; i++)
+    cyl(g, i % 2 ? white : cyan, -0.04 + i * 0.15, 0, 0, 0.3, 0.07, "x");
+  box(g, blue, 0.84, 0, 0, 0.72, 0.76, 0.7, 0.16);
+  box(g, ink, 0.72, -0.2, 0.32, 0.38, 0.3, 0.22, 0.08);
+  for (const y of [-0.24, 0, 0.24])
+    box(g, cyan, 1.21, y, 0, 0.08, 0.15, 0.6, 0.03);
+}
+
+// A first aid case with a cross on both sides.
+function medkit(g) {
+  box(g, white, 0.42, 0.02, 0, 0.92, 0.66, 0.44, 0.09);
+  box(g, ink, 0.42, 0.1, 0, 0.95, 0.06, 0.47, 0.02);
+  box(g, ink, 0.42, 0.45, 0, 0.42, 0.09, 0.14, 0.04);
+  for (const d of sides) {
+    box(g, ink, 0.42 + d * 0.18, 0.39, 0, 0.08, 0.14, 0.12, 0.02);
+    box(g, cherry, 0.42, -0.04, 0.23 * d, 0.44, 0.14, 0.05, 0.02);
+    box(g, cherry, 0.42, -0.04, 0.23 * d, 0.14, 0.44, 0.05, 0.02);
+  }
+}
+
+// Two short barrels on a turntable, with a dish that looks for trouble.
+function turret(g) {
+  cyl(g, ink, 0.2, -0.22, 0, 0.4, 0.16);
+  cyl(g, gold, 0.2, -0.11, 0, 0.32, 0.08);
+  box(g, white, 0.2, 0.12, 0, 0.52, 0.38, 0.5, 0.1);
+  for (const d of sides) {
+    cyl(g, metal, 0.72, 0.12, 0.13 * d, 0.075, 0.62, "x");
+    cyl(g, cyan, 1.04, 0.12, 0.13 * d, 0.09, 0.07, "x");
+  }
+  cyl(g, silver, 0.08, 0.4, 0, 0.04, 0.24);
+  cyl(g, orange, 0.12, 0.53, 0, 0.2, 0.06, "x");
+}
+
+// Two fat cells and the spark that jumps between them.
+function capacitor(g) {
+  box(g, ink, 0.4, -0.26, 0, 0.98, 0.18, 0.5, 0.05);
+  for (const d of sides) {
+    cyl(g, iris, 0.4 + d * 0.27, 0.06, 0, 0.21, 0.52);
+    cyl(g, silver, 0.4 + d * 0.27, 0.35, 0, 0.17, 0.08);
+    cyl(g, gold, 0.4 + d * 0.27, 0.44, 0, 0.07, 0.12);
+  }
+  for (const [x, y, tilt] of [
+    [0.3, 0.5, -0.9],
+    [0.42, 0.5, 0.9],
+    [0.54, 0.5, -0.9],
+  ])
+    box(g, cyan, x, y, 0, 0.07, 0.2, 0.08).rotation.z = tilt;
+}
+
+// A jar of small cubes putting a cartridge together.
+function assembler(g) {
+  cyl(g, ink, 0.38, -0.3, 0, 0.36, 0.14);
+  cyl(g, ink, 0.38, 0.4, 0, 0.36, 0.12);
+  for (let i = 0; i < 4; i++) {
+    const turn = (i * Math.PI) / 2 + 0.4;
+    const [x, z] = [Math.cos(turn) * 0.31, Math.sin(turn) * 0.31];
+    cyl(g, silver, 0.38 + x, 0.05, z, 0.035, 0.6);
+  }
+  cyl(g, brass, 0.38, 0.02, 0, 0.12, 0.42);
+  for (let i = 0; i < 7; i++) {
+    const turn = i * 2.4;
+    box(
+      g,
+      i % 2 ? mint : cyan,
+      0.38 + Math.cos(turn) * 0.22,
+      -0.14 + i * 0.065,
+      Math.sin(turn) * 0.22,
+      0.1,
+      0.1,
+      0.1,
+    );
+  }
+}
+
 export const gadgetModels = {
   Flamer: sauce,
   Mortar: snooze,
@@ -214,6 +344,14 @@ export const gadgetModels = {
   Double: twin,
   Forklift: lift,
   Hotfix: tape,
+  "Health Pack": medkit,
+  "Point Defense": turret,
+  "Hyper Capacitor": capacitor,
+  Nanoassembler: assembler,
+  Treadfefer: tube,
+  "Grease Gun": lube,
+  Glizzy: hotdog,
+  Powerfist: gauntlet,
 };
 
 export const slimeColors = [0x7be02a, 0xb6ff4d, 0x4fb522];

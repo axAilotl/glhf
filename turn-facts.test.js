@@ -40,7 +40,8 @@ const kitActions = (a) => [
   ...(own[a.bot] ? [own[a.bot]] : []),
   ...(a.utility === "Forklift" ? ["throw"] : []),
 ];
-const play = (s, action, extra) => playMatch(s, { action, ...extra }).at(-1);
+const play = (s, action, extra) =>
+  playMatch(s, { action, ...extra }, undefined, false, () => 1).at(-1);
 
 // Real maps in every mode. Each turn the units are pulled together on open
 // tiles and the active kit is worn down at random, then a legal play is made.
@@ -135,7 +136,9 @@ test("every action of a kit is either a legal target or has a true reason, never
       assert.equal(reason === noAction(a), !a.actionsLeft, where);
       if (reason === noAction(a)) continue;
       if (action === "break") {
-        const harmless = a.gear !== a.weapon || a.gear === "Mortar";
+        const harmless =
+          a.gear !== a.weapon ||
+          ["Mortar", "Treadfefer", "Grease Gun"].includes(a.gear);
         assert.equal(reason === noBreak(a.gear), harmless, where + reason);
         if (harmless) continue;
       }
@@ -197,6 +200,19 @@ function foesAfter(s, route) {
   if (courier(after, id).gear !== weapon) after = play(after, "swap");
   const { targets, area } = matchOptions(after);
   if (!targets.use || weapon === "Mortar") return [];
+  // An area reaches the ring of tiles around the one it is aimed at.
+  if (kitStats[weapon].splash) {
+    const near = (p, q) =>
+      floorOf(p) === floorOf(q) &&
+      Math.max(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1])) < 2;
+    return occupied(after).filter(
+      (u) =>
+        u.hp &&
+        u.team !== team &&
+        u.kind !== "worker" &&
+        targets.use.some((p) => near(p, u.pos)),
+    );
+  }
   const tiles = area ? (area.length ? area : Object.values(area).flat()) : null;
   const units = occupied(after).filter(
     (u) => u.team !== team && u.kind !== "worker",
@@ -225,10 +241,15 @@ test("each route names exactly the foes the weapon could reach once it is walked
     named = 0;
   const armed = new Set(),
     kinds = new Set();
-  for (const s of positions(4)) {
+  for (const s of positions(6)) {
     const before = structuredClone(s);
     for (const route of matchOptions(s).routes) {
       routes++;
+      // Nothing after a slip is known, so such a route names nobody.
+      if (route.slip || route.stomp?.slip) {
+        assert.equal(route.foes, undefined);
+        continue;
+      }
       if (route.foes) {
         named++;
         assert.ok(route.actionsLeft > 0 && route.foes.length);

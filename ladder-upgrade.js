@@ -180,7 +180,7 @@ export function upgradeLadder(store) {
           : "")
       : "";
     const games = rows(
-      "SELECT players,result FROM games WHERE ended IS NOT NULL AND pool!='escort'" +
+      "SELECT players,result FROM games WHERE ended IS NOT NULL AND pool!='escort' AND pool NOT GLOB 'rumble*'" +
         skipFixtures +
         " ORDER BY ended,rowid",
     )

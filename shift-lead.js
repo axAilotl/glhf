@@ -1,7 +1,10 @@
+import { isRumble } from "./modes/scenarios.js";
 // A designation changes only what the crew sees. A lead has no extra verbs,
 // permissions, information, deadline, kit privileges or turn priority.
-export function leadPolicy(value, ids) {
+export function leadPolicy(value, ids, mode) {
   if (value == null || value === false || value === "off") return null;
+  if (isRumble(mode))
+    throw Error("Royal Rumble has no teams, so it takes no Shift Lead.");
   const teams = [...new Set(ids.map((id) => id[0]))];
   if (value === "random")
     return Object.fromEntries(teams.map((t) => [t, "random"]));
